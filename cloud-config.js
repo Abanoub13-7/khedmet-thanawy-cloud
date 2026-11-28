@@ -8,9 +8,9 @@
   'use strict';
   root.KTCloudConfig = {
     /* مثال: url: 'https://abcdefghijklmno.supabase.co', */
-    url: 'ضع_رابط_المشروع_هنا',
+    url: 'https://ljucxyyfyuyybrlvhawm.supabase.co',
     /* المفتاح العام anon public key (آمن يظهر في التطبيق؛ الحماية من صلاحيات القاعدة وتسجيل الدخول) */
-    anonKey: 'ضع_المفتاح_العام_هنا',
+    anonKey: 'sb_publishable_AjJwatlsgxhecL9mRQemHg_ppcbrwx_',
 
     ok() {
       return /^https:\/\/[a-z0-9-]+(\.[a-z0-9-]+)*\.supabase\.co$/i.test(String(this.url).trim())
