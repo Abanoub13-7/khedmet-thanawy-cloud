@@ -1,0 +1,252 @@
+/* خدمة ثانوي — النسخ الاحتياطي الكامل والاستعادة (backup-service.js)
+ *
+ * صيغة النسخة الاحتياطية (format: khedmet-thanawy/backup، backupSchemaVersion: 3):
+ *   { format, backupSchemaVersion, appVersion, dbName, dbSchemaVersion, dataVersion, createdAt, counts,
+ *     data: { servants[], students[], meetings[], attendance[], auditLog[], settings{} },
+ *     contains: { managerPin, regularitySettings }, digests: { <store>: sha256 }, metadata: { migration } }
+ * v2 (هذا الإصدار): يضيف auditLog (سجل التدقيق الدائم)، وحقول دورة حياة الاجتماع داخل meetings[]، ورمز المدير (hash+salt فقط) وإعدادات الانتظام
+ *   داخل settings{}، وبصمات SHA-256 لكشف التلف/التعديل. النسخ v1 والنسخ القديمة (قبل IndexedDB) ما زالت تُستعاد.
+ * ملاحظة: «التوزيعات» (الفقرات والخادم المسؤول والأوقات) محفوظة داخل كل اجتماع (meetings[].segments)
+ *   كما في بنية التطبيق الأصلية، لذلك تدخل ضمن meetings ولا يوجد لها مخزن منفصل.
+ * تُدعم أيضًا النسخ القديمة (قبل IndexedDB): كائن فيه students/meetings/attendance/servants/settings.
+ *
+ * الاستعادة: معاملة واحدة تمسح وتكتب كل المخازن (كلها أو لا شيء) ثم تتحقق، مع نسخة أمان قبلها.
+ */
+(function (root) {
+  'use strict';
+  const FORMAT = 'khedmet-thanawy/backup';
+  const BACKUP_SCHEMA_VERSION = 3;
+  const APP_VERSION = '2.3';
+  const STATUSES = ['present', 'absent', 'excused'];
+
+  const D = () => root.KTData;
+  const DB = () => root.KTDB;
+  const stamp = () => new Date().toISOString();
+  const isArr = Array.isArray;
+
+  function dateTag() { const d = new Date(); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); }
+  const filename = () => 'نسخة-خدمة-ثانوي-' + dateTag() + '.json';
+
+  function segmentCount(meetings) { return meetings.reduce((n, m) => n + (isArr(m.segments) ? m.segments.length : 0), 0); }
+  function countsOf(data) {
+    return { servants: data.servants.length, students: data.students.length, meetings: data.meetings.length, attendance: data.attendance.length,
+      distributions: segmentCount(data.meetings), auditLog: (data.auditLog || []).length, outreach: (data.outreach || []).length, settings: Object.keys(data.settings || {}).length };
+  }
+
+  /* ---------- مقارنة المحتوى الفعلي (وليس الأعداد فقط) ---------- */
+  function canon(v) {
+    if (isArr(v)) return '[' + v.map(canon).join(',') + ']';
+    if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+    return JSON.stringify(v === undefined ? null : v);
+  }
+  const STORES = ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach'];
+  const byId = a => [...(a || [])].sort((x, y) => (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
+  function canonParts(d) { const o = {}; STORES.forEach(k => { o[k] = canon(byId(d[k])); }); o.settings = canon(d.settings || {}); return o; }
+  /* يُرجع أسماء الأقسام المختلفة (فارغة = متطابقة تمامًا من ناحية المحتوى) */
+  function diffParts(a, b) { const x = canonParts(a), y = canonParts(b); return Object.keys(x).filter(k => x[k] !== y[k]); }
+  async function sha256(text) {
+    const c = root.crypto; if (!c || !c.subtle) return null;
+    const buf = await c.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  async function digestsOf(data) { const parts = canonParts(data), out = {}; for (const k of Object.keys(parts)) out[k] = await sha256(parts[k]); return out[STORES[0]] === null ? null : out; }
+
+  /* ---------- إنشاء نسخة كاملة من البيانات المحفوظة فعلًا ---------- */
+  async function createBackup() {
+    const { data, meta } = await D().snapshotPersisted();
+    return {
+      format: FORMAT, backupSchemaVersion: BACKUP_SCHEMA_VERSION, appVersion: APP_VERSION,
+      dbName: DB().DB_NAME, dbSchemaVersion: DB().DB_VERSION, dataVersion: data.version,
+      createdAt: stamp(), counts: countsOf(data),
+      contains: { managerPin: !!(data.settings && data.settings.managerPin), regularitySettings: !!(data.settings && data.settings.regularitySettings), auditEvents: (data.auditLog || []).length, outreachRecords: (data.outreach || []).length, birthdayDates: (data.students || []).filter(s => /^\d{4}-\d{2}-\d{2}$/.test(String(s.birthDate || ''))).length, birthdayRecords: (data.outreach || []).filter(r => r && r.kind === 'birthday').length, birthdayTemplates: Array.isArray(data.settings && data.settings.birthdayTemplates) ? data.settings.birthdayTemplates.length : 0 },
+      digests: await digestsOf({ ...data, auditLog: data.auditLog || [], outreach: data.outreach || [] }),
+      data: { servants: data.servants, students: data.students, meetings: data.meetings, attendance: data.attendance, auditLog: data.auditLog || [], outreach: data.outreach || [], settings: data.settings },
+      metadata: { migration: meta.migration ? { status: meta.migration.status, at: meta.migration.at, source: meta.migration.source } : null }
+    };
+  }
+
+  function triggerDownload(name, text) {
+    const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+
+  async function exportDownload() {
+    const b = await createBackup();
+    triggerDownload(filename(), JSON.stringify(b, null, 2));
+    await DB().setMeta('lastBackup', { at: b.createdAt, counts: b.counts });
+    return b;
+  }
+
+  /* ---------- قراءة وفحص ملف نسخة احتياطية ---------- */
+  function checkRecords(list, label, errors, { idRequired = true } = {}) {
+    const ids = new Set();
+    list.forEach((r, i) => {
+      if (!r || typeof r !== 'object' || isArr(r)) { errors.push(label + ' #' + (i + 1) + ': السجل ليس كائنًا.'); return; }
+      if (idRequired) {
+        if (r.id == null || r.id === '') { errors.push(label + ' #' + (i + 1) + ': معرّف id مفقود.'); return; }
+        if (ids.has(r.id)) errors.push(label + ': معرّف مكرر «' + r.id + '».');
+        ids.add(r.id);
+      }
+    });
+    return ids;
+  }
+
+  /* فحص دورة حياة الاجتماع وسجل التدقيق ورمز المدير وإعدادات الانتظام (يُطبَّق على النسخ v2 فقط؛ النسخ الأقدم تُرحَّل لاحقًا) */
+  function validateV2(full, mIds, errors, warnings, info) {
+    if (!(info.backupSchemaVersion >= 2)) return;
+    const LCV = ['preparing', 'distribution_ready', 'in_progress', 'completed', 'legacy_review', 'legacy_approved'];
+    const isoOk = v => typeof v === 'string' && !isNaN(Date.parse(v));
+    full.meetings.forEach(m => {
+      if (m.lifecycle === undefined) return;
+      if (!LCV.includes(m.lifecycle)) { errors.push('اجتماع «' + m.id + '»: حالة دورة الحياة «' + m.lifecycle + '» غير معروفة.'); return; }
+      if (m.lifecycle === 'completed') {
+        if (!isoOk(m.finalizedAt)) errors.push('اجتماع مُنهى «' + m.id + '» بلا تاريخ إنهاء صالح (finalizedAt).');
+        if (!isoOk(m.distributionApprovedAt)) errors.push('اجتماع مُنهى «' + m.id + '» بلا اعتماد توزيعة.');
+        if (m.reopenActive) errors.push('اجتماع «' + m.id + '» مُنهى ومعلَّم «معاد فتحه» في آن واحد.');
+      }
+      if (m.lifecycle === 'legacy_approved' && !(m.legacyReview && isoOk(m.legacyReview.approvedAt))) errors.push('سجل قديم معتمد «' + m.id + '» بلا بيانات مراجعة المدير.');
+      if (m.distributionApprovedAt && !isoOk(m.distributionApprovedAt)) errors.push('اجتماع «' + m.id + '»: تاريخ اعتماد التوزيعة غير صالح.');
+      if (m.classAssignments !== undefined && !isArr(m.classAssignments)) errors.push('اجتماع «' + m.id + '»: classAssignments ليست قائمة.');
+    });
+    const aIds = new Set();
+    full.auditLog.forEach((e, i) => {
+      if (!e || typeof e !== 'object') { errors.push('سجل تدقيق #' + (i + 1) + ' ليس كائنًا.'); return; }
+      if (!e.id || aIds.has(e.id)) errors.push('سجل تدقيق #' + (i + 1) + ': معرّف مفقود أو مكرر.'); aIds.add(e.id);
+      if (!e.eventType || !e.actor) errors.push('سجل تدقيق «' + e.id + '»: eventType/actor مفقود.');
+      if (!isoOk(e.timestamp)) errors.push('سجل تدقيق «' + e.id + '»: timestamp غير صالح.');
+      if (!mIds.has(e.meetingId)) errors.push('سجل تدقيق «' + e.id + '» يشير إلى اجتماع غير موجود (' + e.meetingId + ').');
+    });
+    const st = full.settings || {};
+    if (st.managerPin !== undefined && root.KTManager) { const e = root.KTManager.validateRecord(st.managerPin); if (e) errors.push(e); }
+    if (st.regularitySettings !== undefined) {
+      const t = st.regularitySettings && st.regularitySettings.thresholds;
+      if (!t || !(root.KTMeeting ? root.KTMeeting.thresholdsOk(t) : true)) errors.push('إعدادات متابعة الانتظام (thresholds) غير صالحة.');
+    }
+  }
+
+  function parseText(text) {
+    let j;
+    try { j = JSON.parse(text); } catch (e) { return { ok: false, error: 'الملف ليس JSON صالحًا، لذلك لا يمكن استعادته.' }; }
+    if (!j || typeof j !== 'object' || isArr(j)) return { ok: false, error: 'بنية الملف غير صحيحة: ليس نسخة احتياطية من خدمة ثانوي.' };
+
+    let kind, data, info;
+    if (j.format !== undefined) {
+      if (j.format !== FORMAT) return { ok: false, error: 'نوع الملف «' + j.format + '» ليس نسخة احتياطية كاملة. (ملف الأشخاص يُستورد من «إدارة بيانات الأشخاص».)' };
+      if (typeof j.backupSchemaVersion !== 'number' || j.backupSchemaVersion < 1) return { ok: false, error: 'رقم إصدار النسخة الاحتياطية غير صالح.' };
+      if (j.backupSchemaVersion > BACKUP_SCHEMA_VERSION) return { ok: false, error: 'إصدار النسخة الاحتياطية (' + j.backupSchemaVersion + ') أحدث مما يدعمه هذا التطبيق (' + BACKUP_SCHEMA_VERSION + '). حدّث التطبيق أولًا.', unsupported: true };
+      if (typeof j.dbSchemaVersion === 'number' && j.dbSchemaVersion > DB().DB_VERSION) return { ok: false, error: 'النسخة مأخوذة من قاعدة بيانات أحدث (' + j.dbSchemaVersion + ') من هذا التطبيق (' + DB().DB_VERSION + ').', unsupported: true };
+      if (!j.data || typeof j.data !== 'object') return { ok: false, error: 'النسخة الاحتياطية لا تحتوي القسم data.' };
+      kind = 'v1'; data = j.data;
+      info = { appVersion: j.appVersion || '', dbSchemaVersion: j.dbSchemaVersion, dataVersion: j.dataVersion, createdAt: j.createdAt || '', backupSchemaVersion: j.backupSchemaVersion, digests: j.digests || null };
+    } else if (isArr(j.students) || isArr(j.meetings) || isArr(j.attendance)) {
+      kind = 'legacy';
+      data = { students: j.students, meetings: j.meetings, attendance: j.attendance, servants: j.servants, settings: j.settings };
+      info = { appVersion: 'قديمة (قبل IndexedDB)', dataVersion: j.version || 1, createdAt: j.exportedAt || '' };
+    } else {
+      return { ok: false, error: 'الملف لا يشبه نسخة احتياطية من خدمة ثانوي.' };
+    }
+
+    const errors = [], warnings = [];
+    ['students', 'meetings', 'attendance'].forEach(k => { if (!isArr(data[k])) errors.push('القسم «' + k + '» مفقود أو ليس قائمة.'); });
+    if (data.servants !== undefined && !isArr(data.servants)) errors.push('القسم «servants» ليس قائمة.');
+    if (data.settings !== undefined && (data.settings === null || typeof data.settings !== 'object' || isArr(data.settings))) errors.push('القسم «settings» ليس كائنًا.');
+    if (errors.length) return { ok: false, error: errors.join(' ') };
+
+    if (data.auditLog !== undefined && !isArr(data.auditLog)) errors.push('القسم «auditLog» ليس قائمة.');
+    if (data.outreach !== undefined && !isArr(data.outreach)) errors.push('القسم «outreach» ليس قائمة.');
+    if (errors.length) return { ok: false, error: errors.join(' ') };
+    const full = { students: data.students, meetings: data.meetings, attendance: data.attendance, servants: data.servants || [], auditLog: data.auditLog || [], outreach: data.outreach || [], settings: data.settings || {} };
+
+    if (kind === 'v1') {
+      const sIds = checkRecords(full.students, 'مخدوم', errors);
+      const mIds = checkRecords(full.meetings, 'اجتماع', errors);
+      checkRecords(full.servants, 'خادم', errors);
+      checkRecords(full.attendance, 'سجل حضور', errors);
+      const keys = new Set();
+      full.attendance.forEach((a, i) => {
+        if (!a || !a.meetingId || !a.studentId) { errors.push('سجل حضور #' + (i + 1) + ': meetingId أو studentId مفقود.'); return; }
+        if (!STATUSES.includes(a.status)) errors.push('سجل حضور #' + (i + 1) + ': الحالة «' + a.status + '» غير معروفة.');
+        const k = a.meetingId + '|' + a.studentId;
+        if (keys.has(k)) errors.push('سجل حضور مكرر لنفس الاجتماع والمخدوم (' + k + ').');
+        keys.add(k);
+        if (!sIds.has(a.studentId)) warnings.push('سجل حضور يشير إلى مخدوم غير موجود (' + a.studentId + ').');
+        if (!mIds.has(a.meetingId)) { if (info.backupSchemaVersion >= 2) errors.push('سجل حضور يشير إلى اجتماع غير موجود (' + a.meetingId + ').'); else warnings.push('سجل حضور يشير إلى اجتماع غير موجود (' + a.meetingId + ').'); }
+      });
+      validateV2(full, mIds, errors, warnings, info);
+      checkRecords(full.outreach, 'سجل تواصل', errors);
+      full.outreach.forEach((r, i) => { if (r && typeof r === 'object' && (!r.studentId || !r.status)) errors.push('سجل تواصل #' + (i + 1) + ': studentId أو status مفقود.'); });
+    }
+    if (errors.length) return { ok: false, error: 'النسخة الاحتياطية غير صالحة:\n' + errors.slice(0, 15).join('\n') + (errors.length > 15 ? '\n… و' + (errors.length - 15) + ' خطأ آخر' : '') };
+
+    return { ok: true, kind, data: full, info, warnings: [...new Set(warnings)].slice(0, 10), counts: countsOf(full) };
+  }
+
+  /* تحويل ما قرأناه إلى الحالة النهائية (تطبيع آمن لا يحذف شيئًا، ويزيل تكرار الحضور القديم فقط) */
+  function toState(parsed) {
+    const copy = JSON.parse(JSON.stringify(parsed.data));
+    if (typeof root.migrate !== 'function') throw new Error('مُطبِّع البيانات غير جاهز.');
+    return root.migrate(copy, { initial: null, legacyVersion: parsed.info.dataVersion || 1, fresh: false });
+  }
+
+  /* ---------- نسخة الأمان ---------- */
+  async function createSafetyBackup(reason) {
+    const b = await createBackup();
+    const rec = { createdAt: b.createdAt, reason: reason || 'before-restore', backup: b };
+    await DB().setMeta('safetyBackup', rec);
+    return rec;
+  }
+  async function getSafetyBackup() { return DB().getMeta('safetyBackup'); }
+
+  /* ---------- الاستعادة ---------- */
+  /* الخطوات: (1) فحص بصمات الملف إن وُجدت (2) تطبيع وفحص (3) نسخة أمان (4) كتابة ذرية (5) قراءة ما كُتب فعلًا ومقارنة محتواه سجلًا سجلًا.
+     عند أي فشل: نتحقق هل بقيت البيانات كما كانت، وإلا نعيد نسخة الأمان ونتحقق منها بنفس المقارنة العميقة، ونبلغ بالنتيجة الفعلية.
+     هوك الاختبار: restore(parsed, { __failAfterWrite: true }) يحاكي فشل التحقق بعد الكتابة. */
+  async function restore(parsed, { safety, __failAfterWrite } = {}) {
+    if (parsed.info && parsed.info.digests && parsed.info.backupSchemaVersion >= 2) {
+      const got = await digestsOf(parsed.data);
+      if (got) { const bad = Object.keys(got).filter(k => parsed.info.digests[k] !== undefined && got[k] !== parsed.info.digests[k]); if (bad.length) { const e = new Error('الملف تالف أو عُدِّل بعد إنشائه (اختلاف في: ' + bad.join('، ') + '). لم يتم أي تغيير في بياناتك.'); e.recovered = true; e.recoveryVerified = true; e.untouched = true; throw e; } }
+    }
+    const state = toState(parsed);
+    const safetyRec = safety || await createSafetyBackup('before-restore');
+    try {
+      const counts = await D().replaceAll(state, { lastRestore: { at: stamp(), kind: parsed.kind, from: parsed.info.createdAt || '' } });
+      const cur = await D().readAll();
+      const diff = __failAfterWrite ? ['simulated'] : diffParts(cur, state);
+      if (diff.length) throw new Error('فشل التحقق من المحتوى بعد الكتابة (أقسام مختلفة: ' + diff.join('، ') + ').');
+      return { counts, safetyAt: safetyRec.createdAt, verified: true, contentVerified: STORES.concat(['settings']) };
+    } catch (e) {
+      let recovered = false, verified = false;
+      try {
+        const exp = safetyRec.backup.data; const target = { ...exp, auditLog: exp.auditLog || [], outreach: exp.outreach || [], version: exp.version || safetyRec.backup.dataVersion };
+        let cur = await D().readAll();
+        if (diffParts(cur, target).length) { await D().replaceAll(JSON.parse(JSON.stringify(target)), {}); cur = await D().readAll(); }
+        recovered = true; verified = diffParts(cur, target).length === 0;
+      } catch (_) { /* سنبلغ المستخدم بالحقيقة */ }
+      const ok = recovered && verified;
+      const err = new Error('فشلت الاستعادة. ' + (ok ? 'أُعيدت بياناتك السابقة وتم التحقق من محتواها بالكامل.' : recovered ? 'أُعيدت نسخة الأمان لكن تعذر التحقق الكامل من محتواها؛ استخدم «استرجاع نسخة الأمان» وراجع بياناتك.' : 'تعذر التأكد من حالة البيانات؛ استخدم «استرجاع نسخة الأمان» من الإعدادات.') + ' السبب: ' + (e && e.message || ''));
+      err.cause = e; err.recovered = ok; err.recoveryVerified = verified;
+      throw err;
+    }
+  }
+
+  async function restoreSafetyBackup() {
+    const rec = await getSafetyBackup();
+    if (!rec || !rec.backup) throw new Error('لا توجد نسخة أمان محفوظة.');
+    const parsed = parseText(JSON.stringify(rec.backup));
+    if (!parsed.ok) throw new Error('نسخة الأمان غير صالحة: ' + parsed.error);
+    /* نسخة أمان جديدة لوضع الحالي قبل الرجوع، فلا يضيع شيء */
+    const cur = await createSafetyBackup('before-safety-restore');
+    const r = await restore(parsed, { safety: cur });
+    /* نُبقي النسخة القديمة محفوظة أيضًا */
+    return r;
+  }
+
+  root.KTBackup = {
+    FORMAT, BACKUP_SCHEMA_VERSION, APP_VERSION,
+    filename, createBackup, exportDownload, triggerDownload, parseText, toState, createSafetyBackup, getSafetyBackup, restore, restoreSafetyBackup, countsOf, canon, canonParts, diffParts, digestsOf
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+

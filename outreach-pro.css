@@ -1,0 +1,95 @@
+/* خدمة ثانوي — صفحتا «إرسال رسائل» و«سجل الافتقاد» (شكل فقط، بدون إيموجي) — بعد birthday-pro.css */
+@keyframes opUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@keyframes opFloat{0%,100%{transform:translateY(0) rotate(-6deg)}50%{transform:translateY(-9px) rotate(4deg)}}
+@keyframes opDrift{0%,100%{transform:translate(0,0)}50%{transform:translate(14px,-10px)}}
+@keyframes opShine{from{transform:translateX(130%)}to{transform:translateX(-130%)}}
+
+/* الهيرو */
+.op-hero{position:relative;overflow:hidden;isolation:isolate;display:grid;gap:9px;padding:18px 16px 16px;margin:0 0 12px;border-radius:var(--r-lg);color:#fff;
+  background:radial-gradient(120% 130% at 85% 0%,#2C4A86 0%,#17315F 45%,#0D2147 100%);box-shadow:0 14px 32px rgba(13,33,71,.3);animation:opUp .55s both}
+.op-hero::after{content:"";position:absolute;inset-inline:0;bottom:0;height:3px;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
+.op-hist-hero{background:radial-gradient(120% 130% at 85% 0%,#33538F 0%,#1A3466 45%,#0D2147 100%)}
+.op-orb{position:absolute;border-radius:50%;z-index:-1;filter:blur(2px);animation:opDrift 9s infinite ease-in-out}
+.op-orb.o1{width:130px;height:130px;inset-inline-end:-30px;top:-40px;background:radial-gradient(circle,rgba(201,151,58,.45),transparent 70%)}
+.op-orb.o2{width:90px;height:90px;inset-inline-start:-20px;bottom:-20px;background:radial-gradient(circle,rgba(78,166,216,.32),transparent 70%);animation-delay:-4s}
+.op-plane{position:absolute;inset-inline-end:14px;top:14px;width:58px;height:58px;opacity:.95;animation:opFloat 4.5s infinite ease-in-out}
+.op-plane svg{width:100%;height:100%}
+.op-eyebrow{justify-self:start;background:rgba(201,151,58,.22);color:#F0D9A1;border-radius:999px;padding:3px 12px;font-size:11.5px;font-weight:700;animation:opUp .55s .08s both}
+.op-hero h3{margin:0;font-size:24px;font-weight:800;color:#fff;animation:opUp .55s .14s both}
+.op-hero p{margin:0;max-width:30em;color:#D6DEEE;font-size:13px;line-height:1.75;animation:opUp .55s .2s both;padding-inline-end:56px}
+.op-steps{display:flex;align-items:center;gap:6px;margin-top:4px;animation:opUp .55s .26s both}
+.op-steps span{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#E8EEF9}
+.op-steps b{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--gold);color:#1A2B52;font-size:12px}
+.op-steps i{flex:1;max-width:28px;height:2px;border-radius:2px;background:linear-gradient(90deg,rgba(255,255,255,.12),rgba(255,255,255,.4))}
+.op-chips{display:flex;flex-wrap:wrap;gap:7px;animation:opUp .55s .32s both}
+.op-pill{display:inline-flex;gap:6px;align-items:center;padding:4px 12px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.24);font-size:12px;font-weight:700}
+.op-pill b{color:#F3D488;font-size:14px}
+
+/* خطوات الإرسال */
+.op-step{position:relative;padding-top:16px;animation:opUp .5s both;border-radius:18px}
+.op-step:nth-of-type(1){animation-delay:.05s}.op-step:nth-of-type(2){animation-delay:.12s}.op-step:nth-of-type(3){animation-delay:.19s}
+.op-step>.section-heading h3{display:flex;align-items:center;gap:10px}
+.op-step>.section-heading h3::before{content:attr(data-n);}
+.op-step::before{content:attr(data-n);position:absolute;inset-inline-end:14px;top:-12px;width:30px;height:30px;display:grid;place-items:center;border-radius:50%;
+  background:linear-gradient(180deg,#EFC877,#C9973A);color:#1A2B52;font-weight:800;font-size:15px;box-shadow:0 6px 14px rgba(201,151,58,.4),0 0 0 3px #fff}
+.op-step>.section-heading h3::before{content:none}
+.op-step .search-box{border-radius:14px;background:#F6F1E7;border-color:#E7DFC9}
+.op-step .filter-row select,.op-step .out-bulk select{border-radius:12px;border:1px solid #D8DFEA;background:#fff}
+.op-step .out-bulk .soft-btn{border-radius:12px}
+.op-step .results-line{display:inline-block;padding:3px 12px;border-radius:999px;background:var(--tint,#EEF2F9);color:var(--navy);font-weight:700;font-size:12px}
+.op-step textarea{border-radius:14px;border:1.5px solid #D8DFEA;transition:border-color .2s,box-shadow .2s}
+.op-step textarea:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(201,151,58,.18);outline:0}
+.var-row .mini-btn{background:#F6F1E7;border-color:#E3CD94;color:#7A5410;font-weight:700}
+.out-tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wa-stage{background:#E6ECE8 radial-gradient(circle at 20% 20%,rgba(255,255,255,.5),transparent 40%);border-radius:16px}
+.op-step .pi-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px}
+.op-step .pi-stat{border-radius:14px;animation:opUp .45s both}
+#outStart{position:relative;overflow:hidden;min-height:50px;font-weight:800;border-radius:16px;box-shadow:0 10px 22px rgba(20,48,95,.28)}
+#outStart:not(:disabled)::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,rgba(255,255,255,.28) 50%,transparent 70%);animation:opShine 3.2s infinite}
+.out-start{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:10px 0}
+
+/* الكروت (اختيار + مستلمين + سجل) */
+.out-list .out-row,#outRecipients .out-row,.out-hist{display:flex!important;flex-wrap:wrap;align-items:center;gap:8px 11px;padding:11px 12px;border-radius:16px;border:1px solid var(--line);background:#fff;
+  box-shadow:0 2px 8px rgba(20,48,95,.05);transition:transform .18s,box-shadow .18s,border-color .18s;animation:opUp .4s both}
+.out-list .out-row:hover,.out-hist:hover{transform:translateY(-2px);box-shadow:0 10px 20px rgba(20,48,95,.12);border-color:#E3CD94}
+.out-row:has(input:checked){border-color:var(--gold);background:linear-gradient(180deg,#FFFBF1,#fff);box-shadow:0 0 0 2px rgba(201,151,58,.2)}
+.op-av{flex:0 0 40px;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--gold-soft,#F3E6C4);color:var(--gold-d,#8A6212);font-weight:800;font-size:16px;box-shadow:inset 0 0 0 2px #fff,0 0 0 2px #E2CF9C}
+.out-row:has(input:checked) .op-av{background:linear-gradient(180deg,#F0CC7E,#C9973A);color:#1A2B52}
+
+.out-row .out-main strong{color:var(--navy);font-weight:800}
+.out-row .out-wa{flex:0 0 auto;align-items:flex-end}
+.out-row .out-act{flex:0 0 100%;justify-content:flex-start;padding-top:7px;border-top:1px dashed #E7E0CF}
+.out-hist .out-act{flex:0 0 auto;border:0;padding:0;margin-inline-start:auto}
+.out-hist{border-inline-start:5px solid #C5CEDD}
+.out-hist.st-sent_confirmed{border-inline-start-color:#2E9E5B}.out-hist.st-opened,.out-hist.st-prepared{border-inline-start-color:#3B6FB6}
+.out-hist.st-skipped{border-inline-start-color:#E0A02F}.out-hist.st-failed_to_open{border-inline-start-color:#D3473C}
+.out-hist .op-av{background:#EEF2F9;color:var(--navy)}
+.out-hist.st-sent_confirmed .op-av{background:#E3F4EA;color:#1F7A44}
+
+/* إحصائيات السجل */
+.op-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:8px;margin:0 0 12px}
+.op-stat{display:grid;gap:2px;justify-items:center;padding:11px 6px;border-radius:16px;background:#fff;border:1px solid var(--line);border-top:3px solid var(--gold);box-shadow:var(--shadow);animation:opUp .45s both;text-align:center}
+.op-stat strong{font-size:22px;font-weight:800;color:var(--navy);line-height:1.1}
+.op-stat span{font-size:11.5px;font-weight:700;color:var(--muted)}
+.op-stat.ok{border-top-color:#2E9E5B}.op-stat.ok strong{color:#1F7A44}.op-stat.nv{border-top-color:#3B6FB6}.op-stat.wn{border-top-color:#E0A02F}
+.op-stat:nth-child(2){animation-delay:.05s}.op-stat:nth-child(3){animation-delay:.1s}.op-stat:nth-child(4){animation-delay:.15s}.op-stat:nth-child(5){animation-delay:.2s}
+.report-filters{border-radius:18px}
+#outHistoryPane .report-filters input,#outHistoryPane .report-filters select{border-radius:12px}
+@media(max-width:340px){.op-plane{display:none}.op-hero p{padding-inline-end:0}}
+@media(prefers-reduced-motion:reduce){.op-hero,.op-orb,.op-plane,.op-eyebrow,.op-hero h3,.op-hero p,.op-steps,.op-chips,.op-step,.out-row,.out-hist,.op-stat,.op-step .pi-stat,#outStart::after{animation:none!important}}
+.out-row .out-main{flex:1 1 130px}
+.out-row .out-wa{flex:0 0 100%;flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px;padding-top:7px;border-top:1px dashed #E7E0CF}
+.out-row .out-act{border-top:0;padding-top:0}
+.out-row .out-wa+.out-act{margin-top:-2px}
+.op-step .pi-stats{grid-template-columns:repeat(3,1fr)}#outStart{min-width:150px}
+.op-stats{grid-template-columns:repeat(3,1fr)}
+
+/* إصلاح 3.10.1: الأيقونة ما كانتش بتظهر على Chrome أندرويد (الدايرة المضيئة كانت فوقها) */
+.op-orb{filter:none!important;z-index:0!important;pointer-events:none}
+.op-plane{z-index:3!important;animation:none!important;display:block;width:58px!important;height:58px!important;opacity:1!important;pointer-events:none;
+  background:rgba(255,255,255,.12);border-radius:18px;padding:8px;box-sizing:border-box;box-shadow:0 6px 16px rgba(0,0,0,.25),inset 0 0 0 1px rgba(255,255,255,.28)}
+.op-plane svg{display:block!important;width:100%!important;height:100%!important;overflow:visible;animation:opBob 3.6s infinite ease-in-out}
+@keyframes opBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+.op-hero>*:not(.op-orb):not(.op-plane){position:relative;z-index:2}
+@media(prefers-reduced-motion:reduce){.op-plane svg{animation:none!important}}
+

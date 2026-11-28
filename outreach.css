@@ -1,0 +1,63 @@
+/* خدمة ثانوي — أنماط أرقام المخدوم والتواصل والافتقاد (فوق نظام التصميم الحالي: نفس المتغيرات والألوان) */
+.phone-box{border:1px solid var(--line);border-radius:var(--r-md,14px);padding:10px 12px 12px;margin:0;background:#fff;min-width:0}
+.phone-box legend{font-weight:800;color:var(--navy);padding:0 6px;font-size:13px}
+.phone-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+.phone-grid .checkbox-label{grid-column:1/-1;margin:0}
+.phone-grid input[dir=ltr],#studentWhatsapp,#studentContact,#phoneNumber,#outreachWhatsappInput{text-align:right}
+#studentContact.is-synced{background:var(--tint);color:#55657B}
+.phone-box .field-error{display:block;min-height:0}
+.addl-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0 6px;flex-wrap:wrap}
+.addl-list{display:grid;gap:6px}
+.addl-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#fff;border-inline-start:4px solid var(--gold)}
+.addl-row.is-self{border-inline-start-color:var(--ok)}
+.addl-main{min-width:0;display:grid;gap:3px}.addl-num{font-size:15px;color:var(--navy)}
+.addl-actions{display:flex;gap:4px;flex-shrink:0}
+.empty-hint.compact{padding:8px;font-size:12px}
+.chip.gold{background:var(--gold-soft,#F3E6C4);color:var(--gold-d,#8A6212)}.chip.red{background:#FDECEA;color:#B03A2E}
+@media(max-width:640px){.phone-grid{grid-template-columns:1fr}.addl-row{flex-wrap:wrap}}
+
+/* التواصل والافتقاد */
+.out-bulk{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 4px}.out-bulk select{min-height:42px;border-radius:11px;border:1px solid #D8DFEA;padding:0 8px;background:#fff;max-width:100%}
+.out-list{display:grid;gap:6px;margin-top:8px;max-height:none}
+#outList{max-height:min(60vh,520px);overflow-y:auto;padding-inline-end:2px}
+.out-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:10px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#fff;cursor:pointer}
+.out-row.inactive{opacity:.7}.out-row.out-bad{border-color:#F0D7A8;background:#FFFBF2}
+#outRecipients .out-row,.out-hist{grid-template-columns:minmax(0,1fr) auto auto;cursor:default}
+.out-row input[type=checkbox]{width:20px;height:20px;accent-color:var(--navy)}
+.out-main{min-width:0;display:grid;gap:1px}.out-main strong{overflow-wrap:anywhere}.out-main small{color:var(--muted)}
+.out-snip{font-size:12px;color:#55657B;overflow-wrap:anywhere}
+.out-wa{display:flex;flex-direction:column;align-items:flex-end;gap:3px}.out-num{font-size:12.5px;color:var(--navy)}
+.out-act{display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end}
+.out-preview{white-space:pre-wrap;overflow-wrap:anywhere;background:#F4F7FB;border:1px solid var(--line);border-radius:12px;padding:12px;margin:6px 0;font-family:inherit;font-size:14px;line-height:1.8;max-height:320px;overflow:auto}
+.out-preview.empty{color:var(--muted)}
+.var-row,.out-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:6px 0}.out-tools .muted{margin-inline-start:auto}
+#outTemplate{width:100%;min-height:150px;border:1px solid #D8DFEA;border-radius:11px;padding:10px;font:inherit;line-height:1.7;resize:vertical}
+.out-start{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;flex-wrap:wrap}
+.out-session{border:2px solid var(--gold);position:sticky;top:6px;z-index:5}
+.out-prog{display:grid;gap:6px;margin-bottom:8px}
+.out-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.out-actions>*{flex:1 1 130px;text-align:center;display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.out-open{background:var(--tint);color:var(--navy);border-radius:12px;min-height:42px;font-weight:700}
+@media(max-width:640px){
+  .out-row{grid-template-columns:auto minmax(0,1fr)}.out-row .out-wa{grid-column:2;flex-direction:row;align-items:center;justify-content:flex-start;flex-wrap:wrap}
+  #outRecipients .out-row,.out-hist{grid-template-columns:minmax(0,1fr)}#outRecipients .out-wa,.out-hist .out-wa{align-items:flex-start;flex-direction:row;flex-wrap:wrap}.out-act{justify-content:flex-start}
+  .out-session{top:0}
+}
+/* شريط التنقل السفلي: تسعة عناصر — يمرَّر أفقيًا بدل ضغط الأسماء */
+.bottom-nav{overflow-x:auto;scrollbar-width:none}.bottom-nav::-webkit-scrollbar{display:none}.bottom-nav .nav-item{min-width:46px}
+
+
+/* v2.6: طابور الإرسال */
+.chip.navy{background:#E3ECF7;color:var(--navy)}
+.out-resume{border:2px solid var(--gold);margin-bottom:12px}
+.out-main-actions{align-items:stretch}
+.out-main-actions .out-big{flex:2 1 220px;min-height:60px;font-size:18px;font-weight:800;background:var(--ok,#1E8E5A);border-color:var(--ok,#1E8E5A);color:#fff}
+.out-main-actions .out-open{flex:1 1 120px;min-height:60px}
+.out-big.pulse{animation:outPulse .9s ease-in-out 4}
+@keyframes outPulse{0%,100%{box-shadow:0 0 0 0 rgba(30,142,90,.55)}50%{box-shadow:0 0 0 12px rgba(30,142,90,0)}}
+.out-q-wrap{display:grid;gap:4px;max-height:300px;overflow-y:auto;margin-top:8px}
+.out-q{display:flex;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.out-q.cur{border-color:var(--gold);background:#FFFBF2}
+.out-q-n{min-width:26px;color:var(--muted);font-size:12px}.out-q-name{flex:1;min-width:0;overflow-wrap:anywhere}
+.out-actions button[disabled]{opacity:.45}
+@media(prefers-reduced-motion:reduce){.out-big.pulse{animation:none}}
+

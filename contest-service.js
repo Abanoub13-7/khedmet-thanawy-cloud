@@ -1,0 +1,100 @@
+/* خدمة ثانوي — حساب نقاط المسابقات (contest-service.js)
+ * المسابقة تُخزَّن داخل settings.contests (مصفوفة)، فتدخل في الحفظ والنسخ الاحتياطي بدون مخزن جديد.
+ * النقاط = نقاط الحضور (تلقائية من سجلات الاجتماعات في الفترة) + بونص الالتزام + درجات الاختبارات المُدخلة. */
+(function (root) {
+  'use strict';
+  const DEFAULT_RULES = { present: 10, excused: 3, streakN: 4, streakBonus: 5 };
+  const DEFAULT_EXAM = { max: 10, points: 30 };
+  const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : d; };
+  const r1 = n => Math.round(n * 10) / 10;
+  const todayLocal = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+  const uid = p => p + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+
+  function list(state) { const s = state.settings = state.settings || {}; if (!Array.isArray(s.contests)) s.contests = []; return s.contests; }
+  const TEAM_COLORS = ['#C0392B', '#1F6FB5', '#2E8B57', '#E08A00', '#7B4BB7', '#0E8F8F', '#C2185B', '#5D4037'];
+  const TEAM_NAMES = ['الفريق الأول', 'الفريق الثاني', 'الفريق الثالث', 'الفريق الرابع', 'الفريق الخامس', 'الفريق السادس', 'الفريق السابع', 'الفريق الثامن', 'الفريق التاسع', 'الفريق العاشر', 'الفريق الحادي عشر', 'الفريق الثاني عشر'];
+  const MAX_TEAMS = 12;
+  function newTeam(i, name) { return { id: uid('T'), name: String(name || TEAM_NAMES[i] || 'فريق ' + (i + 1)).trim(), color: TEAM_COLORS[i % TEAM_COLORS.length], members: [] }; }
+  function isTeams(c) { return c && c.type === 'teams'; }
+  function teamOf(c, sid) { return (c.teams || []).find(t => t.members.includes(sid)) || null; }
+  /* قاعدة: المخدوم في فريق واحد فقط داخل المسابقة. opts.move = نقله من فريقه الحالي. */
+  function addMember(c, teamId, sid, opts) {
+    const t = (c.teams || []).find(x => x.id === teamId); if (!t) return { kind: 'noteam' };
+    const cur = teamOf(c, sid);
+    if (cur && cur.id === t.id) return { kind: 'dup', team: t, from: cur };
+    if (cur && !(opts && opts.move)) return { kind: 'other', team: t, from: cur };
+    if (maxOf(c, t) && t.members.length >= maxOf(c, t)) return { kind: 'full', team: t, max: maxOf(c, t) };
+    if (cur) cur.members = cur.members.filter(x => x !== sid);
+    t.members.push(sid); return { kind: 'ok', team: t, from: cur };
+  }
+  /* الحد الأقصى لأعضاء الفريق: اختياري (0 = بدون حد). حد الفريق أولًا ثم حد المسابقة. */
+  function maxOf(c, t) { const v = Math.floor(Number(t && t.max != null && t.max !== '' ? t.max : c.maxPerTeam)); return v > 0 ? v : 0; }
+  function removeMember(c, sid) { (c.teams || []).forEach(t => { t.members = t.members.filter(x => x !== sid); }); }
+  function validateTeamName(c, name, exceptId) {
+    const n = String(name || '').trim(); if (!n) return 'اكتب اسم الفريق.';
+    if ((c.teams || []).some(t => t.id !== exceptId && t.name === n)) return 'اسم الفريق «' + n + '» مكرر. اختار اسم مختلف.'; return null;
+  }
+  function create(o) {
+    const teams = o.type === 'teams' ? (o.teamNames && o.teamNames.length ? o.teamNames : [null, null]).slice(0, MAX_TEAMS).map((n, i) => newTeam(i, n)) : [];
+    return { id: uid('C'), type: o.type === 'teams' ? 'teams' : 'individual', maxPerTeam: Math.max(0, Math.floor(Number(o.maxPerTeam) || 0)), teams, name: String(o.name || '').trim(), from: o.from, to: o.to, createdAt: new Date().toISOString(),
+      rules: { ...DEFAULT_RULES }, prizes: ['', '', ''], exams: [], scores: {} };
+  }
+  function normalize(c) {
+    c.type = c.type === 'teams' ? 'teams' : 'individual'; c.maxPerTeam = Math.max(0, Math.floor(Number(c.maxPerTeam) || 0));
+    if (!Array.isArray(c.teams)) c.teams = [];
+    const seen = new Set(); c.teams = c.teams.filter(t => t && t.id).map(t => { t.name = String(t.name || 'فريق'); t.color = t.color || TEAM_COLORS[0]; t.members = (Array.isArray(t.members) ? t.members : []).filter(id => id && !seen.has(id) && seen.add(id)); return t; });
+    c.rules = { ...DEFAULT_RULES, ...(c.rules || {}) }; c.prizes = Array.isArray(c.prizes) ? c.prizes.slice(0, 3) : ['', '', '']; while (c.prizes.length < 3) c.prizes.push('');
+    c.exams = Array.isArray(c.exams) ? c.exams : []; c.scores = c.scores && typeof c.scores === 'object' ? c.scores : {}; return c;
+  }
+  function validateRange(from, to) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from || '') || !/^\d{4}-\d{2}-\d{2}$/.test(to || '')) return 'اكتب تاريخ البداية والنهاية.';
+    if (to < from) return 'تاريخ النهاية لازم يكون بعد البداية أو نفس اليوم.'; return null;
+  }
+  function status(c, today) { today = today || todayLocal(); return today < c.from ? 'upcoming' : today > c.to ? 'ended' : 'active'; }
+  function heldMeetings(c, st) {
+    return st.meetings.filter(m => m.date >= c.from && m.date <= c.to && KTMeeting.recordsOf(m, st).size > 0).sort((a, b) => (a.date + (a.startTime || '')).localeCompare(b.date + (b.startTime || '')) || String(a.id).localeCompare(String(b.id)));
+  }
+  function examPoints(ex, score) { if (score == null || score === '') return 0; const mx = num(ex.max, DEFAULT_EXAM.max) || 1; return r1(Math.min(Number(score), mx) / mx * num(ex.points, DEFAULT_EXAM.points)); }
+
+  function compute(c, st) {
+    normalize(c); const R = c.rules, meetings = heldMeetings(c, st);
+    const studs = st.students.filter(s => s.active !== false);
+    const byId = new Map(studs.map(s => [s.id, { student: s, att: 0, bonus: 0, exam: 0, presentCount: 0, excusedCount: 0, heldCount: 0, streak: 0, bestStreak: 0, examsTaken: 0 }]));
+    meetings.forEach(m => {
+      const rec = KTMeeting.recordsOf(m, st), exp = new Set(KTMeeting.expectedStudents(m, st).map(x => x.id));
+      byId.forEach((row, id) => {
+        if (!exp.has(id) && !rec.has(id)) return; row.heldCount++;
+        const v = rec.get(id);
+        if (v === 'present') {
+          row.presentCount++; row.att += num(R.present, 0); row.streak++; row.bestStreak = Math.max(row.bestStreak, row.streak);
+          if (num(R.streakN, 0) > 0 && row.streak % num(R.streakN, 0) === 0) row.bonus += num(R.streakBonus, 0);
+        } else { if (v === 'excused') { row.excusedCount++; row.att += num(R.excused, 0); } row.streak = 0; }
+      });
+    });
+    c.exams.forEach(ex => { const sc = c.scores[ex.id] || {}; byId.forEach((row, id) => { if (sc[id] != null && sc[id] !== '') { row.exam += examPoints(ex, sc[id]); row.examsTaken++; } }); });
+    const rows = [...byId.values()].map(r => ({ ...r, att: r1(r.att), bonus: r1(r.bonus), exam: r1(r.exam), total: r1(r.att + r.bonus + r.exam) }));
+    rows.sort((a, b) => b.total - a.total || b.presentCount - a.presentCount || String(a.student.name).localeCompare(String(b.student.name), 'ar'));
+    rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = p && p.total === r.total && p.presentCount === r.presentCount ? p.rank : i + 1; });
+    return { rows, meetings: meetings.length, maxPoints: r1(meetings.length * num(R.present, 0) + (num(R.streakN, 0) > 0 ? Math.floor(meetings.length / num(R.streakN, 0)) * num(R.streakBonus, 0) : 0) + c.exams.reduce((s, e) => s + num(e.points, 0), 0)) };
+  }
+  /* ترتيب الفرق: إجمالي الفريق = مجموع نقط أعضائه (من نفس حساب الأفراد). نقاط الفريق المشتركة تُضاف في مرحلة النقط. */
+  function computeTeams(c, st, res) {
+    normalize(c); res = res || compute(c, st);
+    const byId = new Map(res.rows.map(r => [r.student.id, r]));
+    const inTeam = new Map(); c.teams.forEach(t => t.members.forEach(m => inTeam.set(m, t)));
+    const teams = c.teams.map(t => {
+      const mem = t.members.map(id => byId.get(id)).filter(Boolean);
+      const sum = k => r1(mem.reduce((s, r) => s + r[k], 0));
+      const total = sum('total');
+      return { team: t, members: mem, count: mem.length, total, avg: mem.length ? r1(total / mem.length) : 0, att: sum('att'), bonus: sum('bonus'), exam: sum('exam'), presentCount: mem.reduce((s, r) => s + r.presentCount, 0), max: maxOf(c, t) };
+    });
+    teams.sort((a, b) => b.total - a.total || b.presentCount - a.presentCount || String(a.team.name).localeCompare(String(b.team.name), 'ar'));
+    teams.forEach((r, i) => { const p = teams[i - 1]; r.rank = p && p.total === r.total && p.presentCount === r.presentCount ? p.rank : i + 1; });
+    /* المتميزون: أعضاء الفرق فقط، بترتيب جديد بينهم */
+    const rows = res.rows.filter(r => inTeam.has(r.student.id)).map(r => ({ ...r, team: inTeam.get(r.student.id) }));
+    rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = p && p.total === r.total && p.presentCount === r.presentCount ? p.rank : i + 1; });
+    return { teams, individuals: { ...res, rows } };
+  }
+  root.KTContest = { maxOf, computeTeams, TEAM_COLORS, TEAM_NAMES, MAX_TEAMS, newTeam, isTeams, teamOf, addMember, removeMember, validateTeamName, DEFAULT_RULES, DEFAULT_EXAM, list, create, normalize, validateRange, status, compute, examPoints, heldMeetings, todayLocal, uid, num };
+})(window);
+

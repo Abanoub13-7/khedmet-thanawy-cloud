@@ -1,0 +1,16 @@
+/* خدمة ثانوي — كارت الدرايف */
+#driveCard .card-head{display:flex;gap:12px;align-items:flex-start;margin-bottom:10px}
+#driveCard h3{margin:0 0 4px;color:#14305F;font-size:17px}
+.dv-ic{width:42px;height:42px;border-radius:50%;background:#14305F;display:grid;place-items:center;flex:none}
+.dv-ic svg{width:24px;height:24px;fill:none;stroke:#E3B756;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.dv-st{margin:8px 0;padding:10px 12px;border-radius:12px;background:#F6F1E7;border:1px solid rgba(201,151,58,.4);font-size:13.5px;color:#14305F;line-height:1.7}
+.dv-st.ok{background:#EEF6EE;border-color:#9CC79C;color:#1F4D2A}
+.dv-st.warn{background:#FFF6E3;border-color:#E3B756;color:#6B4A0B}
+.dv-st.busy{background:#EEF2FA;border-color:#B7C6E3}
+.dv-help{margin:6px 0;font-size:13px;line-height:1.8;color:#4A5A70}
+.dv-auto{display:flex;gap:8px;align-items:flex-start;margin:10px 0;font-size:13px;line-height:1.7;color:#14305F}
+.dv-auto input{margin-top:5px}
+.dv-note{margin-top:8px}
+#driveCard .lk-actions{margin-top:10px}
+#driveCard input[type=url],#driveCard input[type=password]{width:100%;box-sizing:border-box}
+

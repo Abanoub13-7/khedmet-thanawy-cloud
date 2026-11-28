@@ -1,0 +1,98 @@
+/* التقويم القبطي: صفحة تراثية (ألوان التطبيق: كحلي وذهبي ورملي). الزخارف هندسية بسيطة ومن عمل المشروع، والحركة transform/opacity بس. */
+:root{--co-navy:#14305F;--co-navy2:#0D2147;--co-gold:#C9973A;--co-gold2:#E3B756;--co-gold3:#8A6212;--co-sand:#F6F1E7;--co-line:#E4DAC4;--co-wine:#9C2F25}
+.co-band{height:10px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='10' viewBox='0 0 28 10'%3E%3Cpath d='M14 1l5 4-5 4-5-4z' fill='none' stroke='%23C9973A' stroke-width='1'/%3E%3Cpath d='M0 5h9M19 5h9' stroke='%23C9973A' stroke-width='1' opacity='.7'/%3E%3Ccircle cx='14' cy='5' r='1' fill='%23E3B756'/%3E%3C/svg%3E") repeat-x center/28px 10px,var(--co-navy2)}
+.co-x{width:26px;height:26px;fill:var(--co-gold2);display:block;flex:none}.co-x .in{fill:var(--co-navy2)}
+/* ---- بطاقة الرئيسية ---- */
+.co-card{order:1!important;position:relative;overflow:hidden;background:linear-gradient(160deg,#14305F,#0D2147);color:#fff;border:0;border-radius:22px;padding:0 14px 14px;box-shadow:0 8px 22px rgba(13,33,71,.22);display:grid;gap:10px;margin:0 0 14px}
+.co-card::before{content:"";position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M16 0l16 16-16 16L0 16z' fill='none' stroke='%23ffffff' stroke-opacity='.05'/%3E%3C/svg%3E");pointer-events:none}
+.co-card>*{position:relative}.co-card>.co-band{margin:0 -14px;position:relative}
+.co-head{display:flex;justify-content:space-between;gap:10px;align-items:center;padding-top:4px}.co-hm{display:flex;gap:10px;align-items:center}.co-head>div>div{display:grid;gap:1px}.co-head small{font-size:11.5px;color:var(--co-gold2);font-weight:700}.co-head b{font-size:18px;color:#fff;font-weight:800}.co-head span{font-size:12.5px;color:#B9C6DE}
+.co-card .secondary-btn{background:rgba(255,255,255,.08);color:#fff;border:1px solid rgba(227,183,86,.65);border-radius:99px;padding:8px 16px;font-weight:700}
+.co-chips{display:flex;flex-wrap:wrap;gap:6px}.co-chip{border-radius:99px;padding:4px 12px;font-size:12.5px;font-weight:700}.co-chip.fast{background:#FBE5E1;color:#9C2F25}.co-chip.feast{background:#FFF1CC;color:#7A5200}.co-chip.cus{background:#DDF3E4;color:#1E7B3F}.co-chip.wk{background:#EEF1F6;color:#4A5A70}.co-chip.mon{background:#E8EEF8;color:#14305F}
+.co-chip.church,.co-chip.angel{background:linear-gradient(135deg,#C9973A,#E3B756);color:#14305F;box-shadow:0 0 0 1px #A87A22 inset}
+.co-sd{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px;color:#fff;background:rgba(255,255,255,.08);border-radius:12px;padding:7px 12px;border-inline-start:3px solid var(--co-gold2)}
+.co-sd small{font-size:11.5px;font-weight:800;color:var(--co-gold2)}.co-sd.pat{background:rgba(227,183,86,.2)}
+.co-nm{background:var(--co-sand);color:var(--co-navy);border-radius:16px;padding:12px 14px;display:grid;gap:4px;border-inline-start:4px solid var(--co-gold)}.co-nm b{font-size:13px;color:var(--co-gold3)}.co-nm p{margin:0;font-size:13.5px;line-height:1.6}.co-nm.calm{color:#4A5A70;border-inline-start-color:#B9C2D1}
+.co-nm p.co-sl{color:#4A5A70}.co-nm p.co-sl.pat{color:var(--co-gold3);font-weight:700}
+/* ---- الصفحة ---- */
+.co-modal{max-width:560px;width:100%;height:100dvh;max-height:100dvh;margin:0 auto!important;padding:0;overflow:auto;border:0;border-radius:0;background:var(--co-sand);color:var(--co-navy);overscroll-behavior:contain}
+@media (min-width:640px){.co-modal{height:auto;max-height:94vh;border-radius:26px;margin:auto!important}}
+.co-modal::backdrop{background:rgba(11,26,46,.6)}
+.co-top{position:relative;display:flex;flex-direction:row-reverse;justify-content:space-between;align-items:flex-start;padding:18px 16px 16px;background:linear-gradient(160deg,#14305F,#0D2147);color:#fff;overflow:hidden}
+.co-top::before{content:"";position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M16 0l16 16-16 16L0 16z' fill='none' stroke='%23ffffff' stroke-opacity='.06'/%3E%3C/svg%3E");pointer-events:none}
+.co-top::after{content:"";position:absolute;inset-inline-end:-30px;top:-30px;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,rgba(227,183,86,.22),transparent 68%);pointer-events:none}
+.co-top>*{position:relative;z-index:1}
+.co-ttl{display:grid;gap:3px;justify-items:start}.co-ttl .co-x{width:34px;height:34px;margin-bottom:2px}.co-top h2{margin:0;color:#fff;font-size:22px;font-weight:800}.co-top small{color:var(--co-gold2);font-size:12.5px}
+.co-top .close-btn{background:rgba(255,255,255,.12);color:#fff;border:0}
+.co-nav{display:flex;justify-content:space-between;align-items:center;padding:16px 16px 2px;gap:10px}
+.co-mh{display:grid;justify-items:center;gap:0;text-align:center}.co-mh strong{font-size:27px;line-height:1.3;color:var(--co-gold3);font-weight:800}.co-mh span{font-size:14px;color:var(--co-navy);font-weight:700}.co-mh em{font-style:normal;font-size:12px;color:#6B778B;font-weight:700}
+.co-arr{width:42px;height:42px;border-radius:50%;border:1px solid var(--co-gold);background:#fff;display:grid;place-items:center;padding:0;transition:transform .12s ease}.co-arr:active{transform:scale(.92)}.co-chev{width:20px;height:20px;fill:none;stroke:var(--co-navy);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.co-orn{display:flex;align-items:center;gap:10px;padding:6px 28px 8px}.co-orn::before,.co-orn::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,transparent,var(--co-gold))}.co-orn::after{background:linear-gradient(270deg,transparent,var(--co-gold))}.co-orn i{width:9px;height:9px;background:var(--co-gold);transform:rotate(45deg);box-shadow:0 0 0 3px var(--co-sand),0 0 0 4px var(--co-gold)}
+.co-wk{display:grid;grid-template-columns:repeat(7,1fr);padding:2px 10px 4px;text-align:center;font-size:11.5px;color:var(--co-gold3);font-weight:800}
+.co-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;padding:4px 10px 6px}.co-e{display:block}
+.co-d{position:relative;border:1px solid var(--co-line);background:#fff;border-radius:14px;padding:5px 0 3px;display:grid;justify-items:center;gap:0;cursor:pointer;font-family:"Cairo",sans-serif;color:var(--co-navy);min-height:56px;overflow:hidden}
+.co-d b{font-size:15px;line-height:1.3;font-weight:800}.co-d small{font-size:10px;color:var(--co-gold3);font-weight:700}.co-d span{display:flex;gap:2px;height:7px;align-items:center}
+.co-d.fs{background:#FBEFEC;border-color:#EBCFC9}.co-d.fe{background:linear-gradient(180deg,#FFF6DC,#FFEFC4);border-color:#E3C677}
+.co-d.agd{background:linear-gradient(180deg,#EAF0FA,#DCE6F6);border-color:#9DB3D6}
+.co-d.chd{background:linear-gradient(160deg,#14305F,#0D2147);border-color:var(--co-gold);color:#fff}.co-d.chd small{color:var(--co-gold2)}.co-d.chd::after{content:"";position:absolute;top:3px;inset-inline-end:4px;width:7px;height:7px;background:var(--co-gold2);clip-path:polygon(35% 0,65% 0,65% 35%,100% 35%,100% 65%,65% 65%,65% 100%,35% 100%,35% 65%,0 65%,0 35%,35% 35%)}
+.co-d.today{box-shadow:0 0 0 2px var(--co-gold)}.co-d.sel{outline:2px solid var(--co-navy);outline-offset:1px}.co-d.mt::before{content:"";position:absolute;top:4px;inset-inline-start:5px;width:6px;height:6px;border-radius:50%;background:var(--co-navy)}.co-d.chd.mt::before{background:#fff}
+.co-d u,.co-legend u{width:6px;height:6px;border-radius:50%;display:inline-block;text-decoration:none}.co-d u.f,.co-legend u.f{background:var(--co-gold)}.co-d u.s,.co-legend u.s{background:#C0392B}.co-d u.w,.co-legend u.w{background:#B9C2D1}.co-d u.c,.co-legend u.c{background:#1E7B3F}.co-d u.f.ch{width:8px;height:8px;background:var(--co-gold2);box-shadow:0 0 0 1px #fff}
+.co-legend{display:flex;flex-wrap:wrap;gap:6px 12px;padding:6px 16px 4px;font-size:11.5px;color:#4A5A70;align-items:center}.co-legend span{display:inline-flex;gap:4px;align-items:center}.co-legend i.mt{width:7px;height:7px;border-radius:50%;background:var(--co-navy);display:inline-block}
+.co-tgl{margin-inline-start:auto}
+.co-sec{padding:10px 16px;display:grid;gap:8px}.co-sec h3{margin:0;font-size:15px;color:var(--co-navy);font-weight:800;display:flex;align-items:center;gap:8px}.co-dm{width:8px;height:8px;background:var(--co-gold);transform:rotate(45deg);flex:none;display:inline-block}.co-sub{margin:0;font-size:12.5px;color:#6B778B}
+.co-list{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.co-list li{position:relative;overflow:hidden;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;border-radius:14px;padding:10px 14px;background:#fff;border:1px solid var(--co-line);border-inline-start:5px solid var(--co-gold);box-shadow:0 1px 4px rgba(20,48,95,.05)}
+.co-list li.fast{border-inline-start-color:#C0392B;background:#FFF7F5;border-color:#F0D6D1;border-inline-start-color:#C0392B}.co-list li.cus{border-inline-start-color:#1E7B3F;background:#F4FBF6}.co-list li.wk{border-inline-start-color:#B9C2D1;background:#F7F8FB}
+.co-list li.mon{border-inline-start-color:var(--co-navy);background:#F1F4FA}.co-list li.angel{border-inline-start-color:#4C6FAE;background:linear-gradient(135deg,#F1F5FC,#E2EAF7)}
+.co-list li.church{background:linear-gradient(135deg,#FFF3D2,#F6E2A8);border-color:#E3C677;border-inline-start:6px solid #A87A22}
+.co-list li.church::before{content:"عيد كنيستنا";order:-1;flex-basis:100%;font-size:11px;font-weight:800;color:var(--co-gold3)}
+.co-list li.church::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 35%,rgba(255,255,255,.55) 50%,transparent 65%);transform:translateX(-120%);pointer-events:none}
+.co-list li.saint{background:#F3F5F9;border-inline-start-color:#6B778B;display:grid;gap:2px}.co-list li.saint.pat{background:#FFF3D2;border-inline-start-color:#A87A22}
+.co-list li.saint .co-tg{font-size:11px;font-weight:800;color:#6B778B}.co-list li.saint b{font-weight:600;line-height:1.7}
+.co-list b{font-size:14px;color:var(--co-navy)}.co-list small{font-size:12px;color:#6B778B}
+.co-greet,.co-del{margin-inline-start:auto;border:0;border-radius:99px;font:700 12px "Cairo",sans-serif;padding:6px 13px;cursor:pointer}.co-greet{background:var(--co-navy);color:#fff}.co-del{background:#FBE5E1;color:#9C2F25}
+.co-form{display:grid;gap:8px}.co-form input:not([type=checkbox]){font:600 14px "Cairo",sans-serif;padding:10px 12px;border:1px solid #D8CBAE;border-radius:12px;background:#fff;color:var(--co-navy);width:100%}.co-chk{font-size:13px;color:#4A5A70;display:flex;gap:6px;align-items:center}
+.co-modal>div>.co-sec:last-child{padding-bottom:calc(22px + env(safe-area-inset-bottom))}
+/* ---- الحركة: transform وopacity بس ---- */
+@keyframes co-fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes co-slide-n{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
+@keyframes co-slide-p{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+@keyframes co-pop{0%{transform:scale(.94)}60%{transform:scale(1.04)}100%{transform:scale(1)}}
+@keyframes co-ring{0%,100%{opacity:0}50%{opacity:.9}}
+@keyframes co-sheen{to{transform:translateX(120%)}}
+@keyframes co-bd{from{opacity:0}to{opacity:1}}
+@keyframes co-rise{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes co-grow{from{opacity:0;transform:scaleX(.2)}to{opacity:1;transform:none}}
+@keyframes co-cross{from{opacity:0;transform:scale(.6) rotate(-12deg)}to{opacity:1;transform:none}}
+.co-card.co-enter{animation:co-fade .3s ease-out both}
+.co-card .co-x{animation:co-cross .5s ease-out .15s both}
+.co-modal[open]{animation:co-rise .26s ease-out both}.co-modal[open]::backdrop{animation:co-bd .22s ease-out both}
+.co-top.go .co-x{animation:co-cross .55s cubic-bezier(.2,.8,.3,1) .12s both}.co-top.go h2{animation:co-fade .35s ease-out .2s both}.co-top.go small{animation:co-fade .35s ease-out .3s both}
+.co-grid.sl-n{animation:co-slide-n .22s ease-out both}.co-grid.sl-p{animation:co-slide-p .22s ease-out both}
+.co-grid.go .co-d{animation:co-fade .26s ease-out both;animation-delay:calc(var(--r,0)*40ms + 120ms)}
+.co-orn i{animation:co-pop .5s ease-out .2s both}.co-nav .co-mh{animation:co-fade .3s ease-out both}
+.co-d.sel{animation:co-pop .18s ease-out}
+.co-d.today::after{content:"";position:absolute;inset:0;border-radius:14px;box-shadow:inset 0 0 0 2px var(--co-gold2);opacity:0;pointer-events:none;animation:co-ring 1.8s ease-in-out 2 .4s}
+.co-list li{animation:co-fade .2s ease-out both}
+.co-list li:nth-child(2){animation-delay:.04s}.co-list li:nth-child(3){animation-delay:.08s}.co-list li:nth-child(4){animation-delay:.12s}.co-list li:nth-child(n+5){animation-delay:.16s}
+.co-list li.church::after{animation:co-sheen 1.1s ease-in-out .5s 1 both}
+.co-chip.church,.co-chip.angel{animation:co-fade .3s ease-out both}
+.co-d,.co-greet{transition:transform .12s ease}.co-d:active,.co-greet:active{transform:scale(.96)}
+@media (prefers-reduced-motion:reduce){.co-card.co-enter,.co-card .co-x,.co-modal[open],.co-modal[open]::backdrop,.co-top.go .co-x,.co-top.go h2,.co-top.go small,.co-grid.sl-n,.co-grid.sl-p,.co-grid.go .co-d,.co-orn i,.co-nav .co-mh,.co-d.sel,.co-list li,.co-chip.church,.co-chip.angel{animation:none!important}.co-d.today::after{animation:none!important;opacity:.8}.co-list li.church::after{animation:none!important;display:none}.co-d,.co-greet,.co-arr{transition:none}.co-d:active,.co-greet:active,.co-arr:active{transform:none}}
+.co-modal::before{display:none!important}
+
+/* رسالة الجروب */
+.co-sent{display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:800;color:#1E7B3F;background:#DDF3E4;border-radius:99px;padding:2px 9px}.co-sent svg{width:13px;height:13px;fill:none;stroke:#1E7B3F;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.co-sent.big{font-size:13px;padding:5px 12px}
+.co-gs{display:grid;gap:6px;background:rgba(255,255,255,.08);border-radius:14px;padding:8px 12px;border-inline-start:3px solid var(--co-gold2)}.co-gs>small{font-size:11.5px;font-weight:800;color:var(--co-gold2)}
+.co-gr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px;color:#fff}.co-gr span{font-weight:700}.co-gr .co-greet{background:var(--co-gold2);color:var(--co-navy2)}
+.co-link{background:none;border:0;color:var(--co-gold3);font:700 12.5px "Cairo",sans-serif;text-decoration:underline;padding:4px;cursor:pointer}
+.gm-modal{background:var(--co-sand);color:var(--co-navy);border:0}.gm-modal::backdrop{background:rgba(11,26,46,.6)}
+.gm-head{display:flex;flex-direction:row-reverse;justify-content:space-between;gap:10px;align-items:flex-start;border-bottom:1px solid var(--co-line);padding-bottom:10px;margin-bottom:10px}.gm-head>div{display:grid;gap:1px}.gm-head small{font-size:12px;font-weight:800;color:var(--co-gold3)}.gm-head h2{margin:0;font-size:18px;color:var(--co-navy)}.gm-head span{font-size:12.5px;color:#6B778B}
+.gm-l{display:block;font-size:12.5px;font-weight:700;color:#4A5A70;margin-bottom:4px}
+#gmText{width:100%;min-height:150px;font:600 15px/1.8 "Cairo",sans-serif;padding:12px;border:1px solid #D8CBAE;border-radius:14px;background:#fff;color:var(--co-navy);resize:vertical;direction:rtl}
+.gm-meta{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#6B778B;margin:2px 0 8px}
+.gm-act{display:flex;flex-wrap:wrap;gap:8px}.gm-act .primary-btn{flex:1 1 100%}.gm-act .secondary-btn{flex:1}
+.gm-note{font-size:12.5px;color:#4A5A70;margin:10px 0 6px;line-height:1.7}.gm-done{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:6px}
+.gm-modal[open]{animation:co-rise .24s ease-out both}
+@media (prefers-reduced-motion:reduce){.gm-modal[open]{animation:none!important}}
+

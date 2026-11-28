@@ -1,0 +1,66 @@
+/* خدمة ثانوي — أنماط أعياد الميلاد (v2.3)
+   تعتمد على متغيرات design-system.css نفسها (--navy, --gold, --gold-soft, --line…) ومكوّنات الواجهة الحالية
+   (.panel, .chip, .out-row, .mini-btn, .primary-btn …) ولا تُنشئ نظام تصميم موازيًا. ألوان احتفالية هادئة: ذهبي فاتح + كحلي. */
+
+/* عدّادات الفترة (أزرار كبيرة قابلة للّمس) */
+.bd-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:4px 0 10px}
+.bd-stat{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-height:var(--tap,44px);padding:10px 12px;border:1px solid var(--line);border-radius:var(--r-md,14px);background:#fff;color:var(--navy);text-align:start;font:inherit;cursor:pointer}
+.bd-stat strong{font-size:24px;line-height:1.1}.bd-stat span{font-size:12.5px;color:var(--muted)}
+.bd-stat.hot{background:var(--gold-soft,#F6ECD2);border-color:#E6CF98}
+.bd-stat.on{border-color:var(--navy);box-shadow:inset 0 0 0 1px var(--navy)}
+.bd-note{margin:0 0 10px}
+.bd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:8px}
+.bd-grid select,.bd-grid input{width:100%;min-height:var(--tap,44px)}
+.bd-inactive{margin:6px 0 0}
+
+/* القائمة مجمّعة باليوم */
+.bd-list{display:grid;gap:12px;margin-top:8px}
+.bd-day{display:grid;gap:6px}
+.bd-day>h4{margin:0;padding:6px 10px;border-radius:10px;background:var(--gold-soft,#F6ECD2);color:var(--gold-d,#7E5810);font-size:14px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.bd-row .out-act{align-self:center}
+@media(min-width:641px){.bd-row{grid-template-columns:auto minmax(0,1fr) auto auto}}
+@media(max-width:640px){.bd-row .out-act{grid-column:2;justify-content:flex-start}}
+.bd-row .out-main small{overflow-wrap:anywhere}
+.bd-review{display:grid;gap:6px;margin-top:8px}
+.bd-rv{grid-template-columns:minmax(0,1fr) auto;cursor:default}
+
+/* قوالب الرسائل */
+.bd-tpl-list{display:grid;gap:10px;margin:10px 0;max-height:60vh;overflow-y:auto}
+.bd-tpl{border:1px solid var(--line);border-radius:var(--r-md,14px);padding:10px 12px;background:#fff;border-inline-start:4px solid var(--gold)}
+.bd-tpl.is-default{border-inline-start-color:var(--ok)}
+.bd-tpl-head{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px}
+.bd-tpl-text{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 8px;font-family:inherit;font-size:13.5px;line-height:1.8;background:#F7F9FC;border-radius:10px;padding:8px 10px;max-height:150px;overflow:auto}
+#bdTplText{width:100%;min-height:160px;border:1px solid #D8DFEA;border-radius:11px;padding:10px;font:inherit;line-height:1.7;resize:vertical}
+#bdText{width:100%;min-height:150px;border:1px solid #D8DFEA;border-radius:11px;padding:10px;font:inherit;line-height:1.7;resize:vertical}
+#bdTplName{width:100%}
+
+/* بطاقة لوحة التحكم (تظهر فقط عند وجود أعياد قريبة) */
+.bd-dash{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:12px 14px;border:1px solid #E6CF98;border-radius:var(--r-md,14px);background:var(--gold-soft,#F6ECD2);flex-wrap:wrap}
+.bd-dash[hidden]{display:none}
+.bd-dash-ico{font-size:28px;line-height:1}
+.bd-dash-body{display:grid;gap:2px;flex:1 1 180px;min-width:0}.bd-dash-body strong{color:var(--navy)}.bd-dash-body small{color:var(--gold-d,#7E5810);overflow-wrap:anywhere}
+
+/* التقرير */
+.bd-rep-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.bd-rep-filters label{min-width:0}.bd-rep-filters select,.bd-rep-filters input[type=date]{width:100%;min-height:var(--tap,44px)}
+.bd-rep-head h3{margin:0 0 4px}.bd-rep-head p{margin:2px 0;color:var(--muted)}
+.bd-rep-day{margin-top:12px}.bd-rep-day>h4{margin:0 0 6px;padding:6px 10px;border-radius:10px;background:var(--gold-soft,#F6ECD2);color:var(--gold-d,#7E5810);font-size:14px}
+.bd-rep-row{display:grid;gap:4px;padding:8px 10px;border:1px solid var(--line);border-radius:12px;background:#fff;margin-bottom:6px}
+.bd-rep-name{display:grid;gap:1px;min-width:0}.bd-rep-name small{color:var(--muted)}
+.bd-rep-meta{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13px}
+.bd-rep-actions{margin-top:10px}
+.bd-rep-actions>*{flex:1 1 130px}
+#studentBirth{width:100%;min-height:var(--tap,44px)}
+
+@media(min-width:700px){
+  .bd-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .bd-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .bd-rep-filters{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .bd-rep-row{grid-template-columns:minmax(0,1.2fr) minmax(0,2fr);align-items:center}
+}
+@media(max-width:400px){
+  .bd-grid,.bd-rep-filters{grid-template-columns:1fr}
+  .bd-stat strong{font-size:21px}
+}
+@media print{.bd-dash,#bdRoot{display:none}}
+

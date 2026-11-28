@@ -1,0 +1,25 @@
+/* الافتقاد الموحّد */
+.fu-modal{max-width:520px;width:calc(100vw - 16px);padding:0;overflow:auto;max-height:92vh;border:0}
+.fu-head{display:flex;gap:10px;align-items:flex-start;padding:16px;background:linear-gradient(160deg,#14305F,#0D2147);color:#fff;flex-direction:row-reverse;justify-content:space-between}
+.fu-head h2{margin:0;font-size:18px;color:#fff}.fu-head p{margin:2px 0;font-size:13px;color:#E3B756}.fu-head small{font-size:12px;color:#D9E2F3}
+.fu-head .close-btn{flex:none;background:rgba(255,255,255,.12);color:#fff;border:0}
+.fu-sec{padding:12px 16px 4px;display:grid;gap:8px}.fu-sec h3{margin:0;font-size:14px;color:#14305F}
+.fu-two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fu-lab{display:grid;gap:4px;font-size:12.5px;color:#4A5A70;font-weight:700}.fu-lab input,.fu-lab select,.fu-msg textarea{font:600 14px "Cairo",sans-serif;padding:9px 10px;border:1px solid #D8CBAE;border-radius:12px;background:#fff;color:#14305F;width:100%}
+.fu-msg summary{cursor:pointer;font-size:13px;font-weight:700;color:#14305F}.fu-msg textarea{margin-top:6px}
+.fu-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}.fu-row .fu-lab:only-child{grid-column:1/-1}
+.fu-chips{display:flex;flex-wrap:wrap;gap:6px}
+.fu-c{border:1px solid #D8CBAE;background:#fff;color:#14305F;border-radius:99px;padding:7px 14px;font:700 13px "Cairo",sans-serif;cursor:pointer;transition:background .15s,color .15s}
+.fu-c[aria-checked=true]{background:#14305F;color:#fff;border-color:#14305F;box-shadow:inset 0 -2px 0 #C9973A}
+.fu-hl{animation:fuhl 1.4s ease}@keyframes fuhl{0%,100%{background:transparent}30%{background:#FFF3D1}}
+@media(prefers-reduced-motion:reduce){.fu-hl{animation:none;background:#FFF3D1}.fu-c{transition:none}}
+.fu-tl{display:grid;gap:8px}.fu-ti{display:flex;gap:10px;align-items:flex-start}.fu-ti>i{flex:none;width:10px;height:10px;border-radius:50%;background:#C8CEDA;margin-top:6px}
+.fu-ti.done>i{background:#1E7B3F}.fu-ti.tried>i{background:#D98A1F}
+.fu-ti b{display:block;font-size:13px;color:#14305F}.fu-ti small{font-size:11.5px;color:#6B778B}.fu-ti p{margin:2px 0 0;font-size:12.5px;color:#33415A}
+.fu-foot{padding:10px 16px 16px;display:flex}.fu-foot .secondary-btn{flex:1}
+.qp-sec .fu-h3row{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}.fu-h3row h3{margin:0}.fu-go{border:0;border-radius:99px;background:#14305F;color:#fff;font:700 12.5px "Cairo",sans-serif;padding:6px 14px;cursor:pointer}
+.wk-chip i.tr{background:#FBEBD0;color:#9A5B05}
+.fu-occ{display:grid;gap:6px}.fu-occ small{font-size:12px;color:#6B778B}.fu-oc[aria-pressed=true]{background:#C9973A;color:#14305F;border-color:#C9973A}
+
+.fu-occ summary{font-size:12px;color:#6B778B;cursor:pointer;padding:4px 0}.fu-occ[open] summary{margin-bottom:6px}
+

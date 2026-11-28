@@ -1,0 +1,33 @@
+/* ===== v2: الاجتماع الموحّد + متابعة الانتظام (meetings.css) ===== */
+.meeting-tabs{display:flex;gap:4px;overflow-x:auto;border-bottom:1px solid var(--line);margin:10px 0 8px;padding-bottom:0;-webkit-overflow-scrolling:touch}
+.meeting-tabs .tab{white-space:nowrap;flex:0 0 auto}
+.meeting-statusbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:10px}
+.meeting-statusbar .mb-spacer{flex:1}.meeting-statusbar .mb-actions{display:flex;gap:6px;flex-wrap:wrap}
+.meeting-bar{margin-bottom:6px}
+.mc-actions{display:flex;flex-wrap:wrap;gap:5px;margin-top:8px}
+.mini-btn.primary{background:var(--green,#072A58);color:#fff;border-color:transparent}
+.meeting-card{align-items:flex-start;flex-wrap:wrap}
+.chip.red{background:#fdecea;color:#a43838}.chip.navy{background:#E6ECF6;color:#072A58}.chip.gold{background:#F3E6C4;color:#8A6212}
+.ca-chip{border:0;cursor:pointer}.ca-grade{display:grid;gap:6px;margin:10px 0;padding-bottom:10px;border-bottom:1px dashed var(--line)}
+.ca-row{display:flex;gap:10px;align-items:baseline;padding:4px 0}.sub-h{font-size:14px;margin:0 0 8px}
+.kv-table{width:100%;border-collapse:collapse}.kv-table th{text-align:right;width:34%;color:var(--muted);font-weight:700;font-size:12px;padding:8px 6px;vertical-align:top}.kv-table td{padding:8px 6px;font-size:13px}
+.kv-table tr+tr{border-top:1px solid var(--line)}
+.form-error{color:#a43838;font-size:12px;min-height:18px;margin:8px 0 0}
+.form-grid.single{grid-template-columns:1fr}.stack-label{display:flex;flex-direction:column;gap:6px;font-size:12px}
+.stack-label input,.stack-label textarea,.stack-label select{border:1px solid var(--line);border-radius:11px;padding:10px;font:inherit;width:100%}
+.modal.is-danger{border-top:4px solid #a43838}
+.audit-item{border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px}.audit-item small{display:block;color:var(--muted)}.audit-item p{margin:4px 0 0}
+.reg-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.reg-row{cursor:pointer}.reg-row:focus-visible{outline:3px solid #9DB7D6}
+.st-btn:disabled,.status-select:disabled{opacity:.45;cursor:not-allowed}
+@media(min-width:680px){.reg-grid{grid-template-columns:repeat(4,1fr)}}
+
+/* الهيدر الموحد لمراحل الاجتماع: يظهر بنفس الهوية في شاشة الحضور وتفاصيل الاجتماع */
+.meeting-unified-head{display:flex;align-items:center;gap:13px;padding:14px 16px;margin:0 0 8px;background:var(--surface,#fff);border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 12px rgba(20,45,78,.045)}
+.meeting-unified-logo{width:52px;height:57px;object-fit:contain;flex:0 0 auto}
+.meeting-unified-title{min-width:0;display:grid;gap:4px}
+.meeting-unified-title h2{font-size:18px;line-height:1.35;margin:0;color:var(--ink,#142D4E)}
+.meeting-unified-title p{font-size:12px;color:var(--muted);margin:0}
+.meeting-unified-meta{display:flex;gap:5px;flex-wrap:wrap}
+.meeting-tabs{margin-top:0}
+@media(max-width:480px){.meeting-unified-head{padding:11px 12px;gap:10px}.meeting-unified-logo{width:44px;height:49px}.meeting-unified-title h2{font-size:16px}.meeting-tabs .tab{font-size:12px;padding-inline:10px}}
+

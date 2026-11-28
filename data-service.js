@@ -1,0 +1,354 @@
+/* خدمة ثانوي — طبقة البيانات (data-service.js)
+ *
+ * التصميم:
+ *  - IndexedDB هي المصدر الدائم الوحيد للبيانات.
+ *  - يحتفظ التطبيق بنسخة عاملة في الذاكرة (KTData.state) لسرعة العرض والتجميع.
+ *  - KTData.commit() تقارن الذاكرة بآخر حالة محفوظة وتكتب الفروق فقط (إضافة/تعديل/حذف)
+ *    في معاملة واحدة تشمل كل المخازن المتأثرة: إما أن تُحفظ كلها أو لا يُحفظ شيء.
+ *  - عند فشل الحفظ تُعاد الذاكرة من القاعدة (KTData.reload()) فلا تبقى حالة غير محفوظة مخفية.
+ *  - الترحيل من localStorage (المفتاح القديم khedmet-thanawy-v1) يتم مرة واحدة وبمعاملة واحدة.
+ *
+ * منطق الأعمال (تطبيع السجلات، إنشاء اجتماعات الجمعة...) يبقى في app.js ويُمرَّر عبر hooks.
+ */
+(function (root) {
+  'use strict';
+  const DB = root.KTDB;
+
+  const LEGACY_KEY = 'khedmet-thanawy-v1';
+  const ENTITY_STORES = ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach'];
+  const ALL_DATA_STORES = [...ENTITY_STORES, 'settings'];
+  const INITIAL_DATA_URL = 'data/initial-data.json';
+  const CHANNEL = 'khedmet-thanawy-sync';
+
+  /* الحالة الحية. تُعدَّل في مكانها فقط (لا يُعاد إسنادها) حتى تبقى كل الإشارات إليها صالحة. */
+  const state = { version: 0, students: [], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} };
+
+  let hooks = { normalize: null, afterLoad: null, dataVersion: 5 };
+  let snap = freshSnap();
+  let queue = Promise.resolve();
+  let channel = null;
+  let externalHandler = null;
+  let lastInit = null;
+  let lastSaveAt = null;
+
+  class KTMigrationError extends Error {
+    constructor(message, cause) { super(message); this.name = 'KTMigrationError'; this.cause = cause; }
+  }
+
+  function freshSnap() { return { servants: new Map(), students: new Map(), meetings: new Map(), attendance: new Map(), auditLog: new Map(), outreach: new Map(), settings: new Map() }; }
+  const ser = v => JSON.stringify(v);
+  const nowIso = () => new Date().toISOString();
+
+  function settingsRows(obj) { return Object.keys(obj || {}).map(k => ({ key: k, value: obj[k] })); }
+  function rowsToSettings(rows) { const o = {}; (rows || []).forEach(r => { o[r.key] = r.value; }); return o; }
+
+  function snapshotFromState() {
+    const s = freshSnap();
+    ENTITY_STORES.forEach(n => state[n].forEach(r => s[n].set(r.id, ser(r))));
+    settingsRows(state.settings).forEach(r => s.settings.set(r.key, ser(r)));
+    return s;
+  }
+
+  function assignState(d) {
+    state.version = d.version;
+    state.students = d.students; state.meetings = d.meetings; state.attendance = d.attendance;
+    state.servants = d.servants; state.auditLog = d.auditLog || []; state.outreach = d.outreach || []; state.settings = d.settings || {};
+  }
+
+  /* ---------- قراءة كل شيء من القاعدة (معاملة قراءة واحدة = لقطة متسقة) ---------- */
+  async function readAll() {
+    return DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readonly', async s => {
+      const out = {};
+      for (const n of ENTITY_STORES) out[n] = await DB.reqP(s[n].getAll());
+      out.settings = rowsToSettings(await DB.reqP(s.settings.getAll()));
+      const dv = await DB.reqP(s.metadata.get('dataVersion'));
+      out.version = dv ? dv.value : hooks.dataVersion;
+      return out;
+    });
+  }
+
+  async function reload() {
+    const d = await readAll();
+    assignState(d);
+    snap = snapshotFromState();
+    const ls = await DB.getMeta('lastSave');
+    lastSaveAt = ls || null;
+    return state;
+  }
+
+  /* ---------- الحفظ التفاضلي ---------- */
+  /* لقطة ثابتة (immutable) لما سيُحفظ: كل عملية تُنفَّذ بشكل متزامن في لحظة واحدة، فلا تتخللها أي تعديلات على الذاكرة.
+     - puts: نسخ عميقة (structuredClone) من السجلات المتغيّرة، فلا تتأثر بتعديلات الذاكرة أثناء المعاملة غير المتزامنة.
+     - next: خريطة التجزئة (JSON) لكل السجلات كما كانت لحظة الالتقاط تمامًا؛ تصبح snap فقط بعد نجاح المعاملة.
+       هكذا أي تعديل يحدث أثناء الحفظ يبقى مختلفًا عن snap فيُكتشف ويُحفظ في الحفظ التالي. */
+  function computeDiff() {
+    const diff = { puts: {}, dels: {}, count: 0, next: freshSnap() };
+    ENTITY_STORES.forEach(n => {
+      const cur = diff.next[n]; const puts = []; const dels = [];
+      state[n].forEach(r => {
+        if (!r || r.id == null) throw new Error('سجل بلا معرّف في ' + n);
+        if (cur.has(r.id)) throw new Error('معرّف مكرر في ' + n + ': ' + r.id);
+        const j = ser(r); cur.set(r.id, j);
+        if (snap[n].get(r.id) !== j) puts.push(structuredClone(r));
+      });
+      snap[n].forEach((_, id) => { if (!cur.has(id)) dels.push(id); });
+      diff.puts[n] = puts; diff.dels[n] = dels; diff.count += puts.length + dels.length;
+    });
+    const curS = diff.next.settings; const sPuts = []; const sDels = [];
+    settingsRows(state.settings).forEach(r => { const j = ser(r); curS.set(r.key, j); if (snap.settings.get(r.key) !== j) sPuts.push(structuredClone(r)); });
+    snap.settings.forEach((_, k) => { if (!curS.has(k)) sDels.push(k); });
+    diff.puts.settings = sPuts; diff.dels.settings = sDels; diff.count += sPuts.length + sDels.length;
+    return diff;
+  }
+
+  async function doCommit() {
+    const diff = computeDiff();
+    if (!diff.count) return { written: 0 };
+    const touched = ALL_DATA_STORES.filter(n => diff.puts[n].length || diff.dels[n].length);
+    const stamp = nowIso();
+    await DB.transaction([...touched, 'metadata'], 'readwrite', async s => {
+      for (const n of touched) {
+        for (const id of diff.dels[n]) await DB.reqP(s[n].delete(id));
+      }
+      /* الحذف أولًا ثم الكتابة: يتجنب تعارض الفهرس الفريد عند استبدال سجل بآخر بنفس (اجتماع، مخدوم) */
+      for (const n of touched) {
+        for (const r of diff.puts[n]) await DB.reqP(s[n].put(r));
+      }
+      await DB.reqP(s.metadata.put({ key: 'lastSave', value: stamp }));
+      await DB.reqP(s.metadata.put({ key: 'dataVersion', value: hooks.dataVersion }));
+    });
+    snap = diff.next;          /* ما كُتب فعلًا (لقطة لحظة الالتقاط) وليس الحالة الحالية للذاكرة */
+    lastSaveAt = stamp;
+    notifyOthers();
+    return { written: diff.count };
+  }
+
+  /* يحفظ كل تغييرات الذاكرة. طلبات الحفظ تُنفَّذ بالتتابع. يرمي خطأً إن فشل (بعد التراجع الكامل في القاعدة). */
+  function commit() {
+    const p = queue.then(doCommit);
+    queue = p.catch(() => {});
+    return p;
+  }
+
+  /* حفظ ثم، عند الفشل، إعادة الذاكرة إلى ما هو محفوظ فعلًا. يعيد الخطأ لمن استدعى ليعرضه. */
+  async function commitOrRollback() {
+    try { return await commit(); }
+    catch (e) { try { await queue.catch(() => {}); await reload(); } catch (_) { /* تجاهل */ } throw e; }
+  }
+
+  /* ---------- التزامن بين تبويبات المتصفح ---------- */
+  function notifyOthers() { try { if (channel) channel.postMessage({ type: 'changed', at: Date.now() }); } catch (_) { /* تجاهل */ } }
+  function setupChannel() {
+    try {
+      if (typeof BroadcastChannel === 'undefined' || channel) return;
+      channel = new BroadcastChannel(CHANNEL);
+      channel.onmessage = ev => { if (ev.data && ev.data.type === 'changed' && externalHandler) externalHandler(); };
+    } catch (_) { channel = null; }
+  }
+
+  /* ---------- البيانات الأولية الاختيارية ---------- */
+  async function fetchInitialData() {
+    try {
+      const res = await fetch(INITIAL_DATA_URL, { cache: 'no-store' });
+      if (!res.ok) return null;
+      const j = await res.json();
+      if (!j || typeof j !== 'object') return null;
+      return { students: Array.isArray(j.students) ? j.students : [], servants: Array.isArray(j.servants) ? j.servants : [] };
+    } catch (_) { return null; }
+  }
+
+  /* ---------- قراءة وفحص البيانات القديمة (localStorage) ---------- */
+  function readLegacyRaw() {
+    try { return localStorage.getItem(LEGACY_KEY); } catch (_) { return null; }
+  }
+  function parseLegacy(raw) {
+    let d;
+    try { d = JSON.parse(raw); } catch (e) { return { ok: false, reason: 'ملف البيانات القديم ليس JSON صالحًا' }; }
+    if (!d || typeof d !== 'object' || Array.isArray(d)) return { ok: false, reason: 'بنية البيانات القديمة غير معروفة' };
+    for (const k of ['students', 'meetings', 'attendance']) {
+      if (!Array.isArray(d[k])) return { ok: false, reason: 'الحقل «' + k + '» مفقود أو ليس قائمة' };
+    }
+    return { ok: true, data: d };
+  }
+
+  /* ---------- كتابة حالة كاملة داخل معاملة واحدة (تُستخدم في الترحيل والاستعادة والتهيئة) ---------- */
+  async function writeFull(s, d, { clearFirst = true } = {}) {
+    if (clearFirst) for (const n of ALL_DATA_STORES) await DB.reqP(s[n].clear());
+    for (const n of ENTITY_STORES) for (const r of (d[n] || [])) await DB.reqP(s[n].put(r));
+    for (const r of settingsRows(d.settings)) await DB.reqP(s.settings.put(r));
+    await DB.reqP(s.metadata.put({ key: 'dataVersion', value: hooks.dataVersion }));
+  }
+  const countsOf = d => ({ servants: d.servants.length, students: d.students.length, meetings: d.meetings.length, attendance: d.attendance.length, auditLog: (d.auditLog || []).length, outreach: (d.outreach || []).length, settings: Object.keys(d.settings || {}).length });
+
+  async function verifyAgainst(d) {
+    const got = await readAll();
+    const exp = countsOf(d), act = countsOf(got);
+    for (const k of Object.keys(exp)) if (exp[k] !== act[k]) return { ok: false, detail: k + ': ' + exp[k] + ' ≠ ' + act[k] };
+    /* مطابقة المعرّفات أيضًا وليس الأعداد فقط */
+    for (const n of ENTITY_STORES) {
+      const ids = new Set(got[n].map(r => r.id));
+      for (const r of (d[n] || [])) if (!ids.has(r.id)) return { ok: false, detail: 'سجل مفقود في ' + n + ': ' + r.id };
+    }
+    return { ok: true };
+  }
+
+  /* ---------- التهيئة والترحيل ---------- */
+  const ALLOWED_TERMINAL = ['complete', 'fresh-install', 'skipped-existing-db', 'legacy-invalid'];
+
+  async function init(h) {
+    hooks = Object.assign(hooks, h || {});
+    setupChannel();
+    const info = { source: 'indexeddb', migration: null, warnings: [] };
+    try { await DB.open(); }
+    catch (e) { throw e; }
+    const mig = await DB.getMeta('migration');
+    const status = mig && mig.status;
+
+    if (status && ALLOWED_TERMINAL.includes(status)) {
+      await reload();
+      info.migration = mig;
+    } else {
+      const counts = await DB.countsAll();
+      const hasData = ENTITY_STORES.some(n => counts[n] > 0);
+      /* قاعدة فيها بيانات بلا علامة ترحيل (ولم تبدأ كتابتها هذه الخدمة): لا نلمسها ولا نكتب فوقها أبدًا */
+      const ownPartial = status === 'in-progress' || status === 'verification-failed';
+      if (hasData && !ownPartial) {
+        const rec = { status: 'skipped-existing-db', at: nowIso(), note: 'قاعدة IndexedDB تحتوي بيانات بالفعل؛ لم تُستورد البيانات القديمة تلقائيًا.' };
+        await DB.setMeta('migration', rec);
+        await reload();
+        info.migration = rec;
+      } else {
+        info.migration = await firstRun(ownPartial);
+        info.source = info.migration.source;
+        await reload();
+      }
+    }
+
+    if (hooks.afterLoad) {
+      const changed = hooks.afterLoad(state);
+      if (changed) await commit();
+    }
+    lastInit = info;
+    return info;
+  }
+
+  async function firstRun(clearPartial) {
+    const initial = await fetchInitialData();
+    const raw = readLegacyRaw();
+
+    /* ---- لا بيانات قديمة: تثبيت جديد ---- */
+    if (!raw) {
+      const d = hooks.normalize({ students: [], meetings: [], attendance: [], servants: [], settings: {} }, { initial, legacyVersion: 0, fresh: true });
+      const rec = { status: 'fresh-install', at: nowIso(), source: 'fresh', initialDataLoaded: !!initial, counts: countsOf(d) };
+      await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
+        await writeFull(s, d, { clearFirst: clearPartial });
+        await DB.reqP(s.metadata.put({ key: 'migration', value: rec }));
+      });
+      return rec;
+    }
+
+    /* ---- بيانات قديمة موجودة ---- */
+    const parsed = parseLegacy(raw);
+    if (!parsed.ok) {
+      /* لا نفقد النسخة التالفة: نحفظها في IndexedDB ونُبقي localStorage كما هو، ثم نبدأ ببيانات أولية */
+      const d = hooks.normalize({ students: [], meetings: [], attendance: [], servants: [], settings: {} }, { initial, legacyVersion: 0, fresh: true });
+      const rec = { status: 'legacy-invalid', at: nowIso(), source: 'fresh', reason: parsed.reason, initialDataLoaded: !!initial, counts: countsOf(d),
+        note: 'تعذر ترحيل البيانات القديمة. حُفظت نسخة منها داخل قاعدة البيانات ولم تُحذف من المتصفح.' };
+      await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
+        await writeFull(s, d, { clearFirst: clearPartial });
+        await DB.reqP(s.metadata.put({ key: 'legacyRaw', value: { key: LEGACY_KEY, raw, savedAt: nowIso(), valid: false } }));
+        await DB.reqP(s.metadata.put({ key: 'migration', value: rec }));
+      });
+      return rec;
+    }
+
+    const legacy = parsed.data;
+    let d;
+    try { d = hooks.normalize(legacy, { initial, legacyVersion: legacy.version || 1, fresh: false }); }
+    catch (e) { throw new KTMigrationError('فشل تحويل البيانات القديمة. لم يتم حذف أي شيء، وبياناتك ما زالت في المتصفح.', e); }
+
+    const rec = { status: 'complete', at: nowIso(), source: 'localStorage', legacyKey: LEGACY_KEY, legacyVersion: legacy.version || 1, counts: countsOf(d), verified: false };
+    try {
+      await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
+        await DB.reqP(s.metadata.put({ key: 'migration', value: { status: 'in-progress', at: rec.at } }));
+        await writeFull(s, d, { clearFirst: true });
+        /* نسخة قابلة للاسترجاع من البيانات القديمة، داخل القاعدة الجديدة (والأصل يبقى في localStorage) */
+        await DB.reqP(s.metadata.put({ key: 'legacyRaw', value: { key: LEGACY_KEY, raw, savedAt: nowIso(), valid: true } }));
+        await DB.reqP(s.metadata.put({ key: 'migration', value: rec }));
+      });
+    } catch (e) {
+      throw new KTMigrationError('تعذر ترحيل البيانات إلى قاعدة البيانات الجديدة (لم يحدث أي تغيير، وبياناتك القديمة سليمة في المتصفح). السبب: ' + (e && e.message || 'غير معروف'), e);
+    }
+    const v = await verifyAgainst(d);
+    if (!v.ok) {
+      await DB.setMeta('migration', { status: 'verification-failed', at: nowIso(), detail: v.detail, counts: rec.counts });
+      throw new KTMigrationError('فشل التحقق بعد الترحيل (' + v.detail + '). بياناتك القديمة لم تُحذف، وسيُعاد الترحيل عند فتح التطبيق مرة أخرى.');
+    }
+    rec.verified = true;
+    await DB.setMeta('migration', rec);
+    return rec;
+  }
+
+  /* ---------- استبدال كامل للحالة (الاستعادة / إعادة الضبط) — معاملة واحدة ---------- */
+  async function replaceAll(d, extraMeta) {
+    const run = async () => {
+      await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
+        await writeFull(s, d, { clearFirst: true });
+        const stamp = nowIso();
+        await DB.reqP(s.metadata.put({ key: 'lastSave', value: stamp }));
+        for (const k of Object.keys(extraMeta || {})) await DB.reqP(s.metadata.put({ key: k, value: extraMeta[k] }));
+      });
+      const v = await verifyAgainst(d);
+      if (!v.ok) throw new Error('فشل التحقق بعد الكتابة: ' + v.detail);
+      await reload();
+      notifyOthers();
+      return countsOf(d);
+    };
+    const p = queue.then(run);
+    queue = p.catch(() => {});
+    try { return await p; }
+    catch (e) { try { await queue.catch(() => {}); await reload(); } catch (_) { /* تجاهل */ } throw e; }
+  }
+
+  /* لقطة من البيانات المحفوظة فعلًا (من IndexedDB لا من الذاكرة) — تُستخدم في النسخ الاحتياطي */
+  async function snapshotPersisted() {
+    await queue.catch(() => {});
+    const d = await readAll();
+    const meta = {};
+    meta.migration = await DB.getMeta('migration');
+    return { data: d, meta };
+  }
+
+  async function resetToInitial() {
+    const initial = await fetchInitialData();
+    const d = hooks.normalize({ students: [], meetings: [], attendance: [], servants: [], settings: {} }, { initial, legacyVersion: 0, fresh: true });
+    const c = await replaceAll(d, { migration: { status: 'fresh-install', at: nowIso(), source: 'reset', initialDataLoaded: !!initial, counts: countsOf(d) } });
+    return { counts: c, initialDataLoaded: !!initial };
+  }
+
+  /* ---------- معلومات التشخيص ---------- */
+  async function diagnostics() {
+    const out = { connected: false, dbName: DB.DB_NAME, dbVersion: DB.DB_VERSION, dataVersion: hooks.dataVersion };
+    try {
+      await DB.open(); out.connected = DB.isOpen();
+      out.counts = await DB.countsAll();
+      out.migration = await DB.getMeta('migration');
+      out.lastSave = await DB.getMeta('lastSave');
+      out.lastBackup = await DB.getMeta('lastBackup');
+      out.storage = await DB.estimate();
+      out.safetyBackup = await DB.getMeta('safetyBackup');
+      out.hasLegacy = !!readLegacyRaw();
+    } catch (e) { out.error = e && e.message; }
+    return out;
+  }
+
+  root.KTData = {
+    LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
+    state, init, reload, commit, commitOrRollback, replaceAll, snapshotPersisted, resetToInitial, diagnostics,
+    readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
+    onExternalChange: fn => { externalHandler = fn; },
+    getInitInfo: () => lastInit,
+    lastSaveAt: () => lastSaveAt
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
+

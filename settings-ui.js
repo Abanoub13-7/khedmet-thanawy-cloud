@@ -1,0 +1,301 @@
+/* خدمة ثانوي — واجهة الإعدادات (settings-ui.js)
+ * أقسام: إدارة بيانات الأشخاص (استيراد/تصدير) · النسخ الاحتياطي الكامل والاستعادة · إعادة الضبط · حالة التخزين.
+ * لا تصل هذه الواجهة إلى IndexedDB مباشرة؛ كل شيء عبر KTData / KTPeople / KTBackup. */
+(function (root) {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  let peopleParsed = null;     // نتيجة KTPeople.parseText
+  let restoreParsed = null;    // نتيجة KTBackup.parseText
+  let busy = false;
+
+  const fmtDateTime = iso => { if (!iso) return '—'; const d = new Date(iso); if (isNaN(d)) return '—'; return d.toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }); };
+  const fmtBytes = n => n == null ? '—' : n < 1024 ? n + ' بايت' : n < 1048576 ? (n / 1024).toFixed(1) + ' ك.ب' : (n / 1048576).toFixed(2) + ' م.ب';
+  const setBusy = (btn, on, label) => { if (!btn) return; if (on) { btn.dataset.l = btn.textContent; btn.textContent = label || 'جارٍ التنفيذ…'; btn.disabled = true; } else { btn.textContent = btn.dataset.l || btn.textContent; btn.disabled = false; } };
+  const errText = e => (e && e.message) || 'حدث خطأ غير متوقع.';
+
+  /* ===================== إدارة بيانات الأشخاص ===================== */
+  function exportPeople(which) {
+    const obj = KTPeople.buildExport(which);
+    const n = (obj.students ? obj.students.length : 0) + (obj.servants ? obj.servants.length : 0);
+    if (!n) { toast('لا توجد سجلات لتصديرها'); return; }
+    const name = which === 'both' ? 'الخدام-والمخدومين' : which === 'students' ? 'المخدومين' : 'الخدام';
+    download(`خدمة-ثانوي-${name}-${today()}.json`, JSON.stringify(obj, null, 2));
+    toast(`تم تصدير ${n} سجل (${name})`);
+  }
+
+  function resetPeopleBox() { peopleParsed = null; const b = $('peopleImportBox'); b.hidden = true; b.innerHTML = ''; $('peopleImportInput').value = ''; if ($('peopleImportXlsxInput')) $('peopleImportXlsxInput').value = ''; }
+
+  async function onPeopleFile(e) {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    const box = $('peopleImportBox'); box.hidden = false; box.innerHTML = '<div class="empty-hint">جارٍ قراءة الملف…</div>';
+    let r;
+    if (/\.xlsx$/i.test(f.name) || e.target.id === 'peopleImportXlsxInput') {
+      try { r = await KTXlsxImport.parseBuffer(await f.arrayBuffer(), KTData.state.students); } catch (err) { box.innerHTML = `<div class="pi-error">تعذر قراءة الملف: ${esc(errText(err))}</div>`; return; }
+    } else {
+      let text;
+      try { text = await f.text(); } catch (err) { box.innerHTML = `<div class="pi-error">تعذر قراءة الملف: ${esc(errText(err))}</div>`; return; }
+      r = KTPeople.parseText(text);
+    }
+    if (!r.ok) { peopleParsed = null; box.innerHTML = `<div class="pi-error"><b>ملف غير صالح</b><br>${esc(r.error)}</div><div class="pi-actions"><button type="button" class="secondary-btn" id="piCancel">إغلاق</button></div>`; $('piCancel').onclick = resetPeopleBox; return; }
+    peopleParsed = r.file;
+    renderPeoplePreview(f.name);
+  }
+
+  function renderPeoplePreview(fileName) {
+    const f = peopleParsed, box = $('peopleImportBox');
+    const nS = f.students ? f.students.length : 0, nV = f.servants ? f.servants.length : 0;
+    box.innerHTML = `
+      <div class="pi-file"><b>${esc(fileName)}</b><span>${f.students ? `مخدومون: ${nS}` : ''}${f.students && f.servants ? ' · ' : ''}${f.servants ? `خدام: ${nV}` : ''}${f.exportedAt ? ' · تصدير: ' + esc(fmtDateTime(f.exportedAt)) : ''}</span></div>
+      <fieldset class="pi-group"><legend>القوائم المراد استيرادها</legend>
+        ${f.students ? `<label class="checkbox-label"><input type="checkbox" id="piStudents" checked> المخدومون (${nS})</label>` : ''}
+        ${f.servants ? `<label class="checkbox-label"><input type="checkbox" id="piServants" checked> الخدام (${nV})</label>` : ''}
+      </fieldset>
+      <fieldset class="pi-group"><legend>طريقة الاستيراد — اختر واحدة في كل مرة</legend>
+        <label class="mode-opt"><input type="radio" name="peopleMode" value="merge"><span><b>دمج وتحديث</b><small>يضيف الجدد، ويحدّث المطابقين بالمعرّف، ويُبقي كل من ليس في الملف. الحضور والتوزيعات لا تُمس.</small></span></label>
+        <label class="mode-opt danger"><input type="radio" name="peopleMode" value="replace"><span><b>استبدال</b><small>تصبح القائمة المختارة مطابقة للملف. من ليس في الملف ولا له سجل حضور/توزيعات يُحذف، ومن له سجل يُحوَّل «غير نشط» ويُحفظ تاريخه.</small></span></label>
+      </fieldset>
+      <label class="checkbox-label pi-opt"><input type="checkbox" id="piMatchName" checked> عند غياب المعرّف (id) في سجل الملف: طابِقه بالاسم (والصف للمخدومين) بدل إضافته مكررًا</label>
+      <div id="piResult" class="pi-result"><div class="empty-hint">اختر طريقة الاستيراد لعرض المعاينة.</div></div>
+      <div class="pi-actions"><button type="button" class="secondary-btn" id="piCancel">إلغاء</button><button type="button" class="primary-btn" id="piApply" disabled>تنفيذ الاستيراد</button></div>`;
+    box.querySelectorAll('input').forEach(i => i.addEventListener('change', recomputePeople));
+    $('piCancel').onclick = resetPeopleBox;
+    $('piApply').onclick = applyPeople;
+  }
+
+  function peopleOptions() {
+    const mode = (document.querySelector('input[name="peopleMode"]:checked') || {}).value || '';
+    const collections = [];
+    if ($('piStudents') && $('piStudents').checked) collections.push('students');
+    if ($('piServants') && $('piServants').checked) collections.push('servants');
+    return { mode, collections, matchByName: $('piMatchName').checked };
+  }
+
+  function statCard(cls, n, label) { return `<div class="pi-stat ${cls}"><strong>${n}</strong><span>${label}</span></div>`; }
+
+  function recomputePeople() {
+    const o = peopleOptions(), res = $('piResult'), apply = $('piApply');
+    apply.disabled = true;
+    if (!o.mode) { res.innerHTML = '<div class="empty-hint">اختر طريقة الاستيراد لعرض المعاينة.</div>'; return; }
+    if (!o.collections.length) { res.innerHTML = '<div class="empty-hint">اختر قائمة واحدة على الأقل.</div>'; return; }
+    const plan = KTPeople.buildPlan(peopleParsed, o, KTData.state);
+    let html = '';
+    Object.keys(plan.collections).forEach(kind => {
+      const c = plan.collections[kind];
+      const label = kind === 'students' ? 'المخدومون' : 'الخدام';
+      html += `<h4>${label}</h4><div class="pi-stats">${statCard('new', c.new.length, 'جديد')}${statCard('upd', c.update.length, 'مطابق وسيُحدَّث')}${statCard('same', c.unchanged.length, 'مطابق بلا تغيير')}` +
+        (o.mode === 'replace' ? statCard('arch', c.archive.length, 'سيصبح غير نشط (له تاريخ)') + statCard('del', c.remove.length, 'سيُحذف') : '') + '</div>';
+      if (c.update.length) {
+        html += '<details class="pi-det"><summary>تفاصيل التحديثات (' + c.update.length + ')</summary><ul>' + c.update.slice(0, 40).map(u => `<li>${esc(u.previousName)}${u.previousName !== u.name ? ' ← ' + esc(u.name) : ''}: ${u.fields.map(esc).join('، ')}</li>`).join('') + (c.update.length > 40 ? '<li>…</li>' : '') + '</ul></details>';
+      }
+      if (c.remove.length) html += '<details class="pi-det"><summary>سيُحذفون (' + c.remove.length + ')</summary><ul>' + c.remove.slice(0, 40).map(u => `<li>${esc(u.name)}</li>`).join('') + '</ul></details>';
+      if (c.archive.length) html += '<details class="pi-det"><summary>سيصبحون غير نشطين مع حفظ تاريخهم (' + c.archive.length + ')</summary><ul>' + c.archive.slice(0, 40).map(u => `<li>${esc(u.name)}</li>`).join('') + '</ul></details>';
+    });
+    const errs = plan.errors;
+    if (errs.length) html += `<div class="pi-error"><b>أخطاء في الملف (${errs.length}) — لن يُنفَّذ الاستيراد حتى تُصحَّح:</b><ul>${errs.slice(0, KTPeople.MAX_ERRORS_SHOWN).map(m => `<li>${esc(m)}</li>`).join('')}</ul>${errs.length > KTPeople.MAX_ERRORS_SHOWN ? '<small>… وأخطاء أخرى</small>' : ''}</div>`;
+    const warn = [];
+    Object.values(plan.collections).forEach(c => { c.conflicts.forEach(m => warn.push(m)); c.warnings.forEach(m => warn.push(m)); });
+    if (warn.length) html += `<div class="pi-warn"><b>تنبيهات (${warn.length})</b><ul>${warn.slice(0, 30).map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>`;
+    res.innerHTML = html;
+    const nothing = !errs.length && plan.totals.new + plan.totals.update + plan.totals.archive + plan.totals.remove === 0;
+    if (nothing) res.insertAdjacentHTML('beforeend', '<div class="empty-hint">لا توجد تغييرات: الملف مطابق للبيانات الحالية.</div>');
+    apply.disabled = errs.length > 0 || nothing;
+  }
+
+  async function applyPeople() {
+    if (busy) return;
+    const o = peopleOptions();
+    if (!o.mode) { toast('اختر طريقة الاستيراد أولًا'); return; }
+    const plan = KTPeople.buildPlan(peopleParsed, o, KTData.state);
+    if (plan.errors.length) { toast('صحّح أخطاء الملف أولًا'); return; }
+    const t = plan.totals;
+    if (o.mode === 'replace') {
+      const items = [];
+      Object.keys(plan.collections).forEach(kind => {
+        const c = plan.collections[kind], l = kind === 'students' ? 'المخدومين' : 'الخدام';
+        items.push(`${l}: إضافة ${c.new.length}، تحديث ${c.update.length}، حذف ${c.remove.length}، تحويل إلى غير نشط ${c.archive.length}.`);
+      });
+      items.push('سجلات الحضور والتوزيعات التاريخية لا تُحذف. من لهم تاريخ يبقون «غير نشطين» بدل الحذف.');
+      items.push('لا يمكن التراجع إلا من نسخة احتياطية. يُنصح بتنزيل نسخة احتياطية كاملة أولًا.');
+      if (!await askDialog({ title: '⚠ تأكيد الاستبدال', message: 'سيتم استبدال القائمة المختارة بمحتوى الملف. هل أنت متأكد؟', items, okText: 'نعم، استبدل', cancelText: 'إلغاء', danger: true })) return;
+    }
+    busy = true; setBusy($('piApply'), true, 'جارٍ الاستيراد…');
+    try {
+      /* نسخة أمان داخلية قبل أي استبدال */
+      if (o.mode === 'replace') { try { await KTBackup.createSafetyBackup('before-people-replace'); } catch (e) { console.warn(e); } }
+      const totals = await KTPeople.applyImport(peopleParsed, o);
+      KTAttendance.discardPending();
+      resetPeopleBox(); refreshAll(); render();
+      toast(`تم الاستيراد: ${totals.new} جديد، ${totals.update} محدَّث${totals.remove ? '، ' + totals.remove + ' محذوف' : ''}${totals.archive ? '، ' + totals.archive + ' غير نشط' : ''}`);
+    } catch (e) {
+      console.error(e); refreshAll();
+      $('piResult').insertAdjacentHTML('afterbegin', `<div class="pi-error"><b>فشل الاستيراد ولم يتغير شيء:</b> ${esc(errText(e))}</div>`);
+      toast('فشل الاستيراد، لم يتم تغيير أي بيانات');
+    } finally { busy = false; const b = $('piApply'); if (b) setBusy(b, false); }
+  }
+
+  /* ===================== النسخ الاحتياطي الكامل ===================== */
+  async function exportFullBackup() {
+    try { const b = await KTBackup.exportDownload(); toast(`تم تجهيز النسخة الاحتياطية (${b.counts.students} مخدوم، ${b.counts.attendance} حضور)`); render(); }
+    catch (e) { console.error(e); toast('تعذر إنشاء النسخة الاحتياطية: ' + errText(e)); }
+  }
+
+  function resetRestoreBox() { restoreParsed = null; const b = $('restoreBox'); b.hidden = true; b.innerHTML = ''; $('importBackupInput').value = ''; }
+
+  async function onRestoreFile(e) {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    const box = $('restoreBox'); box.hidden = false; box.innerHTML = '<div class="empty-hint">جارٍ فحص النسخة الاحتياطية…</div>';
+    let text; try { text = await f.text(); } catch (err) { box.innerHTML = `<div class="pi-error">تعذر قراءة الملف: ${esc(errText(err))}</div>`; return; }
+    const r = KTBackup.parseText(text);
+    if (!r.ok) {
+      restoreParsed = null;
+      box.innerHTML = `<div class="pi-error"><b>${r.unsupported ? 'إصدار غير مدعوم' : 'نسخة احتياطية غير صالحة'}</b><br><span style="white-space:pre-line">${esc(r.error)}</span><br><small>لم يتم تغيير أي بيانات.</small></div><div class="pi-actions"><button type="button" class="secondary-btn" id="rsCancel">إغلاق</button></div>`;
+      $('rsCancel').onclick = resetRestoreBox; return;
+    }
+    restoreParsed = r;
+    const cur = KTBackup.countsOf(KTData.state);
+    const row = (l, a, b) => `<tr><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
+    box.innerHTML = `
+      <div class="pi-file"><b>${esc(f.name)}</b><span>${r.kind === 'legacy' ? 'نسخة قديمة (قبل IndexedDB) — ستُحوَّل تلقائيًا' : 'نسخة كاملة'} · ${r.info.createdAt ? 'أُنشئت: ' + esc(fmtDateTime(r.info.createdAt)) : ''}${r.info.appVersion ? ' · إصدار التطبيق: ' + esc(String(r.info.appVersion)) : ''}</span></div>
+      <table class="pi-table"><thead><tr><th>المحتوى</th><th>في النسخة</th><th>الحالي</th></tr></thead><tbody>
+        ${row('المخدومون', r.counts.students, cur.students)}${row('الخدام', r.counts.servants, cur.servants)}${row('الاجتماعات', r.counts.meetings, cur.meetings)}
+        ${row('سجلات الحضور', r.counts.attendance, cur.attendance)}${row('فقرات التوزيعات', r.counts.distributions, cur.distributions)}${row('الإعدادات', r.counts.settings, cur.settings)}
+      </tbody></table>
+      ${r.warnings.length ? `<div class="pi-warn"><b>تنبيهات</b><ul>${r.warnings.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
+      <p class="muted" style="font-size:12px;margin:10px 0 0">عند الاستعادة تُحفظ نسخة أمان من بياناتك الحالية داخل التطبيق تلقائيًا، ويمكنك أيضًا تنزيلها كملف.</p>
+      <div class="pi-actions"><button type="button" class="secondary-btn" id="rsCancel">إلغاء</button><button type="button" class="secondary-btn" id="rsSafetyDl">تنزيل نسخة أمان الآن</button><button type="button" class="danger-btn" id="rsApply">استعادة النسخة</button></div>`;
+    $('rsCancel').onclick = resetRestoreBox;
+    $('rsSafetyDl').onclick = async () => { try { const b = await KTBackup.createBackup(); KTBackup.triggerDownload('نسخة-أمان-خدمة-ثانوي-' + today() + '.json', JSON.stringify(b, null, 2)); toast('تم تنزيل نسخة الأمان'); } catch (err) { toast('تعذر تنزيل نسخة الأمان'); } };
+    $('rsApply').onclick = applyRestore;
+  }
+
+  async function applyRestore() {
+    if (busy || !restoreParsed) return;
+    busy = true; const btn = $('rsApply'); setBusy(btn, true, 'جارٍ إنشاء نسخة الأمان…');
+    try {
+      const safety = await KTBackup.createSafetyBackup('before-restore');   // 7) نسخة أمان قبل أي تغيير
+      busy = false; setBusy(btn, false);
+      const items = [`تم حفظ نسخة أمان من بياناتك الحالية (${fmtDateTime(safety.createdAt)}).`, `سيتم استبدال كل البيانات الحالية بمحتوى النسخة: ${restoreParsed.counts.students} مخدوم، ${restoreParsed.counts.meetings} اجتماع، ${restoreParsed.counts.attendance} سجل حضور.`];
+      if (KTAttendance.hasPending()) items.push('سيتم تجاهل تغييرات الحضور غير المحفوظة.');
+      if (!await askDialog({ title: '⚠ تأكيد استعادة النسخة', message: 'هل تريد استعادة هذه النسخة الاحتياطية؟', items, okText: 'نعم، استعد', cancelText: 'إلغاء', danger: true })) return;
+      busy = true; setBusy(btn, true, 'جارٍ الاستعادة…');
+      if (!await requireManagerIfSet('استعادة نسخة احتياطية', 'الاستعادة تستبدل كل بيانات الاجتماعات المُنهاة وسجل التدقيق.')) return;
+      const r = await KTBackup.restore(restoreParsed, { safety });
+      KTAttendance.discardPending();
+      resetRestoreBox(); refreshAll(); render();
+      toast(`تمت الاستعادة والتحقق: ${r.counts.students} مخدوم، ${r.counts.attendance} حضور`);
+    } catch (e) {
+      console.error(e); try { refreshAll(); } catch (_) { /* تجاهل */ }
+      const b = $('restoreBox'); if (b) b.insertAdjacentHTML('afterbegin', `<div class="pi-error"><b>فشلت الاستعادة.</b> ${esc(errText(e))}</div>`);
+      toast('فشلت الاستعادة');
+    } finally { busy = false; const b2 = $('rsApply'); if (b2) setBusy(b2, false); }
+  }
+
+  async function restoreSafety() {
+    const rec = await KTBackup.getSafetyBackup();
+    if (!rec) { toast('لا توجد نسخة أمان'); return; }
+    const c = rec.backup.counts;
+    if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}؟`, items: [`تحتوي ${c.students} مخدوم، ${c.meetings} اجتماع، ${c.attendance} سجل حضور.`, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
+    if (!await requireManagerIfSet('استرجاع نسخة الأمان', 'يستبدل هذا الإجراء بياناتك الحالية.')) return;
+    try { await KTBackup.restoreSafetyBackup(); KTAttendance.discardPending(); refreshAll(); render(); toast('تم استرجاع نسخة الأمان'); }
+    catch (e) { console.error(e); toast('تعذر الاسترجاع: ' + errText(e)); }
+  }
+
+  /* ===================== إعادة الضبط ===================== */
+  async function resetData() {
+    if (!await askDialog({ title: 'إعادة ضبط البيانات', message: 'سيتم حذف الاجتماعات والحضور والتوزيعات وأي تعديلات من هذا الجهاز، ثم تحميل البيانات الأولية للمخدومين والخدام (إن وُجد ملفها).', items: ['لا يمكن التراجع إلا من نسخة احتياطية.', 'تُحفظ نسخة أمان داخل التطبيق قبل المسح ويمكن استرجاعها من هذه الصفحة.'], okText: 'متابعة', cancelText: 'إلغاء', danger: true })) return;
+    if (!await requireManagerIfSet('إعادة ضبط البيانات', 'سيُحذف كل شيء بما فيه سجل التدقيق ورمز المدير.')) return;
+    if (!await askDialog({ title: 'تأكيد أخير', message: 'هل صدّرت نسخة احتياطية قبل إعادة الضبط؟', okText: 'نعم، أعد الضبط', cancelText: 'إلغاء', danger: true })) return;
+    try {
+      await KTBackup.createSafetyBackup('before-reset');
+      const r = await KTData.resetToInitial();
+      KTAttendance.discardPending(); refreshAll(); render();
+      toast(r.initialDataLoaded ? 'تمت إعادة البيانات الأولية' : 'تمت إعادة الضبط (لا يوجد ملف بيانات أولية، القوائم فارغة)');
+    } catch (e) { console.error(e); refreshAll(); toast('تعذرت إعادة الضبط، لم يتغير شيء: ' + errText(e)); }
+  }
+
+  /* ===================== حالة التخزين ===================== */
+  async function renderStorageInfo() {
+    const box = $('storageInfo'); if (!box) return;
+    const d = await KTData.diagnostics();
+    const mig = d.migration || {};
+    const migText = { complete: 'اكتمل (من البيانات القديمة)', 'fresh-install': 'تثبيت جديد', 'skipped-existing-db': 'لم يلزم (القاعدة تحتوي بيانات)', 'legacy-invalid': 'تعذر — حُفظت نسخة من القديمة', 'verification-failed': 'فشل التحقق', 'in-progress': 'غير مكتمل' }[mig.status] || 'غير معروف';
+    const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
+    const c = d.counts || {};
+    const cur = KTData.state;
+    const rows = [
+      ['حالة IndexedDB', d.connected ? '<span class="ok-dot">● متصلة</span>' : '<span class="bad-dot">● غير متصلة</span>' + (d.error ? ' — ' + esc(d.error) : '')],
+      ['اسم قاعدة البيانات', esc(d.dbName)],
+      ['إصدار بنية القاعدة', d.dbVersion],
+      ['إصدار بيانات التطبيق', d.dataVersion],
+      ['آخر حفظ ناجح', esc(fmtDateTime(d.lastSave))],
+      ['آخر نسخة احتياطية', d.lastBackup ? esc(fmtDateTime(d.lastBackup.at)) : 'لم تُنشأ بعد'],
+      ['حالة الترحيل', esc(migText) + (mig.at ? ' · ' + esc(fmtDateTime(mig.at)) : '')],
+      ['حجم القاعدة التقريبي', d.storage ? fmtBytes(d.storage.usage) + ' (يشمل ملفات التطبيق المخزنة)' : 'غير متاح في هذا المتصفح'],
+      ['المخدومون', c.students != null ? c.students : cur.students.length], ['الخدام', c.servants != null ? c.servants : cur.servants.length],
+      ['الاجتماعات', c.meetings != null ? c.meetings : cur.meetings.length], ['سجلات الحضور', c.attendance != null ? c.attendance : cur.attendance.length],
+      ['وضع التطبيق', (root.ktIsStandalone && root.ktIsStandalone()) ? 'مثبّت (Standalone)' : 'متصفح'],
+      ['العمل بدون إنترنت', '<span id="offStatus">' + (sw ? 'جارٍ الفحص…' : 'لسه مش جاهز: افتح التطبيق مرة وهو متصل بالنت، وأعد تحميل الصفحة') + '</span>']
+    ];
+    box.innerHTML = rows.map(r => `<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`).join('') +
+      (d.hasLegacy && mig.status && mig.status !== 'fresh-install' ? '<p class="muted info-note">ما زالت نسخة البيانات القديمة (localStorage) محفوظة في المتصفح كنسخة احتياطية ولا يستخدمها التطبيق بعد الترحيل.</p>' : '') +
+      '<p class="muted info-note">البيانات محفوظة على هذا المتصفح فقط. مسح بيانات المتصفح أو إلغاء تثبيت التطبيق قد يمسحها، فاحتفظ بنسخة JSON احتياطية دائمًا. الحجم المعروض تقدير من المتصفح وليس سعة مضمونة.</p>';
+    if (root.KTOffline && sw) root.KTOffline.fill($('offStatus'));
+    const safety = d.safetyBackup;
+    const row = $('safetyRow');
+    if (row) { row.hidden = !safety; if (safety) $('safetyInfo').textContent = `آخر نسخة أمان: ${fmtDateTime(safety.createdAt)} (${safety.reason === 'before-restore' ? 'قبل استعادة' : safety.reason === 'before-reset' ? 'قبل إعادة ضبط' : safety.reason === 'before-people-replace' ? 'قبل استبدال الأشخاص' : 'تلقائية'})`; }
+  }
+  /* إجراءات تستبدل كل البيانات (استعادة/إعادة ضبط) تتطلب رمز المدير إن كان مضبوطًا، حتى لا تُستعمل لتجاوز قفل الاجتماعات المُنهاة */
+  async function requireManagerIfSet(title, message) {
+    if (!KTManager.isConfigured()) return true;
+    return !!(await KTManager.prompt({ title: 'رمز المدير مطلوب — ' + title, message, okText: 'متابعة', danger: true }));
+  }
+
+  /* ---------- بطاقة رمز المدير ---------- */
+  function renderPinCard() {
+    const card = $('pinCard'); if (!card) return;
+    const set = KTManager.isConfigured();
+    card.innerHTML = `<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg></div><div><h3>رمز المدير (PIN)</h3>
+      <p>${set ? 'الرمز مضبوط. يُطلب لإعادة فتح الاجتماعات المُنهاة ولاعتماد السجلات القديمة وللاستعادة وإعادة الضبط.' : 'لم يُضبط بعد. لا يمكن إعادة فتح الاجتماعات المُنهاة قبل ضبط الرمز.'}</p>
+      <p class="muted small">قفل ناعم على هذا الجهاز فقط وليس مصادقة حقيقية: من يملك أدوات مطوّر المتصفح أو بيانات التطبيق قد يتجاوزه. لا يوجد رمز افتراضي ولا استرجاع للرمز المنسي.</p></div>
+      <button class="primary-btn" id="pinActionBtn">${set ? 'تغيير الرمز' : 'ضبط رمز المدير'}</button></div>`;
+    $('pinActionBtn').addEventListener('click', set ? changePin : setupPin);
+  }
+  const PIN_HINT = 'من ' + KTManager.MIN_LEN + ' إلى ' + KTManager.MAX_LEN + ' رقمًا.';
+  async function setupPin() {
+    const v = await askForm({ title: 'ضبط رمز المدير', message: 'اختر رمزًا لن تنساه؛ لا يمكن استرجاعه. لا يُحفظ الرمز نفسه، فقط بصمة مشتقة منه.', okText: 'حفظ الرمز',
+      fields: [{ name: 'p1', label: 'الرمز الجديد', type: 'password', required: true, inputMode: 'numeric', maxLength: 12, hint: PIN_HINT }, { name: 'p2', label: 'تأكيد الرمز', type: 'password', required: true, inputMode: 'numeric', maxLength: 12 }],
+      validate: x => KTManager.formatError(x.p1) || (KTManager.normalizePin(x.p1) !== KTManager.normalizePin(x.p2) ? 'الرمزان غير متطابقين.' : null) });
+    if (!v) return;
+    try { await KTManager.setup(v.p1); toast('تم ضبط رمز المدير'); } catch (e) { toast(e.message || 'تعذر ضبط الرمز'); }
+    renderPinCard();
+  }
+  async function changePin() {
+    const v = await askForm({ title: 'تغيير رمز المدير', message: 'يلزم إدخال الرمز الحالي أولًا.', okText: 'تغيير',
+      fields: [{ name: 'old', label: 'الرمز الحالي', type: 'password', required: true, inputMode: 'numeric', maxLength: 12 }, { name: 'p1', label: 'الرمز الجديد', type: 'password', required: true, inputMode: 'numeric', maxLength: 12, hint: PIN_HINT }, { name: 'p2', label: 'تأكيد الرمز الجديد', type: 'password', required: true, inputMode: 'numeric', maxLength: 12 }],
+      validate: async x => { const cur = await KTManager.verify(x.old); if (!cur.ok) return KTManager.verifyMessage(cur); return KTManager.formatError(x.p1) || (KTManager.normalizePin(x.p1) !== KTManager.normalizePin(x.p2) ? 'الرمزان غير متطابقين.' : null); } });
+    if (!v) return;
+    try { await KTManager.change(v.old, v.p1); toast('تم تغيير رمز المدير'); } catch (e) { toast(e.message || 'تعذر تغيير الرمز'); }
+    renderPinCard();
+  }
+
+  /* v2.3: لا يوجد رقم «واتساب خادم مرسل». اختيار الخادم المسؤول وقوالب الرسائل في birthday-ui.js. */
+  function render() { renderPinCard(); if (root.KTBirthdayUI) root.KTBirthdayUI.refresh(); renderStorageInfo().catch(e => console.warn(e)); }
+
+  function wire() {
+    $('exportServantsBtn').addEventListener('click', () => exportPeople('servants'));
+    $('exportStudentsBtn').addEventListener('click', () => exportPeople('students'));
+    $('exportPeopleBothBtn').addEventListener('click', () => exportPeople('both'));
+    $('peopleImportInput').addEventListener('change', onPeopleFile);
+    $('peopleImportXlsxInput').addEventListener('change', onPeopleFile);
+    $('exportBackupBtn').addEventListener('click', exportFullBackup);
+    $('backupBtn').addEventListener('click', exportFullBackup);
+    $('importBackupInput').addEventListener('change', onRestoreFile);
+    $('restoreSafetyBtn').addEventListener('click', restoreSafety);
+    $('resetDataBtn').addEventListener('click', resetData);
+    window.addEventListener('kt:ready', render);
+  }
+
+  root.KTSettings = { wire, render, exportFullBackup };
+})(window);
+
+
