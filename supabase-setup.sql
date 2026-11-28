@@ -78,7 +78,7 @@ begin
     if tbl is null then raise exception 'unknown store: %', op->>'s'; end if;
 
     if op->>'o' = 'clear' then
-      execute format('delete from public.%I', tbl);
+      execute format('delete from public.%I where true', tbl);
     elsif op->>'o' = 'del' then
       if tbl in ('kt_settings','kt_metadata') then
         execute format('delete from public.%I where key = $1', tbl) using (op->>'id');

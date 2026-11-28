@@ -53,7 +53,8 @@
     if (code === 'auth' || /jwt|token|authenticated|401|403/i.test(msg)) return new KTDBError('انتهت الجلسة أو مفيش صلاحية. سجّل دخولك من جديد.', err, 'auth');
     if (/fetch|network|Failed to fetch|NetworkError|timeout/i.test(msg)) return new KTDBError('مفيش اتصال بالسيرفر. اتأكد من النت وحاول تاني.', err, 'network');
     if (/duplicate key|23505/.test(msg)) return new KTDBError('تعذر الحفظ بسبب سجل مكرر أو متعارض. لم يتم تغيير أي بيانات.', err, 'constraint');
-    return new KTDBError(fallback || 'حدث خطأ أثناء حفظ البيانات على السيرفر.', err, code);
+    const detail = msg && code !== 'tx' ? ' [' + msg.slice(0, 140) + ']' : '';
+    return new KTDBError((fallback || 'حدث خطأ أثناء حفظ البيانات على السيرفر.') + detail, err, code);
   }
 
   function configProblem() {

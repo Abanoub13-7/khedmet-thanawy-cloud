@@ -104,10 +104,10 @@
   }
   let bioTried = false;
   async function tryBio(auto) {
-    if (!bioOn() || busy || throttle() || mode !== 'pin' || (overlay && overlay.hidden)) return;
+    if (!bioOn() || busy || throttle() || (mode !== 'pin' && mode !== 'bio') || (overlay && overlay.hidden)) return;
     busy = true; const ok = await bioUnlock().catch(() => false); busy = false;
     if (ok) { okAttempt(); unlocked(); return; }
-    const sub = $('ktlSub'); if (sub && !auto && mode === 'pin') { sub.classList.add('err'); sub.textContent = 'البصمة مأخدتش. اكتب الرمز.'; }
+    const sub = $('ktlSub'); if (sub && !auto && (mode === 'pin' || mode === 'bio')) { sub.classList.add('err'); sub.textContent = 'البصمة مأخدتش. جرب تاني أو ادخل بالحساب.'; }
   }
 
   /* ---------- شاشة القفل ---------- */
@@ -125,7 +125,24 @@
   function dots(len, n) { let h = ''; for (let i = 0; i < len; i++) h += '<i class="' + (i < n ? 'on' : '') + '"></i>'; return h; }
   function pad() { return ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'].map(k => k === '' ? '<span></span>' : k === 'del' ? '<button type="button" class="ktl-k del" data-k="del" aria-label="مسح رقم">&#9003;</button>' : '<button type="button" class="ktl-k" data-k="' + k + '">' + k + '</button>').join(''); }
   function head(sub) { return '<img class="ktl-logo" src="assets/logo-khedmet-thanawy-sm.png" alt="" width="84" height="84"><h2>خدمة ثانوي</h2><p class="ktl-sub" id="ktlSub">' + sub + '</p>'; }
+  /* شاشة القفل بالبصمة فقط (الدخول بالحساب بيحصل في شاشة تسجيل الدخول، فمفيش رمز يتكتب هنا) */
+  function showBio(msg) {
+    mode = 'bio'; entered = ''; const r = rec(); if (!r) return; build(); overlay.hidden = false;
+    overlay.innerHTML = '<div class="ktl-card">' + head(msg || 'افتح التطبيق بالبصمة') +
+      '<button type="button" class="ktl-btn" data-k="bio">افتح بالبصمة</button>' +
+      '<button type="button" class="ktl-link" data-k="acct">البصمة مش شغالة؟ ادخل بالإيميل والباسورد</button></div>';
+    if (!bioTried) { bioTried = true; setTimeout(() => tryBio(true), 350); }
+  }
+  function showAcct() {
+    mode = 'acct'; build();
+    overlay.innerHTML = '<div class="ktl-card">' + head('ادخل بحساب الخادم عشان تفتح القفل') +
+      '<label class="ktl-lab" for="ktlEmail">الإيميل</label><input id="ktlEmail" class="ktl-in" dir="ltr" type="email" autocomplete="username" style="font-size:16px">' +
+      '<label class="ktl-lab" for="ktlPw">كلمة السر</label><input id="ktlPw" class="ktl-in" dir="ltr" type="password" autocomplete="current-password" style="font-size:16px">' +
+      '<button type="button" class="ktl-btn" data-k="acctgo">دخول</button>' +
+      '<button type="button" class="ktl-link" data-k="back">رجوع</button></div>';
+  }
   function showPin(msg) {
+    { const r0 = rec(); if (r0 && r0.bio) return showBio(msg); }
     mode = 'pin'; entered = ''; const r = rec(); if (!r) return; build(); overlay.hidden = false;
     overlay.innerHTML = '<div class="ktl-card">' + head(msg || 'اكتب الرمز عشان تفتح') + '<div class="ktl-dots" id="ktlDots" dir="ltr">' + dots(r.len, 0) + '</div><div class="ktl-pad" dir="ltr">' + pad() + '</div>' + (r.bio ? '<button type="button" class="ktl-bio" data-k="bio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a6 6 0 0 0-6 6v2M12 4a6 6 0 0 1 6 6v3.5c0 2-.5 3.5-1.5 5M9 10a3 3 0 0 1 6 0v3.5c0 2-.5 3.5-1.5 5M12 10v4c0 1.5-.3 3-1 4.5M6 15c0 1.6-.3 3-.9 4"/></svg>افتح بالبصمة أو الوجه</button>' : '') + '<button type="button" class="ktl-link" data-k="forgot">نسيت الرمز؟</button></div>';
     tickThrottle(); if (r.bio && !bioTried) { bioTried = true; setTimeout(() => tryBio(true), 350); }
@@ -151,8 +168,17 @@
   }
   function unlocked() { try { sessionStorage.setItem(SS, String(Date.now())); } catch (_) { } document.documentElement.classList.remove('kt-locked'); if (overlay) { overlay.hidden = true; overlay.innerHTML = ''; } entered = ''; unlockedAt = Date.now(); hiddenAt = 0; }
   async function onClick(e) {
-    const b = e.target.closest('[data-k]'); if (!b || busy) return; const k = b.dataset.k;
+    const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k;
+    if (busy && (k === 'acct' || k === 'back')) busy = false;   /* لو نافذة البصمة معلقة، رابط الدخول بالحساب يفضل شغال */
+    if (busy) return;
     if (k === 'bio') return tryBio(false);
+    if (k === 'acct') return showAcct();
+    if (k === 'acctgo') {
+      const em = $('ktlEmail').value, pw = $('ktlPw').value, sub = $('ktlSub'); if (!em || !pw) { sub.textContent = 'اكتب الإيميل وكلمة السر.'; sub.classList.add('err'); return; }
+      busy = true; sub.classList.remove('err'); sub.textContent = 'جارٍ التحقق…';
+      try { await root.KTDB.signIn(em, pw); busy = false; remove(); root.toast && root.toast('اتفتح القفل. فعّل البصمة تاني من الإعدادات.'); return; }
+      catch (er) { busy = false; sub.classList.add('err'); sub.textContent = 'الإيميل أو كلمة السر غلط (أو مفيش نت).'; return; }
+    }
     if (k === 'forgot') return showForgot(); if (k === 'back') return showPin();
     if (k === 'wait') { startReset(); return showForgot(); } if (k === 'cancelwait') { cancelReset(); return showForgot(); }
     if (k === 'finish') { if (finishReset()) { root.toast && root.toast('اتلغى القفل. بياناتك زي ما هي.'); } return; }
@@ -191,25 +217,40 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const NOTE = 'القفل بيمنع أي حد يفتح التطبيق من غير الرمز، لكنه مش تشفير: بياناتك على الموبايل نفسه بتفضل زي ما هي. يعني بيحميك من فضول الناس، مش من حد متخصص ماسك الموبايل مفتوح وعارف يدوّر في المتصفح.';
   function renderCard() {
-    const card = $('lockCard'); if (!card) return; const on = isEnabled(), r = rec();
-    card.innerHTML = '<div class="settings-card nobox">' + ICON + '<div><h3>قفل التطبيق</h3><p>' + (on ? 'القفل شغال على الجهاز ده. بيتطلب الرمز: ' + esc(AUTO[r.auto || 'm2'][0]) + '.' : 'لسه مش مفعّل. فعّله لو الموبايل بيتفتح قدام ناس تانية، لأن فيه تليفونات وبيانات مخدومين.') + '</p><p class="muted small">' + NOTE + '</p></div></div>' +
-      (on ? '<div class="lk-actions"><button class="primary-btn" id="lkNow">قفل الآن</button><button class="secondary-btn" id="lkChange">تغيير الرمز</button><button class="secondary-btn" id="lkRec">كود استرجاع جديد</button><button class="secondary-btn" id="lkOff">إيقاف القفل</button></div><label class="stack-label" for="lkAuto">يتقفل تاني<select id="lkAuto">' + Object.keys(AUTO).map(k => '<option value="' + k + '"' + (k === (r.auto || 'm2') ? ' selected' : '') + '>' + AUTO[k][0] + '</option>').join('') + '</select></label><div class="lk-bio" id="lkBio"></div>' : '<div class="lk-actions"><button class="primary-btn" id="lkOn">تفعيل القفل</button></div>');
-    const g = id => $(id);
-    if (on) {
-      bioSupported().then(sup => { const el = g('lkBio'); if (!el) return; const has = bioOn();
-        if (!sup && !has) { el.innerHTML = '<p class="muted small">فتح التطبيق بالبصمة أو الوجه مش متاح على الجهاز أو المتصفح ده. الرمز شغال عادي.</p>'; return; }
-        el.classList.add(has ? 'on' : 'off'); el.innerHTML = '<div class="lk-bio-h"><span class="lk-bio-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a6 6 0 0 0-6 6v2M12 4a6 6 0 0 1 6 6v3.5c0 2-.5 3.5-1.5 5M9 10a3 3 0 0 1 6 0v3.5c0 2-.5 3.5-1.5 5M12 10v4c0 1.5-.3 3-1 4.5M6 15c0 1.6-.3 3-.9 4"/></svg></span><b>' + (has ? 'البصمة أو الوجه شغّالين' : 'فتح بالبصمة أو الوجه') + '</b></div><p>' + (has ? 'فتح التطبيق بالبصمة أو الوجه شغال. الرمز فاضل بديل دايمًا.' : 'تقدر تفتح التطبيق بالبصمة أو الوجه (حسب الموبايل) بدل ما تكتب الرمز. الرمز يفضل بديل.') + '</p><button class="' + (has ? 'secondary-btn' : 'primary-btn') + '" id="lkBioBtn">' + (has ? 'إيقاف البصمة' : 'تفعيل البصمة أو الوجه') + '</button>';
-        g('lkBioBtn').onclick = async () => { if (has) { bioDisable(); root.toast && root.toast('اتوقفت البصمة'); return renderCard(); }
-          const v = await root.askForm({ title: 'تفعيل البصمة أو الوجه', message: 'اكتب الرمز، وبعدها الموبايل هيطلب البصمة أو الوجه مرة للتأكيد.', okText: 'كمّل', fields: [{ name: 'o', label: 'الرمز', type: 'password', required: true, inputMode: 'numeric', maxLength: MAX }] }); if (!v) return;
-          try { await bioEnable(v.o); root.toast && root.toast('اتفعّلت البصمة'); renderCard(); } catch (e) { root.toast && root.toast(e.message); } }; });
-      g('lkNow').onclick = () => lock(); g('lkAuto').onchange = e => { setAuto(e.target.value); root.toast && root.toast('اتحفظ'); renderCard(); };
-      g('lkChange').onclick = async () => { const v = await root.askForm({ title: 'تغيير الرمز', message: 'اكتب الرمز الحالي ثم الجديد.', okText: 'حفظ', fields: [{ name: 'o', label: 'الرمز الحالي', type: 'password', required: true, inputMode: 'numeric', maxLength: MAX }, { name: 'n1', label: 'الرمز الجديد', type: 'password', required: true, inputMode: 'numeric', maxLength: MAX, hint: MIN + ' إلى ' + MAX + ' أرقام.' }, { name: 'n2', label: 'تأكيد الرمز الجديد', type: 'password', required: true, inputMode: 'numeric', maxLength: MAX }], validate: x => pinError(x.n1) || (norm(x.n1) !== norm(x.n2) ? 'الرمزين مش متطابقين.' : null) }); if (!v) return; try { await changePin(v.o, v.n1); root.toast && root.toast('اتغير الرمز'); } catch (e) { root.toast && root.toast(e.message); } };
-      g('lkRec').onclick = async () => { const v = await root.askForm({ title: 'كود استرجاع جديد', message: 'اكتب الرمز الحالي. الكود القديم هيبطل.', okText: 'إنشاء', fields: [{ name: 'o', label: 'الرمز', type: 'password', required: true, inputMode: 'numeric', maxLength: MAX }] }); if (!v) return; try { showCode(await newRecovery(v.o)); } catch (e) { root.toast && root.toast(e.message); } };
-      g('lkOff').onclick = async () => { const v = await root.askForm({ title: 'إيقاف القفل', message: 'اكتب الرمز الحالي. بياناتك مش بتتأثر.', okText: 'إيقاف', fields: [{ name: 'o', label: 'الرمز', type: 'password', required: true, inputMode: 'numeric', maxLength: MAX }] }); if (!v) return; try { await disable(v.o); root.toast && root.toast('اتوقف القفل'); renderCard(); } catch (e) { root.toast && root.toast(e.message); } };
-    } else g('lkOn').onclick = async () => {
-      const v = await root.askForm({ title: 'تفعيل قفل التطبيق', message: 'اختار رمز من ' + MIN + ' لـ ' + MAX + ' أرقام. هتاخد بعدها كود استرجاع، احفظه في مكان آمن.', okText: 'تفعيل', fields: [{ name: 'p1', label: 'الرمز', type: 'password', required: true, inputMode: 'numeric', maxLength: MAX, hint: MIN + ' إلى ' + MAX + ' أرقام.' }, { name: 'p2', label: 'تأكيد الرمز', type: 'password', required: true, inputMode: 'numeric', maxLength: MAX }], validate: x => pinError(x.p1) || (norm(x.p1) !== norm(x.p2) ? 'الرمزين مش متطابقين.' : null) });
-      if (!v) return; try { const r2 = await setup(v.p1, 'm2'); renderCard(); showCode(r2.recoveryCode); } catch (e) { root.toast && root.toast(e.message); }
+    const card = $('lockCard'); if (!card) return; const on = isEnabled(), r = rec(), has = bioOn();
+    const head = '<div class="settings-card nobox">' + ICON + '<div><h3>قفل التطبيق بالبصمة</h3>';
+    if (!on) {
+      card.innerHTML = head + '<p>اختياري: فتح التطبيق بالبصمة (أو الوجه) على الموبايل ده بس. تسجيل الدخول بالإيميل والباسورد زي ما هو.</p></div></div><div class="lk-actions"><button class="primary-btn" id="lkBioOn">فعّل البصمة</button></div><p class="muted small" id="lkBioMsg"></p>';
+      $('lkBioOn').onclick = enableBioOnly;
+      bioSupported().then(sup => { if (!sup && $('lkBioMsg')) { $('lkBioMsg').textContent = 'البصمة مش متاحة على الجهاز أو المتصفح ده (لازم الموقع يتفتح بـ HTTPS وعلى موبايل فيه بصمة أو قفل شاشة).'; $('lkBioOn').disabled = true; } });
+      return;
+    }
+    if (!has) {
+      card.innerHTML = head + '<p>فيه قفل قديم بالرمز مفعّل على الجهاز ده.</p></div></div><div class="lk-actions"><button class="secondary-btn" id="lkOff">إيقاف القفل القديم</button></div>';
+      $('lkOff').onclick = async () => { const v = await root.askForm({ title: 'إيقاف القفل', message: 'اكتب الرمز الحالي. بياناتك مش بتتأثر.', okText: 'إيقاف', fields: [{ name: 'o', label: 'الرمز', type: 'password', required: true, inputMode: 'numeric', maxLength: MAX }] }); if (!v) return; try { await disable(v.o); root.toast && root.toast('اتوقف القفل'); renderCard(); } catch (e) { root.toast && root.toast(e.message); } };
+      return;
+    }
+    card.innerHTML = head + '<p>البصمة شغّالة على الجهاز ده. بتتطلب: ' + esc(AUTO[r.auto || 'm2'][0]) + '.</p></div></div>' +
+      '<div class="lk-actions"><button class="primary-btn" id="lkNow">قفل الآن</button><button class="secondary-btn" id="lkOff">إيقاف البصمة</button></div>' +
+      '<label class="stack-label" for="lkAuto">يتقفل تاني<select id="lkAuto">' + Object.keys(AUTO).map(k => '<option value="' + k + '"' + (k === (r.auto || 'm2') ? ' selected' : '') + '>' + AUTO[k][0] + '</option>').join('') + '</select></label>';
+    $('lkNow').onclick = () => lock();
+    $('lkAuto').onchange = e => { setAuto(e.target.value); root.toast && root.toast('اتحفظ'); renderCard(); };
+    $('lkOff').onclick = async () => {
+      if (!await bioUnlock().catch(() => false)) { root.toast && root.toast('لازم تأكد بالبصمة الأول.'); return; }
+      remove(); root.toast && root.toast('اتوقفت البصمة'); renderCard();
     };
+  }
+  /* تفعيل البصمة بدون رمز: بنعمل رمز عشوائي داخلي مش بيتعرض ومش بيتسأل عنه، والبصمة هي الوحيدة */
+  async function enableBioOnly() {
+    const btn = $('lkBioOn'); if (btn) btn.disabled = true;
+    try {
+      if (!(await bioSupported())) throw new Error('البصمة مش متاحة على الجهاز أو المتصفح ده.');
+      const u = root.crypto.getRandomValues(new Uint32Array(2)); let pin = String(u[0]).padStart(10, '0').slice(-4) + String(u[1]).padStart(10, '0').slice(-4);
+      if (/^(\d)\1+$/.test(pin)) pin = '73920461';
+      await setup(pin, 'm2');
+      try { await bioEnable(pin); } catch (e) { remove(); throw e; }
+      root.toast && root.toast('اتفعّلت البصمة'); renderCard();
+    } catch (e) { root.toast && root.toast(e.message || 'تعذر تفعيل البصمة'); renderCard(); }
   }
   async function showCode(code) {
     const box = document.createElement('div'); box.className = 'lk-code-wrap'; box.innerHTML = '<div class="lk-code" role="alertdialog" aria-modal="true" aria-label="كود الاسترجاع"><h3>كود الاسترجاع</h3><p>ده الكود اللي هيفتحلك لو نسيت الرمز. بيظهر مرة واحدة بس. اكتبه أو صوّره واحفظه بعيد عن الموبايل.</p><div class="lk-code-val" dir="ltr">' + esc(code) + '</div><div class="lk-actions"><button type="button" class="secondary-btn" id="lkCopy">نسخ</button><button type="button" class="secondary-btn" id="lkSave">تنزيل كملف</button></div><button type="button" class="primary-btn" id="lkDone">حفظته</button></div>';
