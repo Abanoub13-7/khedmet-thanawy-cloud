@@ -241,8 +241,32 @@
   const getAllByIndex = (store, index, query) => transaction(store, 'readonly', s => reqP(s[store].index(index).getAll(query)));
   const bulkPut  = (store, values) => transaction(store, 'readwrite', async s => { for (const v of values) await reqP(s[store].put(v)); return values.length; });
 
-  async function getMeta(key) { const r = await get('metadata', key); return r ? r.value : undefined; }
-  async function setMeta(key, value) { return put('metadata', { key, value }); }
+  /* نسخة الأمان (فيها كل الصور) بتتخزن على الجهاز بس، مش على السحابة:
+     لو اتخزنت في kt_metadata كل خادم هيحمّلها مع كل مزامنة وهتضاعف حجم القاعدة. */
+  const LOCAL_META = { safetyBackup: true };
+  function localDb() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('khedmet-thanawy-cloud-local', 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore('kv'); };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  }
+  async function localGet(key) {
+    const d = await localDb();
+    return new Promise((res, rej) => { const q = d.transaction('kv').objectStore('kv').get(key); q.onsuccess = () => { d.close(); res(q.result); }; q.onerror = () => { d.close(); rej(q.error); }; });
+  }
+  async function localSet(key, value) {
+    const d = await localDb();
+    return new Promise((res, rej) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(value, key); t.oncomplete = () => { d.close(); res(); }; t.onerror = () => { d.close(); rej(t.error); }; });
+  }
+  async function getMeta(key) {
+    if (LOCAL_META[key]) { try { return await localGet(key); } catch (_) { return undefined; } }
+    const r = await get('metadata', key); return r ? r.value : undefined;
+  }
+  async function setMeta(key, value) {
+    if (LOCAL_META[key]) return localSet(key, value);
+    return put('metadata', { key, value });
+  }
 
   async function countsAll() {
     const out = {};

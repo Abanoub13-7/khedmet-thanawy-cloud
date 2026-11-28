@@ -447,7 +447,7 @@
         <h4 class="sub-h">تصدير</h4>
         <div class="btn-row"><button type="button" class="secondary-btn" id="exportStudentsBtn">تصدير المخدومين</button><button type="button" class="secondary-btn" id="exportServantsBtn">تصدير الخدام</button><button type="button" class="primary-btn" id="exportPeopleBothBtn">تصدير الاثنين معًا</button></div>
         <h4 class="sub-h">استيراد</h4>
-        <label class="secondary-btn file-btn">اختيار ملف JSON للاستيراد<input type="file" id="peopleImportInput" accept=".json,application/json" hidden></label>
+        <label class="secondary-btn file-btn">اختيار ملف JSON للاستيراد<input type="file" id="peopleImportInput" hidden></label>
         <label class="secondary-btn file-btn">استيراد المخدومين من Excel (.xlsx)<input type="file" id="peopleImportXlsxInput" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
         <p class="muted small">ملف Excel بنفس تنظيم «تصدير Excel» في صفحة المخدومين (نفس العناوين). يمر على نفس المعاينة قبل التنفيذ ولا يتغير شيء قبل تأكيدك.</p>
         <div id="peopleImportBox" class="import-box" hidden></div>
@@ -458,7 +458,7 @@
         <div class="settings-card nobox"><div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg></div><div><h3>النسخ الاحتياطي الكامل</h3><p>كل بيانات التطبيق: المخدومون والخدام والاجتماعات والحضور والتوزيعات والإعدادات.</p></div><button id="exportBackupBtn" class="primary-btn">تصدير نسخة كاملة</button></div>
         <h4 class="sub-h">استعادة نسخة احتياطية</h4>
         <p class="muted small">تستبدل كل البيانات الحالية بمحتوى الملف (بعد معاينة ونسخة أمان وتأكيد). لا علاقة لها باستيراد الأشخاص أعلاه.</p>
-        <label class="secondary-btn file-btn">اختيار ملف النسخة<input type="file" id="importBackupInput" accept=".json,application/json" hidden></label>
+        <label class="secondary-btn file-btn">اختيار ملف النسخة<input type="file" id="importBackupInput" hidden></label>
         <div id="restoreBox" class="import-box" hidden></div>
         <div id="safetyRow" class="safety-row" hidden><span id="safetyInfo"></span><button type="button" class="mini-btn" id="restoreSafetyBtn">استرجاع نسخة الأمان</button></div>
       </div>
@@ -471,8 +471,8 @@
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg></div><div><h3>تثبيت التطبيق على الموبايل</h3><p id="installHint">يمكن تثبيت خدمة ثانوي كتطبيق على أندرويد عند فتحه عبر رابط HTTPS (أو localhost للتجربة).</p></div><button id="installBtn" class="primary-btn install-trigger" type="button" hidden>تثبيت</button>
       </div>
       <div class="panel info-card"><h3>حالة التخزين والتطبيق</h3><dl class="info-list" id="storageInfo"></dl></div>
-      <div class="notice"><span class="notice-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-info"/></svg></span><div><strong>مهم قبل الاستخدام الفعلي</strong><p>البيانات محلية على نفس المتصفح والجهاز في قاعدة IndexedDB. لا تتزامن تلقائيًا مع موبايل آخر، ولا توجد حماية حسابات أو تشفير لقاعدة البيانات في هذه النسخة.</p></div></div>
-      <div class="about-line">خدمة ثانوي · إصدار محلي 1.4 · IndexedDB + PWA</div>
+      <div class="notice"><span class="notice-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-info"/></svg></span><div><strong>مهم قبل الاستخدام الفعلي</strong><p>البيانات محفوظة على السحابة (Supabase) ومشتركة بين كل الخدام المسجلين، وأي تعديل بيظهر عند الباقي في ثواني. محتاج نت للقراءة والحفظ. الوصول بحساب خادم (إيميل وباسورد). النسخة الاحتياطية على جوجل درايف هي شبكة الأمان.</p></div></div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 1.0 · Supabase + PWA</div>
     </section>
   </main>
   </div>

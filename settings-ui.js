@@ -33,7 +33,7 @@
       try { r = await KTXlsxImport.parseBuffer(await f.arrayBuffer(), KTData.state.students); } catch (err) { box.innerHTML = `<div class="pi-error">تعذر قراءة الملف: ${esc(errText(err))}</div>`; return; }
     } else {
       let text;
-      try { text = await f.text(); } catch (err) { box.innerHTML = `<div class="pi-error">تعذر قراءة الملف: ${esc(errText(err))}</div>`; return; }
+      try { text = await readFileText(f); } catch (err) { box.innerHTML = `<div class="pi-error">تعذر قراءة الملف: ${esc(errText(err))}</div>`; return; }
       r = KTPeople.parseText(text);
     }
     if (!r.ok) { peopleParsed = null; box.innerHTML = `<div class="pi-error"><b>ملف غير صالح</b><br>${esc(r.error)}</div><div class="pi-actions"><button type="button" class="secondary-btn" id="piCancel">إغلاق</button></div>`; $('piCancel').onclick = resetPeopleBox; return; }
@@ -139,12 +139,25 @@
     catch (e) { console.error(e); toast('تعذر إنشاء النسخة الاحتياطية: ' + errText(e)); }
   }
 
+  /* قراءة ملف بأكثر من طريقة: ملفات جوجل درايف على أندرويد أحيانًا بترفض f.text() لكن FileReader بيقراها */
+  async function readFileText(f) {
+    const tries = [
+      () => f.text(),
+      () => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error || new Error('FileReader')); r.readAsText(f, 'utf-8'); }),
+      async () => new TextDecoder('utf-8').decode(await f.arrayBuffer())
+    ];
+    let last;
+    for (const t of tries) { try { const x = await t(); if (typeof x === 'string') return x.replace(/^\uFEFF/, ''); } catch (e) { last = e; } }
+    throw last || new Error('لم يتم قراءة الملف');
+  }
+
   function resetRestoreBox() { restoreParsed = null; const b = $('restoreBox'); b.hidden = true; b.innerHTML = ''; $('importBackupInput').value = ''; }
 
   async function onRestoreFile(e) {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     const box = $('restoreBox'); box.hidden = false; box.innerHTML = '<div class="empty-hint">جارٍ فحص النسخة الاحتياطية…</div>';
-    let text; try { text = await f.text(); } catch (err) { box.innerHTML = `<div class="pi-error">تعذر قراءة الملف: ${esc(errText(err))}</div>`; return; }
+    let text; try { text = await readFileText(f); } catch (err) { box.innerHTML = `<div class="pi-error"><b>تعذر قراءة الملف من الموبايل.</b> ${esc(errText(err))}<br><small>لو الملف على جوجل درايف: نزّله على الموبايل الأول (نقاط ثلاث ← تنزيل)، واختاره من «التنزيلات» أو من تطبيق الملفات، وجرب تاني. لم يتم تغيير أي بيانات.</small></div><div class="pi-actions"><button type="button" class="secondary-btn" id="rsCancel">إغلاق</button></div>`; $('rsCancel').onclick = resetRestoreBox; return; }
+    if (!text || !text.trim()) { box.innerHTML = `<div class="pi-error"><b>الملف فاضي.</b> (${esc(f.name)} · ${f.size || 0} بايت) غالبًا درايف لسه ما نزّلهوش كامل. نزّله على الموبايل وجرب تاني.</div><div class="pi-actions"><button type="button" class="secondary-btn" id="rsCancel">إغلاق</button></div>`; $('rsCancel').onclick = resetRestoreBox; return; }
     const r = KTBackup.parseText(text);
     if (!r.ok) {
       restoreParsed = null;
@@ -155,13 +168,13 @@
     const cur = KTBackup.countsOf(KTData.state);
     const row = (l, a, b) => `<tr><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
     box.innerHTML = `
-      <div class="pi-file"><b>${esc(f.name)}</b><span>${r.kind === 'legacy' ? 'نسخة قديمة (قبل IndexedDB) — ستُحوَّل تلقائيًا' : 'نسخة كاملة'} · ${r.info.createdAt ? 'أُنشئت: ' + esc(fmtDateTime(r.info.createdAt)) : ''}${r.info.appVersion ? ' · إصدار التطبيق: ' + esc(String(r.info.appVersion)) : ''}</span></div>
+      <div class="pi-file"><b>${esc(f.name)}</b><span>${r.kind === 'legacy' ? 'نسخة قديمة — ستُحوَّل تلقائيًا' : 'نسخة كاملة'} · ${r.info.createdAt ? 'أُنشئت: ' + esc(fmtDateTime(r.info.createdAt)) : ''}${r.info.appVersion ? ' · إصدار التطبيق: ' + esc(String(r.info.appVersion)) : ''}</span></div>
       <table class="pi-table"><thead><tr><th>المحتوى</th><th>في النسخة</th><th>الحالي</th></tr></thead><tbody>
         ${row('المخدومون', r.counts.students, cur.students)}${row('الخدام', r.counts.servants, cur.servants)}${row('الاجتماعات', r.counts.meetings, cur.meetings)}
         ${row('سجلات الحضور', r.counts.attendance, cur.attendance)}${row('فقرات التوزيعات', r.counts.distributions, cur.distributions)}${row('الإعدادات', r.counts.settings, cur.settings)}
       </tbody></table>
       ${r.warnings.length ? `<div class="pi-warn"><b>تنبيهات</b><ul>${r.warnings.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
-      <p class="muted" style="font-size:12px;margin:10px 0 0">عند الاستعادة تُحفظ نسخة أمان من بياناتك الحالية داخل التطبيق تلقائيًا، ويمكنك أيضًا تنزيلها كملف.</p>
+      <p class="muted" style="font-size:12px;margin:10px 0 0">عند الاستعادة تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز تلقائيًا، ويمكنك أيضًا تنزيلها كملف.</p>
       <div class="pi-actions"><button type="button" class="secondary-btn" id="rsCancel">إلغاء</button><button type="button" class="secondary-btn" id="rsSafetyDl">تنزيل نسخة أمان الآن</button><button type="button" class="danger-btn" id="rsApply">استعادة النسخة</button></div>`;
     $('rsCancel').onclick = resetRestoreBox;
     $('rsSafetyDl').onclick = async () => { try { const b = await KTBackup.createBackup(); KTBackup.triggerDownload('نسخة-أمان-خدمة-ثانوي-' + today() + '.json', JSON.stringify(b, null, 2)); toast('تم تنزيل نسخة الأمان'); } catch (err) { toast('تعذر تنزيل نسخة الأمان'); } };
@@ -183,6 +196,8 @@
       KTAttendance.discardPending();
       resetRestoreBox(); refreshAll(); render();
       toast(`تمت الاستعادة والتحقق: ${r.counts.students} مخدوم، ${r.counts.attendance} حضور`);
+      /* بعد الاستعادة الكاملة: نسخة على جوجل درايف فورًا (لو الدرايف متظبط) */
+      try { if (root.KTDrive && root.KTDrive.configured()) { const u = await root.KTDrive.upload('restore'); toast(u.status === 'verified' ? 'اترفعت نسخة من البيانات المستعادة على الدرايف' : u.status === 'unconfirmed' ? 'النسخة اتبعتت للدرايف بس مقدرتش أتأكد إنها وصلت' : u.status === 'failed' ? 'الاستعادة تمت، بس رفع النسخة على الدرايف فشل. جرب «ارفع دلوقتي»' : ''); } } catch (_) { /* تجاهل */ }
     } catch (e) {
       console.error(e); try { refreshAll(); } catch (_) { /* تجاهل */ }
       const b = $('restoreBox'); if (b) b.insertAdjacentHTML('afterbegin', `<div class="pi-error"><b>فشلت الاستعادة.</b> ${esc(errText(e))}</div>`);
@@ -223,10 +238,9 @@
     const c = d.counts || {};
     const cur = KTData.state;
     const rows = [
-      ['حالة IndexedDB', d.connected ? '<span class="ok-dot">● متصلة</span>' : '<span class="bad-dot">● غير متصلة</span>' + (d.error ? ' — ' + esc(d.error) : '')],
-      ['اسم قاعدة البيانات', esc(d.dbName)],
-      ['إصدار بنية القاعدة', d.dbVersion],
-      ['إصدار بيانات التطبيق', d.dataVersion],
+      ['نوع التخزين', 'سحابي (Supabase): مشترك بين كل الخدام'],
+      ['حالة السحابة', d.connected ? '<span class="ok-dot">● متصلة</span>' : '<span class="bad-dot">● غير متصلة</span>' + (d.error ? ' — ' + esc(d.error) : '')],
+            ['إصدار بيانات التطبيق', d.dataVersion],
       ['آخر حفظ ناجح', esc(fmtDateTime(d.lastSave))],
       ['آخر نسخة احتياطية', d.lastBackup ? esc(fmtDateTime(d.lastBackup.at)) : 'لم تُنشأ بعد'],
       ['حالة الترحيل', esc(migText) + (mig.at ? ' · ' + esc(fmtDateTime(mig.at)) : '')],
