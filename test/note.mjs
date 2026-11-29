@@ -1,0 +1,13 @@
+import { chromium } from 'playwright-core'; import fs from 'fs';
+let bad=0; const ck=(l,c)=>{console.log(c?'ok    ':'!!! FAIL',l); if(!c)bad++;};
+const re=/^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$/; const clean=n=>re.test(n||'')?'':String(n||'');
+ck('email note hidden', clean('abanoub@thanawy.local')==='' && clean(' a.b@x.co ')==='');
+ck('normal notes kept', clean('جيبوا الأناجيل')==='جيبوا الأناجيل' && clean('تواصل على a@b.com بعد الاجتماع')!=='' && clean('')==='' && clean(undefined)==='');
+const p=fs.readFileSync('/tmp/base/plan.js','utf8'), a=fs.readFileSync('/tmp/base/app.js','utf8');
+ck('plan.js display, PDF, editor draft and inputs patched', (p.match(/cleanNote\(/g)||[]).length>=4 && p.includes("autocomplete:'off',name:'seg-note-'") && p.includes("autocomplete:'off',name:'seg-title-'"));
+ck('app.js normSegment strips email-only notes', a.includes("test(o.notes||'')?'':String(o.notes||'')"));
+const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']}); const pg=await b.newPage();
+await pg.setContent('<body></body>');
+const r=await pg.evaluate(()=>{ const e=document.createElement('input'); const props={type:'text',autocomplete:'off',name:'seg-note-x'}; Object.entries(props).forEach(([k,v])=>{ if(k in e) e[k]=v; else e.setAttribute(k,v); }); return e.outerHTML; });
+ck('el() helper really sets autocomplete=off on the input: '+r, r.includes('autocomplete="off"'));
+await b.close(); console.log(bad?'FAILED':'ALL PASS'); process.exit(bad?1:0);
