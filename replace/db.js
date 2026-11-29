@@ -1,1 +1,389 @@
+/* خدمة ثانوي — النسخة السحابية: طبقة التخزين (db.js)
+ *
+ * نفس واجهة KTDB بتاعة النسخة العادية حرفيًا، بس بدل IndexedDB البيانات كلها على Supabase:
+ * أي خادم يسجّل حضور أو يضيف مخدوم، باقي الخدام يشوفوه فورًا.
+ *  - القراءة الكبيرة (فتح التطبيق/المزامنة) = طلب واحد kt_pull.
+ *  - الكتابة بتتجمّع داخل المعاملة وتتبعت كوحدة واحدة kt_apply (كلها أو لا شيء).
+ *  - الدفعات الكبيرة (استيراد/استعادة نسخة) بتتنقل على مراحل وتتنفذ ذريًا على السيرفر.
+ *  - المزامنة اللحظية: أي تغيير من خادم تاني يوصل هنا ويحدّث الشاشة لوحدها.
+ * الإعداد (رابط المشروع + المفتاح العام) في cloud-config.js. تسجيل الدخول في cloud-auth.js.
+ */
+(function (root) {
+  'use strict';
 
+  const DB_NAME = 'khedmet-thanawy-cloud';
+  const DB_VERSION = 3;   // محفوظ للتوافق مع صيغة النسخ الاحتياطية (dbSchemaVersion)
+
+  /* تعريف المخازن كما في النسخة العادية (الفهارس تُستخدم لمحاكاة index().getAll فقط) */
+  const STORES = {
+    servants:   { keyPath: 'id',  indexes: [{ name: 'name', keyPath: 'name' }, { name: 'active', keyPath: 'active' }] },
+    students:   { keyPath: 'id',  indexes: [{ name: 'name', keyPath: 'name' }, { name: 'grade', keyPath: 'grade' }, { name: 'active', keyPath: 'active' }] },
+    meetings:   { keyPath: 'id',  indexes: [{ name: 'date', keyPath: 'date' }, { name: 'type', keyPath: 'type' }, { name: 'status', keyPath: 'status' }] },
+    attendance: { keyPath: 'id',  indexes: [
+      { name: 'meetingId', keyPath: 'meetingId' },
+      { name: 'studentId', keyPath: 'studentId' },
+      { name: 'meetingStudent', keyPath: ['meetingId', 'studentId'], unique: true }
+    ] },
+    settings:   { keyPath: 'key' },
+    metadata:   { keyPath: 'key' },
+    auditLog:   { keyPath: 'id',  indexes: [{ name: 'meetingId', keyPath: 'meetingId' }, { name: 'timestamp', keyPath: 'timestamp' }, { name: 'eventType', keyPath: 'eventType' }] },
+    outreach:   { keyPath: 'id',  indexes: [{ name: 'studentId', keyPath: 'studentId' }, { name: 'batchId', keyPath: 'batchId' }, { name: 'createdAt', keyPath: 'createdAt' }, { name: 'status', keyPath: 'status' }] }
+  };
+  const STORE_NAMES = Object.keys(STORES);
+  const STORE_TABLE = {
+    servants: 'kt_servants', students: 'kt_students', meetings: 'kt_meetings',
+    attendance: 'kt_attendance', auditLog: 'kt_auditlog', outreach: 'kt_outreach',
+    settings: 'kt_settings', metadata: 'kt_metadata'
+  };
+  const KV_STORES = { settings: true, metadata: true };
+
+  const CHUNK_BYTES = 1500000;   /* حجم الدفعة الواحدة للسيرفر (~1.5 ميجا نص) */
+  const OWN_WRITE_MUTE_MS = 6000;
+
+  let client = null;
+  let versionChangeHandler = null;
+
+  class KTDBError extends Error {
+    constructor(message, cause, code) { super(message); this.name = 'KTDBError'; this.cause = cause; this.code = code || 'db_error'; }
+  }
+
+  function wrap(err, fallback, code) {
+    if (err instanceof KTDBError) return err;
+    const msg = err && err.message ? String(err.message) : '';
+    if (code === 'auth' || /jwt|token|authenticated|401|403/i.test(msg)) return new KTDBError('انتهت الجلسة أو مفيش صلاحية. سجّل دخولك من جديد.', err, 'auth');
+    if (/fetch|network|Failed to fetch|NetworkError|timeout/i.test(msg)) return new KTDBError('مفيش اتصال بالسيرفر. اتأكد من النت وحاول تاني.', err, 'network');
+    if (/duplicate key|23505/.test(msg)) return new KTDBError('تعذر الحفظ بسبب سجل مكرر أو متعارض. لم يتم تغيير أي بيانات.', err, 'constraint');
+    const detail = msg && code !== 'tx' ? ' [' + msg.slice(0, 140) + ']' : '';
+    return new KTDBError((fallback || 'حدث خطأ أثناء حفظ البيانات على السيرفر.') + detail, err, code);
+  }
+
+  function configProblem() {
+    const c = root.KTCloudConfig;
+    if (!c || !c.ok()) return 'النسخة السحابية محتاجة إعداد أولًا: حط رابط المشروع والمفتاح العام في ملف cloud-config.js (الخطوات في README-SUPABASE.md).';
+    if (!root.supabase || typeof root.supabase.createClient !== 'function') return 'مكتبة الاتصال (supabase.min.js) مش موجودة جنب التطبيق.';
+    return null;
+  }
+
+  async function ensureClient() {
+    if (client) return client;
+    const prob = configProblem();
+    if (prob) throw new KTDBError(prob, null, 'config');
+    const c = root.KTCloudConfig.normalized();
+    client = root.supabase.createClient(c.url, c.anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
+    return client;
+  }
+
+  async function open() {
+    const c = await ensureClient();
+    let sess = null;
+    try { const r = await c.auth.getSession(); sess = r && r.data && r.data.session ? r.data.session : null; } catch (_) { sess = null; }
+    if (!sess) throw new KTDBError('محتاج تسجيل دخول الأول.', null, 'auth');
+    return c;
+  }
+
+  function close() { /* لا يوجد اتصال محلي يُغلق */ }
+
+  /* ---------- استدعاء السيرفر ---------- */
+  async function rpc(name, args) {
+    const c = await open();
+    let r;
+    try { r = await c.rpc(name, args || {}); }
+    catch (e) { throw wrap(e, 'مشكلة في الاتصال بالسيرفر.', 'network'); }
+    if (r.error) throw wrap(r.error, 'السيرفر رفض العملية.', 'server');
+    return r.data;
+  }
+
+  /* الخادم (مش أمين الخدمة) مبيقراش الجداول مباشرة (محمية): كل القراءة بتعدّي من kt_pull المفلترة على السيرفر */
+  let myRole = null;
+  let pullCache = null;
+  async function pulledStore(store) {
+    const now = Date.now();
+    if (!pullCache || now - pullCache.at > 1500) { const p = rpc('kt_pull'); p.catch(() => { if (pullCache && pullCache.p === p) pullCache = null; }); pullCache = { at: now, p }; }
+    const d = await pullCache.p;
+    return KV_STORES[store]
+      ? Object.keys((d && d[store]) || {}).map(k => ({ key: k, value: d[store][k] }))
+      : ((d && d[store]) || []).map(r => structuredClone(r));
+  }
+
+  async function selectAll(store) {
+    if (myRole && myRole !== 'admin') return pulledStore(store);
+    const c = await open();
+    const t = STORE_TABLE[store];
+    const cols = KV_STORES[store] ? 'key,value' : 'id,data';
+    let r;
+    try { r = await c.from(t).select(cols).order(KV_STORES[store] ? 'key' : 'id'); }
+    catch (e) { throw wrap(e, 'مشكلة في الاتصال بالسيرفر.', 'network'); }
+    if (r.error) throw wrap(r.error, 'تعذرت قراءة البيانات من السيرفر.', 'server');
+    return (r.data || []).map(row => KV_STORES[store] ? { key: row.key, value: row.value } : row.data);
+  }
+
+  async function selectCount(store) {
+    if (myRole && myRole !== 'admin') return (await pulledStore(store)).length;
+    const c = await open();
+    let r;
+    try { r = await c.from(STORE_TABLE[store]).select(KV_STORES[store] ? 'key' : 'id', { count: 'exact', head: true }); }
+    catch (e) { throw wrap(e, 'مشكلة في الاتصال بالسيرفر.', 'network'); }
+    if (r.error) throw wrap(r.error, 'تعذرت قراءة البيانات من السيرفر.', 'server');
+    return r.count || 0;
+  }
+
+  /* سحب كل المخازن في طلب واحد وترجيعها بشكل {مخزن: [سجلات]} */
+  async function pullAll() {
+    const d = await rpc('kt_pull');
+    const out = {};
+    STORE_NAMES.forEach(n => {
+      if (KV_STORES[n]) out[n] = Object.keys((d && d[n]) || {}).map(k => ({ key: k, value: d[n][k] }));
+      else out[n] = (d && d[n]) || [];
+    });
+    return out;
+  }
+
+  /* ---------- كتابة ذرية ---------- */
+  const ownWriteAt = {};   /* جدول → وقت آخر كتابة منا (لتجاهل صدى المزامنة) */
+  function markOwn(buffer) { buffer.forEach(op => { ownWriteAt[STORE_TABLE[op.s]] = Date.now(); }); ownWriteAt.kt_pulse = Date.now(); pullCache = null; }
+
+  async function flush(buffer) {
+    markOwn(buffer);
+    const text = JSON.stringify(buffer);
+    if (text.length <= CHUNK_BYTES) { await rpc('kt_apply', { ops: buffer }); return; }
+    /* دفعة كبيرة (استيراد/استعادة): مراحل ثم تنفيذ ذري على السيرفر */
+    const batch = await rpc('kt_stage_begin');
+    try {
+      let seq = 0, part = [], size = 2;
+      for (const op of buffer) {
+        const s = JSON.stringify(op).length + 1;
+        if (part.length && size + s > CHUNK_BYTES) { await rpc('kt_stage_chunk', { batch, seq: seq++, ops: part }); part = []; size = 2; }
+        part.push(op); size += s;
+      }
+      if (part.length) await rpc('kt_stage_chunk', { batch, seq: seq++, ops: part });
+      await rpc('kt_stage_commit', { batch });
+    } catch (e) {
+      try { await rpc('kt_stage_abort', { batch }); } catch (_) { /* تجاهل */ }
+      throw e;
+    }
+  }
+
+  /* ---------- طلبات وهمية بنفس شكل IDBRequest عشان reqP تشتغل زي ما هي ---------- */
+  function fakeReq(promise) {
+    const r = {};
+    Promise.resolve(promise).then(
+      v => { r.result = v; if (r.onsuccess) r.onsuccess({ target: r }); },
+      e => { r.error = e; if (r.onerror) r.onerror({ target: r }); }
+    );
+    return r;
+  }
+  function reqP(req) {
+    return new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); });
+  }
+
+  function keyOf(store, rec) { return KV_STORES[store] ? rec.key : rec.id; }
+  function indexVal(rec, kp) {
+    if (Array.isArray(kp)) return kp.map(k => rec[k]);
+    return rec[kp];
+  }
+  function idxMatch(rec, kp, query) {
+    const v = indexVal(rec, kp);
+    return JSON.stringify(v) === JSON.stringify(query);
+  }
+
+  /* مخزن وهمي داخل معاملة: القراءة من لقطة kt_pull (لو موجودة) أو من السيرفر، والكتابة تتجمّع وتُرسل ذريًا في آخر المعاملة */
+  function makeStore(store, mode, buffer, pre) {
+    const def = STORES[store];
+    const ro = mode !== 'readwrite';
+    const rows = pre ? (pre[store] || []) : null;
+    return {
+      getAll: () => rows ? fakeReq(rows.map(r => structuredClone(r))) : fakeReq(selectAll(store)),
+      get: (k) => rows ? fakeReq((rows.find(r => keyOf(store, r) === k) || undefined)) : fakeReq(selectAll(store).then(list => list.find(r => keyOf(store, r) === k))),
+      count: () => rows ? fakeReq(rows.length) : fakeReq(selectCount(store)),
+      put: (rec) => {
+        if (ro) return fakeReq(Promise.reject(new KTDBError('محاولة كتابة في معاملة قراءة.', null, 'tx')));
+        if (KV_STORES[store]) buffer.push({ s: store, o: 'put', id: String(rec.key), v: rec.value === undefined ? null : rec.value });
+        else buffer.push({ s: store, o: 'put', id: String(rec.id), d: rec });
+        return fakeReq(Promise.resolve(keyOf(store, rec)));
+      },
+      delete: (k) => {
+        if (ro) return fakeReq(Promise.reject(new KTDBError('محاولة كتابة في معاملة قراءة.', null, 'tx')));
+        buffer.push({ s: store, o: 'del', id: String(k) });
+        return fakeReq(Promise.resolve(undefined));
+      },
+      clear: () => {
+        if (ro) return fakeReq(Promise.reject(new KTDBError('محاولة كتابة في معاملة قراءة.', null, 'tx')));
+        buffer.push({ s: store, o: 'clear' });
+        return fakeReq(Promise.resolve(undefined));
+      },
+      index: (ixName) => {
+        const ix = (def.indexes || []).find(i => i.name === ixName);
+        const kp = ix ? ix.keyPath : ixName;
+        return {
+          getAll: (query) => {
+            const src = rows ? Promise.resolve(rows) : selectAll(store);
+            return fakeReq(src.then(list => list.filter(r => query === undefined || idxMatch(r, kp, query))));
+          }
+        };
+      }
+    };
+  }
+
+  /* تنفيذ دالة داخل "معاملة": الكتابة تُجمَّع وتُرسل كلها في طلب ذري واحد بعد نجاح fn.
+     لو fn رمت خطأً لا يُرسل أي شيء (نفس دلالة التراجع). */
+  async function transaction(storeNames, mode, fn) {
+    const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+    let pre = null;
+    if (mode !== 'readwrite' && names.length >= 3) {
+      try { pre = await pullAll(); }
+      catch (e) { throw wrap(e, 'تعذر تحميل البيانات من السيرفر.', 'tx'); }
+    }
+    const buffer = [];
+    const stores = {};
+    names.forEach(n => { stores[n] = makeStore(n, mode, buffer, pre); });
+    let result;
+    try { result = await fn(stores, null); }
+    catch (e) { throw wrap(e, 'فشلت العملية ولم يُحفظ أي تغيير.', 'tx_failed'); }
+    if (mode === 'readwrite' && buffer.length) {
+      try { await flush(buffer); }
+      catch (e) { throw wrap(e, 'فشل حفظ البيانات ولم يُحفظ أي تغيير.', 'tx_failed'); }
+    }
+    return result;
+  }
+
+  /* ---------- عمليات مساعدة على مخزن واحد ---------- */
+  const getAll   = (store) => transaction(store, 'readonly', s => reqP(s[store].getAll()));
+  const get      = (store, key) => transaction(store, 'readonly', s => reqP(s[store].get(key)));
+  const count    = (store) => transaction(store, 'readonly', s => reqP(s[store].count()));
+  const put      = (store, value) => transaction(store, 'readwrite', s => reqP(s[store].put(value)));
+  const del      = (store, key) => transaction(store, 'readwrite', s => reqP(s[store].delete(key)));
+  const clear    = (store) => transaction(store, 'readwrite', s => reqP(s[store].clear()));
+  const getAllByIndex = (store, index, query) => transaction(store, 'readonly', s => reqP(s[store].index(index).getAll(query)));
+  const bulkPut  = (store, values) => transaction(store, 'readwrite', async s => { for (const v of values) await reqP(s[store].put(v)); return values.length; });
+
+  /* نسخة الأمان (فيها كل الصور) بتتخزن على الجهاز بس، مش على السحابة:
+     لو اتخزنت في kt_metadata كل خادم هيحمّلها مع كل مزامنة وهتضاعف حجم القاعدة. */
+  const LOCAL_META = { safetyBackup: true };
+  function localDb() {
+    return new Promise((res, rej) => {
+      const r = indexedDB.open('khedmet-thanawy-cloud-local', 1);
+      r.onupgradeneeded = () => { r.result.createObjectStore('kv'); };
+      r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    });
+  }
+  async function localGet(key) {
+    const d = await localDb();
+    return new Promise((res, rej) => { const q = d.transaction('kv').objectStore('kv').get(key); q.onsuccess = () => { d.close(); res(q.result); }; q.onerror = () => { d.close(); rej(q.error); }; });
+  }
+  async function localSet(key, value) {
+    const d = await localDb();
+    return new Promise((res, rej) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(value, key); t.oncomplete = () => { d.close(); res(); }; t.onerror = () => { d.close(); rej(t.error); }; });
+  }
+  async function getMeta(key) {
+    if (LOCAL_META[key]) { try { return await localGet(key); } catch (_) { return undefined; } }
+    const r = await get('metadata', key); return r ? r.value : undefined;
+  }
+  async function setMeta(key, value) {
+    if (LOCAL_META[key]) return localSet(key, value);
+    return put('metadata', { key, value });
+  }
+
+  async function countsAll() {
+    const out = {};
+    for (const n of STORE_NAMES) out[n] = await count(n);
+    return out;
+  }
+
+  async function destroy() {
+    for (const n of STORE_NAMES) await clear(n);
+  }
+
+  async function estimate() { return null; }
+
+  /* ---------- المزامنة اللحظية ---------- */
+  let rtChannel = null;
+  let notifyBc = null;
+  let notifyTimer = null;
+  /* إشعار مُهربّ (700ms) عشان سيل التعديلات المتتالية ما يعملش سلسلة إعادة تحميل */
+  function notifyChanged() {
+    clearTimeout(notifyTimer);
+    notifyTimer = setTimeout(() => {
+      try {
+        if (!('BroadcastChannel' in root)) return;
+        if (!notifyBc) notifyBc = new BroadcastChannel('khedmet-thanawy-sync');
+        notifyBc.postMessage({ type: 'changed', at: Date.now() });
+      } catch (_) { /* تجاهل */ }
+    }, 700);
+  }
+  async function startRealtime() {
+    const c = await ensureClient();
+    if (rtChannel || typeof c.channel !== 'function') return;
+    let ch = c.channel('kt-cloud-sync');
+    Object.keys(STORE_TABLE).forEach(s => {
+      const t = STORE_TABLE[s];
+      ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: t }, () => {
+        const last = ownWriteAt[t] || 0;
+        if (Date.now() - last < OWN_WRITE_MUTE_MS) return;   /* صدى كتابتنا إحنا */
+        notifyChanged();
+      });
+    });
+    /* نبضة المزامنة (الخدام مبيقروش الجداول، فبيعرفوا بالتغيير من هنا) + الإشعارات الشخصية */
+    ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: 'kt_pulse' }, () => {
+      pullCache = null;
+      if (Date.now() - (ownWriteAt.kt_pulse || 0) < OWN_WRITE_MUTE_MS) return;
+      notifyChanged();
+    });
+    ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: 'kt_notifications' }, () => {
+      try { root.dispatchEvent(new CustomEvent('kt:notif')); } catch (_) { /* تجاهل */ }
+    });
+    ch.subscribe();
+    rtChannel = ch;
+  }
+
+  root.KTDB = {
+    DB_NAME, DB_VERSION, STORES, STORE_NAMES, KTDBError,
+    open, close, transaction, reqP, destroy, estimate, countsAll,
+    getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta,
+    isOpen: () => !!client,
+    onVersionChange: fn => { versionChangeHandler = fn; },
+
+    /* واجهات إضافية للنسخة السحابية (تستخدمها cloud-auth.js) */
+    cloud: true,
+    configProblem,
+    ensureClient,
+    session: async () => {
+      const c = await ensureClient();
+      try { const r = await c.auth.getSession(); return (r && r.data && r.data.session) || null; }
+      catch (_) { return null; }
+    },
+    signIn: async (email, password) => {
+      const c = await ensureClient();
+      const r = await c.auth.signInWithPassword({ email: String(email || '').trim(), password: String(password || '') });
+      if (r.error) throw wrap(r.error, 'تعذر تسجيل الدخول.', 'auth');
+      return r.data.session;
+    },
+    signOut: async () => { const c = await ensureClient(); try { await c.auth.signOut(); } catch (_) { /* تجاهل */ } },
+    onAuthState: (fn) => ensureClient().then(c => c.auth.onAuthStateChange((ev, sess) => { try { fn(ev, sess); } catch (_) { /* تجاهل */ } })),
+    startRealtime,
+    notifyChanged,
+
+    /* ---- الأدوار والإشعارات (باتش 1.1.0) ---- */
+    setRole: r => { myRole = r || null; pullCache = null; },
+    getRole: () => myRole,
+    rpc,
+    /* بيرجع ملف الحساب {role, servantId, name, email} أو null لو الحساب مش متربط. 'legacy' لو باتش SQL لسه ما اتشغّلش */
+    me: async () => {
+      try { return await rpc('kt_me'); }
+      catch (e) {
+        const m = String((e && e.cause && (e.cause.message || e.cause.code)) || (e && e.message) || '');
+        if (/kt_me|PGRST202|schema cache|could not find the function/i.test(m)) return 'legacy';
+        throw e;
+      }
+    },
+    notifList: async (limit) => {
+      const c = await open();
+      const r = await c.from('kt_notifications').select('id,kind,title,body,meeting_id,created_at,read_at').order('created_at', { ascending: false }).limit(limit || 30);
+      if (r.error) throw wrap(r.error, 'تعذرت قراءة الإشعارات.', 'server');
+      return r.data || [];
+    },
+    notifRead: async (ids) => rpc('kt_notif_read', { p_ids: ids && ids.length ? ids : null }),
+    adminList: async () => rpc('kt_admin_list'),
+    adminLink: async (email, servantId) => rpc('kt_admin_link', { p_email: email, p_servant_id: servantId }),
+    adminUnlink: async (userId) => rpc('kt_admin_unlink', { p_user_id: userId })
+  };
+})(typeof window !== 'undefined' ? window : globalThis);
