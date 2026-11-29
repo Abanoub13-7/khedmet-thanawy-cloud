@@ -93,7 +93,20 @@
     return r.data;
   }
 
+  /* الخادم (مش أمين الخدمة) مبيقراش الجداول مباشرة (محمية): كل القراءة بتعدّي من kt_pull المفلترة على السيرفر */
+  let myRole = null;
+  let pullCache = null;
+  async function pulledStore(store) {
+    const now = Date.now();
+    if (!pullCache || now - pullCache.at > 1500) { const p = rpc('kt_pull'); p.catch(() => { if (pullCache && pullCache.p === p) pullCache = null; }); pullCache = { at: now, p }; }
+    const d = await pullCache.p;
+    return KV_STORES[store]
+      ? Object.keys((d && d[store]) || {}).map(k => ({ key: k, value: d[store][k] }))
+      : ((d && d[store]) || []).map(r => structuredClone(r));
+  }
+
   async function selectAll(store) {
+    if (myRole && myRole !== 'admin') return pulledStore(store);
     const c = await open();
     const t = STORE_TABLE[store];
     const cols = KV_STORES[store] ? 'key,value' : 'id,data';
@@ -105,6 +118,7 @@
   }
 
   async function selectCount(store) {
+    if (myRole && myRole !== 'admin') return (await pulledStore(store)).length;
     const c = await open();
     let r;
     try { r = await c.from(STORE_TABLE[store]).select(KV_STORES[store] ? 'key' : 'id', { count: 'exact', head: true }); }
@@ -126,7 +140,7 @@
 
   /* ---------- كتابة ذرية ---------- */
   const ownWriteAt = {};   /* جدول → وقت آخر كتابة منا (لتجاهل صدى المزامنة) */
-  function markOwn(buffer) { buffer.forEach(op => { ownWriteAt[STORE_TABLE[op.s]] = Date.now(); }); }
+  function markOwn(buffer) { buffer.forEach(op => { ownWriteAt[STORE_TABLE[op.s]] = Date.now(); }); ownWriteAt.kt_pulse = Date.now(); pullCache = null; }
 
   async function flush(buffer) {
     markOwn(buffer);
@@ -308,6 +322,15 @@
         notifyChanged();
       });
     });
+    /* نبضة المزامنة (الخدام مبيقروش الجداول، فبيعرفوا بالتغيير من هنا) + الإشعارات الشخصية */
+    ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: 'kt_pulse' }, () => {
+      pullCache = null;
+      if (Date.now() - (ownWriteAt.kt_pulse || 0) < OWN_WRITE_MUTE_MS) return;
+      notifyChanged();
+    });
+    ch = ch.on('postgres_changes', { event: '*', schema: 'public', table: 'kt_notifications' }, () => {
+      try { root.dispatchEvent(new CustomEvent('kt:notif')); } catch (_) { /* تجاهل */ }
+    });
     ch.subscribe();
     rtChannel = ch;
   }
@@ -337,6 +360,30 @@
     signOut: async () => { const c = await ensureClient(); try { await c.auth.signOut(); } catch (_) { /* تجاهل */ } },
     onAuthState: (fn) => ensureClient().then(c => c.auth.onAuthStateChange((ev, sess) => { try { fn(ev, sess); } catch (_) { /* تجاهل */ } })),
     startRealtime,
-    notifyChanged
+    notifyChanged,
+
+    /* ---- الأدوار والإشعارات (باتش 1.1.0) ---- */
+    setRole: r => { myRole = r || null; pullCache = null; },
+    getRole: () => myRole,
+    rpc,
+    /* بيرجع ملف الحساب {role, servantId, name, email} أو null لو الحساب مش متربط. 'legacy' لو باتش SQL لسه ما اتشغّلش */
+    me: async () => {
+      try { return await rpc('kt_me'); }
+      catch (e) {
+        const m = String((e && e.cause && (e.cause.message || e.cause.code)) || (e && e.message) || '');
+        if (/kt_me|PGRST202|schema cache|could not find the function/i.test(m)) return 'legacy';
+        throw e;
+      }
+    },
+    notifList: async (limit) => {
+      const c = await open();
+      const r = await c.from('kt_notifications').select('id,kind,title,body,meeting_id,created_at,read_at').order('created_at', { ascending: false }).limit(limit || 30);
+      if (r.error) throw wrap(r.error, 'تعذرت قراءة الإشعارات.', 'server');
+      return r.data || [];
+    },
+    notifRead: async (ids) => rpc('kt_notif_read', { p_ids: ids && ids.length ? ids : null }),
+    adminList: async () => rpc('kt_admin_list'),
+    adminLink: async (email, servantId) => rpc('kt_admin_link', { p_email: email, p_servant_id: servantId }),
+    adminUnlink: async (userId) => rpc('kt_admin_unlink', { p_user_id: userId })
   };
 })(typeof window !== 'undefined' ? window : globalThis);

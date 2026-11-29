@@ -118,6 +118,20 @@
       await DB.reqP(s.metadata.put({ key: 'dataVersion', value: hooks.dataVersion }));
     });
     snap = diff.next;          /* ما كُتب فعلًا (لقطة لحظة الالتقاط) وليس الحالة الحالية للذاكرة */
+    if (root.KTRole && !root.KTRole.isAdmin() && diff.puts.attendance && diff.puts.attendance.length) {
+      /* الخادم: السيرفر بيختم اسم المسجِّل. بنجيب الختم ونحطه في الذاكرة عشان يظهر فورًا من غير ما يتحسب تعديل جديد */
+      try {
+        const fresh = await readAll();
+        const byId = new Map((fresh.attendance || []).map(r => [r.id, r]));
+        diff.puts.attendance.forEach(p => {
+          const f = byId.get(p.id); const cur = state.attendance.find(r => r.id === p.id);
+          if (f && cur && f.recordedBy) {
+            ['recordedBy', 'recordedByUid', 'recordedAt'].forEach(k => { if (f[k] !== undefined) cur[k] = f[k]; });
+            diff.next.attendance.set(p.id, ser(cur));
+          }
+        });
+      } catch (_) { /* العرض بس؛ الحفظ تم */ }
+    }
     lastSaveAt = stamp;
     notifyOthers();
     return { written: diff.count };
@@ -204,7 +218,11 @@
     const mig = await DB.getMeta('migration');
     const status = mig && mig.status;
 
-    if (status && ALLOWED_TERMINAL.includes(status)) {
+    if (root.KTRole && !root.KTRole.isAdmin()) {
+      /* الخادم: قراءة بس. مفيش ترحيل ولا كتابة أولية (دي لأمين الخدمة) */
+      await reload();
+      info.migration = mig || { status: 'servant-readonly' };
+    } else if (status && ALLOWED_TERMINAL.includes(status)) {
       await reload();
       info.migration = mig;
     } else {

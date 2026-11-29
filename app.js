@@ -428,7 +428,7 @@ function bootStatus(kind,msg){
 async function bootApp(){
   bootStatus('loading','جارٍ تجهيز قاعدة البيانات…');
   try{
-    const info=await KTData.init({normalize:migrate,afterLoad:d=>{const a=KTMeeting.ensureLifecycle(d);const b=ensureWeekly(d);const c=KTContacts.migrateStudents(d);const e=KTContacts.ensureSettings(d.settings);const f=KTBirthday.normalizeSettings(d.settings);return a||b||c||e||f;},dataVersion:DATA_VERSION});
+    const info=await KTData.init({normalize:migrate,afterLoad:d=>{if(window.KTRole&&!KTRole.isAdmin())return false;/* الخادم لا يكتب أي صيانة تلقائية */const a=KTMeeting.ensureLifecycle(d);const b=ensureWeekly(d);const c=KTContacts.migrateStudents(d);const e=KTContacts.ensureSettings(d.settings);const f=KTBirthday.normalizeSettings(d.settings);return a||b||c||e||f;},dataVersion:DATA_VERSION});
     $('statusFilter').value='active';
     bootStatus('ready');
     refreshAll();
@@ -452,7 +452,7 @@ KTData.onExternalChange(async()=>{
   try{await KTData.reload();refreshAll();}catch(e){console.warn('sync failed',e);}
 });
 KTDB.onVersionChange(()=>{toast('تم تحديث التطبيق في نافذة أخرى. أعد تحميل الصفحة.');});
-document.addEventListener('visibilitychange',async()=>{if(!document.hidden&&KTData.getInitInfo()&&ensureWeekly(db)){if(await trySave())refreshAll();}});
+document.addEventListener('visibilitychange',async()=>{if(window.KTRole&&!KTRole.isAdmin())return;if(!document.hidden&&KTData.getInitInfo()&&ensureWeekly(db)){if(await trySave())refreshAll();}});
 
 
 
