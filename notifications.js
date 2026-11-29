@@ -14,6 +14,12 @@
   const toast = m => { try { root.toast && root.toast(m); } catch (_) { /* تجاهل */ } };
   const SEEN_KEY = 'kt_notif_seen';
 
+  const DISM_KEY = 'kt_notif_dismissed';
+  const dismissed = () => { try { return new Set(JSON.parse(localStorage.getItem(DISM_KEY) || '[]')); } catch (_) { return new Set(); } };
+  const saveDismissed = s => { try { localStorage.setItem(DISM_KEY, JSON.stringify([...s].slice(-300))); } catch (_) { /* تجاهل */ } };
+  const visible = () => { const d = dismissed(); return list.filter(n => !d.has(n.id)); };
+  const reduceMotion = () => { try { return root.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) { return false; } };
+
   let list = [];
   let started = false;
   let panelOpen = false;
@@ -21,7 +27,7 @@
 
   const seen = () => { try { return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')); } catch (_) { return new Set(); } };
   const saveSeen = s => { try { localStorage.setItem(SEEN_KEY, JSON.stringify([...s].slice(-200))); } catch (_) { /* تجاهل */ } };
-  const unread = () => list.filter(n => !n.read_at);
+  const unread = () => list.filter(n => !n.read_at && !dismissed().has(n.id));
   const fmt = iso => { try { return new Date(iso).toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }); } catch (_) { return ''; } };
 
   /* ---------- الجرس ---------- */
@@ -46,14 +52,83 @@
     let p = $('notifPanel');
     if (!panelOpen) { if (p) p.remove(); return; }
     if (!p) { p = document.createElement('div'); p.id = 'notifPanel'; document.body.appendChild(p); }
-    p.style.cssText = 'position:fixed;top:64px;left:10px;right:10px;max-width:420px;margin-inline:auto;max-height:70vh;overflow:auto;z-index:9000;background:#fff;color:#142D4E;border:1px solid #DCE4F2;border-radius:16px;box-shadow:0 12px 40px rgba(10,26,58,.25);padding:12px;font-family:inherit';
-    const items = list.length ? list.map(n => '<div class="ma-item ' + (n.read_at ? '' : 'unread') + '" style="padding:10px;border:1px solid #E3E9F4;border-radius:12px;margin:8px 0;' + (n.read_at ? '' : 'background:#FFFBEF;border-color:#F5B301') + '">' +
+    p.style.cssText = 'position:fixed;top:64px;left:10px;right:10px;max-width:420px;margin-inline:auto;max-height:70vh;overflow-y:auto;overflow-x:hidden;z-index:9000;background:#fff;color:#142D4E;border:1px solid #DCE4F2;border-radius:16px;box-shadow:0 12px 40px rgba(10,26,58,.25);padding:12px;font-family:inherit;overscroll-behavior:contain';
+    const vis = visible();
+    const items = vis.length ? vis.map(n => '<div class="kt-n" data-nid="' + esc(n.id) + '" style="margin:8px 0;overflow:hidden;touch-action:pan-y"><div class="ma-item kt-n-card ' + (n.read_at ? '' : 'unread') + '" style="padding:10px;border:1px solid #E3E9F4;border-radius:12px;background:#fff;will-change:transform,opacity;user-select:none;-webkit-user-select:none;' + (n.read_at ? '' : 'background:#FFFBEF;border-color:#F5B301') + '">' +
       '<strong>' + esc(n.title) + '</strong><div style="white-space:pre-line;font-size:13px;margin-top:3px">' + esc(n.body) + '</div><small style="opacity:.65">' + esc(fmt(n.created_at)) + '</small>' +
-      (n.meeting_id ? '<div style="margin-top:6px"><button class="mini-btn" data-open-mtg="' + esc(n.meeting_id) + '">فتح الاجتماع</button></div>' : '') + '</div>').join('') : '<div class="empty-hint">مفيش إشعارات.</div>';
+      (n.meeting_id ? '<div style="margin-top:6px"><button class="mini-btn" data-open-mtg="' + esc(n.meeting_id) + '">فتح الاجتماع</button></div>' : '') + '</div></div>').join('') + '<div style="text-align:center;font-size:11px;opacity:.5;margin-top:4px">اسحب الإشعار يمين أو شمال لمسحه</div>' : '<div class="empty-hint">مفيش إشعارات.</div>';
     p.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center"><strong>الإشعارات</strong><span><button class="mini-btn" id="notifReadAll">تعليم الكل كمقروء</button> <button class="mini-btn" id="notifClose">إغلاق</button></span></div>' + items;
     $('notifClose').onclick = () => togglePanel(false);
     $('notifReadAll').onclick = async () => { await markRead(); togglePanel(true); };
     p.querySelectorAll('[data-open-mtg]').forEach(b => b.addEventListener('click', async () => { togglePanel(false); await openMeeting(b.dataset.openMtg); }));
+    p.querySelectorAll('.kt-n').forEach(wireSwipe);
+  }
+
+  /* ---------- سحب الإشعار يمين/شمال لمسحه (باتش 1.3.0) ---------- */
+  function wireSwipe(wrap) {
+    const card = wrap.firstElementChild, id = wrap.dataset.nid;
+    let sx = 0, sy = 0, dx = 0, t0 = 0, active = false, locked = false, pid = null, swiped = false;
+    const THRESH = 0.35; /* لازم تسحب 35% من عرض الكارت، أو سحبة سريعة */
+    const panel = () => $('notifPanel');
+    const setDrag = v => { const p = panel(); if (p) p.dataset.drag = v ? '1' : ''; };
+    card.addEventListener('pointerdown', ev => {
+      if (ev.button > 0) return;
+      active = true; locked = false; sx = ev.clientX; sy = ev.clientY; dx = 0; t0 = ev.timeStamp; pid = ev.pointerId;
+      card.style.transition = 'none';
+    });
+    card.addEventListener('pointermove', ev => {
+      if (!active || ev.pointerId !== pid) return;
+      const mx = ev.clientX - sx, my = ev.clientY - sy;
+      if (!locked) {
+        if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { active = false; return; } /* ده سكرول عمودي */
+        if (Math.abs(mx) < 6) return;
+        locked = true; setDrag(true);
+        try { card.setPointerCapture(pid); } catch (_) { /* تجاهل */ }
+      }
+      dx = mx;
+      const w = card.offsetWidth || 300;
+      card.style.transform = 'translateX(' + dx + 'px) rotate(' + (dx / w * 4) + 'deg)';
+      card.style.opacity = String(Math.max(0.15, 1 - Math.abs(dx) / (w * 0.9)));
+    });
+    const end = ev => {
+      if (!active || (ev && ev.pointerId !== pid)) return;
+      active = false;
+      if (!locked) return;
+      swiped = true; setTimeout(() => { swiped = false; }, 400);
+      try { card.releasePointerCapture(pid); } catch (_) { /* تجاهل */ }
+      const w = card.offsetWidth || 300, dt = Math.max(1, (ev ? ev.timeStamp : t0 + 1) - t0), v = Math.abs(dx) / dt;
+      if (ev && ev.type !== 'pointercancel' && (Math.abs(dx) > w * THRESH || (v > 0.6 && Math.abs(dx) > 30))) fling(dx < 0 ? -1 : 1);
+      else { /* رجوع ناعم لمكانه */
+        card.style.transition = reduceMotion() ? 'none' : 'transform .28s cubic-bezier(.2,.8,.2,1), opacity .28s ease';
+        card.style.transform = 'translateX(0)'; card.style.opacity = '1';
+        setTimeout(() => setDrag(false), 300);
+      }
+    };
+    /* لو الصباع اتحرك سحب، نمنع الضغطة على الزرار اللي تحت الصباع */
+    wrap.addEventListener('click', ev => { if (swiped) { ev.stopPropagation(); ev.preventDefault(); swiped = false; } }, true);
+    card.addEventListener('pointerup', end);
+    card.addEventListener('pointercancel', end);
+    function fling(dir) {
+      const w = card.offsetWidth || 300, rm = reduceMotion();
+      card.style.transition = rm ? 'none' : 'transform .24s cubic-bezier(.4,0,1,1), opacity .24s ease';
+      card.style.transform = 'translateX(' + (dir * (w + 40)) + 'px) rotate(' + (dir * 5) + 'deg)'; card.style.opacity = '0';
+      const collapse = () => { /* باقي الكروت بتقفل الفراغ بنعومة */
+        const h = wrap.offsetHeight;
+        wrap.style.height = h + 'px'; wrap.style.transition = rm ? 'none' : 'height .22s ease, margin .22s ease';
+        void wrap.offsetHeight;
+        wrap.style.height = '0px'; wrap.style.marginTop = '0'; wrap.style.marginBottom = '0';
+        setTimeout(finish, rm ? 0 : 240);
+      };
+      setTimeout(collapse, rm ? 0 : 230);
+    }
+    async function finish() {
+      const d = dismissed(); d.add(id); saveDismissed(d);
+      wrap.remove(); setDrag(false);
+      const n = list.find(x => x.id === id);
+      if (n && !n.read_at) { n.read_at = new Date().toISOString(); renderBadge(); try { await root.KTDB.notifRead([id]); } catch (e) { console.warn('notif read failed', e); } }
+      const p = panel();
+      if (p && !p.querySelector('.kt-n')) togglePanel(true); /* آخر كارت اتمسح: نعرض "مفيش إشعارات" */
+    }
   }
   async function openMeeting(id) {
     try {
@@ -109,7 +184,7 @@
     list = rows;
     renderBadge();
     renderMine();
-    if (panelOpen) togglePanel(true);
+    { const pp = $('notifPanel'); if (panelOpen && !(pp && pp.dataset.drag)) togglePanel(true); }
     if (quiet) return;
     const s = seen(); const fresh = unread().filter(n => !s.has(n.id));
     if (fresh.length) {
