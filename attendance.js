@@ -18,6 +18,7 @@
   const selected = new Set();  // studentIds المحددة بالمربعات
   let saving = false;
   let lastVisible = [];
+  let lastRecs = new Map();   // studentId → سجل الحضور المحفوظ (فيه recordedBy/recordedAt من السيرفر)
 
   const db = () => root.KTData.state;
   /* بوابة التعديل: مقفل بعد الإنهاء، وممنوع قبل موعد بداية الاجتماع (لا يوجد تجاوز إداري في التطبيق) */
@@ -28,15 +29,23 @@
   function savedMap() {
     const m = new Map();
     if (!meetingId) return m;
-    db().attendance.forEach(a => { if (a.meetingId === meetingId) m.set(a.studentId, a.status); });
+    lastRecs = new Map();
+    db().attendance.forEach(a => { if (a.meetingId === meetingId) { m.set(a.studentId, a.status); lastRecs.set(a.studentId, a); } });
     return m;
   }
   function statusOf(sid, saved) { return pending.has(sid) ? pending.get(sid) : (saved.get(sid) || ''); }
 
   /* طلاب «نطاق الكشف»: الصف + نوع التعليم (بدون البحث)، مع المخدومين غير النشطين الذين لهم سجل في هذا الاجتماع */
   function scopeStudents(saved) {
+    const curM = meetingById(meetingId);
+    if (root.KTRole && !root.KTRole.isAdmin()) {
+      /* الخادم: فلتر الصف لازم يبقى على فصله هو (أو "كل الصفوف" لو متوزّع على أكتر من صف) */
+      const sg = root.KTRole.scopeGrades(curM), gs = $('attendanceGrade');
+      if (sg.length && gs.value && !sg.includes(gs.value)) gs.value = sg.length === 1 ? sg[0] : '';
+    }
     const grade = $('attendanceGrade').value, edu = $('attendanceEducation').value;
     return db().students.filter(s => {
+      if (root.KTRole && !root.KTRole.canSee(curM, s)) return false;   /* الخادم يشوف فصله هو بس في الاجتماع ده */
       const inClass = (!grade || s.grade === grade) && (!edu || (edu === EDU_NONE ? !s.education : s.education === edu));
       if (!inClass) return false;
       return s.active !== false || saved.has(s.id) || pending.has(s.id);
@@ -78,7 +87,7 @@
     const btn = k => `<button type="button" class="st-btn ${k}" data-st="${k}" aria-pressed="${st === k}"${lockedAtt ? ' disabled' : ''}>${LABEL[k]}</button>`;
     return `<div class="roster-row att-row ${st} ${isPending ? 'is-pending' : ''}" data-sid="${esc(s.id)}">
       <label class="att-check"><input type="checkbox" data-sel ${selected.has(s.id) ? 'checked' : ''} aria-label="تحديد ${esc(s.name)}"></label>
-      <div class="roster-name">${esc(s.name)}<span class="roster-sub">${esc(s.grade)}${s.education ? ' · ' + esc(s.education) : ''}${s.active === false ? ' · غير نشط' : ''}${isPending ? ' · <b class="pend-dot">● غير محفوظ</b>' : ''}</span></div>
+      <div class="roster-name">${esc(s.name)}<span class="roster-sub">${esc(s.grade)}${s.education ? ' · ' + esc(s.education) : ''}${s.active === false ? ' · غير نشط' : ''}${isPending ? ' · <b class="pend-dot">● غير محفوظ</b>' : ''}${!isPending && st && lastRecs.get(s.id) && lastRecs.get(s.id).recordedBy ? ' · <span class="rec-by">سجّله: ' + esc(lastRecs.get(s.id).recordedBy) + '</span>' : ''}</span></div>
       <div class="seg-status" role="group" aria-label="حالة ${esc(s.name)}">${btn('present')}${btn('absent')}${btn('excused')}</div>
     </div>`;
   }

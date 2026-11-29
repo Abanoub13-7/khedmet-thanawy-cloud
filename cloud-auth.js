@@ -44,6 +44,8 @@
       '<p class="sub">البيانات مشتركة بين كل الخدام. سجّل دخولك بحسابك.</p>' +
       (mode === 'config'
         ? '<p class="cg-err">' + message + '</p>'
+        : mode === 'noprofile'
+        ? '<p class="cg-err" style="font-size:15px;color:#FFE9B0">' + message + '</p><button class="cg-go" id="cgOut" type="button">تسجيل الخروج</button><button class="cg-go" id="cgRetry" type="button" style="background:rgba(255,255,255,.15);color:#fff">حاول تاني</button>'
         : '<form id="cgForm" novalidate>' +
           '<label>الإيميل<input id="cgEmail" type="email" inputmode="email" autocomplete="username" placeholder="name@example.com" required></label>' +
           '<label>كلمة السر<input id="cgPass" type="password" autocomplete="current-password" placeholder="••••••••" required></label>' +
@@ -51,7 +53,11 @@
           '<p class="cg-err" id="cgErr"></p>' +
           '</form>');
     document.body.appendChild(gateEl);
-    if (mode !== 'config') {
+    if (mode === 'noprofile') {
+      $('cgOut').onclick = async () => { try { await root.KTDB.signOut(); } catch (_) { /* تجاهل */ } location.reload(); };
+      $('cgRetry').onclick = () => location.reload();
+    }
+    if (mode !== 'config' && mode !== 'noprofile') {
       const form = $('cgForm'), err = $('cgErr'), go = $('cgGo');
       form.addEventListener('submit', async e => {
         e.preventDefault();
@@ -86,6 +92,15 @@
     let sess = null;
     try { sess = await root.KTDB.session(); } catch (_) { sess = null; }
     if (!sess) sess = await askLogin();
+    /* الدور: أمين الخدمة أو خادم. الحساب اللي مالوش ملف متربط مبيدخلش (القفل الافتراضي) */
+    let me = null;
+    try { me = await root.KTDB.me(); }
+    catch (e) { showGate('config', 'تعذر التأكد من صلاحية حسابك. اتأكد من النت وافتح التطبيق تاني.'); throw e; }
+    if (!me) {
+      showGate('noprofile', 'حسابك لسه مش متربط بخادم. كلّم أمين الخدمة يربطه من الإعدادات ← حسابات الخدام، وبعدها اضغط «حاول تاني».');
+      throw new Error('no_profile');
+    }
+    if (root.KTRole && root.KTRole.set) root.KTRole.set(me === 'legacy' ? { role: 'admin', legacy: true, name: 'أمين الخدمة', email: (sess && sess.user && sess.user.email) || '' } : me);
     const info = await origInit(hooks);
     startSync();
     return info;
@@ -125,7 +140,9 @@
       '<div class="card-head"><div class="dv-ic">' + ICON + '</div><div><h3>الحساب السحابي</h3>' +
       '<p class="muted small">النسخة دي بتخزّن كل حاجة (بالصور) على السحابة، وأي خادم يسجّل حاجة بتظهر عند الباقي فورًا. النسخ على جوجل درايف لسه شغالة تحت كنسخة احتياطية.</p></div></div>' +
       '<div class="dv-st ok">مسجل دخول بحساب: <b dir="ltr">' + (email ? email.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) : '—') + '</b></div>' +
+      (root.KTRole ? root.KTRole.cardHtml() : '') +
       '<div class="lk-actions"><button class="secondary-btn" id="cloudSignOut">تسجيل الخروج من الجهاز ده</button></div>';
+    if (root.KTRole && root.KTRole.wireCard) root.KTRole.wireCard(card);
     const out = $('cloudSignOut');
     if (out) out.onclick = async () => {
       const ok = root.askDialog ? await root.askDialog({ title: 'تسجيل الخروج', message: 'هتسجّل خروجك من الجهاز ده بس. البيانات على السحابة مش هتتأثر.', okText: 'تسجيل الخروج', cancelText: 'إلغاء' }) : true;
