@@ -68,10 +68,37 @@
     try { await root.KTDB.notifRead(ids); } catch (e) { console.warn('notif read failed', e); }
     await refresh(true);
   }
+
+  /* ---------- صوت جوه التطبيق (لما يكون مفتوح) ---------- */
+  let audioCtx = null;
+  function unlockAudio() {
+    try {
+      const AC = root.AudioContext || root.webkitAudioContext; if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (_) { /* تجاهل */ }
+  }
+  ['pointerdown', 'keydown', 'touchstart'].forEach(ev => root.addEventListener(ev, unlockAudio, { passive: true }));
+  function playAlert() {
+    try {
+      unlockAudio();
+      if (audioCtx && audioCtx.state === 'running') {
+        const t0 = audioCtx.currentTime;
+        [[880, 0], [1175, 0.28], [880, 0.56], [1175, 0.84]].forEach(([f, d]) => {
+          const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+          o.type = 'square'; o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination);
+          g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.9, t0 + d + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.24);
+          o.start(t0 + d); o.stop(t0 + d + 0.26);
+        });
+      }
+      if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 600]);
+    } catch (_) { /* تجاهل */ }
+  }
   async function showDeviceNotification(n) {
     try {
       if (!('Notification' in root) || Notification.permission !== 'granted') return;
-      const opts = { body: n.body || '', tag: n.id, dir: 'rtl', lang: 'ar', icon: 'assets/pwa-icon-192.png' };
+      const opts = { body: n.body || '', tag: n.id, dir: 'rtl', lang: 'ar', icon: 'assets/pwa-icon-192.png', silent: false, renotify: true, requireInteraction: true, vibrate: [300, 120, 300, 120, 600] };
       const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
       if (reg && reg.showNotification) await reg.showNotification(n.title, opts); else new Notification(n.title, opts);
     } catch (_) { /* تجاهل */ }
@@ -88,6 +115,7 @@
     if (fresh.length) {
       fresh.forEach(n => s.add(n.id)); saveSeen(s);
       toast('🔔 ' + fresh[0].title + (fresh.length > 1 ? ' (+' + (fresh.length - 1) + ')' : ''));
+      playAlert();
       fresh.forEach(showDeviceNotification);
     }
   }
@@ -121,6 +149,7 @@
     if (started) return; started = true;
     mountBell();
     refresh(false);
+    setTimeout(() => { try { root.KTPush.resync(); } catch (_) { /* تجاهل */ } }, 3000);
     root.addEventListener('kt:notif', () => refresh(false));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(false); });
     /* احتياطي لو الـ websocket اتقطع: كل دقيقة والتطبيق ظاهر */
@@ -131,5 +160,47 @@
   }
   window.addEventListener('kt:ready', () => setTimeout(start, 200));
 
-  root.KTNotify = { refresh, markRead, list: () => list.slice(), unreadCount: () => unread().length, renderMine };
+
+  /* ---------- Web Push حقيقي (باتش 1.2.0) ---------- */
+  const b64u = k => { const pad = '='.repeat((4 - k.length % 4) % 4); const b = atob((k + pad).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, c => c.charCodeAt(0)); };
+  const toB64u = buf => btoa(String.fromCharCode.apply(null, new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = () => (navigator.standalone === true) || (root.matchMedia && root.matchMedia('(display-mode: standalone)').matches);
+  const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in root && 'Notification' in root;
+  async function pushState() {
+    if (!pushSupported()) return isIOS() && !isStandalone() ? 'ios-install' : 'unsupported';
+    if (Notification.permission === 'denied') return 'denied';
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      const sub = reg && reg.pushManager && await reg.pushManager.getSubscription();
+      if (sub && Notification.permission === 'granted') return 'on';
+    } catch (_) { /* تجاهل */ }
+    return 'off';
+  }
+  async function pushEnable() {
+    if (!pushSupported()) throw new Error(isIOS() ? 'على الآيفون لازم تضيف التطبيق للشاشة الرئيسية (مشاركة > إضافة إلى الشاشة الرئيسية) وتفتحه من هناك.' : 'المتصفح ده مش بيدعم تنبيهات الخلفية.');
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') throw new Error('الإذن اترفض. فعّل التنبيهات للموقع من إعدادات المتصفح/الموبايل.');
+    const key = await root.KTDB.pushKey();
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(key) });
+    const j = sub.toJSON ? sub.toJSON() : {};
+    const k = j.keys || { p256dh: toB64u(sub.getKey('p256dh')), auth: toB64u(sub.getKey('auth')) };
+    await root.KTDB.pushSave(sub.endpoint, k.p256dh, k.auth);
+    return true;
+  }
+  async function pushDisable() {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (sub) { try { await root.KTDB.pushRemove(sub.endpoint); } catch (_) { /* تجاهل */ } await sub.unsubscribe(); }
+  }
+  /* لو الإذن موجود والاشتراك اتمسح من المتصفح: نجدده بهدوء ونحدّث السيرفر */
+  async function pushResync() {
+    try { if (pushSupported() && Notification.permission === 'granted' && root.KTRole && root.KTRole.get()) await pushEnable(); } catch (_) { /* تجاهل */ }
+  }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.type === 'kt-open-meeting' && ev.data.meetingId) openMeeting(ev.data.meetingId); });
+  root.KTPush = { supported: pushSupported, state: pushState, enable: pushEnable, disable: pushDisable, resync: pushResync, isIOS, isStandalone };
+
+  root.KTNotify = { playAlert, refresh, markRead, list: () => list.slice(), unreadCount: () => unread().length, renderMine };
 })(window);

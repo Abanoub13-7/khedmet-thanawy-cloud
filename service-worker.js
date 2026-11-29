@@ -5,7 +5,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت (عكس النسخة العادية).
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-1.1.0-cloud';
+const VERSION = 'v1-1.2.0-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const SHELL = [
   './', './index.html', './supabase.min.js', './cloud-config.js', './cloud-auth.js', './roles.js', './notifications.js', './team-ui.js', './style.css', './redesign.css', './meetings.css', './identity.css', './students.css', './meetings-pro.css', './meetings-pro.js', './birthday-pro.css', './outreach-pro.css', './contest.css', './contest-service.js', './contest-ui.js', './contest-cert.js', './app-lock.js', './drive-backup.js', './drive-backup.css', './app-lock.css', './weekly-dashboard.js', './followup.js', './followup.css', './saints-data.js', './coptic-calendar.js', './coptic-ui.js', './coptic.css', './birthday-pro.js', './motion.js',
@@ -67,3 +67,24 @@ self.addEventListener('message', e => {
 });
 
 
+
+/* ---------- Web Push (باتش 1.2.0): تنبيه حقيقي حتى والتطبيق مقفول ---------- */
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: 'خدمة ثانوي', body: e.data ? e.data.text() : '' }; }
+  const title = d.title || 'خدمة ثانوي';
+  e.waitUntil(self.registration.showNotification(title, {
+    body: d.body || '', tag: d.tag || 'kt-push', renotify: true, requireInteraction: true, silent: false,
+    vibrate: [300, 120, 300, 120, 600], dir: 'rtl', lang: 'ar', icon: 'assets/pwa-icon-192.png', badge: 'assets/pwa-icon-192.png',
+    data: { meetingId: d.meetingId || null }
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const mid = e.notification.data && e.notification.data.meetingId;
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of all) { if ('focus' in c) { try { c.postMessage({ type: 'kt-open-meeting', meetingId: mid }); } catch (_) {} return c.focus(); } }
+    if (self.clients.openWindow) return self.clients.openWindow('./');
+  })());
+});

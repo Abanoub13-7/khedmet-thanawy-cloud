@@ -381,6 +381,14 @@
       if (r.error) throw wrap(r.error, 'تعذرت قراءة الإشعارات.', 'server');
       return r.data || [];
     },
+    pushKey: async () => {
+      const c = await open();
+      let r; try { r = await c.functions.invoke('kt-push', { body: { action: 'pubkey' } }); } catch (e) { throw wrap(e, 'مشكلة في الاتصال بدالة التنبيهات.', 'network'); }
+      if (r.error || !r.data || !r.data.publicKey) throw wrap(r.error || {}, 'دالة التنبيهات (kt-push) مش شغالة. اتأكد إنها اتنشرت في Supabase.', 'server');
+      return r.data.publicKey;
+    },
+    pushSave: async (endpoint, p256dh, auth) => rpc('kt_push_save', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_ua: (navigator.userAgent || '').slice(0, 280) }),
+    pushRemove: async (endpoint) => rpc('kt_push_remove', { p_endpoint: endpoint }),
     notifRead: async (ids) => rpc('kt_notif_read', { p_ids: ids && ids.length ? ids : null }),
     adminList: async () => rpc('kt_admin_list'),
     adminLink: async (email, servantId) => rpc('kt_admin_link', { p_email: email, p_servant_id: servantId }),

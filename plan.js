@@ -228,7 +228,8 @@ async function planLeaveCheck(){
   return true;
 }
 /* بدء وضع التعديل تلقائيًا فقط لتوزيعة لسه ماتحفظتش ولا اتعتمدت. بعد الحفظ بتفتح للعرض ومفيش تعديل غير بضغطة «تعديل التوزيعة». */
-const autoEditOk=m=>!m.distSavedAt&&!m.distributionApprovedAt;
+const roServant=()=>!!(window.KTRole&&KTRole.isServant());   /* 1.1.1: الخادم يشوف التوزيعة بس */
+const autoEditOk=m=>!roServant()&&!m.distSavedAt&&!m.distributionApprovedAt;
 function openPlan(id,tab){
   const m=meetingById(id);if(!m)return;
   detailTab=tab||'info';
@@ -319,7 +320,7 @@ function renderPlanBody(m){
 }
 
 /* ---------- وضع التعديل ---------- */
-function startEdit(){const m=meetingById(openPlanId);if(!m||KTMeeting.isLocked(m)||m.status==='cancelled'||m.lifecycle==='legacy_review'){toast('لا يمكن تعديل توزيعة هذا الاجتماع في حالته الحالية.');return;}editing=true;dirty=false;draft=cloneDraft(m);renderPlanDetail();}
+function startEdit(){if(roServant()){toast('التوزيعة لأمين الخدمة بس. تقدر تشوفها.');return;}const m=meetingById(openPlanId);if(!m||KTMeeting.isLocked(m)||m.status==='cancelled'||m.lifecycle==='legacy_review'){toast('لا يمكن تعديل توزيعة هذا الاجتماع في حالته الحالية.');return;}editing=true;dirty=false;draft=cloneDraft(m);renderPlanDetail();}
 async function cancelEdit(){
   if(dirty){const ok=await askDialog({title:'إلغاء التعديل',message:'سيتم تجاهل التعديلات غير المحفوظة.',okText:'تجاهل التعديلات',cancelText:'متابعة التعديل',danger:true});if(!ok)return;}
   editing=false;draft=null;dirty=false;renderPlanDetail();

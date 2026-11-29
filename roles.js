@@ -21,15 +21,12 @@
 .kt-role-chip{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#E8EEF8;color:#17356B}
 .kt-role-chip.admin{background:#FFF1C9;color:#6B4A00}
 .rec-by{color:#4a6a3a;font-size:11px;font-weight:600}
-body.role-servant #backupBtn,
-body.role-servant [data-view="students"],body.role-servant [data-view="servants"],body.role-servant [data-view="regularity"],
-body.role-servant [data-view="outreach"],body.role-servant [data-view="contests"],body.role-servant [data-view="reports"],
-body.role-servant #quickAddStudent,body.role-servant #quickBackup,body.role-servant .js-finalize,body.role-servant .js-reopen,
+body.role-servant .js-finalize,body.role-servant .js-reopen,
 body.role-servant [data-mc-act="reopen"],body.role-servant [data-mc-act="finalize"],body.role-servant [data-mc-act="legacy"],
 body.role-servant #pmEditBtn,body.role-servant #infoEditBtn,body.role-servant #editTemplateBtn,body.role-servant #openExtraMeetingBtn,
+body.role-servant #pinCard,body.role-servant #backupCard,body.role-servant #driveCard,body.role-servant .danger-card,body.role-servant #teamCard,
+body.role-servant #backupBtn,body.role-servant #quickBackup,
 body.role-servant .admin-only{display:none!important}
-body.role-servant #dashboardView > :not(.hero):not(#nextMeetingCard):not(#myAssignCard){display:none!important}
-body.role-servant #settingsView > :not(.page-heading):not(#lockCard):not(#cloudCard):not(#installCard):not(.about-line){display:none!important}
 body.role-admin .servant-only{display:none!important}
 #myAssignCard{margin:12px 0}
 #myAssignCard .ma-item{padding:10px 12px;border:1px solid #DCE4F2;border-radius:12px;margin:8px 0;background:#fff}
@@ -59,17 +56,11 @@ body.role-admin .servant-only{display:none!important}
 
   /* ---------- نطاق الخادم (نفس منطق السيرفر kt__scope بالظبط) ---------- */
   function scopeGrades(m) {
-    if (isAdmin()) return ALL_GRADES.slice();
-    const sid = servantId();
-    if (!m || !sid) return [];
-    const cls = Array.isArray(m.classAssignments) ? m.classAssignments : [];
-    const mine = cls.filter(c => c && c.servantId === sid);
-    if (mine.length) return [...new Set(mine.map(c => c.grade))];
-    if (!cls.length && (m.segments || []).some(g => g && g.servantId === sid)) return ALL_GRADES.slice();
-    return [];
+    /* 1.1.1: كل الخدام يشوفوا ويسجّلوا كل الصفوف. التوزيعة بس هي اللي للقراءة فقط */
+    return me ? ALL_GRADES.slice() : [];
   }
   const placedIn = m => isAdmin() || (!!m && (scopeGrades(m).length > 0 || (m.segments || []).some(g => g && g.servantId === servantId()) || (m.classAssignments || []).some(c => c && c.servantId === servantId())));
-  const canSee = (m, s) => isAdmin() || (!!m && !!s && scopeGrades(m).includes(s.grade));
+  const canSee = (m, s) => !!me && !!s;
 
   /* وصف دوري في اجتماع (للعرض) */
   function myPart(m) {
@@ -81,8 +72,8 @@ body.role-admin .servant-only{display:none!important}
 
   /* ---------- حراسة الواجهة للخادم (الحماية الحقيقية على السيرفر) ---------- */
   let guardsOn = false;
-  const SERVANT_VIEWS = ['dashboard', 'attendance', 'plans', 'settings'];
-  const ADMIN_TEXT = /تعديل التوزيعة|اعتماد توزيعة|إنهاء الاجتماع|إعادة فتح|بيانات الاجتماع|تعديل بيانات|مراجعة واعتماد|اجتماع جديد|تعديل الفقرات|إنشاء اجتماع|حفظ التوزيعة/;
+  const SERVANT_VIEWS = null;   /* 1.1.1: كل الصفحات متاحة للخادم */
+  const ADMIN_TEXT = /تعديل التوزيعة|اعتماد توزيعة|إنهاء الاجتماع|إعادة فتح|مراجعة واعتماد|اجتماع جديد|تعديل الفقرات|إنشاء اجتماع|حفظ التوزيعة/;
   function hideAdminButtons(rootEl) {
     if (!isServant()) return;
     (rootEl || document).querySelectorAll('#plansView button, #attendanceView .mb-actions button, #attMeetingBar button').forEach(b => {
@@ -95,7 +86,7 @@ body.role-admin .servant-only{display:none!important}
     const origGo = root.go;
     if (typeof origGo === 'function') {
       root.go = function (view, opts) {
-        if (isServant() && SERVANT_VIEWS.indexOf(view) === -1) view = 'dashboard';
+        /* مفيش تقييد تنقّل */
         return origGo.call(this, view, opts);
       };
     }
@@ -106,8 +97,7 @@ body.role-admin .servant-only{display:none!important}
       M.attendanceGate = function (m, now) {
         const g = og.call(M, m, now);
         if (!g.editable || isAdmin()) return g;
-        if (!scopeGrades(m).length) return { editable: false, reason: 'انت مش متوزّع على فصل في الاجتماع ده، فمينفعش تسجّل حضوره. أمين الخدمة هو اللي بيوزّع.' };
-        return g;
+                return g;
       };
     }
     /* إخفاء أزرار الإدارة اللي بتتولّد ديناميكيًا */
@@ -127,10 +117,20 @@ body.role-admin .servant-only{display:none!important}
     const stTxt = st === 'granted' ? 'تنبيهات الجهاز: مفعّلة' : st === 'denied' ? 'تنبيهات الجهاز: ممنوعة من إعدادات المتصفح' : st === 'unsupported' ? 'المتصفح ده مش بيدعم تنبيهات الجهاز (على الآيفون لازم تضيف التطبيق للشاشة الرئيسية الأول)' : 'تنبيهات الجهاز: مش مفعّلة';
     return '<div class="dv-st" style="margin-top:8px">دورك: <span class="kt-role-chip ' + (me.role === 'admin' ? 'admin' : '') + '">' + label() + '</span>' + (me.name ? ' · ' + esc(me.name) : '') +
       (me.legacy ? ' · <b>باتش 1.1.0 لسه ما اتشغّلش في Supabase</b>' : '') + '</div>' +
-      '<p class="muted small" style="margin:8px 0 4px">' + esc(stTxt) + '. الإشعارات بتوصلك جوه التطبيق (الجرس فوق) أول ما تفتحه أو لو هو مفتوح. لو التطبيق مقفول خالص مفيش إشعار على الموبايل لحد ما نضيف خدمة Push منفصلة.</p>' +
-      (st === 'default' ? '<div class="lk-actions"><button class="secondary-btn" id="enableDeviceNotif">تفعيل تنبيهات الجهاز</button></div>' : '');
+      '<p class="muted small" style="margin:8px 0 4px">' + esc(stTxt) + '. الإشعارات بتوصلك جوه التطبيق (الجرس فوق) أول ما تفتحه أو لو هو مفتوح. ولو فعّلت تنبيهات الخلفية (تحت) هتوصلك حتى والتطبيق مقفول.</p>' +
+      (st === 'default' ? '<div class="lk-actions"><button class="secondary-btn" id="enableDeviceNotif">تفعيل تنبيهات الجهاز</button></div>' : '') + '<div id="pushBox" class="muted small" style="margin-top:8px"></div>';
+  }
+  async function wirePush(card) {
+    const box = card && card.querySelector('#pushBox'); if (!box || !root.KTPush) return;
+    const st = await root.KTPush.state();
+    const msg = { on: 'تنبيهات الخلفية: شغّالة على الجهاز ده ✅ (توصلك حتى والتطبيق مقفول).', off: 'تنبيهات الخلفية: مش مفعّلة على الجهاز ده.', denied: 'تنبيهات الخلفية: الإذن ممنوع. افتح إعدادات المتصفح/الموبايل للموقع وفعّل الإشعارات.', unsupported: 'المتصفح ده مش بيدعم تنبيهات الخلفية (جرّب Chrome على أندرويد).', 'ios-install': 'على الآيفون: افتح الموقع في Safari > مشاركة > إضافة إلى الشاشة الرئيسية، وافتحه من الأيقونة، وبعدين فعّل التنبيهات من هنا (iOS 16.4 أو أحدث).' }[st];
+    box.innerHTML = '<div>' + esc(msg) + '</div>' + (st === 'off' ? '<div class="lk-actions"><button class="primary-btn" id="enablePush">تفعيل تنبيهات الخلفية</button></div>' : st === 'on' ? '<div class="lk-actions"><button class="secondary-btn" id="disablePush">إيقافها على الجهاز ده</button></div>' : '');
+    const en = box.querySelector('#enablePush'), dis = box.querySelector('#disablePush');
+    if (en) en.onclick = async () => { en.disabled = true; try { await root.KTPush.enable(); toast('اتفعّلت تنبيهات الخلفية'); } catch (e) { toast(e && e.message || 'مقدرتش أفعّل التنبيهات'); } wirePush(card); };
+    if (dis) dis.onclick = async () => { try { await root.KTPush.disable(); toast('اتوقفت'); } catch (_) { /* تجاهل */ } wirePush(card); };
   }
   function wireCard(card) {
+    wirePush(card);
     const b = card && card.querySelector('#enableDeviceNotif');
     if (!b) return;
     b.onclick = async () => {
