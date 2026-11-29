@@ -34,7 +34,7 @@ function defaultSegments(d){return segmentTemplate(d).map(t=>newSegment(t));}
 function normSegment(s){
   const o=s&&typeof s==='object'?s:{};
   const dur=o.duration===''||o.duration==null?'':Number(o.duration);
-  return {id:o.id||uid('G'),title:String(o.title||'').trim(),servantId:o.servantId||'',servantName:String(o.servantName||''),start:/^\d{1,2}:\d{2}$/.test(o.start||'')?o.start:'',end:/^\d{1,2}:\d{2}$/.test(o.end||'')?o.end:'',duration:Number.isFinite(dur)&&dur>0?Math.round(dur):'',notes:String(o.notes||'')};
+  return {id:o.id||uid('G'),title:String(o.title||'').trim(),servantId:o.servantId||'',servantName:String(o.servantName||''),start:/^\d{1,2}:\d{2}$/.test(o.start||'')?o.start:'',end:/^\d{1,2}:\d{2}$/.test(o.end||'')?o.end:'',duration:Number.isFinite(dur)&&dur>0?Math.round(dur):'',notes:/^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$/.test(o.notes||'')?'':String(o.notes||'')};
 }
 function validYmd(s){const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');if(!m)return false;const dt=new Date(+m[1],+m[2]-1,+m[3]);return dt.getFullYear()===+m[1]&&dt.getMonth()===+m[2]-1&&dt.getDate()===+m[3]&&+m[1]>=2000&&+m[1]<=2100;}
 function normServant(s){

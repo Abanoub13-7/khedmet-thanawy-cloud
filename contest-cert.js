@@ -99,7 +99,7 @@
 
   /* rows: صفوف الترتيب (rank<=3 ونقاطها > 0). */
   function certificates(c, res, only) {
-    const winners = res.rows.filter(r => r.rank <= 3 && r.total > 0 && (!only || only.includes(r.student.id))).slice(0, 9);
+    const winners = res.rows.filter(r => r.rank <= 3 && r.total > 0 && (!only || only.includes(r.student.id))).slice(0, 30);
     if (!winners.length) throw new Error('لا يوجد فائزون بعد');
     const issued = root.KTContest.todayLocal(), total = res.rows.length;
     const pages = winners.map(r => certPage(c, r, total, issued));

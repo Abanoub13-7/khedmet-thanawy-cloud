@@ -249,7 +249,7 @@ async function openPlanTab(id,tab){
   if(activeView!=='plans'){await go('plans');return true;}
   renderPlansView();window.scrollTo({top:0});return true;
 }
-function cloneDraft(m){return {segments:(m.segments||[]).map(g=>({...g})),notes:m.notes||'',classAssignments:(m.classAssignments||[]).map(c=>({...c}))};}
+function cloneDraft(m){return {segments:(m.segments||[]).map(g=>({...g,notes:cleanNote(g.notes)})),notes:m.notes||'',classAssignments:(m.classAssignments||[]).map(c=>({...c}))};}
 async function closePlan(){
   if(editing&&dirty){const ok=await askDialog({title:'تعديلات غير محفوظة',message:'عندك تعديلات لم تُحفظ. هل تريد تجاهلها والرجوع؟',okText:'تجاهل والرجوع',cancelText:'البقاء',danger:true});if(!ok)return;}
   openPlanId=null;editing=false;draft=null;dirty=false;renderPlansView();
@@ -312,7 +312,7 @@ function renderPlanBody(m){
   const rows=segs.map((g,i)=>{
     const sv=segServant(g),none=sv.state==='none';
     const who=none?'<span class="who-none">لم يُحدَّد الخادم بعد</span>':`${esc(sv.name)}${sv.state!=='ok'?`<span class="who-flag">(${stateNote(sv.state)})</span>`:''}`;
-    return `<tr class="${none?'unassigned':''}"><td class="c" data-label="م">${i+1}</td><td class="seg-title seg-title-cell" data-label="الفقرة">${esc(g.title)}</td><td data-label="الخادم المسؤول">${who}</td><td class="c" data-label="الوقت أو المدة">${esc(timeText(g))}</td><td data-label="ملاحظات">${g.notes?esc(g.notes):'—'}</td></tr>`;
+    return `<tr class="${none?'unassigned':''}"><td class="c" data-label="م">${i+1}</td><td class="seg-title seg-title-cell" data-label="الفقرة">${esc(g.title)}</td><td data-label="الخادم المسؤول">${who}</td><td class="c" data-label="الوقت أو المدة">${esc(timeText(g))}</td><td data-label="ملاحظات">${cleanNote(g.notes)?esc(cleanNote(g.notes)):'—'}</td></tr>`;
   }).join('');
   const clsHtml=KTMeetingsUI.classAssignmentsHtml(m);
   body.innerHTML=clsHtml+`<div class="plan-table-wrap"><table class="plan-table"><thead><tr><th class="c" style="width:44px">م</th><th>الفقرة</th><th>الخادم المسؤول</th><th class="c">الوقت أو المدة</th><th>ملاحظات</th></tr></thead><tbody>${rows}</tbody></table></div>${m.notes&&m.notes.trim()?`<div class="plan-notes"><b>ملاحظات عامة</b><span id="planNotesText"></span></div>`:''}`;
@@ -340,12 +340,14 @@ function servantOptionsFor(g){
   act.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name+(s.skill?` — ${s.skill}`:'');frag.appendChild(o);});
   return frag;
 }
+/* ملاحظة فقرة شكلها إيميل بس = غالبًا تعبئة تلقائية من المتصفح، منعرضهاش ولا بنطبعها */
+const cleanNote=n=>/^\s*[^\s@]+@[^\s@]+\.[^\s@]+\s*$/.test(n||'')?'':String(n||'');
 function el(tag,props={},kids=[]){const e=document.createElement(tag);Object.entries(props).forEach(([k,v])=>{if(k==='class')e.className=v;else if(k==='text')e.textContent=v;else if(k in e&&k!=='list')e[k]=v;else e.setAttribute(k,v);});kids.forEach(k=>e.appendChild(k));return e;}
 function buildSegRow(g,i){
   const row=el('div',{class:'seg-row','data-sid':g.id});
   const handle=el('button',{class:'drag-handle',type:'button',title:'اسحب لإعادة الترتيب','aria-label':'اسحب لإعادة الترتيب',text:'⋮⋮'});
   const num=el('span',{class:'seg-num',text:String(i+1)});
-  const title=el('input',{class:'seg-title-in',type:'text',maxLength:80,placeholder:'اسم الفقرة','aria-label':'اسم الفقرة'});title.value=g.title;
+  const title=el('input',{class:'seg-title-in',type:'text',maxLength:80,placeholder:'اسم الفقرة','aria-label':'اسم الفقرة',autocomplete:'off',name:'seg-title-'+g.id});title.value=g.title;
   const up=el('button',{class:'mini-btn',type:'button',title:'تحريك لأعلى','aria-label':'تحريك لأعلى',text:'▲'}),down=el('button',{class:'mini-btn',type:'button',title:'تحريك لأسفل','aria-label':'تحريك لأسفل',text:'▼'}),del=el('button',{class:'mini-btn',type:'button',title:'حذف الفقرة','aria-label':'حذف الفقرة',text:'🗑'});
   row.appendChild(el('div',{class:'seg-line'},[handle,num,title,el('div',{class:'seg-tools'},[up,down,del])]));
   const sel=el('select',{'aria-label':'الخادم المسؤول'});sel.appendChild(servantOptionsFor(g));sel.value=g.servantId&&[...sel.options].some(o=>o.value===g.servantId)?g.servantId:'';
@@ -353,7 +355,7 @@ function buildSegRow(g,i){
   const st=el('input',{type:'time','aria-label':'وقت البداية'}),en=el('input',{type:'time','aria-label':'وقت النهاية'}),du=el('input',{type:'number',min:1,max:600,placeholder:'دقائق','aria-label':'المدة بالدقائق'});
   st.value=g.start||'';en.value=g.end||'';du.value=g.duration||'';
   row.appendChild(el('div',{class:'time-line'},[el('span',{text:'من'}),st,el('span',{text:'إلى'}),en,el('span',{class:'dur'},[el('span',{text:'أو مدة'}),du,el('span',{text:'د'})])]));
-  const notes=el('input',{type:'text',maxLength:200,placeholder:'ملاحظات الفقرة (اختياري)','aria-label':'ملاحظات الفقرة'});notes.value=g.notes||'';
+  const notes=el('input',{type:'text',maxLength:200,placeholder:'ملاحظات الفقرة (اختياري)','aria-label':'ملاحظات الفقرة',autocomplete:'off',name:'seg-note-'+g.id});notes.value=g.notes||'';
   row.appendChild(notes);
   const mark=()=>row.classList.toggle('unassigned',!sel.value);mark();
   title.addEventListener('input',()=>{g.title=title.value;markDirty();});
@@ -489,7 +491,7 @@ function pdfClassesData(m){
 }
 function pdfPlanData(m){
   return {classes:pdfClassesData(m),name:m.name,date:m.date,weekday:weekdayName(m.date),dateText:PlanPDF.dateLongAr(m.date),start:m.startTime,end:m.endTime,notes:m.notes||'',
-    segments:(m.segments||[]).map(g=>{const sv=segServant(g);return {title:g.title,servant:sv.name,start:g.start,end:g.end,duration:g.duration,notes:g.notes};})};
+    segments:(m.segments||[]).map(g=>{const sv=segServant(g);return {title:g.title,servant:sv.name,start:g.start,end:g.end,duration:g.duration,notes:cleanNote(g.notes)};})};
 }
 /* يضمن أن المحفوظ هو الذي يُصدَّر: إن كانت هناك تعديلات غير محفوظة يُعرض الحفظ أولًا */
 async function ensureSaved(){

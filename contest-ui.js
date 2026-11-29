@@ -30,8 +30,19 @@
   function podium(rows, prizes) {
     const top = rows.filter(r => r.total > 0 && r.rank <= 3);
     if (!top.length) return '<div class="panel empty-hint">لسه ما فيش نقط. هتظهر هنا لما تتسجل حضور في الفترة أو تدخل درجات.</div>';
-    const order = [2, 1, 3].map(n => top.find(r => r.rank === n)).filter(Boolean);
-    return `<div class="ct-podium">${order.map(r => `<div class="ct-pod p${r.rank}" style="--h:${r.rank === 1 ? 128 : r.rank === 2 ? 100 : 84}px"><div class="ct-pav">${initial(r.student)}<span class="ct-crown">${r.rank}</span></div><strong>${esc(String(r.student.name).trim().split(/\s+/).slice(0, 2).join(' '))}</strong><span class="ct-pts">${fmt(r.total)} نقطة</span><div class="ct-bar"><b>${r.rank}</b></div>${prizes[r.rank - 1] ? `<small class="ct-prize">${esc(prizes[r.rank - 1])}</small>` : ''}</div>`).join('')}</div>`;
+    /* كل مركز ممكن يكون فيه أكتر من واحد (تعادل): بنجمعهم في عمود واحد، صورهم جنب بعض ومتداخلة */
+    const ranks = [...new Set(top.map(r => r.rank))].sort((x, y) => x - y);
+    const groups = ranks.map(k => ({ rank: k, list: top.filter(r => r.rank === k) }));
+    const order = [2, 1, 3].map(k => groups.find(g => g.rank === k)).filter(Boolean); /* نفس ترتيب الشكل القديم: الأول في النص */
+    const short = r => esc(String(r.student.name).trim().split(/\s+/).slice(0, 2).join(' '));
+    const pod = g => {
+      const n = g.list.length, shown = g.list.slice(0, 4), more = n - shown.length, k = g.rank;
+      const sz = n === 1 ? (k === 1 ? 62 : 52) : n === 2 ? (k === 1 ? 50 : 44) : (k === 1 ? 42 : 38);
+      const avs = shown.map((r, i) => `<span class="ct-pav" style="z-index:${shown.length - i}">${initial(r.student)}</span>`).join('') + (more > 0 ? `<span class="ct-pav more" dir="ltr">+${more}</span>` : '');
+      const names = g.list.map(r => `<strong>${short(r)}</strong>`).join('');
+      return `<div class="ct-pod p${k}${n > 1 ? ' tie' : ''}${n > 3 ? ' many' : ''}" style="--h:${k === 1 ? 128 : k === 2 ? 100 : 84}px;--s:${sz}px;max-width:${128 + (Math.min(n, 4) - 1) * 44}px"><div class="ct-pavs">${avs}<span class="ct-crown">${k}</span></div><div class="ct-names">${names}</div><span class="ct-pts">${fmt(g.list[0].total)} نقطة</span>${n > 1 ? '<span class="ct-tie">تعادل</span>' : ''}<div class="ct-bar"><b>${k}</b></div>${prizes[k - 1] ? `<small class="ct-prize">${esc(prizes[k - 1])}</small>` : ''}</div>`;
+    };
+    return `<div class="ct-podium">${order.map(pod).join('')}</div>`;
   }
   function rankTab(c, res) {
     const lead = res.rows[0] ? res.rows[0].total : 0;
@@ -39,7 +50,7 @@
     return podium(res.rows, c.prizes) + `<div class="ct-listhead"><h4>الترتيب الكامل</h4><span class="chip gold">${res.rows.length}</span></div><div class="ct-rows">${rows || '<div class="empty-hint">مفيش مخدومين نشطين.</div>'}</div>`;
   }
   function badgesTab(c, res) {
-    const CE = root.KTContestCert, aw = CE.awards(c, res), winners = res.rows.filter(r => r.rank <= 3 && r.total > 0).slice(0, 9);
+    const CE = root.KTContestCert, aw = CE.awards(c, res), winners = res.rows.filter(r => r.rank <= 3 && r.total > 0).slice(0, 30);
     const cards = aw.map(a => `<article class="ct-award t-${a.tone}"><div class="ct-badge">${CE.badgeSvg(a, 76)}</div><div class="ct-awb"><strong>${esc(a.title)}</strong><small>${esc(a.desc)}</small><div class="ct-holders">${a.holders.map(h => `<span>${esc(String(h.name).trim())}</span>`).join('')}</div></div></article>`).join('');
     const certs = winners.length ? `<div class="ct-certhead"><div><h4>شهادات التقدير</h4><small>شهادة PDF لكل واحد من الأوائل، جاهزة للطباعة A4</small></div><button type="button" class="primary-btn" data-act="cert-all">كل الشهادات (${winners.length})</button></div><div class="ct-certs">${winners.map(r => `<div class="ct-cert r${Math.min(3, r.rank)}"><span class="ct-rk">${r.rank}</span><div class="ct-who"><strong>${esc(r.student.name)}</strong><small>${fmt(r.total)} نقطة</small></div><button type="button" class="soft-btn" data-act="cert-one" data-id="${esc(r.student.id)}">شهادة</button></div>`).join('')}</div>` : '<div class="panel empty-hint">الشهادات هتظهر لما يبقى فيه نقط ومراكز أولى.</div>';
     return `<div class="ct-listhead"><h4>الشارات</h4><span class="chip gold">${aw.length}</span></div><div class="ct-awards">${cards || '<div class="empty-hint">لسه مفيش شارات.</div>'}</div>` + certs;
@@ -58,7 +69,7 @@
     const CE = root.KTContestCert, tr = C().computeTeams(c, st(), res);
     const card = a => `<article class="ct-award t-${a.tone}"><div class="ct-badge">${CE.badgeSvg(a, 76)}</div><div class="ct-awb"><strong>${esc(a.title)}</strong><small>${esc(a.desc)}</small><div class="ct-holders">${a.holders.map(h => `<span>${esc(String(h.name).trim())}</span>`).join('')}</div></div></article>`;
     const ta = CE.teamAwards(c, tr), ia = CE.awards(c, tr.individuals).filter(a => !/^rank/.test(a.key));
-    const winners = tr.individuals.rows.filter(r => r.rank <= 3 && r.total > 0).slice(0, 9);
+    const winners = tr.individuals.rows.filter(r => r.rank <= 3 && r.total > 0).slice(0, 30);
     const certs = winners.length ? `<div class="ct-certhead"><div><h4>شهادات تقدير للمتميزين</h4><small>لأعلى 3 أفراد نقطًا فقط، الفرق ليها شارات بس. PDF بمقاس A4 للطباعة</small></div><button type="button" class="primary-btn" data-act="cert-all">كل الشهادات (${winners.length})</button></div><div class="ct-certs">${winners.map(r => `<div class="ct-cert r${Math.min(3, r.rank)}" style="--tc:${esc(r.team.color)}"><span class="ct-rk">${r.rank}</span><div class="ct-who"><strong>${esc(r.student.name)}</strong><small>${esc(r.team.name)} · ${fmt(r.total)} نقطة</small></div><button type="button" class="soft-btn" data-act="cert-one" data-id="${esc(r.student.id)}">شهادة</button></div>`).join('')}</div>` : '<div class="panel empty-hint">شهادات المتميزين هتظهر لما يبقى فيه نقط للأفراد.</div>';
     return `<div class="ct-listhead"><h4>شارات الفرق</h4><span class="chip gold">${ta.length}</span></div><div class="ct-awards">${ta.map(card).join('') || '<div class="empty-hint">لسه مفيش شارات.</div>'}</div>` +
       (ia.length ? `<div class="ct-listhead"><h4>شارات المتميزين</h4><span class="chip gold">${ia.length}</span></div><div class="ct-awards">${ia.map(card).join('')}</div>` : '') + certs;
