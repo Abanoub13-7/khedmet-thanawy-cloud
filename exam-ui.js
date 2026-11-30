@@ -1,0 +1,267 @@
+/* خدمة ثانوي — إدارة الامتحانات (exam-ui.js)
+   لأمين الخدمة بس: يعمل امتحان (اختيار من متعدد / صح وغلط)، يحدد الصف ونافذة الفتح والمدة،
+   ويشوف النتايج مجمعة وإجابات كل طالب سؤال بسؤال، ويقدر يسمح بإعادة محاولة.
+   التعريف بيتخزن في settings.exams (الخدام مش بيقروا الإعدادات)، والتصحيح كله على السيرفر. */
+(function (root) {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const D = () => root.KTData.state;
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
+  const STAT = { present: 'حاضر', absent: 'غائب', excused: 'بعذر' };
+
+  const list = st => { const s = st.settings = st.settings || {}; if (!Array.isArray(s.exams)) s.exams = []; return s.exams; };
+  const todayIso = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
+  const isAdmin = () => root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin();
+
+  let dlg = null, screen = 'list', cur = null, draft = null;
+
+  function dialog() {
+    if (dlg) return dlg;
+    dlg = document.createElement('dialog');
+    dlg.id = 'examDialog'; dlg.className = 'modal exm-modal';
+    dlg.innerHTML = '<div id="exmBody"></div>';
+    document.body.appendChild(dlg);
+    dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+    return dlg;
+  }
+
+  function open() {
+    if (!isAdmin()) { if (root.toast) toast('الامتحانات لأمين الخدمة بس'); return; }
+    screen = 'list'; cur = null; draft = null;
+    const d = dialog(); render(); if (!d.open) d.showModal();
+  }
+
+  function head(title, back) {
+    return `<div class="modal-head"><div><span class="eyebrow">الامتحانات أونلاين</span><h2>${esc(title)}</h2></div>
+      <div style="display:flex;gap:6px">${back ? '<button type="button" class="close-btn" id="exmBack" title="رجوع"><svg class="ico" aria-hidden="true"><use href="#i-chevrons"/></svg></button>' : ''}
+      <button type="button" class="close-btn" id="exmClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></div></div>`;
+  }
+  function wireHead(backFn) {
+    $('exmClose').addEventListener('click', () => dlg.close());
+    const b = $('exmBack'); if (b && backFn) b.addEventListener('click', backFn);
+  }
+
+  /* ---------- القايمة ---------- */
+  function render() {
+    if (screen === 'list') renderList();
+    else if (screen === 'builder') renderBuilder();
+    else if (screen === 'results') renderResults();
+    else if (screen === 'answers') renderAnswers();
+  }
+
+  function renderList() {
+    const exams = list(D()).slice().sort((a, b) => String(b.opensOn || '').localeCompare(String(a.opensOn || '')));
+    const t = todayIso();
+    $('exmBody').innerHTML = head('الامتحانات', false) + `
+      <p class="muted small">الطالب بيفتح الامتحان من صفحته (كود الكارنيه)، والتصحيح بيتم تلقائي على السيرفر. محاولة واحدة لكل طالب.</p>
+      <div class="exm-list">
+        ${exams.length ? exams.map(e => {
+          const st = !e.opensOn || t < e.opensOn ? ['لم يبدأ', 'mute'] : t > (e.closesOn || '') ? ['انتهى', 'bad'] : ['مفتوح', 'ok'];
+          return `<div class="exm-row">
+            <div class="exm-main"><strong>${esc(e.title || 'بدون عنوان')}</strong>
+              <div class="exm-meta"><span class="chip">${esc(e.grade || 'كل الصفوف')}</span><span class="chip">${(e.questions || []).length} سؤال</span><span class="chip">${esc(String(e.durationMin || 10))} دقيقة</span><span class="chip ${st[1] === 'ok' ? 'green' : st[1] === 'bad' ? 'orange' : ''}">${st[0]}</span></div>
+              <small class="muted">${esc(e.opensOn || '؟')} ← ${esc(e.closesOn || '؟')}</small></div>
+            <div class="exm-acts">
+              <button type="button" class="mini-btn" data-res="${esc(e.id)}">النتايج</button>
+              <button type="button" class="mini-btn" data-edit="${esc(e.id)}">تعديل</button>
+              <button type="button" class="mini-btn exm-del" data-del="${esc(e.id)}">حذف</button>
+            </div></div>`;
+        }).join('') : '<p class="empty-hint">لسه مفيش امتحانات. اعمل أول امتحان من الزر اللي تحت.</p>'}
+      </div>
+      <div class="modal-actions"><button type="button" class="primary-btn" id="exmNew">امتحان جديد</button></div>`;
+    wireHead(null);
+    $('exmNew').addEventListener('click', () => { draft = blank(); screen = 'builder'; render(); });
+    $('exmBody').querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => {
+      const e = list(D()).find(x => x.id === b.getAttribute('data-edit'));
+      if (!e) return; draft = JSON.parse(JSON.stringify(e)); screen = 'builder'; render();
+    }));
+    $('exmBody').querySelectorAll('[data-res]').forEach(b => b.addEventListener('click', () => {
+      cur = b.getAttribute('data-res'); screen = 'results'; render();
+    }));
+    $('exmBody').querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
+      const id = b.getAttribute('data-del');
+      const e = list(D()).find(x => x.id === id); if (!e) return;
+      const yes = root.askDialog ? await askDialog({ title: 'حذف الامتحان', message: 'هيتم حذف «' + (e.title || '') + '» من القايمة. النتايج اللي اتسلمت هتفضل محفوظة على السيرفر بس من غير اسم الامتحان.', okText: 'حذف', cancelText: 'إلغاء', danger: true }) : confirm('حذف الامتحان؟');
+      if (!yes) return;
+      const st = D(); st.settings.exams = list(st).filter(x => x.id !== id);
+      if (await trySave()) { if (root.toast) toast('اتحذف الامتحان'); renderList(); }
+    }));
+  }
+
+  /* ---------- البناء ---------- */
+  function blank() {
+    return { id: uid('E'), title: '', grade: '', durationMin: 10, opensOn: todayIso(), closesOn: todayIso(), questions: [newQ()], createdAt: new Date().toISOString() };
+  }
+  function newQ() { return { text: '', type: 'mcq', options: ['', ''], correct: 0 }; }
+
+  function qHtml(q, i) {
+    const tf = q.type === 'tf';
+    return `<div class="exm-q" data-qi="${i}">
+      <div class="exm-qh"><b>سؤال ${i + 1}</b>
+        <select data-f="type" class="exm-type"><option value="mcq" ${!tf ? 'selected' : ''}>اختيار من متعدد</option><option value="tf" ${tf ? 'selected' : ''}>صح أو غلط</option></select>
+        <button type="button" class="mini-btn exm-del" data-delq="${i}" title="حذف السؤال">حذف</button></div>
+      <input type="text" data-f="text" class="exm-qtext" placeholder="اكتب السؤال هنا" value="${esc(q.text)}">
+      ${tf ? `<div class="exm-tf">
+          <label class="checkbox-label"><input type="radio" name="c${i}" data-correct="0" ${q.correct === 0 ? 'checked' : ''}> صح هي الإجابة الصح</label>
+          <label class="checkbox-label"><input type="radio" name="c${i}" data-correct="1" ${q.correct === 1 ? 'checked' : ''}> غلط هي الإجابة الصح</label></div>`
+        : `<div class="exm-opts">${(q.options || []).map((op, j) => `
+            <div class="exm-opt"><input type="radio" name="c${i}" data-correct="${j}" ${q.correct === j ? 'checked' : ''} title="دي الإجابة الصح">
+              <input type="text" data-opt="${j}" placeholder="اختيار ${j + 1}" value="${esc(op)}">
+              ${(q.options || []).length > 2 ? `<button type="button" class="mini-btn exm-del" data-delopt="${j}" title="حذف الاختيار">×</button>` : ''}</div>`).join('')}
+          </div>
+          <button type="button" class="mini-btn" data-addopt="${i}">+ اختيار تاني</button>
+          <small class="muted">علّم على الدائرة جنب الإجابة الصح.</small>`}
+    </div>`;
+  }
+
+  function renderBuilder() {
+    const d = draft;
+    $('exmBody').innerHTML = head(list(D()).some(x => x.id === d.id) ? 'تعديل امتحان' : 'امتحان جديد', true) + `
+      <div class="exm-form">
+        <label>عنوان الامتحان<input type="text" id="exfTitle" placeholder="مثال: امتحان إنجيل مرقس — الإصحاح الأول" value="${esc(d.title)}"></label>
+        <div class="exm-grid">
+          <label>الصف<select id="exfGrade"><option value="">كل الصفوف</option>${GRADES.map(g => `<option ${d.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
+          <label>المدة (دقائق)<input type="number" id="exfDur" min="1" max="120" value="${esc(String(d.durationMin || 10))}"></label>
+          <label>يفتح يوم<input type="date" id="exfOpen" value="${esc(d.opensOn || '')}"></label>
+          <label>يقفل يوم<input type="date" id="exfClose" value="${esc(d.closesOn || '')}"></label>
+        </div>
+        <div id="exmQs">${(d.questions || []).map(qHtml).join('')}</div>
+        <button type="button" class="secondary-btn" id="exmAddQ" style="width:100%">+ سؤال جديد</button>
+      </div>
+      <div class="modal-actions wrap"><button type="button" class="secondary-btn" id="exmCancel">إلغاء</button><button type="button" class="primary-btn" id="exmSave">حفظ الامتحان</button></div>`;
+    wireHead(() => { screen = 'list'; render(); });
+    $('exmCancel').addEventListener('click', () => { screen = 'list'; render(); });
+    $('exfTitle').addEventListener('input', e => { d.title = e.target.value; });
+    $('exfGrade').addEventListener('change', e => { d.grade = e.target.value; });
+    $('exfDur').addEventListener('input', e => { d.durationMin = Math.max(1, Math.min(120, Math.round(Number(e.target.value) || 10))); });
+    $('exfOpen').addEventListener('change', e => { d.opensOn = e.target.value; });
+    $('exfClose').addEventListener('change', e => { d.closesOn = e.target.value; });
+    const qsEl = $('exmQs');
+    qsEl.addEventListener('input', e => {
+      const qEl = e.target.closest('.exm-q'); if (!qEl) return;
+      const q = d.questions[+qEl.getAttribute('data-qi')]; if (!q) return;
+      if (e.target.matches('[data-f="text"]')) q.text = e.target.value;
+      if (e.target.matches('[data-opt]')) q.options[+e.target.getAttribute('data-opt')] = e.target.value;
+    });
+    qsEl.addEventListener('change', e => {
+      const qEl = e.target.closest('.exm-q'); if (!qEl) return;
+      const qi = +qEl.getAttribute('data-qi'), q = d.questions[qi]; if (!q) return;
+      if (e.target.matches('[data-f="type"]')) {
+        q.type = e.target.value;
+        if (q.type === 'tf') { q.options = ['صح', 'غلط']; q.correct = q.correct === 1 ? 1 : 0; }
+        else if (!Array.isArray(q.options) || q.options.length < 2 || q.options[0] === 'صح') { q.options = ['', '']; q.correct = 0; }
+        renderBuilder();
+      }
+      if (e.target.matches('[data-correct]')) q.correct = +e.target.getAttribute('data-correct');
+    });
+    qsEl.addEventListener('click', e => {
+      const delQ = e.target.closest('[data-delq]');
+      if (delQ) { d.questions.splice(+delQ.getAttribute('data-delq'), 1); if (!d.questions.length) d.questions.push(newQ()); renderBuilder(); return; }
+      const addO = e.target.closest('[data-addopt]');
+      if (addO) { const q = d.questions[+addO.getAttribute('data-addopt')]; if (q.options.length < 6) q.options.push(''); renderBuilder(); return; }
+      const delO = e.target.closest('[data-delopt]');
+      if (delO) {
+        const qEl = delO.closest('.exm-q'), q = d.questions[+qEl.getAttribute('data-qi')];
+        const j = +delO.getAttribute('data-delopt');
+        q.options.splice(j, 1); if (q.correct >= q.options.length) q.correct = 0;
+        renderBuilder();
+      }
+    });
+    $('exmAddQ').addEventListener('click', () => { d.questions.push(newQ()); renderBuilder(); const qs2 = $('exmQs'); if (qs2.lastElementChild) qs2.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+    $('exmSave').addEventListener('click', save);
+  }
+
+  async function save() {
+    const d = draft;
+    d.title = String(d.title || '').trim();
+    if (!d.title) return toast('اكتب عنوان الامتحان');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.opensOn || '') || !/^\d{4}-\d{2}-\d{2}$/.test(d.closesOn || '')) return toast('حدد يوم الفتح والقفل');
+    if (d.closesOn < d.opensOn) return toast('يوم القفل لازم يكون بعد يوم الفتح أو نفسه');
+    if (!d.questions.length) return toast('ضيف سؤال واحد على الأقل');
+    for (let i = 0; i < d.questions.length; i++) {
+      const q = d.questions[i];
+      q.text = String(q.text || '').trim();
+      if (!q.text) return toast('اكتب نص السؤال ' + (i + 1));
+      if (q.type === 'tf') { q.options = ['صح', 'غلط']; q.correct = q.correct === 1 ? 1 : 0; }
+      else {
+        q.options = (q.options || []).map(o => String(o || '').trim());
+        if (q.options.length < 2 || q.options.some(o => !o)) return toast('كمّل كل اختيارات السؤال ' + (i + 1));
+        if (!(q.correct >= 0 && q.correct < q.options.length)) q.correct = 0;
+      }
+    }
+    const st = D(); const arr = list(st);
+    const ix = arr.findIndex(x => x.id === d.id);
+    if (ix >= 0) arr[ix] = JSON.parse(JSON.stringify(d)); else arr.push(JSON.parse(JSON.stringify(d)));
+    if (await trySave()) { if (root.toast) toast('اتحفظ الامتحان'); screen = 'list'; render(); }
+  }
+
+  /* ---------- النتايج ---------- */
+  async function renderResults() {
+    const e = list(D()).find(x => x.id === cur);
+    $('exmBody').innerHTML = head('نتايج: ' + (e ? e.title : ''), true) + '<p class="empty-hint">جارٍ تحميل النتايج…</p>';
+    wireHead(() => { screen = 'list'; render(); });
+    let data;
+    try { data = await root.KTDB.examResults(cur); }
+    catch (err) { $('exmBody').innerHTML = head('نتايج', true) + `<p class="empty-hint">تعذر تحميل النتايج: ${esc(err.message || '')}</p>`; wireHead(() => { screen = 'list'; render(); }); return; }
+    const atts = (data && data.attempts) || [];
+    const done = atts.filter(a => a.submittedAt);
+    const avg = done.length ? Math.round(done.reduce((s2, a) => s2 + (a.max ? (a.score / a.max) : 0), 0) / done.length * 100) : null;
+    $('exmBody').innerHTML = head('نتايج: ' + (e ? e.title : ''), true) + `
+      <div class="exm-sum">
+        <div><b>${done.length}</b><span>سلّم</span></div>
+        <div><b>${atts.length - done.length}</b><span>لسه بيحل</span></div>
+        <div><b>${avg == null ? '—' : avg + '%'}</b><span>متوسط الدرجات</span></div>
+      </div>
+      ${atts.length ? `<div class="exm-res">${atts.map(a => {
+        const pct = a.submittedAt && a.max ? Math.round(a.score / a.max * 100) : null;
+        return `<div class="exm-rrow">
+          <div class="exm-main"><strong>${esc(a.name)}</strong><small class="muted">${esc(a.grade || '')}${a.submittedAt ? ' · ' + esc(String(a.submittedAt).slice(0, 10)) : ' · لسه بيحل'}</small></div>
+          <span class="exm-score ${pct != null ? (pct >= 65 ? 'ok' : pct >= 50 ? 'mid' : 'bad') : 'mute'}" dir="ltr">${pct != null ? a.score + '/' + a.max : '—'}</span>
+          <button type="button" class="mini-btn" data-ans="${esc(a.id)}" ${a.submittedAt ? '' : 'disabled'}>الإجابات</button>
+          <button type="button" class="mini-btn exm-del" data-rst="${esc(a.id)}" title="احذف المحاولة عشان يقدر يعيد">إعادة</button>
+        </div>`;
+      }).join('')}</div>` : '<p class="empty-hint">لسه محدش بدأ الامتحان ده.</p>'}`;
+    wireHead(() => { screen = 'list'; render(); });
+    $('exmBody').querySelectorAll('[data-ans]').forEach(b => b.addEventListener('click', () => { cur = { examId: cur, attemptId: b.getAttribute('data-ans') }; screen = 'answers'; render(); }));
+    $('exmBody').querySelectorAll('[data-rst]').forEach(b => b.addEventListener('click', async () => {
+      const id = b.getAttribute('data-rst');
+      const yes = root.askDialog ? await askDialog({ title: 'إعادة المحاولة', message: 'هتتمسح محاولة الطالب دي، وهيقدر يدخل يحل الامتحان من الأول.', okText: 'مسح وإتاحة إعادة', cancelText: 'إلغاء', danger: true }) : confirm('مسح المحاولة؟');
+      if (!yes) return;
+      try { await root.KTDB.examReset(id); if (root.toast) toast('اتمسحت المحاولة، يقدر يعيد دلوقتي'); } catch (err) { if (root.toast) toast(err.message || 'تعذر المسح'); }
+      renderResults();
+    }));
+  }
+
+  /* ---------- إجابات طالب ---------- */
+  async function renderAnswers() {
+    const attemptId = cur.attemptId, examId = cur.examId;
+    $('exmBody').innerHTML = head('مراجعة الإجابات', true) + '<p class="empty-hint">جارٍ التحميل…</p>';
+    wireHead(() => { cur = examId; screen = 'results'; render(); });
+    let d;
+    try { d = await root.KTDB.examAnswers(attemptId); }
+    catch (err) { $('exmBody').innerHTML = head('مراجعة الإجابات', true) + `<p class="empty-hint">${esc(err.message || 'تعذر التحميل')}</p>`; wireHead(() => { cur = examId; screen = 'results'; render(); }); return; }
+    const qs = d.questions || [], ans = d.answers || {};
+    $('exmBody').innerHTML = head(d.studentName + ' — ' + d.examTitle, true) + `
+      <p class="exm-final">الدرجة: <b dir="ltr">${d.score == null ? '—' : d.score + ' / ' + d.max}</b></p>
+      ${qs.map((q, i) => {
+        const ops = q.type === 'tf' ? ['صح', 'غلط'] : (q.options || []);
+        const mine = ans[i] != null ? +ans[i] : null, corr = +q.correct;
+        const okAns = mine === corr;
+        return `<div class="exm-q ${mine == null ? '' : okAns ? 'right' : 'wrong'}">
+          <div class="exm-qh"><b>سؤال ${i + 1}</b>${mine == null ? '<span class="chip orange">من غير إجابة</span>' : okAns ? '<span class="chip green">صح</span>' : '<span class="chip orange">غلط</span>'}</div>
+          <div class="exm-qtext2">${esc(q.text)}</div>
+          ${ops.map((op, j) => `<div class="exm-ans ${j === corr ? 'corr' : ''} ${j === mine ? 'mine' : ''}">${esc(op)}${j === mine ? ' <b>← إجابته</b>' : ''}${j === corr ? ' ✓' : ''}</div>`).join('')}
+        </div>`;
+      }).join('')}`;
+    wireHead(() => { cur = examId; screen = 'results'; render(); });
+  }
+
+  function wire() {
+    const b = $('examsBtn'); if (b) { if (!isAdmin()) b.hidden = true; b.addEventListener('click', open); }
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
+  window.addEventListener('kt:ready', () => { const b = $('examsBtn'); if (b) b.hidden = !isAdmin(); });
+
+  root.KTExamUI = { open };
+})(window);

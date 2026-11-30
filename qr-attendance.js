@@ -1,5 +1,8 @@
-/* خدمة ثانوي — حضور بالـ QR (v1)
-   - كل مخدوم له كود ثابت = رقمه الداخلي (id) فقط. الكود لا يحمل اسمًا ولا رقمًا ولا أي بيانات شخصية: «KT1:<id>».
+/* خدمة ثانوي — حضور بالـ QR + كارنيه المخدوم (v2)
+   - كل مخدوم له رمز سري طويل (examToken، 128 بت عشوائية) بيتولّد في التطبيق ويتحفظ في سجله.
+     الـ QR المطبوع على الكارنيه = لينك صفحة المخدوم «student.html#t=<الرمز>»: نفس الكارنيه يسجّل الحضور
+     (الخادم يمسحه من التطبيق) ويفتح للمخدوم صفحته هو بس (نتيجته وامتحاناته) من غير تسجيل دخول.
+   - الصيغة القديمة «KT1:<id>» لسه مقبولة في الماسح، وتُستخدم كاحتياطي لو الرمز لسه ما اتولّدش.
    - كارنيهات PDF (QR مرسوم كمستطيلات متجهة) + ماسح بالكاميرا يعمل بدون إنترنت (BarcodeDetector ثم jsQR كبديل لـ iOS)
    - المسح يسجّل «حاضر» بنفس مسار الحفظ المعتمد في attendance.js (بوابة الاجتماع + سجل التدقيق + trySave)
    - ملف المخدوم: حضور + افتقاد + عيد ميلاد + أرقام. */
@@ -9,19 +12,81 @@
   const D = () => root.KTData.state;
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const PREFIX = 'KT1:';
+  const TOKEN_RE = /^[A-Za-z0-9_\-]{16,80}$/;
   const reduced = () => root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
   /* النص السفلي في ضهر الكارنيه: تغييره يكون هنا فقط */
   const BACK_VERSE = ['فَرِحْتُ بِالْقَائِلِينَ لِي:', '«إِلَى بَيْتِ الرَّبِّ نَذْهَبُ»'];   /* مزمور 122: 1 (فاندايك) */
   const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
 
   /* ---------- الكود ---------- */
-  function payload(id) { return PREFIX + id; }
+  /* الكارنيه بيطبع لينك صفحة المخدوم بالرمز السري؛ لو الرمز لسه ما اتولّدش يرجع صيغة الرقم القديمة (حضور فقط) */
+  function payload(s) {
+    if (s && typeof s === 'object') {
+      if (s.examToken && TOKEN_RE.test(s.examToken)) {
+        try { return new URL('student.html#t=' + s.examToken, location.href).href; } catch (e) { /* يسقط للاحتياطي */ }
+      }
+      return PREFIX + s.id;
+    }
+    return PREFIX + s;   /* توافق قديم: استدعاء بالرقم مباشرة */
+  }
+  /* يرجع {id} أو {token} أو null */
   function parse(text) {
     const t = String(text || '').trim();
-    if (!t.startsWith(PREFIX)) return null;
-    const id = t.slice(PREFIX.length).trim();
-    return /^[A-Za-z0-9_\-]{1,64}$/.test(id) ? id : null;
+    if (t.startsWith(PREFIX)) {
+      const id = t.slice(PREFIX.length).trim();
+      return /^[A-Za-z0-9_\-]{1,64}$/.test(id) ? { id } : null;
+    }
+    const m = /student\.html#t=([A-Za-z0-9_\-]{16,80})\s*$/.exec(t);
+    if (m) return { token: m[1] };
+    return null;
   }
+
+  /* ---------- الرمز السري لكل مخدوم ---------- */
+  function genToken() {
+    const u = new Uint8Array(16); crypto.getRandomValues(u);
+    let bin = ''; u.forEach(b => { bin += String.fromCharCode(b); });
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  /* يولّد الرموز الناقصة ويحفظها (أمين الخدمة بس هو اللي يقدر يكتب المخدومين على السيرفر) */
+  async function ensureTokens(list, opts) {
+    opts = opts || {};
+    if (root.KTRole && root.KTRole.get && !(root.KTRole.isAdmin && root.KTRole.isAdmin())) return false;
+    const st = D(); const targets = (list || (st.students || [])).filter(x => x && x.active !== false);
+    const missing = targets.filter(x => !TOKEN_RE.test(String(x.examToken || '')));
+    if (!missing.length) return true;
+    if (!root.isSecureContext || !crypto.getRandomValues) { if (!opts.quiet && root.toast) toast('المتصفح ده مش بيدعم توليد الرموز الآمنة'); return false; }
+    missing.forEach(x => { x.examToken = genToken(); });
+    const ok = await trySave();
+    if (!ok) { missing.forEach(x => { delete x.examToken; }); return false; }
+    registerTokens(missing).catch(() => {});
+    if (!opts.quiet && root.toast) toast('اتولّدت رموز الكارنيهات لـ ' + missing.length + ' مخدوم');
+    return true;
+  }
+  /* تسجيل الرموز على السيرفر (جدول البحث بتاع صفحة المخدوم). idempotent: يتكرر بأمان. */
+  async function registerTokens(list) {
+    const items = (list || []).filter(x => x && TOKEN_RE.test(String(x.examToken || ''))).map(x => ({ id: x.id, t: x.examToken }));
+    if (!items.length) return true;
+    if (!root.KTDB || typeof root.KTDB.registerTokens !== 'function') return false;
+    try { await root.KTDB.registerTokens(items); return true; }
+    catch (e) {
+      if (root.toast) toast('الرموز اتحفظت، بس تسجيلها على السيرفر فشل. لو لسه مشغّلتش باتش SQL 2.0.0 شغّله، والتسجيل هيحصل تلقائيًا أول ما يشتغل.');
+      return false;
+    }
+  }
+  /* مرة واحدة بعد جاهزية التطبيق: أمين الخدمة يولّد الناقص + يعيد تسجيل الكل (يصلّح أي فشل سابق) */
+  let autoEnsured = false;
+  function autoEnsureTokens() {
+    if (autoEnsured) return; autoEnsured = true;
+    if (!root.KTRole || !root.KTRole.isAdmin || !root.KTRole.isAdmin()) return;
+    (async () => {
+      try {
+        await ensureTokens(null, { quiet: true });
+        const st = D();
+        await registerTokens((st.students || []).filter(x => x.active !== false));
+      } catch (e) { /* محاولة تانية عند الفتح الجاي */ autoEnsured = false; }
+    })();
+  }
+  window.addEventListener('kt:ready', () => setTimeout(autoEnsureTokens, 1500));
   /* يضمن أن لكل مخدوم id (المخدومون المستوردون/القدامى عندهم id أصلًا؛ هذه شبكة أمان فقط) */
   function ensureIds() {
     let n = 0; (D().students || []).forEach(s => { if (!s.id) { s.id = (typeof uid === 'function' ? uid('S') : 'S-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)); n++; } });
@@ -110,7 +175,7 @@
       k.addText(pg, 'خدمة ثانوي', { x: tx, y: y + 30, size: 15, font: 'bold', color: C.navy });
       k.addText(pg, 'كنيسة الملكة والأنبا إبرام', { x: tx, y: y + 42, size: 7.6, color: C.goldDark });
       k.addText(pg, 'بالتحدي', { x: tx, y: y + 51, size: 7.6, color: C.goldDark });
-      k.addText(pg, 'كارنيه الحضور', { x: tx, y: y + 62, size: 7.6, font: 'bold', color: C.muted });
+      k.addText(pg, 'كارنيه المخدوم', { x: tx, y: y + 62, size: 7.6, font: 'bold', color: C.muted });
       /* الاسم */
       const nameX = R - 12, nameW = CW - 12 - 100 - 16;
       let size = 16, lines = k.wrapText(s.name || '', 'bold', size, nameW);
@@ -121,11 +186,11 @@
       const gy = y + CH - 17 - 12;
       k.addText(pg, [s.grade, s.education && s.education !== 'عام' ? 'تعليم ' + s.education : ''].filter(Boolean).join(' — '), { x: nameX, y: gy, size: 9.5, font: 'bold', color: C.goldDark });
       /* QR (يسار) بمنطقة هادئة بيضاء */
-      const m = matrix(payload(s.id)), n = m.length, box = 92, quiet = 2, cell = box / (n + quiet * 2);
+      const m = matrix(payload(s)), n = m.length, box = 92, quiet = 2, cell = box / (n + quiet * 2);
       const qx = x + 10, qy = y + 15 + (CH - 17 - 15 - box) / 2 - 3;
       k.rect(pg.fg, qx - 3, qy - 3, box + 6, box + 6, '#FFFFFF', '#D8C089', 0.8);
       m.forEach((rw, r) => { let c = 0; while (c < n) { if (rw[c]) { let e = c; while (e < n && rw[e]) e++; k.rect(pg.fg, qx + (c + quiet) * cell, qy + (r + quiet) * cell, (e - c) * cell + 0.15, cell + 0.15, '#0B1B3A'); c = e; } else c++; } });
-      k.addText(pg, 'امسح الكود لتسجيل الحضور', { x: x + CW / 2, y: y + CH - 5.5, size: 8, color: '#FFFFFF', align: 'center' });
+      k.addText(pg, 'امسح الكود: حضورك ونتيجتك وامتحانك', { x: x + CW / 2, y: y + CH - 5.5, size: 8, color: '#FFFFFF', align: 'center' });
     }
   }
   function cardsPdf(students, opts) {
@@ -148,10 +213,12 @@
     const next = queue.then(() => doScan(text)); queue = next.catch(() => {}); return next;
   }
   async function doScan(text) {
-    const sid = parse(text);
-    if (!sid) return { kind: 'invalid' };
-    const st = D(); const s = st.students.find(x => x.id === sid);
+    const p = parse(text);
+    if (!p) return { kind: 'invalid' };
+    const st = D();
+    const s = p.id ? st.students.find(x => x.id === p.id) : st.students.find(x => x.examToken && x.examToken === p.token);
     if (!s) return { kind: 'unknown' };
+    const sid = s.id;
     /* وضع مخصص (مثلًا تكوين فرق المسابقة): نفس الماسح ونفس الكارنيه، والمعالجة من الجهة اللي فتحته */
     if (S.custom) { if (s.active === false) return { kind: 'inactive', student: s }; try { return await S.custom.handler(s); } catch (e) { return { kind: 'saveFail', student: s }; } }
     const m = activeMeeting();
@@ -461,7 +528,7 @@
       <div class="qp-head"><button type="button" class="close-btn" id="qpClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
         <div class="qp-av ${s.gender === 'ولد' ? 'boy' : s.gender === 'بنت' ? 'girl' : ''}">${s.photo ? `<img alt="" src="${esc(s.photo)}">` : initial(s)}<button type="button" class="qp-cam" id="qpPhoto" aria-label="تغيير الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg></button><input type="file" id="qpPhotoIn" accept="image/*" hidden>${s.photo ? `<button type="button" class="qp-cam qp-del" id="qpPhotoDel" aria-label="حذف الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>` : ''}</div>
         <div class="qp-id"><h2>${esc(s.name)}</h2><div class="qp-chips"><span class="chip">${esc(s.grade || '')}</span>${s.education ? `<span class="chip">تعليم ${esc(s.education)}</span>` : ''}${s.active === false ? '<span class="chip orange">غير نشط</span>' : ''}${cat ? `<span class="qp-cat ${cat[1]}">${cat[0]}</span>` : ''}</div></div>
-        <div class="qp-qr" title="كود الكارنيه">${svgQr(payload(s.id))}</div></div>
+        <div class="qp-qr" title="كود الكارنيه">${svgQr(payload(s))}</div></div>
       <div class="qp-stats"><div><b>${pctTxt}</b><span>نسبة الحضور</span></div><div><b>${row ? row.present : 0}</b><span>حاضر</span></div><div><b>${row ? row.absent : 0}</b><span>غائب</span></div><div><b>${row ? row.excused : 0}</b><span>بعذر</span></div></div>
       <div class="qp-sub">أطول حضور متتالي في آخر ${hist.length} اجتماعات: <b>${streak}</b> · ${esc(lastContact(st, id))}</div>
       ${contestSection(st, s)}
@@ -493,8 +560,9 @@
   }
 
   /* ---------- نافذة الكارنيهات ---------- */
-  function previewCards(list, opts) {
+  async function previewCards(list, opts) {
     if (!list.length) { toast('اختر مخدومًا واحدًا على الأقل'); return; }
+    try { await ensureTokens(list, { quiet: true }); } catch (e) { /* يطبع بالاحتياطي */ }
     const t = `كارنيهات QR — ${list.length} مخدوم`;
     return KTMeetingsUI.showPdfPreview(t, () => cardsPdf(list, opts));
   }
@@ -503,7 +571,7 @@
     if (!d) {
       d = document.createElement('dialog'); d.id = 'qrCardsDialog'; d.className = 'modal qc-modal';
       d.innerHTML = `<div class="modal-head"><div><span class="eyebrow">الحضور بالـ QR</span><h2>كارنيهات المخدومين</h2></div><button type="button" class="close-btn" id="qcClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></div>
-        <p class="muted small">كل كارنيه عليه كود خاص بالمخدوم (رقم داخلي فقط، بدون أي بيانات شخصية). الورقة A4 فيها 10 كارنيهات، وبعد كل صفحة ضهرها. اطبع «وجهين» وقلب من الحافة الطويلة.</p>
+        <p class="muted small">كل كارنيه عليه كود سري خاص بالمخدوم: نفس الكارنيه يسجّل حضوره ويفتح له صفحته (نتيجته وامتحاناته) من غير دخول. الكود لا يحمل اسمًا ولا أي بيانات. الورقة A4 فيها 10 كارنيهات، وبعد كل صفحة ضهرها. اطبع «وجهين» وقلب من الحافة الطويلة.</p>
         <label>الصف<select id="qcGrade"><option value="">كل الصفوف</option>${GRADES.map(g => `<option>${g}</option>`).join('')}</select></label>
         <div class="qc-list-head"><label class="checkbox-label"><input type="checkbox" id="qcAll" checked> تحديد الكل</label><span id="qcCount" class="muted small"></span></div>
         <div id="qcList" class="qc-list"></div>
@@ -535,6 +603,6 @@
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
 
-  root.KTQR = { payload, parse, matrix, svgQr, cardsSheet, cardsPdf, ensureIds, process, handleScan, openScanner: open, closeScanner: close, finishScan, finishPlan, openProfile, openCards: cardsDialog, previewCards, _state: S };
+  root.KTQR = { payload, parse, matrix, svgQr, cardsSheet, cardsPdf, ensureIds, ensureTokens, registerTokens, process, handleScan, openScanner: open, closeScanner: close, finishScan, finishPlan, openProfile, openCards: cardsDialog, previewCards, _state: S };
 })(window);
 

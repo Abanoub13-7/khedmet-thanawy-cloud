@@ -390,6 +390,10 @@
     pushSave: async (endpoint, p256dh, auth) => rpc('kt_push_save', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_ua: (navigator.userAgent || '').slice(0, 280) }),
     pushRemove: async (endpoint) => rpc('kt_push_remove', { p_endpoint: endpoint }),
     notifRead: async (ids) => rpc('kt_notif_read', { p_ids: ids && ids.length ? ids : null }),
+    registerTokens: async (items) => rpc('kt_register_tokens', { p_items: items }),
+    examResults: async (examId) => rpc('kt_exam_results', { p_exam_id: examId }),
+    examAnswers: async (attemptId) => rpc('kt_exam_answers', { p_attempt_id: attemptId }),
+    examReset: async (attemptId) => rpc('kt_exam_reset', { p_attempt_id: attemptId }),
     adminList: async () => rpc('kt_admin_list'),
     adminLink: async (email, servantId) => rpc('kt_admin_link', { p_email: email, p_servant_id: servantId }),
     adminUnlink: async (userId) => rpc('kt_admin_unlink', { p_user_id: userId })

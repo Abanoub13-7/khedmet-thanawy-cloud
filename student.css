@@ -1,0 +1,110 @@
+/* خدمة ثانوي — صفحة الطالب العامة (student.css)
+   صفحة خفيفة وسريعة لموبايل الطالب: بدون تسجيل دخول، بتفتح من كود الكارنيه.
+   ملاحظة: الصفحة دي للطالب نفسه — من غير مصطلحات داخلية. */
+@font-face{font-family:'Cairo';font-style:normal;font-weight:400 800;font-display:swap;src:url('assets/fonts/cairo-arabic.woff2') format('woff2');unicode-range:U+0600-06FF,U+0750-077F,U+0870-0891,U+0897-08E1,U+08E3-08FF,U+200C-200E,U+2010-2011,U+204F,U+2E41,U+FB50-FDFF,U+FE70-FE74,U+FE76-FEFC}
+@font-face{font-family:'Cairo';font-style:normal;font-weight:400 800;font-display:swap;src:url('assets/fonts/cairo-latin.woff2') format('woff2');unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{font-family:'Cairo',Tahoma,Arial,sans-serif;background:linear-gradient(170deg,#0D2147 0%,#173363 340px,#F4F1E9 340px,#F4F1E9 100%);min-height:100dvh;color:#202B3C;font-size:15px;line-height:1.6}
+.stu-root{max-width:430px;margin:0 auto;padding:0 16px 40px}
+img{max-width:100%}
+button{font:inherit;cursor:pointer}
+
+/* التحميل */
+.stu-loading{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#fff}
+.stu-logo{width:76px;height:76px;border-radius:20px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+.stu-spinner{width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#E9C46A;animation:stuSpin .8s linear infinite}
+@keyframes stuSpin{to{transform:rotate(360deg)}}
+
+/* الترويسة الشخصية */
+.stu-hero{padding:26px 4px 18px;color:#fff;text-align:center;position:relative}
+.stu-hero .stu-logo{width:64px;height:64px;border-radius:18px;margin-bottom:10px}
+.stu-hi{font-size:15px;color:#E9C46A;font-weight:700}
+.stu-hi .sic{display:inline-block;width:17px;height:17px;vertical-align:-3px;margin-inline-start:3px}
+.stu-name{font-size:27px;font-weight:800;line-height:1.35;margin:2px 0 10px}
+.stu-chips{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+.stu-chip{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);color:#fff;border-radius:99px;padding:3px 12px;font-size:12px;font-weight:700}
+.stu-av{width:88px;height:88px;border-radius:50%;margin:0 auto 10px;border:3px solid #E9C46A;overflow:hidden;background:#EAF0F8;color:#142D4E;display:grid;place-items:center;font-size:36px;font-weight:800;box-shadow:0 8px 24px rgba(0,0,0,.3)}
+.stu-av img{width:100%;height:100%;object-fit:cover}
+.stu-av.boy{background:#DCE9FA}
+.stu-av.girl{background:#FBE3EC}
+
+/* الكروت */
+.stu-card{background:#fff;border-radius:20px;padding:18px;margin-bottom:14px;box-shadow:0 10px 30px rgba(13,33,71,.09);border:1px solid #ECE6D8}
+.stu-card h2{font-size:16px;font-weight:800;color:#142D4E;margin-bottom:10px;display:flex;align-items:center;gap:8px}
+.stu-card h2 .ic{width:26px;height:26px;border-radius:9px;background:#F3E6C4;color:#96651B;display:grid;place-items:center;font-size:14px}
+.stu-card h2 .ic .sic{width:15px;height:15px;display:block}
+
+/* حلقة نسبة الحضور */
+.stu-ring-row{display:flex;align-items:center;gap:16px}
+.stu-ring{position:relative;width:104px;height:104px;flex-shrink:0}
+.stu-ring svg{transform:rotate(-90deg)}
+.stu-ring .pct{position:absolute;inset:0;display:grid;place-items:center;font-size:24px;font-weight:800;color:#142D4E}
+.stu-ring .pct small{display:block;font-size:10px;color:#6A7589;font-weight:700;text-align:center}
+.stu-att-stats{flex:1;display:grid;gap:7px}
+.stu-att-stat{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}
+.stu-att-stat b{margin-inline-start:auto;font-size:15px}
+.stu-dot{width:11px;height:11px;border-radius:4px;flex-shrink:0}
+.stu-dot.ok{background:#2E8B57}.stu-dot.bad{background:#C0392B}.stu-dot.warn{background:#E08A00}
+.stu-cheer{margin-top:12px;background:#F7F3E8;border-radius:13px;padding:10px 12px;font-size:13px;font-weight:700;color:#6B4A00}
+
+/* آخر الاجتماعات */
+.stu-meet{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #F0EBDD}
+.stu-meet:last-child{border-bottom:0}
+.stu-meet .d{background:#EAF0F8;color:#142D4E;border-radius:10px;min-width:46px;text-align:center;padding:5px 4px;font-size:11px;font-weight:800;line-height:1.3}
+.stu-meet .n{flex:1;font-size:13px;font-weight:700;min-width:0}
+.stu-meet .st{font-size:11px;font-weight:800;border-radius:8px;padding:3px 9px}
+.stu-meet .st.ok{background:#E4F3E9;color:#2D6A4F}
+.stu-meet .st.bad{background:#FBE7E6;color:#A43838}
+.stu-meet .st.warn{background:#FFF1DC;color:#96651B}
+
+/* النتايج */
+.stu-grade{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid #F0EBDD}
+.stu-grade:last-child{border-bottom:0}
+.stu-grade .t{flex:1;min-width:0}
+.stu-grade .t b{display:block;font-size:14px}
+.stu-grade .t small{color:#6A7589;font-size:11px}
+.stu-grade .sc{background:#142D4E;color:#E9C46A;font-weight:800;border-radius:11px;padding:6px 12px;font-size:14px;white-space:nowrap}
+
+/* الامتحانات */
+.stu-exam{border:1px solid #ECE6D8;border-radius:15px;padding:13px;margin-bottom:10px;background:#FDFCF8}
+.stu-exam h3{font-size:15px;color:#142D4E;margin-bottom:3px}
+.stu-exam p{font-size:12px;color:#6A7589;margin-bottom:10px}
+.stu-exam .meta{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.stu-exam .meta span{background:#EAF0F8;color:#17356B;border-radius:8px;padding:2px 9px;font-size:11px;font-weight:700}
+.stu-btn{display:block;width:100%;border:0;border-radius:13px;padding:12px;font-weight:800;font-size:15px;text-align:center;background:#142D4E;color:#fff}
+.stu-btn.gold{background:linear-gradient(120deg,#C9973A,#E9C46A);color:#142D4E}
+.stu-btn:disabled{opacity:.55;cursor:default}
+
+/* شاشة الامتحان */
+.ex-top{position:sticky;top:0;z-index:5;background:rgba(13,33,71,.96);backdrop-filter:blur(6px);color:#fff;margin:0 -16px 14px;padding:12px 16px;display:flex;align-items:center;gap:10px}
+.ex-top .t{flex:1;font-weight:800;font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ex-timer{background:#E9C46A;color:#142D4E;font-weight:800;border-radius:10px;padding:4px 12px;font-size:15px;font-variant-numeric:tabular-nums;direction:ltr}
+.ex-timer.low{background:#C0392B;color:#fff;animation:exPulse 1s infinite}
+@keyframes exPulse{50%{opacity:.65}}
+.ex-prog{height:5px;background:rgba(255,255,255,.2);border-radius:9px;margin:0 -16px 14px;padding:0 16px}
+.ex-prog i{display:block;height:100%;background:#E9C46A;border-radius:9px;transition:width .25s}
+.ex-q{background:#fff;border-radius:18px;padding:16px;margin-bottom:12px;box-shadow:0 6px 20px rgba(13,33,71,.07);border:1px solid #ECE6D8}
+.ex-q .qh{display:flex;gap:9px;margin-bottom:11px}
+.ex-q .qn{background:#142D4E;color:#E9C46A;min-width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font-weight:800;font-size:13px;flex-shrink:0}
+.ex-q .qt{font-weight:800;font-size:15px;line-height:1.7}
+.ex-opt{display:flex;align-items:center;gap:10px;border:2px solid #E6EAF0;border-radius:13px;padding:11px 13px;margin-bottom:8px;font-weight:700;font-size:14px;width:100%;background:#fff;text-align:right;transition:border-color .15s,background .15s}
+.ex-opt .r{width:19px;height:19px;border-radius:50%;border:2px solid #C6CEDA;flex-shrink:0;display:grid;place-items:center}
+.ex-opt.sel{border-color:#C9973A;background:#FDF6E3}
+.ex-opt.sel .r{border-color:#C9973A;background:#C9973A;box-shadow:inset 0 0 0 3px #fff}
+.ex-submit-row{position:sticky;bottom:0;padding:12px 0 max(12px,env(safe-area-inset-bottom));background:linear-gradient(transparent,#F4F1E9 30%)}
+
+/* نتيجة الامتحان */
+.ex-result{text-align:center;padding:26px 10px}
+.ex-result .stu-res-ic{width:64px;height:64px;margin:0 auto 8px;color:#E9C46A}
+.ex-result .stu-res-ic .sic{width:100%;height:100%}
+.ex-result .big{font-size:52px;font-weight:800;color:#142D4E;line-height:1.1}
+.ex-result .of{color:#6A7589;font-weight:700}
+.ex-result .msg{margin:12px 0 0;font-size:15px;font-weight:700;color:#6B4A00}
+
+/* الأخطاء */
+.stu-err{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;color:#fff;padding:20px}
+.stu-err h1{font-size:20px}
+.stu-err p{font-size:14px;color:#D8E2F2;max-width:300px}
+.stu-foot{text-align:center;color:#8A93A5;font-size:11px;padding:18px 0 6px}
+.stu-foot b{color:#6A7589}
