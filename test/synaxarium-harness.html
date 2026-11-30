@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>اختبار السنكسار (بدون سيرفر بيانات)</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/design-system.css">
+<link rel="stylesheet" href="/coptic.css">
+<link rel="stylesheet" href="/synaxarium.css">
+</head>
+<body>
+<!-- نسخة اختبار محلية: نفس ملفات التطبيق الحقيقية (coptic-ui.js + synaxarium.js) مع بيانات وهمية بسيطة،
+     عشان نجرّب الشكل والسلوك في متصفح بدون رأس من غير ما ندخل على Supabase. مش جزء من التطبيق. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol></svg>
+<main class="app-shell">
+  <section class="view active" id="dashboardView">
+    <h2>الرئيسية</h2>
+    <div id="nextMeetingCard" class="panel">الاجتماع القادم</div>
+  </section>
+</main>
+<script>
+  /* بيانات وهمية: نفس شكل KTData.state */
+  window.__d = new Date(); const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const plus = n => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
+  window.KTData = { state: { students: [], servants: [], attendance: [], auditLog: [], outreach: [], settings: {}, meetings: [
+    { id: 'W-1', date: plus(4), name: 'اجتماع الخدمة', type: 'weekly', status: 'upcoming', startTime: '18:00', segments: [] }
+  ] } };
+  window.toast = m => { (window.__toasts = window.__toasts || []).push(m); };
+  window.trySave = async () => true;
+  window.uid = p => p + Math.random().toString(36).slice(2, 8);
+  window.renderDashboard = function () { };
+</script>
+<script src="/synaxarium/synaxarium-index.js"></script>
+<script src="/coptic-calendar.js"></script>
+<script src="/synaxarium.js"></script>
+<script src="/coptic-ui.js"></script>
+<script>window.KTCopticUI.render();</script>
+</body>
+</html>
