@@ -84,6 +84,8 @@ button{font:inherit;cursor:pointer}
 @keyframes exPulse{50%{opacity:.65}}
 .ex-prog{height:5px;background:rgba(255,255,255,.2);border-radius:9px;margin:0 -16px 14px;padding:0 16px}
 .ex-prog i{display:block;height:100%;background:#E9C46A;border-radius:9px;transition:width .25s}
+.ex-sec{color:#96651B;font-weight:800;font-size:13px;margin:16px 4px 9px;display:flex;align-items:center;gap:8px}
+.ex-sec::after{content:'';flex:1;height:1px;background:#E3D9C2}
 .ex-q{background:#fff;border-radius:18px;padding:16px;margin-bottom:12px;box-shadow:0 6px 20px rgba(13,33,71,.07);border:1px solid #ECE6D8}
 .ex-q .qh{display:flex;gap:9px;margin-bottom:11px}
 .ex-q .qn{background:#142D4E;color:#E9C46A;min-width:28px;height:28px;border-radius:9px;display:grid;place-items:center;font-weight:800;font-size:13px;flex-shrink:0}

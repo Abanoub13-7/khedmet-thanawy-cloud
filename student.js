@@ -165,12 +165,16 @@
     rootEl.innerHTML = `
       <div class="ex-top"><span class="t">${esc(d.title)}</span><span class="ex-timer" id="exTimer">--:--</span></div>
       <div class="ex-prog"><i id="exProg" style="width:0%"></i></div>
-      ${qs.map((q, i) => `
+      ${qs.map((q, i) => {
+        const t = q.type === 'tf' ? 'tf' : 'mcq', pt = i ? (qs[i - 1].type === 'tf' ? 'tf' : 'mcq') : '';
+        const sec = t !== pt ? `<div class="ex-sec">${t === 'mcq' ? 'أولًا: اختر الإجابة الصحيحة' : 'ثانيًا: صح أم غلط'}</div>` : '';
+        return sec + `
         <div class="ex-q" id="q${i}">
           <div class="qh"><span class="qn">${i + 1}</span><div class="qt">${esc(q.text)}</div></div>
           ${(q.type === 'tf' ? ['صح', 'غلط'] : q.options || []).map((op, j) =>
             `<button type="button" class="ex-opt" data-q="${i}" data-o="${j}"><span class="r"></span>${esc(op)}</button>`).join('')}
-        </div>`).join('')}
+        </div>`;
+      }).join('')}
       <div class="ex-submit-row"><button type="button" class="stu-btn gold" id="exSubmit">سلّم إجاباتك <span dir="ltr">(<span id="exDone">0</span>/${qs.length})</span></button></div>`;
     rootEl.querySelectorAll('.ex-opt').forEach(b => b.addEventListener('click', () => {
       const q = +b.getAttribute('data-q'), o = +b.getAttribute('data-o');

@@ -14,7 +14,25 @@
   const todayIso = () => { const t = new Date(); return t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0'); };
   const isAdmin = () => root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin();
 
-  let dlg = null, screen = 'list', cur = null, draft = null;
+  let dlg = null, screen = 'list', cur = null, draft = null, flash = '';
+
+  /* ---------- مسودة تلقائية (على الجهاز) ----------
+     كل تعديل في شاشة الإنشاء بيتخزن فورًا في localStorage، فالخروج أو الريفريش مش بيضيع شغله.
+     المسودة بتتمسح بس لما يحفظ الامتحان بنجاح أو يدوس «حذف المسودة» بنفسه. */
+  const DK = 'kt_exam_draft_';
+  const draftKey = id => DK + (id || 'new');
+  function persistDraft() { try { if (draft) localStorage.setItem(draftKey(draft.id), JSON.stringify(draft)); } catch (_) {} }
+  function loadDraft(id) { try { const s = localStorage.getItem(draftKey(id)); return s ? JSON.parse(s) : null; } catch (_) { return null; } }
+  function clearDraft(id) { try { localStorage.removeItem(draftKey(id)); } catch (_) {} }
+  function anyDraft() {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.indexOf(DK) === 0) { const d = loadDraft(k.slice(DK.length)); if (d) return d; }
+      }
+    } catch (_) {}
+    return null;
+  }
 
   function dialog() {
     if (dlg) return dlg;
@@ -53,7 +71,11 @@
   function renderList() {
     const exams = list(D()).slice().sort((a, b) => String(b.opensOn || '').localeCompare(String(a.opensOn || '')));
     const t = todayIso();
+    const dr = anyDraft();
     $('exmBody').innerHTML = head('الامتحانات', false) + `
+      ${flash ? `<div class="exm-ok">${esc(flash)}</div>` : ''}
+      ${dr ? `<div class="exm-draft"><span>عندك مسودة محفوظة${dr.title ? `: «${esc(dr.title)}»` : ''} — بتتسجّل تلقائي أول بأول.</span>
+        <span class="exm-draft-acts"><button type="button" class="mini-btn" id="exmResume">استكمال</button><button type="button" class="mini-btn exm-del" id="exmDelDraft">حذف المسودة</button></span></div>` : ''}
       <p class="muted small">الطالب بيفتح الامتحان من صفحته (كود الكارنيه)، والتصحيح بيتم تلقائي على السيرفر. محاولة واحدة لكل طالب.</p>
       <div class="exm-list">
         ${exams.length ? exams.map(e => {
@@ -70,11 +92,20 @@
         }).join('') : '<p class="empty-hint">لسه مفيش امتحانات. اعمل أول امتحان من الزر اللي تحت.</p>'}
       </div>
       <div class="modal-actions"><button type="button" class="primary-btn" id="exmNew">امتحان جديد</button></div>`;
+    flash = '';
     wireHead(null);
-    $('exmNew').addEventListener('click', () => { draft = blank(); screen = 'builder'; render(); });
+    const rs = $('exmResume');
+    if (rs && dr) rs.addEventListener('click', () => { draft = dr; screen = 'builder'; render(); });
+    const dd = $('exmDelDraft');
+    if (dd && dr) dd.addEventListener('click', async () => {
+      const yes = root.askDialog ? await askDialog({ title: 'حذف المسودة', message: 'هيتم حذف المسودة المحفوظة نهائيًا من على الجهاز ده.', okText: 'حذف', cancelText: 'إلغاء', danger: true }) : confirm('حذف المسودة؟');
+      if (!yes) return;
+      clearDraft(dr.id); renderList();
+    });
+    $('exmNew').addEventListener('click', () => { draft = blank(); persistDraft(); screen = 'builder'; render(); });
     $('exmBody').querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => {
       const e = list(D()).find(x => x.id === b.getAttribute('data-edit'));
-      if (!e) return; draft = JSON.parse(JSON.stringify(e)); screen = 'builder'; render();
+      if (!e) return; draft = loadDraft(e.id) || JSON.parse(JSON.stringify(e)); screen = 'builder'; render();
     }));
     $('exmBody').querySelectorAll('[data-res]').forEach(b => b.addEventListener('click', () => {
       cur = b.getAttribute('data-res'); screen = 'results'; render();
@@ -93,7 +124,11 @@
   function blank() {
     return { id: uid('E'), title: '', grade: '', durationMin: 10, opensOn: todayIso(), closesOn: todayIso(), questions: [newQ()], createdAt: new Date().toISOString() };
   }
-  function newQ() { return { text: '', type: 'mcq', options: ['', ''], correct: 0 }; }
+  /* السؤال الجديد بياخد نوع اللي قبله تلقائيًا (اختيار بعد اختيار، صح/غلط بعد صح/غلط) */
+  function newQ(after) {
+    if (after && after.type === 'tf') return { text: '', type: 'tf', options: ['صح', 'غلط'], correct: 0 };
+    return { text: '', type: 'mcq', options: ['', ''], correct: 0 };
+  }
 
   function qHtml(q, i) {
     const tf = q.type === 'tf';
@@ -115,9 +150,19 @@
     </div>`;
   }
 
+  function showErr(msg) {
+    const el = $('exmErr');
+    if (!el) return;
+    el.textContent = msg; el.hidden = false;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
   function renderBuilder() {
     const d = draft;
+    const resumed = !!loadDraft(d.id) && !list(D()).some(x => x.id === d.id && JSON.stringify(x) === JSON.stringify(d));
     $('exmBody').innerHTML = head(list(D()).some(x => x.id === d.id) ? 'تعديل امتحان' : 'امتحان جديد', true) + `
+      <div class="exm-err" id="exmErr" hidden></div>
+      ${resumed ? '<p class="exm-note">شغال على مسودة محفوظة على جهازك — كل تعديل بيتسجّل تلقائي، ومش هتتمسح غير لو حفظت الامتحان أو دوست «حذف المسودة».</p>' : '<p class="exm-note">مسودتك بتتسجّل تلقائي أول بأول على جهازك، حتى لو قفلت أو عملت ريفريش. عند الحفظ الأسئلة بتترتب: اختيار من متعدد الأول وبعدين صح وغلط.</p>'}
       <div class="exm-form">
         <label>عنوان الامتحان<input type="text" id="exfTitle" placeholder="مثال: امتحان إنجيل مرقس — الإصحاح الأول" value="${esc(d.title)}"></label>
         <div class="exm-grid">
@@ -129,20 +174,26 @@
         <div id="exmQs">${(d.questions || []).map(qHtml).join('')}</div>
         <button type="button" class="secondary-btn" id="exmAddQ" style="width:100%">+ سؤال جديد</button>
       </div>
-      <div class="modal-actions wrap"><button type="button" class="secondary-btn" id="exmCancel">إلغاء</button><button type="button" class="primary-btn" id="exmSave">حفظ الامتحان</button></div>`;
+      <div class="modal-actions wrap"><button type="button" class="mini-btn exm-del" id="exmDelDraftB">حذف المسودة</button><button type="button" class="secondary-btn" id="exmCancel">إلغاء</button><button type="button" class="primary-btn" id="exmSave">حفظ الامتحان</button></div>`;
     wireHead(() => { screen = 'list'; render(); });
     $('exmCancel').addEventListener('click', () => { screen = 'list'; render(); });
-    $('exfTitle').addEventListener('input', e => { d.title = e.target.value; });
-    $('exfGrade').addEventListener('change', e => { d.grade = e.target.value; });
-    $('exfDur').addEventListener('input', e => { d.durationMin = Math.max(1, Math.min(120, Math.round(Number(e.target.value) || 10))); });
-    $('exfOpen').addEventListener('change', e => { d.opensOn = e.target.value; });
-    $('exfClose').addEventListener('change', e => { d.closesOn = e.target.value; });
+    $('exmDelDraftB').addEventListener('click', async () => {
+      const yes = root.askDialog ? await askDialog({ title: 'حذف المسودة', message: 'هيتم حذف المسودة دي نهائيًا من على الجهاز، واللي كتبته فيها مش هيرجع.', okText: 'حذف', cancelText: 'إلغاء', danger: true }) : confirm('حذف المسودة؟');
+      if (!yes) return;
+      clearDraft(d.id); draft = null; screen = 'list'; render();
+    });
+    $('exfTitle').addEventListener('input', e => { d.title = e.target.value; persistDraft(); });
+    $('exfGrade').addEventListener('change', e => { d.grade = e.target.value; persistDraft(); });
+    $('exfDur').addEventListener('input', e => { d.durationMin = Math.max(1, Math.min(120, Math.round(Number(e.target.value) || 10))); persistDraft(); });
+    $('exfOpen').addEventListener('change', e => { d.opensOn = e.target.value; persistDraft(); });
+    $('exfClose').addEventListener('change', e => { d.closesOn = e.target.value; persistDraft(); });
     const qsEl = $('exmQs');
     qsEl.addEventListener('input', e => {
       const qEl = e.target.closest('.exm-q'); if (!qEl) return;
       const q = d.questions[+qEl.getAttribute('data-qi')]; if (!q) return;
       if (e.target.matches('[data-f="text"]')) q.text = e.target.value;
       if (e.target.matches('[data-opt]')) q.options[+e.target.getAttribute('data-opt')] = e.target.value;
+      persistDraft();
     });
     qsEl.addEventListener('change', e => {
       const qEl = e.target.closest('.exm-q'); if (!qEl) return;
@@ -151,49 +202,61 @@
         q.type = e.target.value;
         if (q.type === 'tf') { q.options = ['صح', 'غلط']; q.correct = q.correct === 1 ? 1 : 0; }
         else if (!Array.isArray(q.options) || q.options.length < 2 || q.options[0] === 'صح') { q.options = ['', '']; q.correct = 0; }
+        persistDraft();
         renderBuilder();
       }
-      if (e.target.matches('[data-correct]')) q.correct = +e.target.getAttribute('data-correct');
+      if (e.target.matches('[data-correct]')) { q.correct = +e.target.getAttribute('data-correct'); persistDraft(); }
     });
     qsEl.addEventListener('click', e => {
       const delQ = e.target.closest('[data-delq]');
-      if (delQ) { d.questions.splice(+delQ.getAttribute('data-delq'), 1); if (!d.questions.length) d.questions.push(newQ()); renderBuilder(); return; }
+      if (delQ) { d.questions.splice(+delQ.getAttribute('data-delq'), 1); if (!d.questions.length) d.questions.push(newQ()); persistDraft(); renderBuilder(); return; }
       const addO = e.target.closest('[data-addopt]');
-      if (addO) { const q = d.questions[+addO.getAttribute('data-addopt')]; if (q.options.length < 6) q.options.push(''); renderBuilder(); return; }
+      if (addO) { const q = d.questions[+addO.getAttribute('data-addopt')]; if (q.options.length < 6) q.options.push(''); persistDraft(); renderBuilder(); return; }
       const delO = e.target.closest('[data-delopt]');
       if (delO) {
         const qEl = delO.closest('.exm-q'), q = d.questions[+qEl.getAttribute('data-qi')];
         const j = +delO.getAttribute('data-delopt');
         q.options.splice(j, 1); if (q.correct >= q.options.length) q.correct = 0;
+        persistDraft();
         renderBuilder();
       }
     });
-    $('exmAddQ').addEventListener('click', () => { d.questions.push(newQ()); renderBuilder(); const qs2 = $('exmQs'); if (qs2.lastElementChild) qs2.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+    $('exmAddQ').addEventListener('click', () => { d.questions.push(newQ(d.questions[d.questions.length - 1])); persistDraft(); renderBuilder(); const qs2 = $('exmQs'); if (qs2.lastElementChild) qs2.lastElementChild.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
     $('exmSave').addEventListener('click', save);
   }
 
   async function save() {
     const d = draft;
+    const errEl = $('exmErr'); if (errEl) errEl.hidden = true;
     d.title = String(d.title || '').trim();
-    if (!d.title) return toast('اكتب عنوان الامتحان');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.opensOn || '') || !/^\d{4}-\d{2}-\d{2}$/.test(d.closesOn || '')) return toast('حدد يوم الفتح والقفل');
-    if (d.closesOn < d.opensOn) return toast('يوم القفل لازم يكون بعد يوم الفتح أو نفسه');
-    if (!d.questions.length) return toast('ضيف سؤال واحد على الأقل');
+    if (!d.title) return showErr('اكتب عنوان الامتحان الأول');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d.opensOn || '') || !/^\d{4}-\d{2}-\d{2}$/.test(d.closesOn || '')) return showErr('حدد يوم الفتح والقفل');
+    if (d.closesOn < d.opensOn) return showErr('يوم القفل لازم يكون بعد يوم الفتح أو نفسه');
+    if (!d.questions.length) return showErr('ضيف سؤال واحد على الأقل');
     for (let i = 0; i < d.questions.length; i++) {
       const q = d.questions[i];
       q.text = String(q.text || '').trim();
-      if (!q.text) return toast('اكتب نص السؤال ' + (i + 1));
+      if (!q.text) return showErr('اكتب نص السؤال رقم ' + (i + 1));
       if (q.type === 'tf') { q.options = ['صح', 'غلط']; q.correct = q.correct === 1 ? 1 : 0; }
       else {
         q.options = (q.options || []).map(o => String(o || '').trim());
-        if (q.options.length < 2 || q.options.some(o => !o)) return toast('كمّل كل اختيارات السؤال ' + (i + 1));
+        if (q.options.length < 2 || q.options.some(o => !o)) return showErr('كمّل كل اختيارات السؤال رقم ' + (i + 1) + ' (أو امسح الاختيار الفاضي)');
         if (!(q.correct >= 0 && q.correct < q.options.length)) q.correct = 0;
       }
     }
+    /* الترتيب النهائي: اختيار من متعدد الأول وبعدين صح وغلط (ترتيب ثابت يحافظ على تسلسل كل مجموعة) */
+    d.questions = d.questions.filter(q => q.type !== 'tf').concat(d.questions.filter(q => q.type === 'tf'));
     const st = D(); const arr = list(st);
     const ix = arr.findIndex(x => x.id === d.id);
     if (ix >= 0) arr[ix] = JSON.parse(JSON.stringify(d)); else arr.push(JSON.parse(JSON.stringify(d)));
-    if (await trySave()) { if (root.toast) toast('اتحفظ الامتحان'); screen = 'list'; render(); }
+    const saved = await trySave().catch(() => false);
+    if (saved) {
+      clearDraft(d.id);
+      flash = 'اتحفظ الامتحان «' + d.title + '» ✓';
+      screen = 'list'; render();
+    } else {
+      showErr('الحفظ ما تمّش — اتأكد من النت وجرب دوس حفظ تاني. مسودتك محفوظة على الجهاز ومش هتضيع.');
+    }
   }
 
   /* ---------- النتايج ---------- */
