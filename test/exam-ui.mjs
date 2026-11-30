@@ -187,11 +187,18 @@ ck('كيرلس لسه بيحل', txt.includes('لسه بيحل'));
 await page.screenshot({ path: OUT + '/6-exam-results.png', fullPage: true });
 
 /* الإجابات */
+await page.evaluate(() => { const o = window.KTDB.examAnswers; window.__o = o; window.KTDB.examAnswers = async () => { const d = await o(); d.answers._meta = { v: 1, n: 2, leaves: [{ at: '2026-11-30T20:00:00Z', s: 12 }, { at: '2026-11-30T20:05:00Z', s: 30 }] }; return d; }; });
 await page.click('[data-ans="a2"]');
 await page.waitForSelector('.exm-q.wrong', { timeout: 4000 });
 txt = await page.evaluate(() => document.getElementById('exmBody').innerText);
 ck('مراجعة إجابات مريم', txt.includes('مريم مجدي') && txt.includes('إجابته'), txt.split('\n').slice(0, 6).join('|'));
+ck('سطر الخروج ظاهر: مرتين وحوالي 42 ثانية + مؤشر مش دليل', txt.includes('خرج من صفحة الامتحان 2 مرة') && txt.includes('42') && txt.includes('مش دليل غش'));
+ck('مفيش _meta كسؤال في المراجعة', (await page.locator('.exm-q').count()) === 2);
 await page.screenshot({ path: OUT + '/7-exam-answers.png', fullPage: true });
+await page.click('#exmBack'); await page.waitForSelector('.exm-rrow');
+await page.evaluate(() => { window.KTDB.examAnswers = window.__o; });
+await page.click('[data-ans="a2"]'); await page.waitForSelector('.exm-q.wrong');
+ck('من غير _meta مفيش سطر خروج', (await page.locator('.exm-leave').count()) === 0);
 
 /* الإعادة */
 await page.click('#exmBack');
