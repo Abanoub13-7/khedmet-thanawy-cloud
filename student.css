@@ -117,3 +117,25 @@ button{font:inherit;cursor:pointer}
 body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #exCover { position: fixed; inset: 0; z-index: 99999; background: #000; color: #e8e8e8; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; font-weight: 700; font-size: 1.05rem; }
 @media print { body.ex-run .ex-q, body.ex-run .ex-submit-row { display: none !important; } }
+
+/* مراجعة الإجابات + الترتيب */
+.stu-rv{border:1px solid #C9973A;background:#FFF8E8;color:#142D4E;border-radius:10px;padding:6px 10px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+.stu-grade{flex-wrap:wrap}
+.rv-rank{text-align:center;background:linear-gradient(180deg,#FFF8E8,#fff)}
+.rv-rk-h{font-size:13px;color:#6A7589;font-weight:700}
+.rv-rk-n{margin:6px 0 2px;color:#142D4E}.rv-rk-n b{font-size:44px;line-height:1}.rv-rk-n span{font-size:16px;color:#6A7589}
+.rv-rank .msg{margin:6px 0;font-weight:700;color:#142D4E}
+.rv-rank small{display:block;color:#6A7589;font-size:11px}
+.rv-sum{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.rv-sum span{padding:5px 10px;border-radius:999px;font-size:12px;font-weight:700;background:#F0EBDD}
+.rv-sum .ok{background:#E4F4EA;color:#1B6B3A}.rv-sum .bad{background:#FBE7E4;color:#A02B20}
+.rv-tg{display:flex;align-items:center;gap:8px;font-size:13px;margin:4px 0 12px}
+.rv-q{border:1px solid #EFE8D6;border-radius:12px;padding:10px 12px;margin-bottom:10px;border-inline-start:4px solid #C8CFDA}
+.rv-q.ok{border-inline-start-color:#2E9E5B}.rv-q.bad{border-inline-start-color:#D0453A}
+.rv-q[hidden]{display:none}
+.rv-q b{font-size:12px;color:#6A7589}.rv-q p{margin:4px 0 8px;font-size:14px;line-height:1.7}
+.rv-q ul{list-style:none;margin:0;padding:0}
+.rv-q li{padding:7px 10px;border-radius:8px;font-size:13px;margin-bottom:4px;background:#F7F4EC}
+.rv-q li.ok{background:#E4F4EA;color:#1B6B3A;font-weight:700}.rv-q li.bad{background:#FBE7E4;color:#A02B20;font-weight:700}
+.rv-q li i{font-style:normal;font-size:11px;margin-inline-start:6px;opacity:.85}
+.rv-q small{color:#6A7589}

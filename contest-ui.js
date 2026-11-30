@@ -11,7 +11,7 @@
   const initial = s => (root.KTFace && root.KTFace.photoImg(s)) || esc(String(s.name || '').trim().slice(0, 1) || '؟');
   const STAT = { upcoming: ['لسه ما بدأتش', 'chip'], active: ['شغالة دلوقتي', 'chip green'], ended: ['انتهت', 'chip orange'] };
   const CUP = '<svg viewBox="0 0 64 64" width="58" height="58" aria-hidden="true" focusable="false"><path d="M18 8h28v16a14 14 0 0 1-28 0z" fill="#fff"/><path d="M18 12H8v6a10 10 0 0 0 11 10M46 12h10v6a10 10 0 0 1-11 10" fill="none" stroke="#C9973A" stroke-width="4" stroke-linecap="round"/><rect x="28" y="38" width="8" height="10" fill="#C9973A"/><rect x="20" y="48" width="24" height="7" rx="3" fill="#C9973A"/><path d="M32 13l2.6 5.2 5.7.8-4.1 4 1 5.7-5.2-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z" fill="#C9973A"/></svg>';
-  async function persist(msg) { const ok = await trySave(); if (!ok) { toast('تعذر الحفظ، حاول تاني'); return false; } if (msg) toast(msg); return true; }
+  async function persist(msg) { try { contests().forEach(c => { if ((c.exams || []).some(e => e.online)) C().refreshPub(c, st()); }); } catch (_) {} const ok = await trySave(); if (!ok) { toast('تعذر الحفظ، حاول تاني'); return false; } if (msg) toast(msg); return true; }
 
   /* ---------- الأجزاء ---------- */
   function hero(title, sub, extra) {
@@ -27,8 +27,14 @@
       '<div class="ct-hero-actions"><button type="button" class="primary-btn ct-new" data-act="new">مسابقة جديدة</button></div>') +
       (cards ? `<div class="ct-list">${cards}</div>` : '<div class="panel empty-hint ct-empty">مفيش مسابقات لسه. دوس «مسابقة جديدة»، حدد الاسم والفترة، وبعدين ضيف الاختبارات والجوايز.</div>');
   }
+  /* أول ٣ مراكز (ترتيب متصل 1،1،2،3) بحد أقصى ٨ أشخاص: الأولوية للمركز، وجوه المركز المتعادل بالأبجدي، ونقف عند ٨ */
+  const TOP_CAP = 8;
+  function capTop(rows) {
+    return rows.filter(r => r.total > 0 && r.rank <= 3)
+      .sort((a, b) => a.rank - b.rank || String(a.student.name).trim().localeCompare(String(b.student.name).trim(), 'ar')).slice(0, TOP_CAP);
+  }
   function podium(rows, prizes) {
-    const top = rows.filter(r => r.total > 0 && r.rank <= 3);
+    const top = capTop(rows);
     if (!top.length) return '<div class="panel empty-hint">لسه ما فيش نقط. هتظهر هنا لما تتسجل حضور في الفترة أو تدخل درجات.</div>';
     /* كل مركز ممكن يكون فيه أكتر من واحد (تعادل): بنجمعهم في عمود واحد، صورهم جنب بعض ومتداخلة */
     const ranks = [...new Set(top.map(r => r.rank))].sort((x, y) => x - y);
@@ -61,7 +67,7 @@
     const tr = C().computeTeams(c, st(), res), T = tr.teams, lead = T[0] ? T[0].total : 0;
     if (!T.some(t => t.count)) return '<div class="panel empty-hint">لسه مفيش أعضاء في الفرق. ادخل على تاب «الفرق» وضيف المخدومين الأول.</div>';
     const rows = T.map((t, i) => `<article class="ct-row ct-trow ${t.rank <= 3 && t.total > 0 ? 'top' : ''}" style="--i:${Math.min(i, 14)};--tc:${esc(t.team.color)}"><span class="ct-rk">${t.rank}</span><span class="ct-tdot big" aria-hidden="true"></span><div class="ct-who"><strong>${esc(t.team.name)}</strong><small>${t.count} عضو${t.max ? ' من ' + t.max : ''} · متوسط الفرد ${fmt(t.avg)}</small><span class="ct-meter"><i style="--w:${lead ? Math.round(t.total / lead * 100) : 0}%"></i></span><span class="ct-parts"><em>حضور ${fmt(t.att)}</em>${t.bonus ? `<em>التزام ${fmt(t.bonus)}</em>` : ''}${t.exam ? `<em>اختبارات ${fmt(t.exam)}</em>` : ''}</span></div><span class="ct-total"><b>${fmt(t.total)}</b><small>نقطة</small></span></article>`).join('');
-    const top = tr.individuals.rows.filter(r => r.total > 0 && r.rank <= 3);
+    const top = capTop(tr.individuals.rows);
     const stars = top.length ? `<div class="ct-listhead"><h4>أكثر الأفراد نقطًا</h4><span class="chip gold">${top.length}</span></div><div class="ct-certs">${top.map(r => `<div class="ct-cert r${Math.min(3, r.rank)}" style="--tc:${esc(r.team.color)}"><span class="ct-rk">${r.rank}</span><div class="ct-who"><strong>${esc(r.student.name)}</strong><small>${esc(r.team.name)} · ${fmt(r.total)} نقطة</small></div></div>`).join('')}</div><p class="muted small">نقط الأفراد دي بتدخل في إجمالي فرقهم، وشهاداتهم في تاب «الشارات».</p>` : '';
     return podium(T.map(pseudo), c.prizes) + `<div class="ct-listhead"><h4>ترتيب الفرق</h4><span class="chip gold">${T.length}</span></div><p class="muted small">إجمالي الفريق = مجموع نقط أعضائه.</p><div class="ct-rows">${rows}</div>` + stars;
   }
@@ -240,6 +246,7 @@
         if (C().applyAttempts(c, e, (data && data.attempts) || [])) out.changed = true;
       } catch (_) { out.failed = true; }
     }
+    if (!out.failed && C().refreshPub(c, st())) out.changed = true; /* لقطة الترتيب اللي بتظهر للطالب */
     if (out.changed && !(await trySave())) out.failed = true;
     if (out.changed && S.mode === 'detail' && S.cid === c.id) render();
     return out;

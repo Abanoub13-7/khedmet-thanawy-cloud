@@ -137,3 +137,6 @@ dialog.exm-modal::backdrop{background:#F4F6FA}
 @media(min-width:700px){.exm-pg,.exm-bar,.exm-foot{padding-inline:max(12px,calc((100% - 640px)/2))}.exm-pg{padding-top:12px}#exmBody>.exm-list,#exmBody>.exm-sum,#exmBody>.exm-res,#exmBody>.exm-q,#exmBody>.exm-final,#exmBody>.exm-draft,#exmBody>.exm-ok,#exmBody>.empty-hint{margin-inline:auto;width:min(640px,calc(100% - 24px))}}
 dialog.exm-modal::before{display:none!important}
 dialog.exm-modal[open]{animation:none}
+
+/* شاشة مراجعة الإجابات: «سؤال N» نص عادي مش دايرة الرقم بتاعة المحرر */
+.exm-qh b.exm-qlabel{flex:1;display:block;width:auto;height:auto;border-radius:0;background:none;color:var(--navy,#142D4E);font-size:13px}

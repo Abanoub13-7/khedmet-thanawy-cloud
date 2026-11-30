@@ -316,7 +316,7 @@
 
   function renderBuilder() {
     const d = draft;
-    $('exmBody').innerHTML = head(list(D()).some(x => x.id === d.id) ? 'تعديل امتحان' : 'امتحان جديد', true, '<span class="exm-auto" title="بتتحفظ تلقائيًا على جهازك">✓ مسودة</span>') + `
+    $('exmBody').innerHTML = head(list(D()).some(x => x.id === d.id) ? 'تعديل امتحان' : 'امتحان جديد', true, '<span class="exm-autonote" title="بتتحفظ تلقائيًا على جهازك">✓ مسودة</span>') + `
       <div class="exm-pg">
       <div class="exm-err" id="exmErr" hidden></div>
       ${builderMsg ? `<div class="exm-ok">${esc(builderMsg)}</div>` : ''}
@@ -451,13 +451,13 @@
     $('exmBody').innerHTML = head('نتايج: ' + (e ? e.title : ''), true) + `
       <div class="exm-sum">
         <div><b>${done.length}</b><span>سلّم</span></div>
-        <div><b>${atts.length - done.length}</b><span>لسه بيحل</span></div>
+        <div><b>${atts.filter(a => !a.submittedAt && !a.legacy).length}</b><span>لسه بيحل</span></div>
         <div><b>${avg == null ? '—' : avg + '%'}</b><span>متوسط الدرجات</span></div>
       </div>
       ${atts.length ? `<div class="exm-res">${atts.map(a => {
         const pct = a.submittedAt && a.max ? Math.round(a.score / a.max * 100) : null;
         return `<div class="exm-rrow">
-          <div class="exm-main"><strong>${esc(a.name)}</strong><small class="muted">${esc(a.grade || '')}${a.submittedAt ? ' · ' + esc(String(a.submittedAt).slice(0, 10)) : ' · لسه بيحل'}</small></div>
+          <div class="exm-main"><strong>${esc(a.name)}</strong><small class="muted">${esc(a.grade || '')}${a.submittedAt ? ' · ' + esc(String(a.submittedAt).slice(0, 10)) : (a.legacy ? '' : ' · لسه بيحل')}${a.auto ? ' · اتسلّم تلقائي (انتهى الوقت)' : ''}${a.legacy ? ' · محاولة قديمة، مفيش إجابات محفوظة' : ''}${a.leaves ? ' · خرج ' + esc(a.leaves) + ' مرة' : ''}</small></div>
           <span class="exm-score ${pct != null ? (pct >= 65 ? 'ok' : pct >= 50 ? 'mid' : 'bad') : 'mute'}" dir="ltr">${pct != null ? a.score + '/' + a.max : '—'}</span>
           <button type="button" class="mini-btn" data-ans="${esc(a.id)}" ${a.submittedAt ? '' : 'disabled'}>الإجابات</button>
           <button type="button" class="mini-btn exm-del" data-rst="${esc(a.id)}" title="احذف المحاولة عشان يقدر يعيد">إعادة</button>
@@ -485,13 +485,14 @@
     const qs = d.questions || [], ans = d.answers || {};
     $('exmBody').innerHTML = head(d.studentName + ' — ' + d.examTitle, true) + `
       <p class="exm-final">الدرجة: <b dir="ltr">${d.score == null ? '—' : d.score + ' / ' + d.max}</b></p>
-      ${(() => { const m = ans && ans._meta; if (!m || !Array.isArray(m.leaves)) return ''; const n = m.leaves.length, sec = m.leaves.reduce((t, x) => t + (+x.s || 0), 0); return `<p class="exm-leave" style="margin:8px 0;padding:8px 12px;border-radius:10px;background:rgba(0,0,0,.05);font-size:.85rem">${n ? 'خرج من صفحة الامتحان ' + n + ' مرة (حوالي ' + sec + ' ثانية)' : 'ما خرجش من صفحة الامتحان'}. <small>مؤشر للمراجعة بس، مش دليل غش. بيوصل مع التسليم، مش لحظي.</small></p>`; })()}
+      ${d.auto ? '<p class="exm-autonote" style="margin:8px 0;padding:8px 12px;border-radius:10px;background:rgba(224,138,0,.12);font-size:.85rem">انتهى الوقت قبل ما يسلّم، فاتحسبت درجة الإجابات اللي اتحفظت.</p>' : ''}
+      ${(() => { const m = ans && ans._meta; if (!m || !Array.isArray(m.leaves)) return ''; const n = m.leaves.length, sec = m.leaves.reduce((t, x) => t + (+x.s || 0), 0); return `<p class="exm-leave" style="margin:8px 0;padding:8px 12px;border-radius:10px;background:rgba(0,0,0,.05);font-size:.85rem">${n ? 'خرج من صفحة الامتحان ' + n + ' مرة (حوالي ' + sec + ' ثانية)' : 'ما خرجش من صفحة الامتحان'}. <small>مؤشر للمراجعة بس، مش دليل غش.</small></p>`; })()}
       ${qs.map((q, i) => {
         const ops = q.type === 'tf' ? ['صح', 'غلط'] : (q.options || []);
         const mine = ans[i] != null ? +ans[i] : null, corr = +q.correct;
         const okAns = mine === corr;
         return `<div class="exm-q ${mine == null ? '' : okAns ? 'right' : 'wrong'}">
-          <div class="exm-qh"><b>سؤال ${i + 1}</b>${mine == null ? '<span class="chip orange">من غير إجابة</span>' : okAns ? '<span class="chip green">صح</span>' : '<span class="chip orange">غلط</span>'}</div>
+          <div class="exm-qh"><b class="exm-qlabel">سؤال ${i + 1}</b>${mine == null ? '<span class="chip orange">من غير إجابة</span>' : okAns ? '<span class="chip green">صح</span>' : '<span class="chip orange">غلط</span>'}</div>
           <div class="exm-qtext2">${esc(q.text)}</div>
           ${ops.map((op, j) => `<div class="exm-ans ${j === corr ? 'corr' : ''} ${j === mine ? 'mine' : ''}">${esc(op)}${j === mine ? ' <b>← إجابته</b>' : ''}${j === corr ? ' ✓' : ''}</div>`).join('')}
         </div>`;

@@ -74,8 +74,8 @@
     c.exams.forEach(ex => { const sc = c.scores[ex.id] || {}; byId.forEach((row, id) => { if (sc[id] != null && sc[id] !== '') { row.exam += examPoints(ex, sc[id]); row.examsTaken++; } }); });
     const rows = [...byId.values()].map(r => ({ ...r, att: r1(r.att), bonus: r1(r.bonus), exam: r1(r.exam), total: r1(r.att + r.bonus + r.exam) }));
     rows.sort((a, b) => b.total - a.total || b.presentCount - a.presentCount || String(a.student.name).localeCompare(String(b.student.name), 'ar'));
-    /* التعادل في النقط = نفس المركز (ترتيب تنافسي: 1،1،3). الحضور والاسم للترتيب جوه المركز بس. */
-    rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = p && p.total === r.total ? p.rank : i + 1; });
+    /* التعادل في النقط = نفس المركز، والمركز اللي بعده بيكمّل من غير قفز (ترتيب متتالي: 1،1،2،3). الحضور والاسم للترتيب جوه المركز بس. */
+    rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = !p ? 1 : p.total === r.total ? p.rank : p.rank + 1; });
     return { rows, meetings: meetings.length, maxPoints: r1(meetings.length * num(R.present, 0) + (num(R.streakN, 0) > 0 ? Math.floor(meetings.length / num(R.streakN, 0)) * num(R.streakBonus, 0) : 0) + c.exams.reduce((s, e) => s + num(e.points, 0), 0)) };
   }
   /* ترتيب الفرق: إجمالي الفريق = مجموع نقط أعضائه (من نفس حساب الأفراد). نقاط الفريق المشتركة تُضاف في مرحلة النقط. */
@@ -90,10 +90,10 @@
       return { team: t, members: mem, count: mem.length, total, avg: mem.length ? r1(total / mem.length) : 0, att: sum('att'), bonus: sum('bonus'), exam: sum('exam'), presentCount: mem.reduce((s, r) => s + r.presentCount, 0), max: maxOf(c, t) };
     });
     teams.sort((a, b) => b.total - a.total || b.presentCount - a.presentCount || String(a.team.name).localeCompare(String(b.team.name), 'ar'));
-    teams.forEach((r, i) => { const p = teams[i - 1]; r.rank = p && p.total === r.total ? p.rank : i + 1; });
+    teams.forEach((r, i) => { const p = teams[i - 1]; r.rank = !p ? 1 : p.total === r.total ? p.rank : p.rank + 1; });
     /* المتميزون: أعضاء الفرق فقط، بترتيب جديد بينهم */
     const rows = res.rows.filter(r => inTeam.has(r.student.id)).map(r => ({ ...r, team: inTeam.get(r.student.id) }));
-    rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = p && p.total === r.total ? p.rank : i + 1; });
+    rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = !p ? 1 : p.total === r.total ? p.rank : p.rank + 1; });
     return { teams, individuals: { ...res, rows } };
   }
 
@@ -133,6 +133,31 @@
     const prev = JSON.stringify(c.scores[e.id] || {}) + !!e.mixed; c.scores[e.id] = m; if (mixed) e.mixed = true; else delete e.mixed;
     return JSON.stringify(m) + !!e.mixed !== prev;
   }
-  root.KTContest = { hasScores, overlaps, onlineEntry, linkOf, overlapping, linkExam, unlinkExam, applyAttempts,  maxOf, computeTeams, TEAM_COLORS, TEAM_NAMES, MAX_TEAMS, newTeam, isTeams, teamOf, addMember, removeMember, validateTeamName, DEFAULT_RULES, DEFAULT_EXAM, list, create, normalize, validateRange, status, compute, examPoints, heldMeetings, todayLocal, uid, num };
+  /* ---------- لقطة الترتيب لصفحة الطالب ----------
+     صفحة الطالب (من غير تسجيل دخول) مبتشوفش حساب المسابقة، فالتطبيق بيحسب الترتيب ويحط لقطة صغيرة (c.pub) جوه المسابقة:
+     ترتيب كل متسابق بنقاط أكبر من صفر (بنفس حساب شاشة الترتيب). الطالب بيشوف ترتيبه هو بس، من غير أسماء زمايله.
+     اللقطة بتتحدّث لما المسؤول يفتح المسابقة (مش لحظي). */
+  function publish(c, st) {
+    normalize(c);
+    const res = compute(c, st), teams = isTeams(c);
+    const tr = teams ? computeTeams(c, st, res) : null;
+    const rows = (teams ? tr.individuals.rows : res.rows).filter(r => r.total > 0);
+    const r = {}; rows.forEach(x => { r[x.student.id] = [x.rank, x.total, rows.filter(y => y.total > x.total).length]; });
+    const pub = { v: 1, n: rows.length, r };
+    if (teams) {
+      const tl = tr.teams.filter(t => t.total > 0), t = {};
+      tl.forEach(tm => tm.team.members.forEach(id => { if (r[id]) t[id] = [tm.rank, tl.length, tm.team.name]; }));
+      pub.t = t;
+    }
+    return pub;
+  }
+  /* بيحدّث c.pub لو الترتيب اتغيّر أو عدّى أكتر من ساعة على آخر تحديث؛ بيرجع true لو محتاج حفظ. */
+  function refreshPub(c, st, now) {
+    now = now || Date.now();
+    const next = publish(c, st), old = c.pub, same = old && JSON.stringify({ n: old.n, r: old.r, t: old.t }) === JSON.stringify({ n: next.n, r: next.r, t: next.t });
+    if (same && now - Date.parse(old.at || 0) < 3600000) return false;
+    next.at = new Date(now).toISOString(); c.pub = next; return true;
+  }
+  root.KTContest = { publish, refreshPub, hasScores, overlaps, onlineEntry, linkOf, overlapping, linkExam, unlinkExam, applyAttempts,  maxOf, computeTeams, TEAM_COLORS, TEAM_NAMES, MAX_TEAMS, newTeam, isTeams, teamOf, addMember, removeMember, validateTeamName, DEFAULT_RULES, DEFAULT_EXAM, list, create, normalize, validateRange, status, compute, examPoints, heldMeetings, todayLocal, uid, num };
 })(window);
 
