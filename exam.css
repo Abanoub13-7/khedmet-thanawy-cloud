@@ -1,5 +1,4 @@
 /* خدمة ثانوي — إدارة الامتحانات (exam.css) */
-.exm-modal{width:min(640px,calc(100% - 20px));max-height:90dvh}
 .exm-list{display:grid;gap:9px;margin-top:12px}
 .exm-row{display:flex;align-items:center;gap:10px;border:1px solid var(--line,#E6EAF0);border-radius:14px;padding:12px;background:#fff}
 .exm-main{flex:1;min-width:0}
@@ -70,3 +69,71 @@
 .exm-pvw{color:#96651B;font-weight:700;font-size:12.5px;margin:6px 0 0}
 .exm-pvn{margin:8px 0 0;padding-inline-start:18px;color:#96651B;font-size:12.5px}
 .exm-need{background:#FFF1DC;border:1px solid #E8C27B;color:#7A4E0B;border-radius:10px;padding:7px 10px;font-weight:700;font-size:12.5px;margin-bottom:8px}
+
+/* ===== 2.2.0: صفحة كاملة، تصميم هادي ومضغوط للموبايل ===== */
+dialog.exm-modal{position:fixed;inset:0;width:100%;max-width:none;height:100dvh;max-height:none;margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background:#F4F6FA;overflow:hidden}
+dialog.exm-modal[open]{display:block}
+dialog.exm-modal::backdrop{background:#F4F6FA}
+#exmBody{height:100%;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column}
+.exm-bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:8px;padding:8px 12px;padding-top:calc(8px + env(safe-area-inset-top));background:#fff;border-bottom:1px solid #E3E8F0;min-height:52px}
+.exm-bar h2{flex:1;margin:0;font-size:16px;font-weight:800;color:var(--navy,#142D4E);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exm-ib{display:grid;place-items:center;width:38px;height:38px;border:0;border-radius:11px;background:#EEF2F8;color:var(--navy,#142D4E);flex:0 0 auto;padding:0}
+.exm-ib .ico{width:18px;height:18px}
+.exm-auto{font-size:11px;font-weight:800;color:#2D6A4F;background:#E4F3E9;border-radius:999px;padding:3px 9px;white-space:nowrap}
+.exm-pg,#exmBody>.exm-list,#exmBody>.exm-sum,#exmBody>.exm-res,#exmBody>.exm-q,#exmBody>.exm-final,#exmBody>.exm-draft,#exmBody>.exm-ok,#exmBody>.empty-hint{margin-inline:12px}
+.exm-pg{padding-top:12px;flex:1}
+#exmBody>.exm-draft{margin-top:10px}
+#exmBody>.exm-list{margin-top:10px;flex:1;align-content:start}
+#exmBody>.exm-q{margin-top:8px}
+#exmBody>.exm-sum,#exmBody>.exm-final{margin-top:10px}
+.exm-card{background:#fff;border:1px solid #E3E8F0;border-radius:16px;padding:12px;margin-bottom:14px}
+.exm-form label{margin-bottom:9px;font-size:11.5px;font-weight:700;color:#5C6B80;gap:4px}
+.exm-pg input[type=text],.exm-pg input[type=number],.exm-pg input[type=date],.exm-pg select{border:1px solid #DCE3EC;padding:0 11px;height:42px;font-size:14px;border-radius:11px;background:#F8FAFC;color:var(--text,#202B3C);width:100%;min-width:0;font-family:inherit}
+.exm-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 8px}
+.exm-grid label{margin-bottom:9px}
+.exm-sh{display:flex;align-items:center;justify-content:space-between;margin:2px 2px 8px}
+.exm-sh h3{margin:0;font-size:14.5px;color:var(--navy,#142D4E)}
+.exm-sh em{font-style:normal;background:#EAF0F8;border-radius:999px;padding:1px 8px;font-size:12px;margin-inline-start:4px}
+.exm-lnk{border:1px solid #D9C48F;background:#FDF6E3;color:#7A5A12;font-weight:800;font-size:12.5px;border-radius:10px;height:34px;padding:0 12px;font-family:inherit}
+.exm-lnk.on{background:#F3E3B8}
+.exm-q{padding:10px;margin-bottom:9px;border-radius:14px;background:#fff}
+.exm-q.need{border-color:#E8C27B;background:#FFFBF1}
+.exm-qh{margin-bottom:7px;gap:7px}
+.exm-qh b{flex:0 0 auto;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#142D4E;color:#fff;font-size:12.5px}
+.exm-pg .exm-qh .exm-type{flex:1;max-width:none;height:34px;padding:0 8px!important;font-size:12.5px!important;background:#F4F6FA}
+.exm-x{border:0;background:transparent;color:#C23D43;font-weight:800;font-size:12.5px;height:34px;padding:0 8px;font-family:inherit;border-radius:9px}
+.exm-x.sq{width:32px;height:32px;padding:0;font-size:18px;background:#FBEFEE;flex:0 0 auto}
+.exm-pg .exm-qtext{font-weight:700;margin-bottom:7px}
+.exm-opts{gap:6px;margin-bottom:6px}
+.exm-pg .exm-opt input[type=text]{height:38px;font-size:13.5px;flex:1;min-width:0}
+.exm-pg .exm-opt input[type=radio],.exm-pick input{width:20px;height:20px;padding:0;accent-color:#C9973A;flex:0 0 auto}
+.exm-tf{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.exm-pg label.exm-pick{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;border:1.5px solid #E3E8F0;border-radius:11px;height:40px;margin:0;font-size:14px;font-weight:800;color:#142D4E;background:#F8FAFC}
+.exm-pick:has(input:checked){border-color:#2E8B57;background:#EAF7EF;color:#1F6B42}
+.exm-add{border:1.5px dashed #C8D2E0;background:transparent;color:#142D4E;font-weight:800;font-size:13px;height:38px;border-radius:11px;font-family:inherit;padding:0 14px}
+.exm-add.wide{width:100%;margin:2px 0 14px;background:#fff}
+.exm-need{padding:4px 9px;font-size:12px;margin-bottom:7px}
+.exm-ct{padding:10px;margin:2px 0 0;gap:6px;border-radius:13px}
+.exm-ct.empty{padding:7px 10px;background:transparent;border:0;margin:0}
+.exm-ct>b{font-size:12.5px}
+.exm-ctopt{padding:8px 10px!important;border-radius:10px;font-size:13px!important}
+.exm-ctopt small{font-size:11px}
+.exm-form .exm-ctpts{margin:0!important;font-size:12px}
+.exm-form .exm-ctpts input{height:38px}
+.exm-paste{padding:10px;margin-bottom:10px;border-radius:14px}
+.exm-paste textarea{min-height:110px;font-size:13.5px;padding:9px}
+.exm-pacts .primary-btn,.exm-pacts .secondary-btn{min-height:38px;height:38px;font-size:13px;padding:0 14px}
+.exm-pv .primary-btn{min-height:40px;height:40px;font-size:13.5px}
+.exm-foot{position:sticky;bottom:0;z-index:5;display:flex;gap:8px;align-items:center;padding:8px 12px;padding-bottom:calc(8px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #E3E8F0;margin-top:auto}
+.exm-foot .primary-btn,.exm-foot .secondary-btn{min-height:40px;height:40px;font-size:13.5px;border-radius:11px;padding:0 14px}
+.exm-fsave{flex:1}
+.exm-fb{flex:0 0 auto}
+.exm-fb.danger{color:#C23D43;border-color:#F0CFCD;font-size:12.5px}
+.exm-err,.exm-ok{padding:8px 11px;font-size:12.5px;margin-bottom:10px;border-radius:11px}
+.exm-draft{padding:8px 10px;margin-bottom:6px}
+.exm-row{border-radius:14px;padding:10px}
+.exm-acts{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;max-width:132px}
+.exm-acts .mini-btn{min-height:32px;padding:4px 10px;font-size:12.5px}
+@media(min-width:700px){.exm-pg,.exm-bar,.exm-foot{padding-inline:max(12px,calc((100% - 640px)/2))}.exm-pg{padding-top:12px}#exmBody>.exm-list,#exmBody>.exm-sum,#exmBody>.exm-res,#exmBody>.exm-q,#exmBody>.exm-final,#exmBody>.exm-draft,#exmBody>.exm-ok,#exmBody>.empty-hint{margin-inline:auto;width:min(640px,calc(100% - 24px))}}
+dialog.exm-modal::before{display:none!important}
+dialog.exm-modal[open]{animation:none}

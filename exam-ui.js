@@ -57,6 +57,17 @@
     const fresh = () => ({ stem: [], opts: [], labels: [], ans: null });
     const finish = () => {
       const c = cur; cur = null; if (!c) return;
+      /* صيغة من غير حروف: سطر السؤال وبعده كل اختيار في سطر لوحده، أو سطر «صح/غلط» لوحده */
+      if (!c.opts.length && c.stem.length > 1) {
+        const L = c.stem, last = L[L.length - 1];
+        if (c.ans == null && tfWord(last) != null) { c.ans = last; L.pop(); }
+        else if (L.length >= 3 && !(c.ans != null && tfWord(c.ans) != null)) {
+          let end = 0; for (let i = L.length - 3; i >= 0; i--) if (/[؟?:：]\s*$/.test(L[i])) { end = i; break; }
+          c.opts = L.slice(end + 1).map(o => o.replace(/^\s*[\-–—•*·●▪]+\s*/, '').trim()).filter(Boolean);
+          c.labels = c.opts.map((_, i) => lblKey(['أ', 'ب', 'ج', 'د', 'ه', 'و'][i] || ''));
+          c.stem = L.slice(0, end + 1);
+        }
+      }
       let stem = c.stem.join(' ').replace(/\s+/g, ' ').trim();
       const idx = qs.length + notes.length + 1;
       if (!stem && !c.opts.length) return;
@@ -93,7 +104,7 @@
     };
     lines.forEach(raw => {
       const line = raw.trim();
-      if (!line) { if (cur && (cur.opts.length || cur.ans != null)) finish(); return; }
+      if (!line) { if (cur && (cur.opts.length || cur.ans != null || cur.stem.length > 1)) finish(); return; }
       const am = ANS_RE.exec(line);
       if (am) { if (!cur) cur = fresh(); if (cur.ans != null) { finish(); cur = fresh(); } cur.ans = am[1]; return; }
       const om = OPT_RE.exec(line);
@@ -123,15 +134,15 @@
   }
   function contestHtml(d) {
     const cs = contestChoices(d), n = (d.questions || []).length;
-    if (!cs.length) return `<div class="exm-ct empty"><b>ضم الدرجات لمسابقة</b><small class="muted">مفيش مسابقة في نفس فترة الامتحان (${esc(dmy(d.opensOn) || '؟')} إلى ${esc(dmy(d.closesOn) || '؟')}). لو عملت مسابقة في الفترة دي هتظهر هنا.</small></div>`;
+    if (!cs.length) return `<div class="exm-ct empty"><small class="muted">مفيش مسابقة في نفس فترة الامتحان</small></div>`;
     const pts = Number(d.contestPoints);
-    return `<div class="exm-ct"><b>ضم الدرجات لمسابقة</b><small class="muted">فيه مسابقة في نفس الفترة. اختار تضيف درجات الامتحان ده لنقطها (بنفس طريقة الاختبارات اللي في المسابقة).</small>
-      <label class="exm-ctopt ${!d.contestId ? 'on' : ''}"><input type="radio" name="exmCt" value="" ${!d.contestId ? 'checked' : ''}><span>لا، الامتحان مش ضمن مسابقة</span></label>
+    return `<div class="exm-ct"><b>درجاته في مسابقة؟</b>
+      <label class="exm-ctopt ${!d.contestId ? 'on' : ''}"><input type="radio" name="exmCt" value="" ${!d.contestId ? 'checked' : ''}><span>لا</span></label>
       ${cs.map(c => `<label class="exm-ctopt ${d.contestId === c.id ? 'on' : ''}"><input type="radio" name="exmCt" value="${esc(c.id)}" ${d.contestId === c.id ? 'checked' : ''}><span><b>${esc(c.name)}</b><small>${esc(dmy(c.from))} إلى ${esc(dmy(c.to))}${K().overlaps(c, d.opensOn, d.closesOn) ? '' : ' · فترتها مختلفة عن الامتحان'}</small></span></label>`).join('')}
-      ${d.contestId ? `<label class="exm-ctpts">قيمة الامتحان في المسابقة (نقطة)<input type="number" id="exfCtPts" inputmode="decimal" min="0" value="${esc(String(d.contestPoints == null ? 30 : d.contestPoints))}"></label>
+      ${d.contestId ? `<label class="exm-ctpts">قيمته بالنقط<input type="number" id="exfCtPts" inputmode="decimal" min="0" value="${esc(String(d.contestPoints == null ? 30 : d.contestPoints))}"></label>
         <small class="muted" id="exfCtHint">${n ? ctHint(n, pts) : ''}</small>` : ''}</div>`;
   }
-  function ctHint(n, pts) { const p = Number.isFinite(pts) && pts >= 0 ? pts : 30, half = Math.max(1, Math.round(n / 2)); return 'مثال: مخدوم جاب ' + half + ' من ' + n + ' ياخد ' + (Math.round(half / n * p * 10) / 10) + ' نقطة من ' + p + '. الدرجات بتتسحب تلقائي من النتايج.'; }
+  function ctHint(n, pts) { const p = Number.isFinite(pts) && pts >= 0 ? pts : 30, half = Math.max(1, Math.round(n / 2)); return 'مثال: مخدوم جاب ' + half + ' من ' + n + ' ياخد ' + (Math.round(half / n * p * 10) / 10) + ' نقطة من ' + p; }
   function wireContest(d) {
     const box = $('exmCt'); if (!box) return;
     box.innerHTML = contestHtml(d);
@@ -145,17 +156,17 @@
 
   /* ---------- لصق الأسئلة: الواجهة ---------- */
   let pasteOpen = false, pasteRes = null, builderMsg = '';
-  const PASTE_HINT = '1) اختار الكلمة المختلفة:\nأ- تفاحة\nب- موزة\nج- كرسي\nالصح: ج، كرسي\n\n2) صح ولا غلط: كلمة «باب» بتبدأ وبتنتهي بنفس الحرف.\nالصح: صح';
+  const PASTE_HINT = '1) اختار الكلمة المختلفة:\nتفاحة\nموزة\nكرسي\nالصح: كرسي\n\n2) كلمة «باب» بتبدأ وبتنتهي بنفس الحرف.\nصح';
   function pasteHtml(d) {
     const r = pasteRes;
     const prev = r ? (r.questions.length ? `<div class="exm-pv"><div class="exm-pvh"><b>اتفهم ${r.questions.length} سؤال</b>${r.questions.some(q => q.needsAnswer) ? `<span class="chip orange">${r.questions.filter(q => q.needsAnswer).length} محتاج تحدد إجابته</span>` : '<span class="chip green">كلهم ليهم إجابة</span>'}</div>
         ${r.questions.map((q, i) => `<div class="exm-pvq ${q.needsAnswer ? 'warn' : ''}"><div><b>${i + 1}.</b> ${esc(q.text)} <span class="chip">${q.type === 'tf' ? 'صح/غلط' : 'اختيار'}</span></div>
           <div class="exm-pvo">${q.options.map((o, j) => `<span class="${!q.needsAnswer && j === q.correct ? 'ok' : ''}">${esc(o)}${!q.needsAnswer && j === q.correct ? ' ✓' : ''}</span>`).join('')}</div>
           ${q.needsAnswer ? '<small class="exm-pvw">مفيش إجابة صح واضحة، هتحددها بعد الإضافة.</small>' : ''}</div>`).join('')}
-        <button type="button" class="primary-btn" id="exmPasteAdd" style="width:100%">أضف ${r.questions.length} سؤال للامتحان</button></div>` : '<p class="exm-pvw">مفيش أسئلة اتفهمت. اتأكد إن الاختيارات بتبدأ بـ أ- ب- ج- (أو a) b) c)) وإن فيه سطر «الصح: ...».</p>') + (r.notes.length ? `<ul class="exm-pvn">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '') : '';
-    return `<div class="exm-paste"><p class="muted small">الصق سؤال أو أكتر. بنفهم رقم السؤال والاختيارات وسطر «الصح». بعد الإضافة تقدر تعدّل أي حاجة عادي.</p>
-      <textarea id="exmPasteTxt" rows="9" dir="rtl" placeholder="${esc(PASTE_HINT)}">${esc(d.paste || '')}</textarea>
-      <div class="exm-pacts"><button type="button" class="primary-btn" id="exmPasteGo">افهم الأسئلة</button><button type="button" class="secondary-btn" id="exmPasteClose">إخفاء</button></div>${prev}</div>`;
+        <button type="button" class="primary-btn" id="exmPasteAdd" style="width:100%">أضف ${r.questions.length} سؤال للامتحان</button></div>` : '<p class="exm-pvw">مفيش أسئلة اتفهمت. اكتب السؤال وتحته كل اختيار في سطر، وبعده سطر «الصح: ...».</p>') + (r.notes.length ? `<ul class="exm-pvn">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '') : '';
+    return `<div class="exm-paste">
+      <textarea id="exmPasteTxt" rows="7" dir="rtl" placeholder="${esc(PASTE_HINT)}">${esc(d.paste || '')}</textarea>
+      <div class="exm-pacts"><button type="button" class="primary-btn" id="exmPasteGo">افهم</button><button type="button" class="secondary-btn" id="exmPasteClose">إخفاء</button></div>${prev}</div>`;
   }
   function wirePaste(d) {
     const box = $('exmPasteBox'); if (!box) return;
@@ -195,13 +206,13 @@
     const d = dialog(); render(); if (!d.open) d.showModal();
   }
 
-  function head(title, back) {
-    return `<div class="modal-head"><div><span class="eyebrow">الامتحانات أونلاين</span><h2>${esc(title)}</h2></div>
-      <div style="display:flex;gap:6px">${back ? '<button type="button" class="close-btn" id="exmBack" title="رجوع"><svg class="ico" aria-hidden="true"><use href="#i-chevrons"/></svg></button>' : ''}
-      <button type="button" class="close-btn" id="exmClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></div></div>`;
+  function head(title, back, extra) {
+    return `<header class="exm-bar">${back ? '<button type="button" class="exm-ib" id="exmBack" aria-label="رجوع"><svg class="ico" aria-hidden="true"><use href="#i-chevrons"/></svg></button>' : ''}
+      <h2>${esc(title)}</h2>${extra || ''}
+      ${back ? '' : '<button type="button" class="exm-ib" id="exmClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>'}</header>`;
   }
   function wireHead(backFn) {
-    $('exmClose').addEventListener('click', () => dlg.close());
+    const c = $('exmClose'); if (c) c.addEventListener('click', () => dlg.close());
     const b = $('exmBack'); if (b && backFn) b.addEventListener('click', backFn);
   }
 
@@ -219,9 +230,8 @@
     const dr = anyDraft();
     $('exmBody').innerHTML = head('الامتحانات', false) + `
       ${flash ? `<div class="exm-ok">${esc(flash)}</div>` : ''}
-      ${dr ? `<div class="exm-draft"><span>عندك مسودة محفوظة${dr.title ? `: «${esc(dr.title)}»` : ''} — بتتسجّل تلقائي أول بأول.</span>
+      ${dr ? `<div class="exm-draft"><span>مسودة${dr.title ? `: «${esc(dr.title)}»` : ' محفوظة'}</span>
         <span class="exm-draft-acts"><button type="button" class="mini-btn" id="exmResume">استكمال</button><button type="button" class="mini-btn exm-del" id="exmDelDraft">حذف المسودة</button></span></div>` : ''}
-      <p class="muted small">الطالب بيفتح الامتحان من صفحته (كود الكارنيه)، والتصحيح بيتم تلقائي على السيرفر. محاولة واحدة لكل طالب.</p>
       <div class="exm-list">
         ${exams.length ? exams.map(e => {
           const st = !e.opensOn || t < e.opensOn ? ['لم يبدأ', 'mute'] : t > (e.closesOn || '') ? ['انتهى', 'bad'] : ['مفتوح', 'ok'];
@@ -234,9 +244,9 @@
               <button type="button" class="mini-btn" data-edit="${esc(e.id)}">تعديل</button>
               <button type="button" class="mini-btn exm-del" data-del="${esc(e.id)}">حذف</button>
             </div></div>`;
-        }).join('') : '<p class="empty-hint">لسه مفيش امتحانات. اعمل أول امتحان من الزر اللي تحت.</p>'}
+        }).join('') : '<p class="empty-hint">لسه مفيش امتحانات.</p>'}
       </div>
-      <div class="modal-actions"><button type="button" class="primary-btn" id="exmNew">امتحان جديد</button></div>`;
+      <div class="exm-foot"><button type="button" class="primary-btn exm-fsave" id="exmNew">+ امتحان جديد</button></div>`;
     flash = '';
     wireHead(null);
     const rs = $('exmResume');
@@ -279,22 +289,21 @@
 
   function qHtml(q, i) {
     const tf = q.type === 'tf';
-    return `<div class="exm-q" data-qi="${i}">
-      <div class="exm-qh"><b>سؤال ${i + 1}</b>
-        <select data-f="type" class="exm-type"><option value="mcq" ${!tf ? 'selected' : ''}>اختيار من متعدد</option><option value="tf" ${tf ? 'selected' : ''}>صح أو غلط</option></select>
-        <button type="button" class="mini-btn exm-del" data-delq="${i}" title="حذف السؤال">حذف</button></div>
-      ${q.needsAnswer ? '<div class="exm-need">حدد الإجابة الصح للسؤال ده (علّم على الدائرة).</div>' : ''}
-      <input type="text" data-f="text" class="exm-qtext" placeholder="اكتب السؤال هنا" value="${esc(q.text)}">
+    return `<div class="exm-q ${q.needsAnswer ? 'need' : ''}" data-qi="${i}">
+      <div class="exm-qh"><b>${i + 1}</b>
+        <select data-f="type" class="exm-type" aria-label="نوع السؤال"><option value="mcq" ${!tf ? 'selected' : ''}>اختيار من متعدد</option><option value="tf" ${tf ? 'selected' : ''}>صح أو غلط</option></select>
+        <button type="button" class="exm-x" data-delq="${i}" title="حذف السؤال" aria-label="حذف السؤال">حذف</button></div>
+      ${q.needsAnswer ? '<div class="exm-need">علّم الإجابة الصح</div>' : ''}
+      <input type="text" data-f="text" class="exm-qtext" placeholder="نص السؤال" value="${esc(q.text)}">
       ${tf ? `<div class="exm-tf">
-          <label class="checkbox-label"><input type="radio" name="c${i}" data-correct="0" ${!q.needsAnswer && q.correct === 0 ? 'checked' : ''}> صح هي الإجابة الصح</label>
-          <label class="checkbox-label"><input type="radio" name="c${i}" data-correct="1" ${!q.needsAnswer && q.correct === 1 ? 'checked' : ''}> غلط هي الإجابة الصح</label></div>`
+          <label class="exm-pick"><input type="radio" name="c${i}" data-correct="0" ${!q.needsAnswer && q.correct === 0 ? 'checked' : ''}><span>صح</span></label>
+          <label class="exm-pick"><input type="radio" name="c${i}" data-correct="1" ${!q.needsAnswer && q.correct === 1 ? 'checked' : ''}><span>غلط</span></label></div>`
         : `<div class="exm-opts">${(q.options || []).map((op, j) => `
-            <div class="exm-opt"><input type="radio" name="c${i}" data-correct="${j}" ${!q.needsAnswer && q.correct === j ? 'checked' : ''} title="دي الإجابة الصح">
+            <div class="exm-opt"><input type="radio" name="c${i}" data-correct="${j}" ${!q.needsAnswer && q.correct === j ? 'checked' : ''} title="الإجابة الصح" aria-label="الإجابة الصح">
               <input type="text" data-opt="${j}" placeholder="اختيار ${j + 1}" value="${esc(op)}">
-              ${(q.options || []).length > 2 ? `<button type="button" class="mini-btn exm-del" data-delopt="${j}" title="حذف الاختيار">×</button>` : ''}</div>`).join('')}
+              ${(q.options || []).length > 2 ? `<button type="button" class="exm-x sq" data-delopt="${j}" title="حذف الاختيار" aria-label="حذف الاختيار">×</button>` : ''}</div>`).join('')}
           </div>
-          <button type="button" class="mini-btn" data-addopt="${i}">+ اختيار تاني</button>
-          <small class="muted">علّم على الدائرة جنب الإجابة الصح.</small>`}
+          <button type="button" class="exm-add" data-addopt="${i}">+ اختيار</button>`}
     </div>`;
   }
 
@@ -307,26 +316,26 @@
 
   function renderBuilder() {
     const d = draft;
-    const resumed = !!loadDraft(d.id) && !list(D()).some(x => x.id === d.id && JSON.stringify(x) === JSON.stringify(d));
-    $('exmBody').innerHTML = head(list(D()).some(x => x.id === d.id) ? 'تعديل امتحان' : 'امتحان جديد', true) + `
+    $('exmBody').innerHTML = head(list(D()).some(x => x.id === d.id) ? 'تعديل امتحان' : 'امتحان جديد', true, '<span class="exm-auto" title="بتتحفظ تلقائيًا على جهازك">✓ مسودة</span>') + `
+      <div class="exm-pg">
       <div class="exm-err" id="exmErr" hidden></div>
       ${builderMsg ? `<div class="exm-ok">${esc(builderMsg)}</div>` : ''}
-      ${resumed ? '<p class="exm-note">شغال على مسودة محفوظة على جهازك — كل تعديل بيتسجّل تلقائي، ومش هتتمسح غير لو حفظت الامتحان أو دوست «حذف المسودة».</p>' : '<p class="exm-note">مسودتك بتتسجّل تلقائي أول بأول على جهازك، حتى لو قفلت أو عملت ريفريش. عند الحفظ الأسئلة بتترتب: اختيار من متعدد الأول وبعدين صح وغلط.</p>'}
-      <div class="exm-form">
-        <label>عنوان الامتحان<input type="text" id="exfTitle" placeholder="مثال: امتحان إنجيل مرقس — الإصحاح الأول" value="${esc(d.title)}"></label>
+      <section class="exm-card exm-form">
+        <label>العنوان<input type="text" id="exfTitle" placeholder="امتحان إنجيل مرقس" value="${esc(d.title)}"></label>
         <div class="exm-grid">
           <label>الصف<select id="exfGrade"><option value="">كل الصفوف</option>${GRADES.map(g => `<option ${d.grade === g ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
-          <label>المدة (دقائق)<input type="number" id="exfDur" min="1" max="120" value="${esc(String(d.durationMin || 10))}"></label>
-          <label>يفتح يوم<input type="date" id="exfOpen" value="${esc(d.opensOn || '')}"></label>
-          <label>يقفل يوم<input type="date" id="exfClose" value="${esc(d.closesOn || '')}"></label>
+          <label>المدة (دقيقة)<input type="number" id="exfDur" min="1" max="120" inputmode="numeric" value="${esc(String(d.durationMin || 10))}"></label>
+          <label>يفتح<input type="date" id="exfOpen" value="${esc(d.opensOn || '')}"></label>
+          <label>يقفل<input type="date" id="exfClose" value="${esc(d.closesOn || '')}"></label>
         </div>
         <div id="exmCt"></div>
-        <div class="exm-qtools"><button type="button" class="secondary-btn" id="exmPasteBtn">لصق أسئلة (فهم تلقائي)</button></div>
-        <div id="exmPasteBox" hidden></div>
-        <div id="exmQs">${(d.questions || []).map(qHtml).join('')}</div>
-        <button type="button" class="secondary-btn" id="exmAddQ" style="width:100%">+ سؤال جديد</button>
+      </section>
+      <div class="exm-sh"><h3>الأسئلة <em id="exmQn">${(d.questions || []).length}</em></h3><button type="button" class="exm-lnk" id="exmPasteBtn">لصق أسئلة</button></div>
+      <div id="exmPasteBox" hidden></div>
+      <div id="exmQs">${(d.questions || []).map(qHtml).join('')}</div>
+      <button type="button" class="exm-add wide" id="exmAddQ">+ سؤال</button>
       </div>
-      <div class="modal-actions wrap"><button type="button" class="mini-btn exm-del" id="exmDelDraftB">حذف المسودة</button><button type="button" class="secondary-btn" id="exmCancel">إلغاء</button><button type="button" class="primary-btn" id="exmSave">حفظ الامتحان</button></div>`;
+      <div class="exm-foot"><button type="button" class="primary-btn exm-fsave" id="exmSave">حفظ</button><button type="button" class="secondary-btn exm-fb" id="exmCancel">إلغاء</button><button type="button" class="secondary-btn exm-fb danger" id="exmDelDraftB">حذف المسودة</button></div>`;
     builderMsg = '';
     wireContest(d);
     $('exmPasteBtn').addEventListener('click', () => { pasteOpen = !pasteOpen; wirePaste(d); if (pasteOpen) { const t = $('exmPasteTxt'); if (t) t.focus({ preventScroll: true }); } });
