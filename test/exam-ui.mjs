@@ -20,9 +20,10 @@ const EX = { id: 'E1', title: 'امتحان إنجيل مرقس — الإصحا
   { text: 'إنجيل مرقس هو أول الأناجيل كتابة.', type: 'tf', options: ['صح', 'غلط'], correct: 0 }] };
 const ATTEMPTS = { attempts: [
   { id: 'a1', studentId: 'S1', name: 'مينا عادل فؤاد', grade: 'تانية ثانوي', startedAt: '2026-11-30T10:00:00Z', submittedAt: '2026-11-30T10:04:00Z', score: 2, max: 2 },
-  { id: 'a2', studentId: 'S2', name: 'مريم مجدي', grade: 'تانية ثانوي', startedAt: '2026-11-30T10:01:00Z', submittedAt: '2026-11-30T10:06:00Z', score: 0, max: 2 },
-  { id: 'a3', studentId: 'S3', name: 'كيرلس صفوت', grade: 'تالتة ثانوي', startedAt: '2026-11-30T10:02:00Z', submittedAt: null, score: null, max: null }] };
-const ANSWERS = { studentName: 'مريم مجدي', examTitle: EX.title, score: 0, max: 2, startedAt: '', submittedAt: '', answers: { '0': 2, '1': 1 }, questions: EX.questions };
+  { id: 'a2', studentId: 'S2', name: 'مريم مجدي', grade: 'تانية ثانوي', startedAt: '2026-11-30T10:01:00Z', submittedAt: '2026-11-30T10:06:00Z', score: 0, max: 2, auto: true, leaves: 2 },
+  { id: 'a3', studentId: 'S3', name: 'كيرلس صفوت', grade: 'تالتة ثانوي', startedAt: '2026-11-30T10:02:00Z', submittedAt: null, score: null, max: null },
+  { id: 'a4', studentId: 'S4', name: 'بيشوي ماجد', grade: 'تانية ثانوي', startedAt: '2026-11-29T10:02:00Z', submittedAt: null, score: null, max: null, legacy: true }] };
+const ANSWERS = { studentName: 'مريم مجدي', examTitle: EX.title, score: 0, max: 2, auto: true, startedAt: '', submittedAt: '', answers: { '0': 2, '1': 1 }, questions: EX.questions };
 
 /* تجهيز الصفحة (أنماط + موك + سكربت) — يتعاد استخدامه بعد الريفريش */
 async function init() {
@@ -184,6 +185,8 @@ txt = await page.evaluate(() => document.getElementById('exmBody').innerText);
 ck('النتايج: 2 سلّموا', txt.includes('سلّم'));
 ck('درجة مينا 2/2', txt.includes('2/2'));
 ck('كيرلس لسه بيحل', txt.includes('لسه بيحل'));
+ck('القايمة: المحاولة القديمة بعلامة واضحة مش «لسه بيحل» ومش صفر', txt.includes('محاولة قديمة، مفيش إجابات محفوظة') && (txt.match(/لسه بيحل/g) || []).length === 2);
+ck('القايمة: تلقائي + خرج مرتين', txt.includes('اتسلّم تلقائي') && txt.includes('خرج 2 مرة'));
 await page.screenshot({ path: OUT + '/6-exam-results.png', fullPage: true });
 
 /* الإجابات */
@@ -193,6 +196,7 @@ await page.waitForSelector('.exm-q.wrong', { timeout: 4000 });
 txt = await page.evaluate(() => document.getElementById('exmBody').innerText);
 ck('مراجعة إجابات مريم', txt.includes('مريم مجدي') && txt.includes('إجابته'), txt.split('\n').slice(0, 6).join('|'));
 ck('سطر الخروج ظاهر: مرتين وحوالي 42 ثانية + مؤشر مش دليل', txt.includes('خرج من صفحة الامتحان 2 مرة') && txt.includes('42') && txt.includes('مش دليل غش'));
+ck('شاشة الإجابات: ملاحظة التصحيح التلقائي', txt.includes('انتهى الوقت قبل ما يسلّم'));
 ck('مفيش _meta كسؤال في المراجعة', (await page.locator('.exm-q').count()) === 2);
 await page.screenshot({ path: OUT + '/7-exam-answers.png', fullPage: true });
 await page.click('#exmBack'); await page.waitForSelector('.exm-rrow');
