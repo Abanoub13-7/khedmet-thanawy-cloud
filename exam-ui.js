@@ -57,17 +57,6 @@
     const fresh = () => ({ stem: [], opts: [], labels: [], ans: null });
     const finish = () => {
       const c = cur; cur = null; if (!c) return;
-      /* صيغة من غير حروف: سطر السؤال وبعده كل اختيار في سطر لوحده، أو سطر «صح/غلط» لوحده */
-      if (!c.opts.length && c.stem.length > 1) {
-        const L = c.stem, last = L[L.length - 1];
-        if (c.ans == null && tfWord(last) != null) { c.ans = last; L.pop(); }
-        else if (L.length >= 3 && !(c.ans != null && tfWord(c.ans) != null)) {
-          let end = 0; for (let i = L.length - 3; i >= 0; i--) if (/[؟?:：]\s*$/.test(L[i])) { end = i; break; }
-          c.opts = L.slice(end + 1).map(o => o.replace(/^\s*[\-–—•*·●▪]+\s*/, '').trim()).filter(Boolean);
-          c.labels = c.opts.map((_, i) => lblKey(['أ', 'ب', 'ج', 'د', 'ه', 'و'][i] || ''));
-          c.stem = L.slice(0, end + 1);
-        }
-      }
       let stem = c.stem.join(' ').replace(/\s+/g, ' ').trim();
       const idx = qs.length + notes.length + 1;
       if (!stem && !c.opts.length) return;
@@ -104,7 +93,7 @@
     };
     lines.forEach(raw => {
       const line = raw.trim();
-      if (!line) { if (cur && (cur.opts.length || cur.ans != null || cur.stem.length > 1)) finish(); return; }
+      if (!line) { if (cur && (cur.opts.length || cur.ans != null)) finish(); return; }
       const am = ANS_RE.exec(line);
       if (am) { if (!cur) cur = fresh(); if (cur.ans != null) { finish(); cur = fresh(); } cur.ans = am[1]; return; }
       const om = OPT_RE.exec(line);
@@ -156,14 +145,14 @@
 
   /* ---------- لصق الأسئلة: الواجهة ---------- */
   let pasteOpen = false, pasteRes = null, builderMsg = '';
-  const PASTE_HINT = '1) اختار الكلمة المختلفة:\nتفاحة\nموزة\nكرسي\nالصح: كرسي\n\n2) كلمة «باب» بتبدأ وبتنتهي بنفس الحرف.\nصح';
+  const PASTE_HINT = '1) اختار الكلمة المختلفة:\nأ- تفاحة\nب- موزة\nج- كرسي\nالصح: ج، كرسي\n\n2) صح ولا غلط: كلمة «باب» بتبدأ وبتنتهي بنفس الحرف.\nالصح: صح';
   function pasteHtml(d) {
     const r = pasteRes;
     const prev = r ? (r.questions.length ? `<div class="exm-pv"><div class="exm-pvh"><b>اتفهم ${r.questions.length} سؤال</b>${r.questions.some(q => q.needsAnswer) ? `<span class="chip orange">${r.questions.filter(q => q.needsAnswer).length} محتاج تحدد إجابته</span>` : '<span class="chip green">كلهم ليهم إجابة</span>'}</div>
         ${r.questions.map((q, i) => `<div class="exm-pvq ${q.needsAnswer ? 'warn' : ''}"><div><b>${i + 1}.</b> ${esc(q.text)} <span class="chip">${q.type === 'tf' ? 'صح/غلط' : 'اختيار'}</span></div>
           <div class="exm-pvo">${q.options.map((o, j) => `<span class="${!q.needsAnswer && j === q.correct ? 'ok' : ''}">${esc(o)}${!q.needsAnswer && j === q.correct ? ' ✓' : ''}</span>`).join('')}</div>
           ${q.needsAnswer ? '<small class="exm-pvw">مفيش إجابة صح واضحة، هتحددها بعد الإضافة.</small>' : ''}</div>`).join('')}
-        <button type="button" class="primary-btn" id="exmPasteAdd" style="width:100%">أضف ${r.questions.length} سؤال للامتحان</button></div>` : '<p class="exm-pvw">مفيش أسئلة اتفهمت. اكتب السؤال وتحته كل اختيار في سطر، وبعده سطر «الصح: ...».</p>') + (r.notes.length ? `<ul class="exm-pvn">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '') : '';
+        <button type="button" class="primary-btn" id="exmPasteAdd" style="width:100%">أضف ${r.questions.length} سؤال للامتحان</button></div>` : '<p class="exm-pvw">مفيش أسئلة اتفهمت. اتأكد إن الاختيارات بتبدأ بـ أ- ب- ج- (أو a) b) c)) وإن فيه سطر «الصح: ...».</p>') + (r.notes.length ? `<ul class="exm-pvn">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '') : '';
     return `<div class="exm-paste">
       <textarea id="exmPasteTxt" rows="7" dir="rtl" placeholder="${esc(PASTE_HINT)}">${esc(d.paste || '')}</textarea>
       <div class="exm-pacts"><button type="button" class="primary-btn" id="exmPasteGo">افهم</button><button type="button" class="secondary-btn" id="exmPasteClose">إخفاء</button></div>${prev}</div>`;
