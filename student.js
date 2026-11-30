@@ -179,6 +179,7 @@
     rootEl.querySelectorAll('.ex-opt').forEach(b => b.addEventListener('click', () => {
       const q = +b.getAttribute('data-q'), o = +b.getAttribute('data-o');
       EX.answers[q] = o;
+      try { localStorage.setItem('kt_exam_ans_' + EX.exam.attemptId, JSON.stringify({ at: Date.now(), answers: EX.answers })); } catch (_) {} /* نسخة احتياطية على الجهاز: مبتتمسحش غير بعد تسليم ناجح */
       rootEl.querySelectorAll(`.ex-opt[data-q="${q}"]`).forEach(x => x.classList.toggle('sel', +x.getAttribute('data-o') === o));
       const done = Object.keys(EX.answers).length, total = (EX.exam.questions || []).length;
       const dn = document.getElementById('exDone'); if (dn) dn.textContent = done;
@@ -200,10 +201,19 @@
     try { res = await call('kt_exam_submit', { p_token: token, p_attempt_id: EX.exam.attemptId, p_answers: EX.answers }); }
     catch (e) {
       EX.submitting = false;
-      if (e.message === 'late' || e.message === 'attempt_used') { fail('انتهى الوقت', 'انتهى وقت الامتحان قبل التسليم. لو تحب تتأكد من درجتك كلم خادمك.'); return; }
+      if (e.message === 'late' || e.message === 'attempt_used') { fail('انتهى الوقت', 'انتهى وقت الامتحان قبل التسليم. إجاباتك محفوظة على جهازك، كلّم خادمك.'); return; }
       if (btn) { btn.disabled = false; btn.textContent = 'حاول التسليم تاني'; }
+      /* رسالة واضحة + العداد يكمّل لو فيه وقت (إجاباته لسه في الصفحة، متتمسحش) */
+      const row = document.querySelector('.ex-submit-row');
+      if (row) {
+        let er = document.getElementById('exErr');
+        if (!er) { er = document.createElement('div'); er.id = 'exErr'; er.className = 'ex-err'; er.setAttribute('role', 'alert'); row.insertBefore(er, row.firstChild); }
+        er.textContent = e.message === 'network' ? 'مفيش اتصال دلوقتي. إجاباتك لسه موجودة، اتأكد من النت وجرب تسلّم تاني.' : 'التسليم ما تمّش بسبب مشكلة عندنا. إجاباتك لسه موجودة في الصفحة، متقفلهاش، وجرب تاني بعد شوية.';
+      }
+      if (EX.endsAt - Date.now() > 0) { clearInterval(EX.timer); EX.timer = setInterval(tick, 500); }
       return;
     }
+    try { localStorage.removeItem('kt_exam_ans_' + EX.exam.attemptId); } catch (_) {}
     renderResult(res);
     window.scrollTo({ top: 0 });
   }
