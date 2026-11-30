@@ -14,6 +14,9 @@
 --      والتصحيح كلهم على السيرفر وبساعة السيرفر، فالطالب ميقدرش يمدد الوقت ولا يعيد ولا يشوف الإجابات.
 --   5) حماية من التخمين: عدّاد محاولات فاشلة عام، وبعد 40 محاولة غلط في الدقيقة الدالة بتوقف مؤقتًا.
 --      مع رموز 128 بت، التخمين أصلًا محتاج مليارات السنين — العدّاد زيادة أمان بس.
+--      ملحوظة تقنية: عند الرمز الغلط الدالة بتسجّل المحاولة وترجّع NULL (والدوال اللي بتناديها بترجّع
+--      {"error":"bad_token"}) من غير ما ترمي exception — لأن أي exception بيعمل rollback للـ INSERT
+--      والعداد كان هيفضل فاضي. الاستثناء الوحيد الباقي هو busy (مفيش كتابة قبله).
 --   6) أمين الخدمة: دوال kt_exam_results / kt_exam_answers / kt_exam_reset (admin بس).
 -- ======================================================================================================
 
@@ -69,13 +72,18 @@ end $$;
 
 -- ============ 3) دوال صفحة الطالب (anon) ============
 
--- فحص الرمز + خنق التخمين. بترجع student_id أو ترمي bad_token/busy.
+-- فحص الرمز + خنق التخمين. بترجع student_id، أو NULL لو الرمز غلط (والدوال اللي بتناديها بترجّع
+-- {"error":"bad_token"})، أو ترمي busy لو في ضغط تخمين. ممنوع ترمي exception عند الرمز الغلط:
+-- الـ exception بيعمل rollback فيمسح تسجيل المحاولة الفاشلة من العدّاد.
 create or replace function public.kt__student_by_token(p_token text) returns text
 language plpgsql security definer set search_path = public as $$
 declare
   sid text; fails int;
 begin
-  if p_token is null or p_token !~ '^[A-Za-z0-9_\-]{16,80}$' then raise exception 'bad_token'; end if;
+  if p_token is null or p_token !~ '^[A-Za-z0-9_\-]{16,80}$' then
+    insert into public.kt_token_failures (at) values (now());
+    return null;
+  end if;
   select count(*) into fails from public.kt_token_failures f where f.at > now() - interval '1 minute';
   if fails > 40 then raise exception 'busy'; end if;
   select t.student_id into sid from public.kt_student_tokens t where t.token = p_token and not t.disabled;
@@ -83,7 +91,7 @@ begin
     insert into public.kt_token_failures (at) values (now());
     delete from public.kt_token_failures where at < now() - interval '1 day';
     perform pg_sleep(0.4);
-    raise exception 'bad_token';
+    return null;
   end if;
   update public.kt_student_tokens t set last_used_at = now() where t.student_id = sid;
   return sid;
@@ -96,8 +104,9 @@ declare
   sid text; s jsonb; exams jsonb;
 begin
   sid := public.kt__student_by_token(p_token);
+  if sid is null then return jsonb_build_object('error', 'bad_token'); end if;
   select data into s from public.kt_students where id = sid;
-  if s is null then raise exception 'bad_token'; end if;
+  if s is null then return jsonb_build_object('error', 'bad_token'); end if;
   select coalesce(value, '[]'::jsonb) into exams from public.kt_settings where key = 'exams';
   return jsonb_build_object(
     'name', s->>'name',
@@ -154,6 +163,7 @@ declare
   sid text; s jsonb; exams jsonb; e jsonb; att_id uuid; dur int; today text;
 begin
   sid := public.kt__student_by_token(p_token);
+  if sid is null then return jsonb_build_object('error', 'bad_token'); end if;
   select data into s from public.kt_students where id = sid;
   select coalesce(value, '[]'::jsonb) into exams from public.kt_settings where key = 'exams';
   select x into e from jsonb_array_elements(exams) x where x->>'id' = p_exam_id;
@@ -189,6 +199,7 @@ declare
   i int; q jsonb; qs jsonb; score int := 0; mx int;
 begin
   sid := public.kt__student_by_token(p_token);
+  if sid is null then return jsonb_build_object('error', 'bad_token'); end if;
   select * into att from public.kt_exam_attempts a where a.id = p_attempt_id and a.student_id = sid;
   if att is null then raise exception 'not_found'; end if;
   if att.submitted_at is not null then raise exception 'attempt_used'; end if;

@@ -36,6 +36,7 @@
     try { r = await sb.rpc(name, args || {}); }
     catch (e) { throw new Error('network'); }
     if (r.error) { const m = String(r.error.message || ''); const code = /bad_token|busy|exam_closed|attempt_used|late|not_found|bad_input/.exec(m); throw new Error(code ? code[0] : 'server'); }
+    if (r.data && r.data.error) throw new Error(String(r.data.error)); /* الرمز الغلط بيرجع كده (من غير exception) عشان عدّاد الحماية يتسجّل */
     return r.data;
   }
 
