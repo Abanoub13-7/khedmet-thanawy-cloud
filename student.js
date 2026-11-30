@@ -92,7 +92,11 @@
       const dt = dateAr(m.date), st = STAT[m.status] || ['—', 'warn'];
       return `<div class="stu-meet"><span class="d">${esc(dt.d || '—')}<br>${esc(dt.mo || '')}</span><span class="n">${esc(m.meeting || 'الاجتماع')}</span><span class="st ${st[1]}">${st[0]}</span></div>`;
     }).join('');
-    const open = (d.exams || []).filter(x => x.status === 'open');
+    /* الكارت بيظهر بس لو السيرفر لسه شايف المحاولة شغّالة: لو الامتحان ظاهر تاني كـ«متاح» (المحاولة اتصفّرت) أو له نتيجة (اتسلّم) بنمسح النسخة المحلية */
+    let run0 = runFind();
+    if (run0 && run0.examId && ((d.exams || []).some(x => x.id === run0.examId) || (d.results || []).some(x => x.examId === run0.examId))) { runClear(run0.attemptId); run0 = null; }
+    const run = run0 && (Number(run0.endsAt) + GRACE_MS > Date.now()) ? run0 : null;
+    const open = (d.exams || []).filter(x => x.status === 'open' && !(run && false));
     const results = d.results || [];
     rootEl.innerHTML = `
       <header class="stu-hero">
@@ -102,6 +106,10 @@
         <h1 class="stu-name">${esc(d.name)}</h1>
         <div class="stu-chips">${d.grade ? `<span class="stu-chip">${esc(d.grade)}</span>` : ''}${d.education && d.education !== 'عام' ? `<span class="stu-chip">تعليم ${esc(d.education)}</span>` : ''}</div>
       </header>
+
+      ${run ? `<section class="stu-card"><h2><span class="ic">${ic(IC.exam)}</span> امتحانك لسه شغال</h2>
+        <div class="stu-exam"><h3>${esc(run.title)}</h3><p>إجاباتك محفوظة. كمّل من حيث وقفت، والوقت المتبقي زي ما هو.</p>
+        <button type="button" class="stu-btn gold" id="exResume">كمّل الامتحان</button></div></section>` : ''}
 
       ${open.length ? `<section class="stu-card"><h2><span class="ic">${ic(IC.exam)}</span> امتحان متاح ليك دلوقتي</h2>
         ${open.map(x => `<div class="stu-exam"><h3>${esc(x.title)}</h3>
@@ -129,11 +137,68 @@
 
       <p class="stu-foot"><b>خدمة ثانوي</b> · الصفحة دي مخصوصة ليك انت بس، متشاركهاش مع حد.</p>`;
 
+    const rb = document.getElementById('exResume'); if (rb) rb.addEventListener('click', () => resumeExam(run));
     rootEl.querySelectorAll('[data-exam]').forEach(b => b.addEventListener('click', () => startExam(b.getAttribute('data-exam'))));
   }
 
   /* ---------- الامتحان ---------- */
-  const EX = { exam: null, answers: {}, timer: 0, endsAt: 0, submitting: false };
+  const EX = { exam: null, answers: {}, timer: 0, endsAt: 0, submitting: false, order: [], optOrder: {}, leaves: [], ep: null, hiddenAt: 0, busy: false, examId: '' };
+  /* ---- حماية الامتحان (بتقلّل الغش، مش حماية مضمونة): منع النسخ، إخفاء الأسئلة عند الخروج، تسجيل الخروج، وخلط الترتيب بعد الرجوع ----
+     الإجابات متخزنة دايمًا بترتيب السؤال/الاختيار الأصلي، فالتصحيح على السيرفر مش بيتأثر بالخلط. */
+  const SHUFFLE_AT_START = false, GRACE_MS = 90000, RUNK = 'kt_exam_run_';
+  const shuf = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; };
+  const isTf = q => q && q.type === 'tf';
+  function makeOrder(qs, doShuffle) {
+    const idx = qs.map((_, i) => i);
+    if (!doShuffle) return { order: idx, optOrder: {} };
+    const mc = shuf(idx.filter(i => !isTf(qs[i]))), tf = shuf(idx.filter(i => isTf(qs[i])));
+    const oo = {}; qs.forEach((q, i) => { if (!isTf(q)) oo[i] = shuf((q.options || []).map((_, j) => j)); });
+    return { order: mc.concat(tf), optOrder: oo };
+  }
+  function reshuffle() {
+    const qs = EX.exam.questions || [], prev = EX.order.join();
+    let o; for (let k = 0; k < 4; k++) { o = makeOrder(qs, true); if (qs.length < 2 || o.order.join() !== prev) break; }
+    EX.order = o.order; EX.optOrder = o.optOrder;
+  }
+  function runSave() {
+    if (!EX.exam) return;
+    try { localStorage.setItem(RUNK + EX.exam.attemptId, JSON.stringify({ token, examId: EX.examId || '', attemptId: EX.exam.attemptId, title: EX.exam.title, durationMin: EX.exam.durationMin, questions: EX.exam.questions, endsAt: EX.endsAt, answers: EX.answers, order: EX.order, optOrder: EX.optOrder, leaves: EX.leaves, hiddenAt: EX.hiddenAt || 0 })); } catch (_) {}
+  }
+  function runClear(id) { try { localStorage.removeItem(RUNK + id); } catch (_) {} }
+  function runFind() {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i); if (!k || k.indexOf(RUNK) !== 0) continue;
+        const r = JSON.parse(localStorage.getItem(k) || 'null');
+        if (r && r.token === token && r.attemptId && Array.isArray(r.questions)) return r;
+      }
+    } catch (_) {}
+    return null;
+  }
+  function setCover(on) {
+    let c = document.getElementById('exCover');
+    if (on) {
+      if (!c) { c = document.createElement('div'); c.id = 'exCover'; c.setAttribute('role', 'alert'); c.textContent = 'الامتحان مخفي لحد ما ترجع للصفحة'; document.body.appendChild(c); }
+    } else if (c) c.remove();
+  }
+  function epStart() {
+    if (!EX.exam || EX.submitting || EX.busy || EX.ep) return;
+    EX.ep = { at: Date.now() }; setCover(true);
+    if (document.hidden) { EX.hiddenAt = Date.now(); runSave(); }
+  }
+  function epEnd() {
+    const ep = EX.ep; if (!ep) return;
+    EX.ep = null; EX.hiddenAt = 0; setCover(false);
+    const dur = Date.now() - ep.at;
+    if (EX.exam && dur >= 800) { logLeave(ep.at, dur); reshuffle(); renderExam(); tick(); window.scrollTo({ top: 0 }); }
+    runSave();
+  }
+  function logLeave(at, durMs) { EX.leaves.push({ at: new Date(at).toISOString(), s: Math.max(1, Math.round(durMs / 1000)) }); if (EX.leaves.length > 50) EX.leaves.length = 50; }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) epStart(); else epEnd(); });
+  window.addEventListener('blur', () => { if (!document.hidden) epStart(); });
+  window.addEventListener('focus', () => { if (!document.hidden) epEnd(); });
+  ['copy', 'cut', 'contextmenu', 'selectstart', 'dragstart'].forEach(ev => document.addEventListener(ev, e => { if (EX.exam && document.body.classList.contains('ex-run')) e.preventDefault(); }, true));
+
   function fmtTime(s) { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60), r = s % 60; return (m < 10 ? '0' + m : m) + ':' + (r < 10 ? '0' + r : r); }
 
   async function startExam(examId) {
@@ -145,12 +210,29 @@
       const msgs = { exam_closed: 'الامتحان ده مش متاح دلوقتي.', attempt_used: 'انت خلّصت الامتحان ده قبل كده. تقدر تشوف درجتك في نتايجك.', not_found: 'الامتحان ده مش موجود.', server: 'حصلت مشكلة. جرب تاني.' };
       fail('مش متاح', msgs[e.message] || msgs.server); return;
     }
-    EX.exam = data; EX.answers = {}; EX.submitting = false;
+    EX.examId = examId; EX.exam = data; EX.answers = {}; EX.submitting = false; EX.leaves = []; EX.ep = null; EX.hiddenAt = 0; EX.busy = false;
     EX.endsAt = Date.now() + Math.max(0, Math.round((data.secondsLeft || data.durationMin * 60) * 1000));
+    { const o = makeOrder(data.questions || [], SHUFFLE_AT_START); EX.order = o.order; EX.optOrder = o.optOrder; }
+    runSave();
     renderExam();
     clearInterval(EX.timer);
     EX.timer = setInterval(tick, 500); tick();
     window.scrollTo({ top: 0 });
+  }
+
+  /* ريفريش/ريلود وسط الامتحان: بيكمّل من نفس الجهاز بنفس الأسئلة والإجابات والترتيب ونفس وقت النهاية. السيرفر لسه هو اللي بيحكم على الوقت والمحاولة. */
+  function resumeExam(r) {
+    EX.exam = { attemptId: r.attemptId, title: r.title, durationMin: r.durationMin, questions: r.questions };
+    EX.answers = r.answers || {}; EX.submitting = false; EX.busy = false; EX.ep = null; EX.hiddenAt = 0;
+    EX.leaves = Array.isArray(r.leaves) ? r.leaves : []; EX.endsAt = Number(r.endsAt) || 0;
+    EX.order = Array.isArray(r.order) && r.order.length === r.questions.length ? r.order : r.questions.map((_, i) => i);
+    EX.optOrder = r.optOrder || {};
+    EX.examId = r.examId || '';
+    if (r.hiddenAt) { /* الصفحة اتقفلت وهي مخفية: لو الدخول الحالي ريلود/ريفريش يبقى مش خروج (من غير حد زمني)؛ غير كده (فتح من جديد/تبويب اتقفل) خروج حقيقي */
+      const nav = (performance.getEntriesByType && performance.getEntriesByType('navigation')[0]) || {};
+      if (nav.type !== 'reload') { logLeave(r.hiddenAt, Date.now() - r.hiddenAt); reshuffle(); }
+    }
+    runSave(); renderExam(); clearInterval(EX.timer); EX.timer = setInterval(tick, 500); tick(); window.scrollTo({ top: 0 });
   }
 
   function tick() {
@@ -162,28 +244,30 @@
 
   function renderExam() {
     const d = EX.exam, qs = d.questions || [];
+    document.body.classList.add('ex-run');
     rootEl.innerHTML = `
       <div class="ex-top"><span class="t">${esc(d.title)}</span><span class="ex-timer" id="exTimer">--:--</span></div>
       <div class="ex-prog"><i id="exProg" style="width:0%"></i></div>
-      ${qs.map((q, i) => {
-        const t = q.type === 'tf' ? 'tf' : 'mcq', pt = i ? (qs[i - 1].type === 'tf' ? 'tf' : 'mcq') : '';
+      ${EX.order.map((qi, i) => {
+        const q = qs[qi], t = isTf(q) ? 'tf' : 'mcq', pq = i ? qs[EX.order[i - 1]] : null, pt = i ? (isTf(pq) ? 'tf' : 'mcq') : '';
         const sec = t !== pt ? `<div class="ex-sec">${t === 'mcq' ? 'أولًا: اختر الإجابة الصحيحة' : 'ثانيًا: صح أم غلط'}</div>` : '';
+        const ops = isTf(q) ? ['صح', 'غلط'] : (q.options || []), oord = isTf(q) ? ops.map((_, j) => j) : (EX.optOrder[qi] && EX.optOrder[qi].length === ops.length ? EX.optOrder[qi] : ops.map((_, j) => j));
         return sec + `
-        <div class="ex-q" id="q${i}">
+        <div class="ex-q" id="q${qi}">
           <div class="qh"><span class="qn">${i + 1}</span><div class="qt">${esc(q.text)}</div></div>
-          ${(q.type === 'tf' ? ['صح', 'غلط'] : q.options || []).map((op, j) =>
-            `<button type="button" class="ex-opt" data-q="${i}" data-o="${j}"><span class="r"></span>${esc(op)}</button>`).join('')}
+          ${oord.map(j => `<button type="button" class="ex-opt${EX.answers[qi] === j ? ' sel' : ''}" data-q="${qi}" data-o="${j}"><span class="r"></span>${esc(ops[j])}</button>`).join('')}
         </div>`;
       }).join('')}
       <div class="ex-submit-row"><button type="button" class="stu-btn gold" id="exSubmit">سلّم إجاباتك <span dir="ltr">(<span id="exDone">0</span>/${qs.length})</span></button></div>`;
+    const upd = () => { const done = Object.keys(EX.answers).length, total = qs.length; const dn = document.getElementById('exDone'); if (dn) dn.textContent = done; const pg = document.getElementById('exProg'); if (pg) pg.style.width = (done / total * 100) + '%'; };
+    upd();
     rootEl.querySelectorAll('.ex-opt').forEach(b => b.addEventListener('click', () => {
       const q = +b.getAttribute('data-q'), o = +b.getAttribute('data-o');
       EX.answers[q] = o;
       try { localStorage.setItem('kt_exam_ans_' + EX.exam.attemptId, JSON.stringify({ at: Date.now(), answers: EX.answers })); } catch (_) {} /* نسخة احتياطية على الجهاز: مبتتمسحش غير بعد تسليم ناجح */
+      runSave();
       rootEl.querySelectorAll(`.ex-opt[data-q="${q}"]`).forEach(x => x.classList.toggle('sel', +x.getAttribute('data-o') === o));
-      const done = Object.keys(EX.answers).length, total = (EX.exam.questions || []).length;
-      const dn = document.getElementById('exDone'); if (dn) dn.textContent = done;
-      const pg = document.getElementById('exProg'); if (pg) pg.style.width = (done / total * 100) + '%';
+      upd();
     }));
     document.getElementById('exSubmit').addEventListener('click', () => submitExam(false));
   }
@@ -191,14 +275,19 @@
   async function submitExam(auto) {
     if (EX.submitting || !EX.exam) return;
     const total = (EX.exam.questions || []).length, done = Object.keys(EX.answers).length;
+    EX.busy = true; /* نافذة التأكيد ممكن تعمل blur، فمش بنحسبها خروج */
+    let okc = true;
     if (!auto && done < total) {
       const left = total - done;
-      if (!window.confirm('فاضل ليك ' + left + ' سؤال من غير إجابة. متأكد إنك عايز تسلّم؟')) return;
-    } else if (!auto && !window.confirm('متأكد إنك عايز تسلّم إجاباتك؟ مش هتقدر تعدّل بعد التسليم.')) return;
+      okc = window.confirm('فاضل ليك ' + left + ' سؤال من غير إجابة. متأكد إنك عايز تسلّم؟');
+    } else if (!auto) okc = window.confirm('متأكد إنك عايز تسلّم إجاباتك؟ مش هتقدر تعدّل بعد التسليم.');
+    if (!okc) { setTimeout(() => { EX.busy = false; }, 600); return; }
+    if (EX.ep) { EX.ep = null; setCover(false); }
     EX.submitting = true; clearInterval(EX.timer);
     const btn = document.getElementById('exSubmit'); if (btn) { btn.disabled = true; btn.textContent = 'جارٍ التسليم…'; }
     let res;
-    try { res = await call('kt_exam_submit', { p_token: token, p_attempt_id: EX.exam.attemptId, p_answers: EX.answers }); }
+    const payload = Object.assign({}, EX.answers, { _meta: { v: 1, n: EX.leaves.length, leaves: EX.leaves.slice(0, 50) } });
+    try { res = await call('kt_exam_submit', { p_token: token, p_attempt_id: EX.exam.attemptId, p_answers: payload }); }
     catch (e) {
       EX.submitting = false;
       if (e.message === 'late' || e.message === 'attempt_used') { fail('انتهى الوقت', 'انتهى وقت الامتحان قبل التسليم. إجاباتك محفوظة على جهازك، كلّم خادمك.'); return; }
@@ -214,6 +303,7 @@
       return;
     }
     try { localStorage.removeItem('kt_exam_ans_' + EX.exam.attemptId); } catch (_) {}
+    runClear(EX.exam.attemptId); document.body.classList.remove('ex-run'); setCover(false);
     renderResult(res);
     window.scrollTo({ top: 0 });
   }

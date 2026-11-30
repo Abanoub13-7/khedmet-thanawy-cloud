@@ -112,3 +112,8 @@ button{font:inherit;cursor:pointer}
 .stu-err p{font-size:14px;color:#D8E2F2;max-width:300px}
 .stu-foot{text-align:center;color:#8A93A5;font-size:11px;padding:18px 0 6px}
 .stu-foot b{color:#6A7589}
+
+/* حماية الامتحان: منع تحديد/نسخ النص وإخفاء الأسئلة عند الخروج */
+body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#exCover { position: fixed; inset: 0; z-index: 99999; background: #000; color: #e8e8e8; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; font-weight: 700; font-size: 1.05rem; }
+@media print { body.ex-run .ex-q, body.ex-run .ex-submit-row { display: none !important; } }
