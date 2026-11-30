@@ -119,7 +119,8 @@ const EXAM = {
 {
   const page = await ctx.newPage();
   await serveApp(page);
-  await page.route('**/rest/v1/rpc/**', r => r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ message: 'bad_token' }) }));
+  /* الرمز الغلط بيرجع 200 مع {"error":"bad_token"} (من غير exception عشان عدّاد التخمين يتسجّل) */
+  await page.route('**/rest/v1/rpc/**', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ error: 'bad_token' }) }));
   await page.goto('http://t.test/student.html#t=' + TOKEN);
   await page.waitForSelector('.stu-err', { timeout: 8000 });
   const t = await page.evaluate(() => document.body.innerText);
