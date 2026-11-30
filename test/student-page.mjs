@@ -38,8 +38,8 @@ const EXAM = {
   attemptId: 'att-1', title: HOME.exams[0].title, durationMin: 5, secondsLeft: 300,
   questions: [
     { text: 'كم إصحاح في إنجيل مرقس؟', type: 'mcq', options: ['١٤', '١٦', '١٢'] },
-    { text: 'إنجيل مرقس هو أول الأناجيل كتابة.', type: 'tf', options: ['صح', 'غلط'] },
-    { text: 'من كاتب إنجيل مرقس؟', type: 'mcq', options: ['متى', 'لوقا', 'مرقس'] }]
+    { text: 'من كاتب إنجيل مرقس؟', type: 'mcq', options: ['متى', 'لوقا', 'مرقس'] },
+    { text: 'إنجيل مرقس هو أول الأناجيل كتابة.', type: 'tf', options: ['صح', 'غلط'] }]
 };
 
 /* 1) منطق الكارنيه (payload/parse) */
@@ -95,15 +95,30 @@ const EXAM = {
   const qn = await page.locator('.ex-q').count();
   ck('3 أسئلة ظاهروا', qn === 3, String(qn));
   ck('التايمر شغال', await page.locator('#exTimer').innerText() === '05:00' || (await page.locator('#exTimer').innerText()).startsWith('04:'));
-  const tfOpts = await page.locator('.ex-q').nth(1).locator('.ex-opt').allInnerTexts();
+  const tfOpts = await page.locator('.ex-q').nth(2).locator('.ex-opt').allInnerTexts();
   ck('سؤال صح/غلط باختيارين', tfOpts.length === 2 && tfOpts[0].includes('صح') && tfOpts[1].includes('غلط'), JSON.stringify(tfOpts));
+  const secs = await page.locator('.ex-sec').allInnerTexts();
+  ck('عناوين الأقسام: اختر الأول وبعدين صح/غلط', secs.length === 2 && secs[0].includes('اختر') && secs[1].includes('صح أم غلط'), JSON.stringify(secs));
   await page.waitForTimeout(300);
   await page.screenshot({ path: OUT + '/2-exam.png', fullPage: true });
+
+  // آخر اختيار في الصفحة لازم يكون ظاهر بالكامل ومتغطّيش بزرار التسليم عند النزول لآخر الصفحة
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await page.waitForTimeout(250);
+  const bottomCheck = await page.evaluate(() => {
+    const opts = document.querySelectorAll('.ex-opt');
+    const last = opts[opts.length - 1].getBoundingClientRect();
+    const btn = document.getElementById('exSubmit').getBoundingClientRect();
+    return { lastBottom: last.bottom, lastTop: last.top, btnTop: btn.top, vh: innerHeight };
+  });
+  ck('آخر اختيار ظاهر كامل جوه الشاشة', bottomCheck.lastTop >= 0 && bottomCheck.lastBottom <= bottomCheck.vh, JSON.stringify(bottomCheck));
+  ck('زرار التسليم مش بيغطّي آخر اختيار', bottomCheck.lastBottom <= bottomCheck.btnTop, JSON.stringify(bottomCheck));
+  await page.screenshot({ path: OUT + '/2-exam-bottom.png' });
 
   // إجابة الأسئلة التلاتة
   await page.locator('.ex-q').nth(0).locator('.ex-opt').nth(1).click();
   await page.locator('.ex-q').nth(1).locator('.ex-opt').nth(0).click();
-  await page.locator('.ex-q').nth(2).locator('.ex-opt').nth(2).click();
+  await page.locator('.ex-q').nth(2).locator('.ex-opt').nth(0).click();
   ck('العداد 3/3', (await page.locator('#exDone').innerText()) === '3');
   page.on('dialog', d => d.accept());
   await page.click('#exSubmit');

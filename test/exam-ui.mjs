@@ -14,8 +14,6 @@ page.on('pageerror', e => { console.log('PAGEERR', e.message); bad++; });
 const sprite = /<svg xmlns[^>]*><defs>[\s\S]*?<\/defs><\/svg>/.exec(readFileSync(B + 'index.html', 'utf8'))[0];
 const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>${sprite}<button id="examsBtn"></button><div id="toast"></div></body></html>`;
 await page.route('http://t.test/**', r => r.fulfill({ contentType: 'text/html', body: html }));
-await page.goto('http://t.test/');
-for (const f of ['style.css', 'design-system.css', 'exam.css']) await page.addStyleTag({ path: B + f }).catch(() => {});
 
 const EX = { id: 'E1', title: 'امتحان إنجيل مرقس — الإصحاح الأول', grade: '', durationMin: 5, opensOn: '2026-11-30', closesOn: '2026-12-06', questions: [
   { text: 'كم إصحاح في إنجيل مرقس؟', type: 'mcq', options: ['١٤', '١٦', '١٢'], correct: 1 },
@@ -26,21 +24,28 @@ const ATTEMPTS = { attempts: [
   { id: 'a3', studentId: 'S3', name: 'كيرلس صفوت', grade: 'تالتة ثانوي', startedAt: '2026-11-30T10:02:00Z', submittedAt: null, score: null, max: null }] };
 const ANSWERS = { studentName: 'مريم مجدي', examTitle: EX.title, score: 0, max: 2, startedAt: '', submittedAt: '', answers: { '0': 2, '1': 1 }, questions: EX.questions };
 
-await page.evaluate(({ EX, ATTEMPTS, ANSWERS }) => {
-  window.esc = v => String(v == null ? '' : v);
-  window.toast = m => { window.__lastToast = m; };
-  window.trySave = async () => true;
-  window.uid = p => p + '-test-1';
-  window.askDialog = async () => true;
-  window.KTRole = { isAdmin: () => true };
-  window.KTData = { state: { settings: { exams: [JSON.parse(JSON.stringify(EX))] } } };
-  window.KTDB = {
-    examResults: async () => JSON.parse(JSON.stringify(ATTEMPTS)),
-    examAnswers: async () => JSON.parse(JSON.stringify(ANSWERS)),
-    examReset: async () => { window.__reset = true; }
-  };
-}, { EX, ATTEMPTS, ANSWERS });
-await page.addScriptTag({ path: B + 'exam-ui.js' });
+/* تجهيز الصفحة (أنماط + موك + سكربت) — يتعاد استخدامه بعد الريفريش */
+async function init() {
+  for (const f of ['style.css', 'design-system.css', 'exam.css']) await page.addStyleTag({ path: B + f }).catch(() => {});
+  await page.evaluate(({ EX, ATTEMPTS, ANSWERS }) => {
+    window.esc = v => String(v == null ? '' : v);
+    window.toast = m => { window.__lastToast = m; };
+    window.trySave = async () => true;
+    let n = 0; window.uid = p => p + '-test-' + (++n);
+    window.askDialog = async () => true;
+    window.KTRole = { isAdmin: () => true };
+    window.KTData = { state: { settings: { exams: [JSON.parse(JSON.stringify(EX))] } } };
+    window.KTDB = {
+      examResults: async () => JSON.parse(JSON.stringify(ATTEMPTS)),
+      examAnswers: async () => JSON.parse(JSON.stringify(ANSWERS)),
+      examReset: async () => { window.__reset = true; }
+    };
+  }, { EX, ATTEMPTS, ANSWERS });
+  await page.addScriptTag({ path: B + 'exam-ui.js' });
+}
+
+await page.goto('http://t.test/');
+await init();
 
 /* القايمة */
 await page.evaluate(() => window.KTExamUI.open());
@@ -50,13 +55,19 @@ ck('قايمة الامتحانات بتعرض الامتحان', txt.includes('
 ck('حالة «مفتوح»', txt.includes('مفتوح'));
 await page.screenshot({ path: OUT + '/4-exams-list.png' });
 
-/* البناء: تحقق من الحفظ */
+/* البناء: الحفظ الفاضي بيبين خطأ جوه الشاشة (مش توست مستخبي) */
 await page.click('#exmNew');
 await page.waitForSelector('#exmSave');
 await page.screenshot({ path: OUT + '/8-exam-builder.png', fullPage: true });
 await page.click('#exmSave');
-let toast = await page.evaluate(() => window.__lastToast);
-ck('الحفظ الفاضي بيتمنع', toast === 'اكتب عنوان الامتحان', String(toast));
+await page.waitForSelector('#exmErr:not([hidden])', { timeout: 3000 });
+const errTxt = await page.evaluate(() => document.getElementById('exmErr').textContent);
+ck('الحفظ الفاضي بيبين خطأ واضح جوه الشاشة', errTxt.includes('اكتب عنوان الامتحان'), errTxt);
+await page.evaluate(() => document.getElementById('examDialog').scrollTo({ top: 0 }));
+await page.waitForTimeout(150);
+await page.locator('#examDialog').screenshot({ path: OUT + '/9-builder-error.png' });
+
+/* حفظ ناجح + رسالة نجاح جوه القايمة + المسودة بتتمسح */
 await page.fill('#exfTitle', 'امتحان تجريبي جديد');
 await page.evaluate(() => {
   const q = document.querySelector('.exm-q');
@@ -69,16 +80,101 @@ const count = await page.evaluate(() => window.KTData.state.settings.exams.lengt
 ck('امتحان جديد اتحفظ في settings.exams', count === 2, String(count));
 const tf = await page.evaluate(() => { const e = window.KTData.state.settings.exams[1]; return e.title + '|' + e.questions.length + '|' + e.questions[0].text; });
 ck('بيانات الامتحان الجديدة صح', tf === 'امتحان تجريبي جديد|1|سؤال أول؟', tf);
+txt = await page.evaluate(() => document.getElementById('exmBody').innerText);
+ck('رسالة نجاح ظاهرة في القايمة', txt.includes('اتحفظ الامتحان'));
+ck('المسودة اتمسحت بعد الحفظ الناجح', await page.evaluate(() => localStorage.length === 0), String(await page.evaluate(() => localStorage.length)));
 await page.screenshot({ path: OUT + '/5-exams-after-add.png' });
 
-/* تحويل سؤال لصح/غلط في البناء */
+/* السؤال الجديد بياخد نوع اللي قبله */
+await page.click('#exmNew');
+await page.waitForSelector('#exmSave');
+await page.selectOption('.exm-q [data-f="type"]', 'tf');
+await page.waitForTimeout(250);
+await page.click('#exmAddQ');
+await page.waitForTimeout(250);
+const secondType = await page.evaluate(() => document.querySelectorAll('.exm-q')[1].querySelector('[data-f="type"]').value);
+ck('سؤال جديد بعد صح/غلط بيبقى صح/غلط تلقائي', secondType === 'tf', secondType);
+await page.click('#exmDelDraftB'); /* حذف المسودة صراحة */
+await page.waitForSelector('.exm-row', { timeout: 3000 });
+ck('حذف المسودة بيرجع للقايمة ويمسحها', await page.evaluate(() => localStorage.length === 0));
+
+/* الترتيب عند الحفظ: اختيار من متعدد الأول وبعدين صح وغلط */
+await page.click('#exmNew');
+await page.waitForSelector('#exmSave');
+await page.fill('#exfTitle', 'امتحان الترتيب');
+await page.click('#exmAddQ'); await page.waitForTimeout(200);
+await page.click('#exmAddQ'); await page.waitForTimeout(200);
+await page.locator('.exm-q').nth(1).locator('[data-f="type"]').selectOption('tf');
+await page.waitForTimeout(250);
+await page.evaluate(() => {
+  document.querySelectorAll('.exm-q').forEach((q, i) => {
+    const t = q.querySelector('[data-f="text"]'); t.value = 'س' + (i + 1); t.dispatchEvent(new Event('input', { bubbles: true }));
+    q.querySelectorAll('[data-opt]').forEach((o, j) => { o.value = 'اخ' + (j + 1); o.dispatchEvent(new Event('input', { bubbles: true })); });
+  });
+});
+await page.click('#exmSave');
+await page.waitForSelector('.exm-ok', { timeout: 4000 });
+const order = await page.evaluate(() => window.KTData.state.settings.exams[2].questions.map(q => q.type).join(','));
+ck('الحفظ بيرتب: اختيار وبعدين صح/غلط', order === 'mcq,mcq,tf', order);
+
+/* فشل الحفظ على السيرفر: المسودة مبتتمسحش، مفيش رسالة نجاح، والشاشة بتفضل مفتوحة */
+await page.click('#exmNew');
+await page.waitForSelector('#exmSave');
+await page.fill('#exfTitle', 'امتحان النت الواصل');
+await page.evaluate(() => {
+  const q = document.querySelector('.exm-q');
+  q.querySelector('[data-f="text"]').value = 'سؤال؟'; q.querySelector('[data-f="text"]').dispatchEvent(new Event('input', { bubbles: true }));
+  q.querySelectorAll('[data-opt]').forEach((o, i) => { o.value = 'ا' + (i + 1); o.dispatchEvent(new Event('input', { bubbles: true })); });
+});
+await page.evaluate(() => { window.trySave = async () => { throw new Error('network down'); }; });
+await page.click('#exmSave');
+await page.waitForSelector('#exmErr:not([hidden])', { timeout: 3000 });
+const failTxt = await page.evaluate(() => document.getElementById('exmErr').textContent);
+ck('فشل الحفظ بيبين رسالة جوه الشاشة', failTxt.includes('الحفظ ما تمّش'), failTxt);
+ck('المسودة لسه موجودة بعد فشل الحفظ', await page.evaluate(() => Object.keys(localStorage).some(k => k.indexOf('kt_exam_draft_') === 0)));
+ck('شاشة الإنشاء لسه مفتوحة بعد الفشل', await page.evaluate(() => !!document.getElementById('exmSave')));
+await page.click('#exmBack');
+await page.waitForSelector('.exm-row', { timeout: 3000 });
+ck('مفيش رسالة نجاح بعد فشل الحفظ', await page.evaluate(() => !document.querySelector('.exm-ok')));
+/* النت رجع: نكمل المسودة ونحفظ — بينجح ويمسح المسودة */
+await page.evaluate(() => { window.trySave = async () => true; });
+const examsBefore = await page.evaluate(() => window.KTData.state.settings.exams.length);
+await page.click('#exmResume');
+await page.waitForSelector('#exmSave');
+await page.click('#exmSave');
+await page.waitForSelector('.exm-ok', { timeout: 4000 });
+ck('بعد رجوع النت الحفظ بينجح', await page.evaluate(() => !!document.querySelector('.exm-ok')));
+ck('المسودة اتمسحت بعد الحفظ الناجح فقط', await page.evaluate(() => localStorage.length === 0), String(await page.evaluate(() => localStorage.length)));
+const examsAfter = await page.evaluate(() => window.KTData.state.settings.exams.length);
+ck('الامتحان متسجّل مرة واحدة بس (مش مكرر)', examsAfter === examsBefore, examsBefore + '->' + examsAfter);
+
+/* المسودة بتنجو من الريفريش وبتتستكمل، ومبتتمسحش غير صراحة */
+await page.click('#exmNew');
+await page.waitForSelector('#exmSave');
+await page.fill('#exfTitle', 'مسودة الريفريش');
+await page.reload();
+await init();
+await page.evaluate(() => window.KTExamUI.open());
+await page.waitForSelector('.exm-draft', { timeout: 4000 });
+txt = await page.evaluate(() => document.getElementById('exmBody').innerText);
+ck('بعد الريفريش بتظهر المسودة المحفوظة', txt.includes('مسودة محفوظة') && txt.includes('مسودة الريفريش'), txt.split('\n').slice(0, 6).join('|'));
+await page.screenshot({ path: OUT + '/10-draft-banner.png' });
+await page.click('#exmResume');
+await page.waitForSelector('#exmSave');
+const resumedTitle = await page.evaluate(() => document.getElementById('exfTitle').value);
+ck('استكمال المسودة بيرجع المحتوى', resumedTitle === 'مسودة الريفريش', resumedTitle);
+await page.screenshot({ path: OUT + '/11-draft-resumed.png', fullPage: true });
+
+/* تعديل امتحان محفوظ + تحويل سؤال لصح/غلط */
+await page.click('#exmBack');
+await page.waitForSelector('.exm-row');
 await page.click('[data-edit="E1"]');
 await page.waitForSelector('#exmSave');
 await page.selectOption('.exm-q [data-f="type"]', 'tf');
 await page.waitForTimeout(200);
-const tfSet = await page.evaluate(() => JSON.stringify(window.KTExamUI ? document.querySelector('.exm-q').innerText : ''));
+const tfSet = await page.evaluate(() => document.querySelector('.exm-q').innerText);
 ck('تحويل النوع لصح/غلط بيرسم الاختيارين', tfSet.includes('صح هي الإجابة الصح'), tfSet.slice(0, 80));
-await page.click('#exmCancel');
+await page.click('#exmDelDraftB'); /* تنضيف مسودة التعديل عشان الشاشات اللي جاية */
 await page.waitForSelector('.exm-row');
 
 /* النتايج */
