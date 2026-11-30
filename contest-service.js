@@ -96,6 +96,43 @@
     rows.forEach((r, i) => { const p = rows[i - 1]; r.rank = p && p.total === r.total ? p.rank : i + 1; });
     return { teams, individuals: { ...res, rows } };
   }
-  root.KTContest = { maxOf, computeTeams, TEAM_COLORS, TEAM_NAMES, MAX_TEAMS, newTeam, isTeams, teamOf, addMember, removeMember, validateTeamName, DEFAULT_RULES, DEFAULT_EXAM, list, create, normalize, validateRange, status, compute, examPoints, heldMeetings, todayLocal, uid, num };
+
+  /* ---------- ربط الامتحانات الأونلاين بالمسابقة ----------
+     الامتحان المربوط بيدخل المسابقة كاختبار عادي بالظبط (c.exams + c.scores)، فالحساب واحد: درجة / الدرجة الكاملة × قيمة الاختبار.
+     الفرق إن الدرجات بتتسحب تلقائي من السيرفر (applyAttempts) بدل ما تتكتب بالإيد. علامة online/examId هي الفرق الوحيد. */
+  const overlaps = (c, from, to) => !!from && !!to && c.from <= to && c.to >= from;
+  function onlineEntry(c, examId) { return (c.exams || []).find(e => e.online && e.examId === examId) || null; }
+  function linkOf(st, examId) { for (const c of list(st)) { const e = onlineEntry(c, examId); if (e) return { contest: c, entry: e }; } return null; }
+  function overlapping(st, from, to) { return list(st).filter(c => overlaps(c, from, to)); }
+  const hasScores = (c, e) => Object.keys((c.scores && c.scores[e.id]) || {}).length > 0;
+  function linkExam(c, exam, points) {
+    normalize(c);
+    const mx = Math.max(1, (exam.questions || []).length);
+    let e = onlineEntry(c, exam.id);
+    if (!e) { e = { id: 'OX-' + exam.id, examId: exam.id, online: true, name: '', max: mx, points: DEFAULT_EXAM.points, date: '' }; c.exams.push(e); }
+    e.name = exam.title || 'امتحان'; if (!hasScores(c, e)) e.max = mx; e.points = num(points, DEFAULT_EXAM.points); e.date = exam.closesOn || exam.opensOn || '';
+    return e;
+  }
+  function unlinkExam(st, examId, exceptContestId) {
+    list(st).forEach(c => {
+      if (c.id === exceptContestId) return; normalize(c);
+      const e = onlineEntry(c, examId); if (!e) return;
+      c.exams = c.exams.filter(x => x !== e); delete c.scores[e.id];
+    });
+  }
+  /* بيحط درجات اللي سلّموا بس. المقام (e.max) بيتثبّت أول ما تتسجل درجات. كل محاولة بتتحوّل بالنسبة لدرجتها الكاملة المحفوظة وقت التسليم
+     (score/max المحفوظين في المحاولة)، فنقط اللي اتكسبت ما بتتغيرش لو عدد الأسئلة اتعدّل بعد كده. بيرجع true لو فيه تغيير. */
+  function applyAttempts(c, e, attempts) {
+    const m = {}; let mixed = false;
+    (attempts || []).forEach(a => {
+      if (!a || !a.submittedAt || a.score == null || !a.studentId) return;
+      let v = Number(a.score); if (!Number.isFinite(v)) return;
+      const am = Number(a.max); if (am > 0 && am !== Number(e.max)) { v = Math.round(v / am * Number(e.max) * 10000) / 10000; mixed = true; }
+      m[a.studentId] = v;
+    });
+    const prev = JSON.stringify(c.scores[e.id] || {}) + !!e.mixed; c.scores[e.id] = m; if (mixed) e.mixed = true; else delete e.mixed;
+    return JSON.stringify(m) + !!e.mixed !== prev;
+  }
+  root.KTContest = { hasScores, overlaps, onlineEntry, linkOf, overlapping, linkExam, unlinkExam, applyAttempts,  maxOf, computeTeams, TEAM_COLORS, TEAM_NAMES, MAX_TEAMS, newTeam, isTeams, teamOf, addMember, removeMember, validateTeamName, DEFAULT_RULES, DEFAULT_EXAM, list, create, normalize, validateRange, status, compute, examPoints, heldMeetings, todayLocal, uid, num };
 })(window);
 

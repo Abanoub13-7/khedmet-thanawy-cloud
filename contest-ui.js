@@ -75,10 +75,14 @@
       (ia.length ? `<div class="ct-listhead"><h4>شارات المتميزين</h4><span class="chip gold">${ia.length}</span></div><div class="ct-awards">${ia.map(card).join('')}</div>` : '') + certs;
   }
   function examsTab(c) {
-    const act = st().students.filter(s => s.active !== false).length;
+    const act = st().students.filter(s => s.active !== false).length, hasOnline = c.exams.some(e => e.online);
     const items = c.exams.map((e, i) => { const sc = c.scores[e.id] || {}, n = Object.keys(sc).filter(k => sc[k] !== '' && sc[k] != null).length;
-      return `<article class="ct-exam" style="--i:${i}"><div class="ct-exam-main"><strong>${esc(e.name)}</strong><small>من ${fmt(e.max)} درجة · قيمته ${fmt(e.points)} نقطة${e.date ? ' · ' + dmy(e.date) : ''}</small><small>درجات مُدخلة: ${n} من ${act}</small></div><div class="ct-exam-act"><button type="button" class="primary-btn" data-act="scores" data-id="${esc(e.id)}">إدخال الدرجات</button><button type="button" class="mini-btn" data-act="edit-exam" data-id="${esc(e.id)}">تعديل</button><button type="button" class="mini-btn" data-act="del-exam" data-id="${esc(e.id)}">حذف</button></div></article>`; }).join('');
-    return `<div class="ct-listhead"><h4>الاختبارات</h4><button type="button" class="soft-btn" data-act="add-exam">إضافة اختبار</button></div><p class="muted small">كل اختبار ليه درجة كاملة وعدد نقط. درجة المخدوم بتتحول لنقط بالنسبة (مثلا 8 من 10 في اختبار قيمته 30 نقطة = 24 نقطة).</p>` + (items || '<div class="panel empty-hint">مفيش اختبارات لسه. دوس «إضافة اختبار» (مثلا: اختبار الإنجيل الأول).</div>');
+      const gone = e.online && !(st().settings.exams || []).some(x => x.id === e.examId);
+      const buttons = e.online
+        ? `<button type="button" class="primary-btn" data-act="sync-exam">تحديث الدرجات</button><button type="button" class="mini-btn" data-act="edit-exam" data-id="${esc(e.id)}">قيمة النقط</button><button type="button" class="mini-btn" data-act="del-exam" data-id="${esc(e.id)}">فك الربط</button>`
+        : `<button type="button" class="primary-btn" data-act="scores" data-id="${esc(e.id)}">إدخال الدرجات</button><button type="button" class="mini-btn" data-act="edit-exam" data-id="${esc(e.id)}">تعديل</button><button type="button" class="mini-btn" data-act="del-exam" data-id="${esc(e.id)}">حذف</button>`;
+      return `<article class="ct-exam${e.online ? ' online' : ''}" style="--i:${i}"><div class="ct-exam-main"><strong>${esc(e.name)}${e.online ? ' <span class="ct-ol">امتحان أونلاين · تلقائي</span>' : ''}</strong><small>من ${fmt(e.max)} درجة · قيمته ${fmt(e.points)} نقطة${e.date ? ' · ' + dmy(e.date) : ''}</small><small>${e.online ? 'سلّم ' + n + ' من ' + act + ' · الدرجات بتتحدّث لوحدها من الامتحان' + (e.mixed ? ' · عدد الأسئلة اتعدّل بعد تسليم البعض، فكل درجة محسوبة بالنسبة لدرجتها الأصلية وبتظهر من ' + fmt(e.max) + ' (نقط اللي اتكسبت زي ما هي)' : '') + (gone ? ' · الامتحان اتحذف من الامتحانات، الدرجات اللي اتسجلت فاضلة' : '') : 'درجات مُدخلة: ' + n + ' من ' + act}</small></div><div class="ct-exam-act">${buttons}</div></article>`; }).join('');
+    return `<div class="ct-listhead"><h4>الاختبارات</h4><button type="button" class="soft-btn" data-act="add-exam">إضافة اختبار</button></div><p class="muted small">كل اختبار ليه درجة كاملة وعدد نقط. درجة المخدوم بتتحول لنقط بالنسبة (مثلا 8 من 10 في اختبار قيمته 30 نقطة = 24 نقطة).${hasOnline ? '' : ' عشان تضم امتحان أونلاين للمسابقة دي: افتح «الامتحانات» واختار المسابقة وانت بتعمل الامتحان.'}</p>` + (items || '<div class="panel empty-hint">مفيش اختبارات لسه. دوس «إضافة اختبار» (مثلا: اختبار الإنجيل الأول).</div>');
   }
   function rulesTab(c) {
     const R = c.rules, row = (k, v) => `<div class="ct-rule"><span>${k}</span><b>${v}</b></div>`;
@@ -208,6 +212,12 @@
     if (ex) Object.assign(ex, o); else c.exams.push({ id: C().uid('E'), ...o });
     await persist('اتحفظ الاختبار'); render();
   }
+  async function onlinePoints(c, ex) {
+    const v = await askForm({ title: 'قيمة الامتحان في المسابقة', message: 'درجة كل مخدوم بتتحسب بالنسبة: (درجته ÷ ' + fmt(ex.max) + ') × القيمة دي.', okText: 'حفظ', fields: [numField('points', 'عدد النقط للامتحان كله', ex.points)],
+      validate: x => !(Number(x.points) >= 0) ? 'اكتب رقم صفر أو أكتر.' : null });
+    if (!v) return; const old = ex.points; ex.points = Number(v.points);
+    if (await persist('اتحفظت القيمة')) render(); else { ex.points = old; render(); }
+  }
   async function saveScores(c, ex) {
     const out = {}, bad = [];
     document.querySelectorAll('#contestsRoot [data-sid]').forEach(i => { const raw = i.value.trim(); if (raw === '') return; const n = Number(raw.replace(',', '.')); if (!(n >= 0) || n > ex.max) bad.push(i); else out[i.dataset.sid] = n; });
@@ -215,14 +225,34 @@
     const old = c.scores[ex.id]; c.scores[ex.id] = out;
     if (await persist('اتحفظت الدرجات (' + Object.keys(out).length + ')')) { S.mode = 'detail'; S.tab = 'exams'; render(); } else c.scores[ex.id] = old;
   }
+  /* ---------- درجات الامتحانات الأونلاين: بتتسحب من السيرفر وتتحفظ زي درجات الاختبارات العادية ---------- */
+  const lastSync = {};
+  async function syncOnline(c, force) {
+    const online = c.exams.filter(e => e.online && e.examId), out = { n: online.length, changed: false, failed: false };
+    if (!online.length || !root.KTDB || !root.KTDB.examResults) return out;
+    if (!force && Date.now() - (lastSync[c.id] || 0) < 45000) return out;
+    lastSync[c.id] = Date.now();
+    for (const e of online) {
+      try {
+        const ex = (st().settings.exams || []).find(x => x.id === e.examId);
+        if (ex) { const mx = Math.max(1, (ex.questions || []).length); if ((!C().hasScores(c, e) && e.max !== mx) || e.name !== (ex.title || e.name)) { if (!C().hasScores(c, e)) e.max = mx; e.name = ex.title || e.name; out.changed = true; } }
+        const data = await root.KTDB.examResults(e.examId);
+        if (C().applyAttempts(c, e, (data && data.attempts) || [])) out.changed = true;
+      } catch (_) { out.failed = true; }
+    }
+    if (out.changed && !(await trySave())) out.failed = true;
+    if (out.changed && S.mode === 'detail' && S.cid === c.id) render();
+    return out;
+  }
   async function onClick(e) {
     const b = e.target.closest('[data-act]'); if (!b || !$('contestsRoot').contains(b)) return; const a = b.dataset.act, id = b.dataset.id, c = cur();
     if (a === 'new') return newContest();
-    if (a === 'open') { S.cid = id; S.mode = 'detail'; S.tab = (cc => cc && C().isTeams(cc) ? 'teams' : 'rank')(contests().find(x => x.id === id)); return render(); }
+    if (a === 'open') { S.cid = id; S.mode = 'detail'; S.tab = (cc => cc && C().isTeams(cc) ? 'teams' : 'rank')(contests().find(x => x.id === id)); render(); const oc = contests().find(x => x.id === id); if (oc) syncOnline(oc); return; }
     if (a === 'back') { S.mode = 'list'; return render(); }
     if (a === 'back-exams') { S.mode = 'detail'; S.tab = 'exams'; return render(); }
-    if (a === 'tab') { S.tab = id; return render(); }
+    if (a === 'tab') { S.tab = id; render(); const tc = cur(); if (tc && (id === 'exams' || id === 'rank' || id === 'teams')) syncOnline(tc); return; }
     if (!c) return;
+    if (a === 'sync-exam') { b.disabled = true; const r = await syncOnline(c, true); toast(r.failed ? 'تعذر تحديث الدرجات، جرب تاني' : r.changed ? 'اتحدّثت الدرجات' : 'الدرجات محدّثة'); if (S.mode === 'detail') render(); return; }
     if (a === 't-scan') return teamScan(c, c.teams.find(x => x.id === id));
     if (a === 't-add') return teamAdd(c, c.teams.find(x => x.id === id));
     if (a === 't-edit') return teamEdit(c, c.teams.find(x => x.id === id));
@@ -231,14 +261,14 @@
     if (a === 'edit-info') return editInfo(c); if (a === 'edit-rules') return editRules(c); if (a === 'edit-prizes') return editPrizes(c);
     if (a === 'cert-all' || a === 'cert-one') { const res = C().isTeams(c) ? C().computeTeams(c, st()).individuals : C().compute(c, st()); return root.KTMeetingsUI.showPdfPreview(a === 'cert-all' ? 'شهادات تقدير: ' + c.name : 'شهادة تقدير', () => root.KTContestCert.certificates(c, res, a === 'cert-one' ? [id] : undefined)); }
     if (a === 'add-exam') return examForm(c, null);
-    if (a === 'edit-exam') return examForm(c, c.exams.find(x => x.id === id));
+    if (a === 'edit-exam') { const ex0 = c.exams.find(x => x.id === id); return ex0 && ex0.online ? onlinePoints(c, ex0) : examForm(c, ex0); }
     if (a === 'scores') { S.exam = id; S.mode = 'scores'; return render(); }
     if (a === 'save-scores') return saveScores(c, c.exams.find(x => x.id === S.exam));
-    if (a === 'del-exam') { const ex = c.exams.find(x => x.id === id); if (ex && await askDialog({ title: 'حذف الاختبار', message: 'هيتحذف «' + ex.name + '» وكل درجاته، والنقط هتتعدل.', okText: 'حذف', cancelText: 'إلغاء', danger: true })) { c.exams = c.exams.filter(x => x.id !== id); delete c.scores[id]; await persist('اتحذف الاختبار'); render(); } return; }
+    if (a === 'del-exam') { const ex = c.exams.find(x => x.id === id); if (ex && await askDialog({ title: ex.online ? 'فك ربط الامتحان' : 'حذف الاختبار', message: ex.online ? 'هيتشال «' + ex.name + '» من نقط المسابقة دي. الامتحان نفسه ونتايجه مش هيتأثروا، وتقدر تربطه تاني من «الامتحانات».' : 'هيتحذف «' + ex.name + '» وكل درجاته، والنقط هتتعدل.', okText: ex.online ? 'فك الربط' : 'حذف', cancelText: 'إلغاء', danger: true })) { c.exams = c.exams.filter(x => x.id !== id); delete c.scores[id]; await persist('اتحذف الاختبار'); render(); } return; }
     if (a === 'del') { if (await askDialog({ title: 'حذف المسابقة', message: 'هتتحذف «' + c.name + '» بكل اختباراتها ودرجاتها. بيانات الحضور نفسها ما بتتأثرش.', okText: 'حذف المسابقة', cancelText: 'إلغاء', danger: true })) { const i = contests().indexOf(c); contests().splice(i, 1); S.mode = 'list'; await persist('اتحذفت المسابقة'); render(); } }
   }
   function init() { const r = $('contestsRoot'); if (r) r.addEventListener('click', onClick); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
-  root.KTContestUI = { render, _state: S };
+  root.KTContestUI = { render, syncOnline, _state: S };
 })(window);
 

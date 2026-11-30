@@ -34,6 +34,151 @@
     return null;
   }
 
+  /* ---------- لصق ذكي للأسئلة ----------
+     بيفهم: رقم السؤال (1) أو ١- أو سؤال 3:)، الاختيارات بحروف (أ- ب- ج- أو a) b))، وسطر الإجابة («الصح: ج، كرسي» أو «الإجابة: ب»).
+     صح/غلط: لو السؤال بيبدأ بـ «صح ولا غلط» أو إجابته صح/غلط من غير اختيارات. اللي مش واضح بيتعلّم «حدد الإجابة الصح» ومش بيتخمّن. */
+  const LBL = '(?:أ|ا|إ|ب|ت|ث|ج|ح|د|ه|هـ|و|[a-fA-F])';
+  const OPT_RE = new RegExp('^\\s*[\\(\\[]?\\s*(' + LBL + ')\\s*[\\)\\]\\-\\.:\\u060C،ـ–—]+\\s*(\\S.*)$');
+  const NUM_RE = /^\s*(?:(?:سؤال|س)\s*)?(?:رقم\s*)?([0-9٠-٩]+)\s*[\)\.\-–:،\u060C]\s*/;
+  const ANS_RE = /^\s*(?:الصح|الإجابة الصحيحة|الاجابة الصحيحة|الإجابه الصحيحه|الاجابه الصحيحه|الجواب الصحيح|الإجابة|الاجابة|الإجابه|الاجابه|الجواب|الحل|answer|ans|correct)\s*[:：\-–=]\s*(.+?)\s*$/i;
+  const TF_HEAD = /^[\(\[]?\s*(?:صح|صحيح)\s*(?:ام|أم|أو|او|ولا|و|\/|-)\s*(?:غلط|خطأ|خطا|خاطئ)\s*[\)\]]?\s*[:：\-–؟?]?\s*/;
+  const TF_TAIL = /\s*[\(\[]\s*(?:صح|صحيح)\s*(?:ام|أم|أو|او|ولا|و|\/|-)\s*(?:غلط|خطأ|خطا|خاطئ)\s*[\)\]]\s*$/;
+  const nrm = x => String(x == null ? '' : x).replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[\u064B-\u0652\u0640]/g, '').replace(/[إأآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/\s+/g, ' ').trim().toLowerCase();
+  const lblKey = x => { const n = nrm(x).replace(/ه$/, 'ه'); return n === 'هـ' ? 'ه' : n; };
+  function tfWord(v) {
+    const n = nrm(v).replace(/[.!؟?]+$/, '');
+    if (/^(صح|صحيح|صحيحه|true|t|✓|✔|√)$/.test(n)) return 0;
+    if (/^(غلط|خطا|خاطئ|خاطءه|false|f|✗|✘|×|x)$/.test(n)) return 1;
+    return null;
+  }
+  function parsePaste(text) {
+    const lines = String(text || '').replace(/\r/g, '').replace(/\u200f|\u200e/g, '').split('\n');
+    const qs = [], notes = []; let cur = null;
+    const fresh = () => ({ stem: [], opts: [], labels: [], ans: null });
+    const finish = () => {
+      const c = cur; cur = null; if (!c) return;
+      let stem = c.stem.join(' ').replace(/\s+/g, ' ').trim();
+      const idx = qs.length + notes.length + 1;
+      if (!stem && !c.opts.length) return;
+      if (!stem) { notes.push('فيه اختيارات من غير نص سؤال قبلها، اتخطّتها.'); return; }
+      let tf = false;
+      if (TF_HEAD.test(stem)) { stem = stem.replace(TF_HEAD, '').trim(); tf = true; }
+      if (TF_TAIL.test(stem)) { stem = stem.replace(TF_TAIL, '').trim(); tf = true; }
+      let marked = -1;
+      c.opts = c.opts.map((o, i) => { const m = /\s*[✓✔√]\s*$/.exec(o); if (m) { marked = i; return o.slice(0, m.index).trim(); } return o; });
+      if (c.opts.length === 2 && tfWord(c.opts[0]) === 0 && tfWord(c.opts[1]) === 1) tf = true;
+      if (!c.opts.length && c.ans != null && tfWord(c.ans) != null) tf = true;
+      if (!stem) { notes.push('سؤال من غير نص، اتخطّى.'); return; }
+      if (tf) {
+        const k = c.ans != null ? tfWord(c.ans) : (marked >= 0 ? marked : null);
+        let correct = k, via = k != null;
+        if (k == null && c.ans != null && c.opts.length === 2) { const li = c.labels.findIndex(l => l === lblKey((/^\s*[\(\[]?([^\s\)\]\-\.،,:]+)/.exec(c.ans) || [])[1] || '')); if (li >= 0) { correct = li; via = true; } }
+        qs.push({ text: stem, type: 'tf', options: ['صح', 'غلط'], correct: via ? correct : 0, needsAnswer: !via });
+        return;
+      }
+      if (c.opts.length < 2) { notes.push('«' + stem.slice(0, 40) + '» مفيهوش اختيارين على الأقل، اتخطّى.'); return; }
+      let opts = c.opts, labels = c.labels;
+      if (opts.length > 6) { notes.push('«' + stem.slice(0, 30) + '»: خدت أول 6 اختيارات بس.'); opts = opts.slice(0, 6); labels = labels.slice(0, 6); }
+      let correct = marked >= 0 && marked < opts.length ? marked : -1;
+      if (correct < 0 && c.ans != null) {
+        const a = c.ans;
+        const m = new RegExp('^\\s*[\\(\\[]?\\s*(' + LBL + ')\\s*(?:[\\)\\]\\-\\.،,:]|\\s|$)').exec(a);
+        if (m) { const li = labels.indexOf(lblKey(m[1])); if (li >= 0) correct = li; }
+        if (correct < 0) {
+          const an = nrm(a), eq = opts.findIndex(o => nrm(o) === an);
+          if (eq >= 0) correct = eq; else { const part = opts.map((o, i) => [i, nrm(o)]).filter(([, o]) => o && (an.includes(o) || o.includes(an))); if (part.length === 1) correct = part[0][0]; }
+        }
+      }
+      qs.push({ text: stem, type: 'mcq', options: opts, correct: correct >= 0 ? correct : 0, needsAnswer: correct < 0 });
+    };
+    lines.forEach(raw => {
+      const line = raw.trim();
+      if (!line) { if (cur && (cur.opts.length || cur.ans != null)) finish(); return; }
+      const am = ANS_RE.exec(line);
+      if (am) { if (!cur) cur = fresh(); if (cur.ans != null) { finish(); cur = fresh(); } cur.ans = am[1]; return; }
+      const om = OPT_RE.exec(line);
+      if (om && !NUM_RE.test(line)) {
+        if (cur && cur.ans != null) finish();
+        if (!cur) cur = fresh();
+        cur.opts.push(om[2].trim()); cur.labels.push(lblKey(om[1])); return;
+      }
+      const nm = NUM_RE.exec(line);
+      if (nm) { finish(); cur = fresh(); cur.stem.push(line.slice(nm[0].length).trim()); return; }
+      if (cur && cur.ans != null) finish();
+      if (!cur) cur = fresh();
+      if (cur.opts.length) cur.opts[cur.opts.length - 1] += ' ' + line; else cur.stem.push(line);
+    });
+    finish();
+    return { questions: qs, notes };
+  }
+
+  /* ---------- ضم درجات الامتحان لمسابقة ---------- */
+  const dmy = d => { const p = String(d || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; };
+  const K = () => root.KTContest;
+  function contestChoices(d) {
+    if (!K()) return [];
+    const st = D(), cs = K().overlapping(st, d.opensOn, d.closesOn);
+    if (d.contestId) { const sel = K().list(st).find(x => x.id === d.contestId); if (sel && !cs.includes(sel)) cs.unshift(sel); }
+    return cs;
+  }
+  function contestHtml(d) {
+    const cs = contestChoices(d), n = (d.questions || []).length;
+    if (!cs.length) return `<div class="exm-ct empty"><b>ضم الدرجات لمسابقة</b><small class="muted">مفيش مسابقة في نفس فترة الامتحان (${esc(dmy(d.opensOn) || '؟')} إلى ${esc(dmy(d.closesOn) || '؟')}). لو عملت مسابقة في الفترة دي هتظهر هنا.</small></div>`;
+    const pts = Number(d.contestPoints);
+    return `<div class="exm-ct"><b>ضم الدرجات لمسابقة</b><small class="muted">فيه مسابقة في نفس الفترة. اختار تضيف درجات الامتحان ده لنقطها (بنفس طريقة الاختبارات اللي في المسابقة).</small>
+      <label class="exm-ctopt ${!d.contestId ? 'on' : ''}"><input type="radio" name="exmCt" value="" ${!d.contestId ? 'checked' : ''}><span>لا، الامتحان مش ضمن مسابقة</span></label>
+      ${cs.map(c => `<label class="exm-ctopt ${d.contestId === c.id ? 'on' : ''}"><input type="radio" name="exmCt" value="${esc(c.id)}" ${d.contestId === c.id ? 'checked' : ''}><span><b>${esc(c.name)}</b><small>${esc(dmy(c.from))} إلى ${esc(dmy(c.to))}${K().overlaps(c, d.opensOn, d.closesOn) ? '' : ' · فترتها مختلفة عن الامتحان'}</small></span></label>`).join('')}
+      ${d.contestId ? `<label class="exm-ctpts">قيمة الامتحان في المسابقة (نقطة)<input type="number" id="exfCtPts" inputmode="decimal" min="0" value="${esc(String(d.contestPoints == null ? 30 : d.contestPoints))}"></label>
+        <small class="muted" id="exfCtHint">${n ? ctHint(n, pts) : ''}</small>` : ''}</div>`;
+  }
+  function ctHint(n, pts) { const p = Number.isFinite(pts) && pts >= 0 ? pts : 30, half = Math.max(1, Math.round(n / 2)); return 'مثال: مخدوم جاب ' + half + ' من ' + n + ' ياخد ' + (Math.round(half / n * p * 10) / 10) + ' نقطة من ' + p + '. الدرجات بتتسحب تلقائي من النتايج.'; }
+  function wireContest(d) {
+    const box = $('exmCt'); if (!box) return;
+    box.innerHTML = contestHtml(d);
+    box.querySelectorAll('input[name="exmCt"]').forEach(r => r.addEventListener('change', e => {
+      d.contestId = e.target.value || ''; if (d.contestId && (d.contestPoints == null || d.contestPoints === '')) d.contestPoints = 30;
+      persistDraft(); wireContest(d);
+    }));
+    const pi = $('exfCtPts');
+    if (pi) pi.addEventListener('input', e => { d.contestPoints = e.target.value === '' ? '' : Number(e.target.value); persistDraft(); const h = $('exfCtHint'); if (h) h.textContent = ctHint((d.questions || []).length, Number(d.contestPoints)); });
+  }
+
+  /* ---------- لصق الأسئلة: الواجهة ---------- */
+  let pasteOpen = false, pasteRes = null, builderMsg = '';
+  const PASTE_HINT = '1) اختار الكلمة المختلفة:\nأ- تفاحة\nب- موزة\nج- كرسي\nالصح: ج، كرسي\n\n2) صح ولا غلط: كلمة «باب» بتبدأ وبتنتهي بنفس الحرف.\nالصح: صح';
+  function pasteHtml(d) {
+    const r = pasteRes;
+    const prev = r ? (r.questions.length ? `<div class="exm-pv"><div class="exm-pvh"><b>اتفهم ${r.questions.length} سؤال</b>${r.questions.some(q => q.needsAnswer) ? `<span class="chip orange">${r.questions.filter(q => q.needsAnswer).length} محتاج تحدد إجابته</span>` : '<span class="chip green">كلهم ليهم إجابة</span>'}</div>
+        ${r.questions.map((q, i) => `<div class="exm-pvq ${q.needsAnswer ? 'warn' : ''}"><div><b>${i + 1}.</b> ${esc(q.text)} <span class="chip">${q.type === 'tf' ? 'صح/غلط' : 'اختيار'}</span></div>
+          <div class="exm-pvo">${q.options.map((o, j) => `<span class="${!q.needsAnswer && j === q.correct ? 'ok' : ''}">${esc(o)}${!q.needsAnswer && j === q.correct ? ' ✓' : ''}</span>`).join('')}</div>
+          ${q.needsAnswer ? '<small class="exm-pvw">مفيش إجابة صح واضحة، هتحددها بعد الإضافة.</small>' : ''}</div>`).join('')}
+        <button type="button" class="primary-btn" id="exmPasteAdd" style="width:100%">أضف ${r.questions.length} سؤال للامتحان</button></div>` : '<p class="exm-pvw">مفيش أسئلة اتفهمت. اتأكد إن الاختيارات بتبدأ بـ أ- ب- ج- (أو a) b) c)) وإن فيه سطر «الصح: ...».</p>') + (r.notes.length ? `<ul class="exm-pvn">${r.notes.map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : '') : '';
+    return `<div class="exm-paste"><p class="muted small">الصق سؤال أو أكتر. بنفهم رقم السؤال والاختيارات وسطر «الصح». بعد الإضافة تقدر تعدّل أي حاجة عادي.</p>
+      <textarea id="exmPasteTxt" rows="9" dir="rtl" placeholder="${esc(PASTE_HINT)}">${esc(d.paste || '')}</textarea>
+      <div class="exm-pacts"><button type="button" class="primary-btn" id="exmPasteGo">افهم الأسئلة</button><button type="button" class="secondary-btn" id="exmPasteClose">إخفاء</button></div>${prev}</div>`;
+  }
+  function wirePaste(d) {
+    const box = $('exmPasteBox'); if (!box) return;
+    box.hidden = !pasteOpen; $('exmPasteBtn').classList.toggle('on', pasteOpen);
+    if (!pasteOpen) { box.innerHTML = ''; return; }
+    box.innerHTML = pasteHtml(d);
+    const ta = $('exmPasteTxt');
+    ta.addEventListener('input', () => { d.paste = ta.value; persistDraft(); });
+    $('exmPasteGo').addEventListener('click', () => { d.paste = ta.value; persistDraft(); pasteRes = d.paste.trim() ? parsePaste(d.paste) : { questions: [], notes: [] }; wirePaste(d); const pv = box.querySelector('.exm-pv,.exm-pvw'); if (pv) pv.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
+    $('exmPasteClose').addEventListener('click', () => { pasteOpen = false; wirePaste(d); });
+    const add = $('exmPasteAdd');
+    if (add) add.addEventListener('click', () => {
+      const nq = pasteRes.questions.map(q => ({ text: q.text, type: q.type, options: q.options.slice(), correct: q.correct, ...(q.needsAnswer ? { needsAnswer: true } : {}) }));
+      const blankOnly = d.questions.length === 1 && !d.questions[0].text && (d.questions[0].options || []).every(o => !o);
+      const first = blankOnly ? 0 : d.questions.length;
+      d.questions = (blankOnly ? [] : d.questions).concat(nq);
+      const need = nq.filter(q => q.needsAnswer).length;
+      builderMsg = 'اتضافوا ' + nq.length + ' سؤال. راجعهم وعدّل أي حاجة قبل الحفظ' + (need ? '، و' + need + ' منهم محتاج تحدد الإجابة الصح.' : '.');
+      d.paste = ''; pasteRes = null; pasteOpen = false; persistDraft(); renderBuilder();
+      const el = document.querySelectorAll('.exm-q')[first]; if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
   function dialog() {
     if (dlg) return dlg;
     dlg = document.createElement('dialog');
@@ -46,7 +191,7 @@
 
   function open() {
     if (!isAdmin()) { if (root.toast) toast('الامتحانات لأمين الخدمة بس'); return; }
-    screen = 'list'; cur = null; draft = null;
+    screen = 'list'; cur = null; draft = null; pasteOpen = false; pasteRes = null;
     const d = dialog(); render(); if (!d.open) d.showModal();
   }
 
@@ -82,7 +227,7 @@
           const st = !e.opensOn || t < e.opensOn ? ['لم يبدأ', 'mute'] : t > (e.closesOn || '') ? ['انتهى', 'bad'] : ['مفتوح', 'ok'];
           return `<div class="exm-row">
             <div class="exm-main"><strong>${esc(e.title || 'بدون عنوان')}</strong>
-              <div class="exm-meta"><span class="chip">${esc(e.grade || 'كل الصفوف')}</span><span class="chip">${(e.questions || []).length} سؤال</span><span class="chip">${esc(String(e.durationMin || 10))} دقيقة</span><span class="chip ${st[1] === 'ok' ? 'green' : st[1] === 'bad' ? 'orange' : ''}">${st[0]}</span></div>
+              <div class="exm-meta"><span class="chip">${esc(e.grade || 'كل الصفوف')}</span><span class="chip">${(e.questions || []).length} سؤال</span><span class="chip">${esc(String(e.durationMin || 10))} دقيقة</span><span class="chip ${st[1] === 'ok' ? 'green' : st[1] === 'bad' ? 'orange' : ''}">${st[0]}</span>${(lk => lk ? `<span class="chip gold">مسابقة: ${esc(lk.contest.name)}</span>` : '')(K() && K().linkOf(D(), e.id))}</div>
               <small class="muted">${esc(e.opensOn || '؟')} ← ${esc(e.closesOn || '؟')}</small></div>
             <div class="exm-acts">
               <button type="button" class="mini-btn" data-res="${esc(e.id)}">النتايج</button>
@@ -105,7 +250,9 @@
     $('exmNew').addEventListener('click', () => { draft = blank(); persistDraft(); screen = 'builder'; render(); });
     $('exmBody').querySelectorAll('[data-edit]').forEach(b => b.addEventListener('click', () => {
       const e = list(D()).find(x => x.id === b.getAttribute('data-edit'));
-      if (!e) return; draft = loadDraft(e.id) || JSON.parse(JSON.stringify(e)); screen = 'builder'; render();
+      if (!e) return; draft = loadDraft(e.id) || JSON.parse(JSON.stringify(e));
+      if (draft.contestId == null && K()) { const lk = K().linkOf(D(), e.id); draft.contestId = lk ? lk.contest.id : ''; draft.contestPoints = lk ? lk.entry.points : 30; }
+      screen = 'builder'; render();
     }));
     $('exmBody').querySelectorAll('[data-res]').forEach(b => b.addEventListener('click', () => {
       cur = b.getAttribute('data-res'); screen = 'results'; render();
@@ -122,7 +269,7 @@
 
   /* ---------- البناء ---------- */
   function blank() {
-    return { id: uid('E'), title: '', grade: '', durationMin: 10, opensOn: todayIso(), closesOn: todayIso(), questions: [newQ()], createdAt: new Date().toISOString() };
+    return { id: uid('E'), title: '', grade: '', durationMin: 10, opensOn: todayIso(), closesOn: todayIso(), questions: [newQ()], contestId: '', contestPoints: 30, createdAt: new Date().toISOString() };
   }
   /* السؤال الجديد بياخد نوع اللي قبله تلقائيًا (اختيار بعد اختيار، صح/غلط بعد صح/غلط) */
   function newQ(after) {
@@ -136,12 +283,13 @@
       <div class="exm-qh"><b>سؤال ${i + 1}</b>
         <select data-f="type" class="exm-type"><option value="mcq" ${!tf ? 'selected' : ''}>اختيار من متعدد</option><option value="tf" ${tf ? 'selected' : ''}>صح أو غلط</option></select>
         <button type="button" class="mini-btn exm-del" data-delq="${i}" title="حذف السؤال">حذف</button></div>
+      ${q.needsAnswer ? '<div class="exm-need">حدد الإجابة الصح للسؤال ده (علّم على الدائرة).</div>' : ''}
       <input type="text" data-f="text" class="exm-qtext" placeholder="اكتب السؤال هنا" value="${esc(q.text)}">
       ${tf ? `<div class="exm-tf">
-          <label class="checkbox-label"><input type="radio" name="c${i}" data-correct="0" ${q.correct === 0 ? 'checked' : ''}> صح هي الإجابة الصح</label>
-          <label class="checkbox-label"><input type="radio" name="c${i}" data-correct="1" ${q.correct === 1 ? 'checked' : ''}> غلط هي الإجابة الصح</label></div>`
+          <label class="checkbox-label"><input type="radio" name="c${i}" data-correct="0" ${!q.needsAnswer && q.correct === 0 ? 'checked' : ''}> صح هي الإجابة الصح</label>
+          <label class="checkbox-label"><input type="radio" name="c${i}" data-correct="1" ${!q.needsAnswer && q.correct === 1 ? 'checked' : ''}> غلط هي الإجابة الصح</label></div>`
         : `<div class="exm-opts">${(q.options || []).map((op, j) => `
-            <div class="exm-opt"><input type="radio" name="c${i}" data-correct="${j}" ${q.correct === j ? 'checked' : ''} title="دي الإجابة الصح">
+            <div class="exm-opt"><input type="radio" name="c${i}" data-correct="${j}" ${!q.needsAnswer && q.correct === j ? 'checked' : ''} title="دي الإجابة الصح">
               <input type="text" data-opt="${j}" placeholder="اختيار ${j + 1}" value="${esc(op)}">
               ${(q.options || []).length > 2 ? `<button type="button" class="mini-btn exm-del" data-delopt="${j}" title="حذف الاختيار">×</button>` : ''}</div>`).join('')}
           </div>
@@ -162,6 +310,7 @@
     const resumed = !!loadDraft(d.id) && !list(D()).some(x => x.id === d.id && JSON.stringify(x) === JSON.stringify(d));
     $('exmBody').innerHTML = head(list(D()).some(x => x.id === d.id) ? 'تعديل امتحان' : 'امتحان جديد', true) + `
       <div class="exm-err" id="exmErr" hidden></div>
+      ${builderMsg ? `<div class="exm-ok">${esc(builderMsg)}</div>` : ''}
       ${resumed ? '<p class="exm-note">شغال على مسودة محفوظة على جهازك — كل تعديل بيتسجّل تلقائي، ومش هتتمسح غير لو حفظت الامتحان أو دوست «حذف المسودة».</p>' : '<p class="exm-note">مسودتك بتتسجّل تلقائي أول بأول على جهازك، حتى لو قفلت أو عملت ريفريش. عند الحفظ الأسئلة بتترتب: اختيار من متعدد الأول وبعدين صح وغلط.</p>'}
       <div class="exm-form">
         <label>عنوان الامتحان<input type="text" id="exfTitle" placeholder="مثال: امتحان إنجيل مرقس — الإصحاح الأول" value="${esc(d.title)}"></label>
@@ -171,10 +320,17 @@
           <label>يفتح يوم<input type="date" id="exfOpen" value="${esc(d.opensOn || '')}"></label>
           <label>يقفل يوم<input type="date" id="exfClose" value="${esc(d.closesOn || '')}"></label>
         </div>
+        <div id="exmCt"></div>
+        <div class="exm-qtools"><button type="button" class="secondary-btn" id="exmPasteBtn">لصق أسئلة (فهم تلقائي)</button></div>
+        <div id="exmPasteBox" hidden></div>
         <div id="exmQs">${(d.questions || []).map(qHtml).join('')}</div>
         <button type="button" class="secondary-btn" id="exmAddQ" style="width:100%">+ سؤال جديد</button>
       </div>
       <div class="modal-actions wrap"><button type="button" class="mini-btn exm-del" id="exmDelDraftB">حذف المسودة</button><button type="button" class="secondary-btn" id="exmCancel">إلغاء</button><button type="button" class="primary-btn" id="exmSave">حفظ الامتحان</button></div>`;
+    builderMsg = '';
+    wireContest(d);
+    $('exmPasteBtn').addEventListener('click', () => { pasteOpen = !pasteOpen; wirePaste(d); if (pasteOpen) { const t = $('exmPasteTxt'); if (t) t.focus({ preventScroll: true }); } });
+    wirePaste(d);
     wireHead(() => { screen = 'list'; render(); });
     $('exmCancel').addEventListener('click', () => { screen = 'list'; render(); });
     $('exmDelDraftB').addEventListener('click', async () => {
@@ -185,8 +341,8 @@
     $('exfTitle').addEventListener('input', e => { d.title = e.target.value; persistDraft(); });
     $('exfGrade').addEventListener('change', e => { d.grade = e.target.value; persistDraft(); });
     $('exfDur').addEventListener('input', e => { d.durationMin = Math.max(1, Math.min(120, Math.round(Number(e.target.value) || 10))); persistDraft(); });
-    $('exfOpen').addEventListener('change', e => { d.opensOn = e.target.value; persistDraft(); });
-    $('exfClose').addEventListener('change', e => { d.closesOn = e.target.value; persistDraft(); });
+    $('exfOpen').addEventListener('change', e => { d.opensOn = e.target.value; persistDraft(); wireContest(d); });
+    $('exfClose').addEventListener('change', e => { d.closesOn = e.target.value; persistDraft(); wireContest(d); });
     const qsEl = $('exmQs');
     qsEl.addEventListener('input', e => {
       const qEl = e.target.closest('.exm-q'); if (!qEl) return;
@@ -205,7 +361,7 @@
         persistDraft();
         renderBuilder();
       }
-      if (e.target.matches('[data-correct]')) { q.correct = +e.target.getAttribute('data-correct'); persistDraft(); }
+      if (e.target.matches('[data-correct]')) { q.correct = +e.target.getAttribute('data-correct'); if (q.needsAnswer) { delete q.needsAnswer; const nd = qEl.querySelector('.exm-need'); if (nd) nd.remove(); } persistDraft(); }
     });
     qsEl.addEventListener('click', e => {
       const delQ = e.target.closest('[data-delq]');
@@ -232,11 +388,17 @@
     if (!d.title) return showErr('اكتب عنوان الامتحان الأول');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d.opensOn || '') || !/^\d{4}-\d{2}-\d{2}$/.test(d.closesOn || '')) return showErr('حدد يوم الفتح والقفل');
     if (d.closesOn < d.opensOn) return showErr('يوم القفل لازم يكون بعد يوم الفتح أو نفسه');
+    if (String(d.paste || '').trim()) return showErr('فيه نص ملصوق لسه ما اتضافش للأسئلة. دوس «افهم الأسئلة» وبعدين «أضف»، أو امسح النص من خانة اللصق.');
     if (!d.questions.length) return showErr('ضيف سؤال واحد على الأقل');
+    if (d.contestId) {
+      if (!K() || !K().list(D()).some(x => x.id === d.contestId)) return showErr('المسابقة اللي اخترتها مش موجودة. اختار «لا» أو مسابقة تانية.');
+      if (!(Number(d.contestPoints) >= 0) || d.contestPoints === '') return showErr('اكتب قيمة الامتحان في المسابقة (رقم صفر أو أكتر).');
+    }
     for (let i = 0; i < d.questions.length; i++) {
       const q = d.questions[i];
       q.text = String(q.text || '').trim();
       if (!q.text) return showErr('اكتب نص السؤال رقم ' + (i + 1));
+      if (q.needsAnswer) return showErr('حدد الإجابة الصح للسؤال رقم ' + (i + 1) + ' (علّم على الدائرة).');
       if (q.type === 'tf') { q.options = ['صح', 'غلط']; q.correct = q.correct === 1 ? 1 : 0; }
       else {
         q.options = (q.options || []).map(o => String(o || '').trim());
@@ -248,11 +410,18 @@
     d.questions = d.questions.filter(q => q.type !== 'tf').concat(d.questions.filter(q => q.type === 'tf'));
     const st = D(); const arr = list(st);
     const ix = arr.findIndex(x => x.id === d.id);
-    if (ix >= 0) arr[ix] = JSON.parse(JSON.stringify(d)); else arr.push(JSON.parse(JSON.stringify(d)));
+    /* حقول الربط واللصق مش بتتخزن جوه الامتحان: الربط بيتخزن في المسابقة نفسها، واللصق مسودة بس */
+    const rec = JSON.parse(JSON.stringify(d)); delete rec.contestId; delete rec.contestPoints; delete rec.paste; rec.questions.forEach(q => { delete q.needsAnswer; });
+    if (ix >= 0) arr[ix] = rec; else arr.push(rec);
+    let linkedTo = null;
+    if (K()) {
+      K().unlinkExam(st, rec.id, d.contestId || null);
+      if (d.contestId) { const c = K().list(st).find(x => x.id === d.contestId); if (c) { K().linkExam(c, rec, d.contestPoints); linkedTo = c; } }
+    }
     const saved = await trySave().catch(() => false);
     if (saved) {
       clearDraft(d.id);
-      flash = 'اتحفظ الامتحان «' + d.title + '» ✓';
+      flash = 'اتحفظ الامتحان «' + d.title + '» ✓' + (linkedTo ? '. درجاته هتتحسب في مسابقة «' + linkedTo.name + '» (' + Number(d.contestPoints) + ' نقطة).' : '');
       screen = 'list'; render();
     } else {
       showErr('الحفظ ما تمّش — اتأكد من النت وجرب دوس حفظ تاني. مسودتك محفوظة على الجهاز ومش هتضيع.');
@@ -326,5 +495,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
   window.addEventListener('kt:ready', () => { const b = $('examsBtn'); if (b) b.hidden = !isAdmin(); });
 
-  root.KTExamUI = { open };
+  root.KTExamUI = { open, parsePaste };
 })(window);
