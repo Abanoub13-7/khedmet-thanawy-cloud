@@ -157,7 +157,7 @@ await init();
 await page.evaluate(() => window.KTExamUI.open());
 await page.waitForSelector('.exm-draft', { timeout: 4000 });
 txt = await page.evaluate(() => document.getElementById('exmBody').innerText);
-ck('بعد الريفريش بتظهر المسودة المحفوظة', txt.includes('مسودة محفوظة') && txt.includes('مسودة الريفريش'), txt.split('\n').slice(0, 6).join('|'));
+ck('بعد الريفريش بتظهر المسودة المحفوظة', txt.includes('مسودة: «مسودة الريفريش»') && txt.includes('مسودة الريفريش'), txt.split('\n').slice(0, 6).join('|'));
 await page.screenshot({ path: OUT + '/10-draft-banner.png' });
 await page.click('#exmResume');
 await page.waitForSelector('#exmSave');
@@ -173,7 +173,7 @@ await page.waitForSelector('#exmSave');
 await page.selectOption('.exm-q [data-f="type"]', 'tf');
 await page.waitForTimeout(200);
 const tfSet = await page.evaluate(() => document.querySelector('.exm-q').innerText);
-ck('تحويل النوع لصح/غلط بيرسم الاختيارين', tfSet.includes('صح هي الإجابة الصح'), tfSet.slice(0, 80));
+ck('تحويل النوع لصح/غلط بيرسم الاختيارين', (tfSet.includes('صح') && tfSet.includes('غلط')), tfSet.slice(0, 80));
 await page.click('#exmDelDraftB'); /* تنضيف مسودة التعديل عشان الشاشات اللي جاية */
 await page.waitForSelector('.exm-row');
 

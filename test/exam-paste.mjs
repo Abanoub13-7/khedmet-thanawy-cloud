@@ -86,4 +86,22 @@ ck('نص عشوائي = مفيش أسئلة', r.questions.length === 0);
 r = await P(`1) الإنجيل بحسب مرقس هو أقصر الأناجيل (صح أم غلط)\nالإجابة: خطأ`);
 ck('(صح أم غلط) في الآخر + «خطأ»', r.questions[0] && r.questions[0].type === 'tf' && r.questions[0].correct === 1 && !/صح/.test(r.questions[0].text), JSON.stringify(r.questions));
 
+/* ---- صيغة من غير حروف (زي ما بتتلصق من الموبايل): سؤال، اختيارات كل واحد في سطر، «الصح : ...»، وسطر صح/غلط لوحده ---- */
+const SHOT = '١) مين اذكي كائن\nالإنسان\nالقرد\nالحوت\nالصح : الإنسان\n٢) انجيل متى أول سفر في العهد الجديد\nصح';
+r = await P(SHOT);
+ck('صيغة الصورة بالظبط: سؤالين (اختيار + صح/غلط) من غير تحذير', brief(r) === 'mcq:0,tf:0' && !r.questions.some(q => q.needsAnswer) && r.notes.length === 0, brief(r) + ' ' + JSON.stringify(r.notes));
+ck('نص السؤال الأول من غير الاختيارات', r.questions[0].text === 'مين اذكي كائن', r.questions[0].text);
+ck('الاختيارات التلاتة والإجابة «الإنسان»', JSON.stringify(r.questions[0].options) === JSON.stringify(['الإنسان', 'القرد', 'الحوت']) && r.questions[0].correct === 0);
+ck('السؤال التاني صح/غلط والإجابة صح', r.questions[1].text === 'انجيل متى أول سفر في العهد الجديد' && r.questions[1].type === 'tf' && r.questions[1].correct === 0, JSON.stringify(r.questions[1]));
+r = await P('1) س؟\nواحد\nاتنين\nتلاتة\nالصح: ب\n\n2) سؤال تاني\nخطأ');
+ck('إجابة بحرف على اختيارات من غير حروف = بالترتيب (ب = التاني)', r.questions[0] && r.questions[0].correct === 1 && !r.questions[0].needsAnswer, brief(r));
+ck('غلط لوحده = صح/غلط إجابته غلط', r.questions[1] && r.questions[1].type === 'tf' && r.questions[1].correct === 1, brief(r));
+r = await P('1) مين اذكي كائن\nالإنسان\nالقرد\nالحوت\n2) سؤال تاني؟\n- ا\n- ب\nالصح: ب');
+ck('من غير إجابة = محتاج تحديد (مش تخمين)، والتاني بيتفهم بشرطات', r.questions.length === 2 && r.questions[0].needsAnswer === true && r.questions[1].correct === 1 && r.questions[1].options.join() === 'ا,ب', brief(r) + JSON.stringify(r.questions[1]));
+r = await P('سؤال بدون رقم؟\nأول\nتاني\nالصح: تاني\n\nسؤال تاني بدون رقم\nصح');
+ck('من غير أرقام: بيفصل بسطر فاضي أو بالإجابة', brief(r) === 'mcq:1,tf:0', brief(r));
+r = await P('1) سؤال طويل\nبيكمل في سطر تاني؟\nاختيار1\nاختيار2\nالصح: اختيار2');
+ck('سؤال على سطرين (آخره علامة استفهام) + اختيارات', r.questions.length === 1 && r.questions[0].text === 'سؤال طويل بيكمل في سطر تاني؟' && r.questions[0].options.length === 2 && r.questions[0].correct === 1, JSON.stringify(r.questions));
+r = await P('1) جملة طويلة\nعلى سطرين\nالصح: صح');
+ck('جملة صح/غلط على سطرين بإجابة «الصح: صح» ما بتتحولش اختيارات', r.questions.length === 1 && r.questions[0].type === 'tf' && r.questions[0].text === 'جملة طويلة على سطرين', JSON.stringify(r.questions));
 await b.close(); console.log(bad ? 'FAILED: ' + bad : 'ALL PASS'); process.exit(bad ? 1 : 0);
