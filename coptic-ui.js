@@ -13,9 +13,12 @@
   const CROSS = '<svg class="co-x" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 9 8 2h8l-1 7 7-1v8l-7-1 1 7H8l1-7-7 1V8z"/><path class="in" d="M12 9.5 14.5 12 12 14.5 9.5 12z"/></svg>';
   const CHEV = d => `<svg viewBox="0 0 24 24" class="co-chev" aria-hidden="true"><path d="${d}"/></svg>`;
   let enter = false;
-  const showSaints = () => { const s = S(); return !(s.settings && s.settings.showSaints === false); };
-  const topNames = (sa, n) => sa.names.slice(0, n).map(esc).join('، ') + (sa.count > n ? ' (+' + A(sa.count - n) + ')' : '');
-  const saintLine = (t, when) => { const sa = K().saintsFor(t); if (!sa.count) return ''; const first = esc(sa.names[0]), more = sa.count > 1 ? ' (+' + A(sa.count - 1) + ')' : ''; return `<p class="co-sl${sa.patron ? ' pat' : ''}">${when} تذكار «${first}»${more}. ${sa.patron ? 'ده شفيع الكنيسة. ' : ''}ممكن تحضّر درس عن القديس.</p>`; };
+  /* السنكسار القبطي (synaxarium.js): عناوين تذكارات اليوم من الفهرس. النص الكامل في نافذة السنكسار. */
+  const synTitles = t => { try { return root.KTSynax ? root.KTSynax.titles(t) : []; } catch (_) { return []; } };
+  const synPatron = t => { try { return !!(root.KTSynax && root.KTSynax.patron(t)); } catch (_) { return false; } };
+  const synClean = t => (root.KTSynax ? root.KTSynax.cleanTitle(t) : String(t || ''));
+  const synNames = (list, n) => list.slice(0, n).map(x => esc(synClean(x))).join('، ') + (list.length > n ? ' (+' + A(list.length - n) + ')' : '');
+  const synaxLine = (t, when) => { const list = synTitles(t); if (!list.length) return ''; const more = list.length > 1 ? ' (+' + A(list.length - 1) + ')' : ''; return `<p class="co-sl${synPatron(t) ? ' pat' : ''}">${when} تذكار «${esc(synClean(list[0]))}»${more}. ${synPatron(t) ? 'ده شفيع الكنيسة. ' : ''}ممكن تحضّر درس عن القديس.</p>`; };
   /* رسالة الجروب بتتعرض بس لما تفيد: صوم الموسم (بداية الصوم) في يوم بدايته نفسه فقط، وقبل كده بيوم من الرئيسية. بعد ما الصوم يبدأ مفيش رسالة «بداية». الأعياد: النهارده أو الجاي، مش اللي عدّت. */
   function msgOk(o, sel, t) {
     if (o.type === 'fast') { if (o.kind === 'season') return sel === o.start && o.start >= t; return o.kind === 'day' && (o.end || o.start) >= t; }
@@ -34,14 +37,14 @@
 
   function render() {
     const host = $('dashboardView'); if (!host || !root.KTData || !K()) return; let el = $('copticCard');
-    if (!el) { el = document.createElement('section'); el.id = 'copticCard'; el.className = 'co-card co-enter'; el.insertAdjacentHTML('afterbegin', '<div class="co-band" aria-hidden="true"></div>'); el.addEventListener('animationend', () => el.classList.remove('co-enter'), { once: true }); el.setAttribute('aria-label', 'التقويم القبطي'); const nm = $('nextMeetingCard'); if (nm && nm.parentNode === host) nm.insertAdjacentElement('afterend', el); else host.insertBefore(el, host.children[1] || null); el.addEventListener('click', e => { if (e.target.closest('[data-gm]')) { openGroup(e.target.closest('[data-gm]').dataset.gm); return; } if (e.target.closest('[data-co-open]')) openCalendar(e.target.closest('[data-co-open]').dataset.coOpen || todayIso()); }); }
+    if (!el) { el = document.createElement('section'); el.id = 'copticCard'; el.className = 'co-card co-enter'; el.insertAdjacentHTML('afterbegin', '<div class="co-band" aria-hidden="true"></div>'); el.addEventListener('animationend', () => el.classList.remove('co-enter'), { once: true }); el.setAttribute('aria-label', 'التقويم القبطي'); const nm = $('nextMeetingCard'); if (nm && nm.parentNode === host) nm.insertAdjacentElement('afterend', el); else host.insertBefore(el, host.children[1] || null); el.addEventListener('click', e => { if (e.target.closest('[data-gm]')) { openGroup(e.target.closest('[data-gm]').dataset.gm); return; } if (e.target.closest('[data-syn]')) { root.KTSynax.open(e.target.closest('[data-syn]').dataset.syn); return; } if (e.target.closest('[data-co-open]')) openCalendar(e.target.closest('[data-co-open]').dataset.coOpen || todayIso()); }); }
     try {
       const t = todayIso(), info = K().dayInfo(t, customs()), chips = info.fasts.concat(info.feasts, info.custom).map(o => chip(o, t)).join('') + (info.weekly && !info.fasts.length ? `<span class="co-chip wk">${K().weekday(t) === 3 ? 'صيام الأربعاء' : 'صيام الجمعة'}</span>` : '');
-      const sTd = showSaints() ? K().saintsFor(t) : { count: 0 }, saintBox = sTd.count ? `<div class="co-sd${sTd.patron ? ' pat' : ''}"><small>تذكار اليوم</small><span>${topNames(sTd, 2)}</span></div>` : '';
+      const sTd = synTitles(t), saintBox = sTd.length ? `<button type="button" class="co-sd syn-open${synPatron(t) ? ' pat' : ''}" data-syn="${t}" aria-label="افتح السنكسار"><small>السنكسار</small><span>${synNames(sTd, 2)}</span><em>اقرأ</em></button>` : '';
       const strip = (() => { const T = K(); const list = suggestions(t).slice(0, 2); if (!list.length) return ''; return `<div class="co-gs"><small>رسالة الجروب</small>${list.map(o => `<div class="co-gr"><span>${esc(o.name)}</span>${sentOn(o.id) ? sentTag(o.id) : ''}<button type="button" class="co-greet" data-gm="${esc(o.id)}">${sentOn(o.id) ? 'عدّل' : 'جهّزها'}</button></div>`).join('')}</div>`; })();
       const m = nextMeeting(S(), t); let ban = '';
       if (m) { const near = K().nearMeeting(m.date, customs()), when = K().WEEKDAYS[K().weekday(m.date)] + ' ' + A(Number(m.date.slice(8, 10))) + '/' + A(Number(m.date.slice(5, 7)));
-        ban = near.length ? `<div class="co-nm"><b>حضّر للاجتماع القادم (${when})</b>${near.map(n => `<p>${lessonLine(n)}</p>`).join('')}${showSaints() ? saintLine(m.date, 'يوم الاجتماع') : ''}</div>` : (showSaints() && K().saintsFor(m.date).count ? `<div class="co-nm"><b>حضّر للاجتماع القادم (${when})</b>${saintLine(m.date, 'يوم الاجتماع')}</div>` : `<div class="co-nm calm"><small>الاجتماع القادم ${when} · مفيش مناسبة قريبة منه.</small></div>`); }
+        ban = near.length ? `<div class="co-nm"><b>حضّر للاجتماع القادم (${when})</b>${near.map(n => `<p>${lessonLine(n)}</p>`).join('')}${synaxLine(m.date, 'يوم الاجتماع')}</div>` : (synTitles(m.date).length ? `<div class="co-nm"><b>حضّر للاجتماع القادم (${when})</b>${synaxLine(m.date, 'يوم الاجتماع')}</div>` : `<div class="co-nm calm"><small>الاجتماع القادم ${when} · مفيش مناسبة قريبة منه.</small></div>`); }
       el.innerHTML = `<div class="co-head"><div class="co-hm">${CROSS}<div><small>التاريخ القبطي</small><b>${esc(K().copticText(t, true))}</b><span>${esc(K().gregText(t, false))}</span></div></div><button type="button" class="secondary-btn" data-co-open="${t}">التقويم</button></div>${chips ? `<div class="co-chips">${chips}</div>` : ''}${saintBox}${strip}${ban}`;
     } catch (e) { el.hidden = true; console.error(e); }
   }
@@ -63,13 +66,13 @@
     }
     const sel = view.sel, si = T.dayInfo(sel, customs()), sm = S().meetings.filter(m => m && m.date === sel);
     const dayList = si.feasts.concat(si.fasts, si.custom).map(o => `<li class="${clsOf(o)}"><b>${esc(o.name)}</b>${o.type === 'fast' && o.total && o.kind === 'season' ? `<small>يوم ${A(T.dayNumber(o, sel))} من ${A(o.total)}</small>` : ''}${o.note ? `<small>${esc(o.note)}</small>` : ''}${sentTag(o.id)}${msgOk(o, sel, t) ? `<button type="button" class="co-greet" data-gm="${esc(o.id)}">رسالة للجروب</button>` : ''}</li>`).join('') + (si.weekly && !si.fasts.length ? '<li class="wk"><b>صيام ' + (T.weekday(sel) === 3 ? 'الأربعاء' : 'الجمعة') + '</b></li>' : '');
-    const sa = showSaints() ? T.saintsFor(sel) : { count: 0 }, saintLi = sa.count ? `<li class="saint${sa.patron ? ' pat' : ''}"><small class="co-tg">تذكار${sa.count > 1 ? ' (' + A(sa.count) + ')' : ''}</small><b>${sa.names.map(esc).join('، ')}</b>${sentTag('saint:' + sel)}${sel >= t ? `<button type="button" class="co-greet" data-gm="saint:${sel}">رسالة للجروب</button>` : ''}</li>` : '';
+    const sTl = synTitles(sel), saintLi = sTl.length ? `<li class="saint${synPatron(sel) ? ' pat' : ''}"><small class="co-tg">السنكسار${sTl.length > 1 ? ' (' + A(sTl.length) + ')' : ''}</small><b>${sTl.map(x => esc(synClean(x))).join('، ')}</b><div class="co-syn-row"><button type="button" class="co-read" data-syn="${sel}">اقرأ السنكسار</button>${sentTag('saint:' + sel)}${sel >= t ? `<button type="button" class="co-greet" data-gm="saint:${sel}">رسالة للجروب</button>` : ''}</div></li>` : '';
     const up = T.between(t, T.addDays(t, 60), customs()).filter(o => o.type !== 'fast' || o.kind !== 'day' || true).slice(0, 14);
     $('coBody').innerHTML = `<div class="co-top"><button type="button" class="close-btn" id="coClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button><div class="co-ttl">${CROSS}<h2>التقويم القبطي</h2><small>${esc(T.copticText(t, true))}</small></div></div><div class="co-band" aria-hidden="true"></div>
       <div class="co-nav"><button type="button" class="co-arr" id="coPrev" aria-label="الشهر اللي قبله">${CHEV('M9 5l7 7-7 7')}</button><div class="co-mh"><strong>${esc(cm)}</strong><span>${esc(T.G_MONTHS[view.m - 1])} ${A(view.y)}</span><em>${A(c1.year)} ش</em></div><button type="button" class="co-arr" id="coNext" aria-label="الشهر اللي بعده">${CHEV('M15 5l-7 7 7 7')}</button></div>
       <div class="co-orn" aria-hidden="true"><i></i></div>
       <div class="co-wk">${['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'].map(x => `<span>${x.slice(0, 3)}</span>`).join('')}</div><div class="co-grid">${cells}</div>
-      <div class="co-legend"><span><u class="f"></u>عيد</span><span><u class="s"></u>صوم</span><span><u class="w"></u>صيام أربعاء/جمعة</span><span><u class="c"></u>خاصة</span><span><i class="mt"></i>اجتماع</span><label class="co-chk co-tgl"><input type="checkbox" id="coSaints"${showSaints() ? ' checked' : ''}> إظهار تذكارات القديسين</label></div>
+      <div class="co-legend"><span><u class="f"></u>عيد</span><span><u class="s"></u>صوم</span><span><u class="w"></u>صيام أربعاء/جمعة</span><span><u class="c"></u>خاصة</span><span><i class="mt"></i>اجتماع</span></div>
       <section class="co-sec"><h3><i class="co-dm"></i>${esc(T.gregText(sel, true))}</h3><p class="co-sub">${esc(T.copticText(sel, false))}${sm.length ? ' · ' + sm.map(m => 'اجتماع: ' + esc(m.name || '')).join('، ') : ''}</p>${dayList ? `<ul class="co-list">${dayList}${saintLi}</ul>` : (saintLi ? `<ul class="co-list">${saintLi}</ul>` : '<p class="muted small">مفيش مناسبة في اليوم ده.</p>')}</section>
       <section class="co-sec"><h3><i class="co-dm"></i>الجاي في ٦٠ يوم</h3><ul class="co-list">${up.map(o => `<li class="${clsOf(o)}"><b>${esc(o.name)}</b><small>${esc(T.gregText(o.start, false))}${o.end !== o.start ? ' إلى ' + esc(T.gregText(o.end, false)) : ''}</small></li>`).join('')}</ul></section>
       <section class="co-sec"><h3><i class="co-dm"></i>مناسبة خاصة بالخدمة</h3><div class="co-form"><input id="coName" maxlength="60" placeholder="اسم المناسبة (مثلًا: رحلة الخدمة)"><input type="date" id="coDate" value="${sel}"><label class="co-chk"><input type="checkbox" id="coYearly"> تتكرر كل سنة</label><input id="coNote" maxlength="120" placeholder="ملاحظة (اختياري)"><button type="button" class="primary-btn" id="coAdd">ضيف المناسبة</button></div>
@@ -78,10 +81,10 @@
     $('coClose').addEventListener('click', () => dlg().close());
     $('coPrev').addEventListener('click', () => { slideDir = 'p'; view.m--; if (view.m < 1) { view.m = 12; view.y--; } paint(); }); $('coNext').addEventListener('click', () => { slideDir = 'n'; view.m++; if (view.m > 12) { view.m = 1; view.y++; } paint(); });
     $('coBody').querySelectorAll('.co-d').forEach(b => b.addEventListener('click', () => { view.sel = b.dataset.d; paint(); }));
-    $('coSaints').addEventListener('change', async e => { const st = S(); st.settings = st.settings || {}; const prev = st.settings.showSaints; st.settings.showSaints = e.target.checked; if (typeof trySave === 'function' && !(await trySave())) { st.settings.showSaints = prev; } paint(); render(); });
     $('coAdd').addEventListener('click', addCustom);
     $('coBody').querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', () => delCustom(b)));
     $('coBody').querySelectorAll('[data-gm]').forEach(b => b.addEventListener('click', () => openGroup(b.dataset.gm)));
+    $('coBody').querySelectorAll('[data-syn]').forEach(b => b.addEventListener('click', () => { const iso = b.dataset.syn; dlg().close(); root.KTSynax.open(iso); }));
   }
   async function addCustom() {
     const name = $('coName').value.trim(), date = $('coDate').value; if (!name) { toast('اكتب اسم المناسبة'); return; } if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('اختار التاريخ'); return; }
@@ -103,12 +106,12 @@
   const sentTag = id => sentOn(id) ? '<small class="co-sent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>اتبعتت على الجروب</small>' : '';
   function occById(id) {
     const T = K(), m = /(\d{4}-\d{2}-\d{2})/.exec(id || ''); if (!m) return null; const d = m[1];
-    if (id.indexOf('saint:') === 0) { const sa = T.saintsFor(d); return sa.count ? { id, type: 'saint', kind: 'saint', name: sa.names.slice(0, 3).join('، '), names: sa.names, patron: sa.patron, start: d } : null; }
+    if (id.indexOf('saint:') === 0) { const list = synTitles(d); return list.length ? { id, type: 'saint', kind: 'saint', name: list.slice(0, 3).map(synClean).join('، '), names: list.map(synClean), patron: synPatron(d), start: d } : null; }
     return T.between(d, d, customs()).find(x => x.id === id) || null;
   }
   function groupDefault(o) {
     const nm = o.name, H = 'حبايبي شباب ثانوي';
-    if (o.type === 'saint') return `${H}، النهارده تذكار «${o.names.slice(0, 3).join('، ')}» في الكنيسة.${o.patron ? '\nوالأنبا إبرام شفيع كنيستنا، نطلب صلواته لنا كلنا.' : '\nنطلب شفاعته لنا كلنا.'}\nنتعلم من حياته ونحبه أكتر، وربنا يبارك أسبوعكم يا شباب.`;
+    if (o.type === 'saint') return root.KTSynax ? root.KTSynax.message(o.start) : `${H}، النهارده تذكار «${o.names.slice(0, 3).join('، ')}» في الكنيسة.`;
     if (o.type === 'custom') return `يا شباب، تذكير بـ«${nm}».${o.note ? '\n' + o.note : ''}\nنفرح بوجودكم كلكم، وربنا يبارككم.`;
     if (o.type === 'fast') return o.kind === 'day' ? `يا شباب، «${nm}» في الكنيسة.\nربنا يقبل صومكم وصلواتكم ويقوّيكم.` : `يا شباب، صوم مبارك! بداية «${nm}».\nربنا يقوّيكم ويقبل صومكم وصلواتكم.\nوخلّوا الصوم فرصة نقرّب فيها أكتر من ربنا.`;
     if (o.kind === 'church') return `${H}، كل سنة وكنيستنا بخير بمناسبة «${nm}».\nشفيعنا الأنبا إبرام يصلّي عنا، وربنا يبارك خدمتنا وكل واحد فيكم.\nده عيد كنيستنا، ومستنيين نفرح فيه كلنا مع بعض.`;
@@ -127,7 +130,7 @@
     const o = occById(id); if (!o) { toast('المناسبة مش لاقيها'); return; }
     const d = gdlg(), def = groupDefault(o), saved = gset().groupMsgs[id], date = o.start || (/(\d{4}-\d{2}-\d{2})/.exec(id) || [])[1];
     const canShare = typeof navigator.share === 'function';
-    d.innerHTML = `<div class="gm-head"><div><small>رسالة للجروب</small><h2>${esc(o.type === 'saint' ? 'تذكار القديسين' : o.name)}</h2><span>${esc(K().gregText(date, true))}</span></div><button type="button" class="close-btn" id="gmClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></div>
+    d.innerHTML = `<div class="gm-head"><div><small>رسالة للجروب</small><h2>${esc(o.type === 'saint' ? 'السنكسار' : o.name)}</h2><span>${esc(K().gregText(date, true))}</span></div><button type="button" class="close-btn" id="gmClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></div>
       <label class="gm-l" for="gmText">النص (عدّل فيه زي ما تحب)</label><textarea id="gmText" rows="7" maxlength="900">${esc(saved != null ? saved : def)}</textarea>
       <div class="gm-meta"><span id="gmCount"></span><button type="button" class="co-link" id="gmReset">رجّع النص الأصلي</button></div>
       <div class="gm-act"><button type="button" class="primary-btn" id="gmWa">افتح واتساب بالنص</button>${canShare ? '<button type="button" class="secondary-btn" id="gmShare">شارك</button>' : ''}<button type="button" class="secondary-btn" id="gmCopy">انسخ النص</button></div>

@@ -1,0 +1,105 @@
+/* السنكسار القبطي: صفحة قراءة (كحلي وذهبي ورملي زي التقويم). الزخارف هندسية بسيطة من عمل المشروع. */
+.syn-modal{max-width:760px;width:100%;height:100dvh;max-height:100dvh;margin:0 auto!important;padding:0;overflow:auto;border:0;border-radius:0;background:var(--co-sand,#F6F1E7);color:var(--co-navy,#14305F);overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+@media (min-width:640px){.syn-modal{height:auto;max-height:92vh;border-radius:24px;margin:auto!important}}
+.syn-modal::backdrop{background:rgba(11,26,46,.62)}
+.syn-modal[open]{animation:syn-rise .26s ease-out both}
+@keyframes syn-rise{from{opacity:0;transform:translateY(16px) scale(.985)}to{opacity:1;transform:none}}
+.syn-modal.go .syn-top .syn-x{animation:syn-cross .55s cubic-bezier(.2,.8,.3,1) .1s both}
+@keyframes syn-cross{from{opacity:0;transform:scale(.6) rotate(-12deg)}to{opacity:1;transform:none}}
+
+/* ---- الرأس ---- */
+.syn-top{position:sticky;top:0;z-index:4;display:grid;grid-template-columns:1fr auto;align-items:center;gap:12px;padding:13px 16px;background:linear-gradient(160deg,#14305F,#0D2147);color:#fff;overflow:hidden;box-shadow:0 6px 18px rgba(13,33,71,.22)}
+.syn-top::before{content:"";position:absolute;inset:0;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32'%3E%3Cpath d='M16 0l16 16-16 16L0 16z' fill='none' stroke='%23ffffff' stroke-opacity='.055'/%3E%3C/svg%3E");pointer-events:none}
+.syn-top::after{content:"";position:absolute;inset-inline-end:-40px;top:-50px;width:170px;height:170px;border-radius:50%;background:radial-gradient(circle,rgba(227,183,86,.22),transparent 68%);pointer-events:none}
+.syn-top>*{position:relative;z-index:1}
+.syn-top .close-btn{background:rgba(255,255,255,.13);color:#fff;border:0;width:38px;height:38px;border-radius:12px;display:grid;place-items:center}
+.syn-top .close-btn .ico{width:19px;height:19px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round}
+.syn-ttl{display:flex;align-items:center;gap:10px;min-width:0}
+.syn-x{width:30px;height:30px;fill:#E3B756;flex:none;display:block}.syn-x .in{fill:#0D2147}
+.syn-ttl h2{margin:0;font-size:20px;font-weight:800;color:#fff;line-height:1.25}
+.syn-ttl small{display:block;font-size:11.5px;font-weight:700;color:#E3B756;margin-top:1px}
+.syn-ttl small{color:#C9D6EC;font-weight:600}
+
+/* ---- التنقل بين الأيام ---- */
+.syn-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 4px;background:var(--co-sand,#F6F1E7)}
+.syn-arr{width:44px;height:44px;border-radius:50%;border:1px solid var(--co-gold,#C9973A);background:#fff;display:grid;place-items:center;padding:0;flex:none;transition:transform .12s ease;cursor:pointer}
+.syn-arr:active{transform:scale(.92)}
+.syn-arr svg{width:20px;height:20px;fill:none;stroke:var(--co-navy,#14305F);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.syn-mid{display:grid;justify-items:center;gap:0;text-align:center;min-width:0}
+.syn-mid small{font-size:11.5px;font-weight:700;color:#6B778B}
+.syn-mid b{font-size:22px;font-weight:800;color:var(--co-gold3,#8A6212);line-height:1.35}
+.syn-mid em{font-style:normal;font-size:11.5px;font-weight:700;color:#4A5A70}
+.syn-bar{display:flex;gap:8px;justify-content:center;padding:2px 16px 10px;background:var(--co-sand,#F6F1E7)}
+.syn-today,.syn-cal{border:1px solid var(--co-gold,#C9973A);background:#fff;color:var(--co-navy,#14305F);border-radius:99px;font:800 12.5px "Cairo",sans-serif;padding:7px 15px;cursor:pointer}
+.syn-today[hidden]{display:none}
+.syn-cal{border-color:#D8CBAE;color:#4A5A70}
+
+/* ---- شفيع الكنيسة ---- */
+.syn-pat{display:flex;align-items:center;gap:9px;margin:0 16px 10px;padding:10px 13px;border-radius:14px;background:linear-gradient(135deg,#FFF3D2,#F6E2A8);border:1px solid #E3C677;color:#5A3E00;font-size:13px;line-height:1.6}
+.syn-pat .syn-x{width:20px;height:20px;fill:#8A6212}.syn-pat .syn-x .in{fill:#FFF3D2}
+.syn-pat b{color:#7A5200}
+
+/* ---- فهرس التذكارات ---- */
+.syn-toc{display:grid;gap:6px;margin:0 16px 12px;padding:10px 12px;border-radius:16px;background:#fff;border:1px solid var(--co-line,#E4DAC4)}
+.syn-toc::before{content:"تذكارات اليوم";font-size:11px;font-weight:800;color:#8A6212;letter-spacing:.2px}
+.syn-tc{display:flex;align-items:flex-start;gap:8px;text-decoration:none;color:var(--co-navy,#14305F);font-size:13px;font-weight:700;line-height:1.6;padding:3px 0;border-radius:8px}
+.syn-tc b{flex:none;width:19px;height:19px;border-radius:50%;background:#F1E6CC;color:#8A6212;display:grid;place-items:center;font-size:11px;font-weight:800;margin-top:2px}
+.syn-tc:active{background:#F7F1E3}
+
+/* ---- النصوص ---- */
+.syn-body{display:grid;gap:12px;padding:0 16px 8px}
+.syn-e{background:#fff;border:1px solid var(--co-line,#E4DAC4);border-inline-start:5px solid var(--co-gold,#C9973A);border-radius:16px;padding:14px 15px 10px;box-shadow:0 1px 4px rgba(20,48,95,.05);scroll-margin-top:96px}
+.syn-e h3{display:flex;align-items:flex-start;gap:9px;margin:0 0 8px;font-size:15.5px;font-weight:800;line-height:1.55;color:var(--co-navy,#14305F)}
+.syn-n{flex:none;width:22px;height:22px;border-radius:50%;background:linear-gradient(135deg,#C9973A,#E3B756);color:#0D2147;display:grid;place-items:center;font-size:11.5px;font-weight:800;margin-top:2px}
+.syn-t{font-size:15.5px;line-height:2;color:#22334D;overflow-wrap:anywhere}
+.syn-t p{margin:0 0 10px}.syn-t p:last-child{margin-bottom:0}
+.syn-acts{display:flex;justify-content:flex-start;padding:6px 0 2px}
+.syn-copy{border:0;background:#F3F0E7;color:#7A6212;border-radius:99px;font:700 11.5px "Cairo",sans-serif;padding:6px 13px;cursor:pointer}
+.syn-copy:active{background:#E9E3D2}
+.syn-hit{animation:syn-hit 1.1s ease-out}
+@keyframes syn-hit{0%{box-shadow:0 0 0 0 rgba(201,151,58,.55)}100%{box-shadow:0 0 0 14px rgba(201,151,58,0)}}
+
+/* ---- حالات ---- */
+.syn-load{display:flex;align-items:center;gap:10px;justify-content:center;padding:26px 10px;color:#6B778B;font-size:13px}
+.syn-load i{width:18px;height:18px;border-radius:50%;border:2px solid #DCCFB2;border-top-color:var(--co-gold,#C9973A);animation:syn-spin .8s linear infinite;display:block}
+@keyframes syn-spin{to{transform:rotate(360deg)}}
+.syn-empty{padding:24px 12px;text-align:center;color:#6B778B;font-size:13px}
+.syn-err{margin:6px 0;padding:16px;border-radius:16px;background:#FFF7F5;border:1px solid #F0D6D1;display:grid;gap:8px;justify-items:start}
+.syn-err b{font-size:14px;color:#9C2F25}.syn-err p{margin:0;font-size:13px;color:#4A5A70;line-height:1.7}
+
+/* ---- الذيل ---- */
+.syn-foot{padding:6px 16px calc(22px + env(safe-area-inset-bottom));border-top:1px solid var(--co-line,#E4DAC4);margin:8px 16px 0}
+.syn-foot p{margin:10px 0 0;font-size:11.5px;line-height:1.8;color:#6B778B}
+.syn-foot a{color:#8A6212;font-weight:700}
+.syn-foot .syn-warn{color:#8A6212;background:#FFF6DF;border-radius:10px;padding:8px 10px}
+
+@media (min-width:700px){
+  .syn-pat,.syn-toc,.syn-body,.syn-foot{width:min(660px,calc(100% - 32px));margin-inline:auto}
+  .syn-body{padding-inline:0}
+  .syn-foot{margin-top:8px}
+}
+@media (max-width:400px){
+  .syn-top{padding:12px 12px 11px}
+  .syn-nav{padding:12px 12px 4px}.syn-bar{padding:2px 12px 8px}
+  .syn-pat{margin-inline:12px}
+  .syn-toc{margin-inline:12px;padding-inline:12px}
+  .syn-body{padding-inline:12px}
+  .syn-e{padding:12px 12px 8px}.syn-t{font-size:15px;line-height:1.95}
+  .syn-foot{margin-inline:12px;padding-inline:0}
+}
+@media (prefers-reduced-motion:reduce){
+  .syn-modal[open],.syn-modal.go .syn-top .syn-x,.syn-hit{animation:none!important}
+  .syn-arr{transition:none}.syn-arr:active{transform:none}
+}
+
+/* ---- أزرار فتح السنكسار (في بطاقة الرئيسية وفي التقويم) ---- */
+button.co-sd.syn-open{width:100%;text-align:start;font-family:inherit;font-size:13px;border:0;border-inline-start:3px solid var(--co-gold2,#E3B756);cursor:pointer;align-items:center}
+button.co-sd.syn-open span{flex:1;min-width:0;line-height:1.5}
+button.co-sd.syn-open em{font-style:normal;font-size:11.5px;font-weight:800;color:#0D2147;background:var(--co-gold2,#E3B756);border-radius:99px;padding:3px 11px;flex:none;white-space:nowrap}
+button.co-sd.syn-open:active{transform:scale(.99)}
+.co-syn-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.co-syn-row .co-greet{background:#EEF1F6;color:var(--co-navy,#14305F)}
+.co-read{border:0;border-radius:99px;background:var(--co-navy,#14305F);color:#fff;font:700 12px "Cairo",sans-serif;padding:6px 13px;cursor:pointer}
+
+/* سطر السنكسار في نافذة التقويم: ياخد لون ذهبي زي باقي أقسام التقويم */
+.co-list li.saint{border-inline-start-color:var(--co-gold,#C9973A)}

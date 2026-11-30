@@ -103,18 +103,15 @@
   function between(fromIso, toIso, custom) { return all(fromIso, toIso).concat(customFor(custom, fromIso, toIso)).sort((x, y) => x.start.localeCompare(y.start)); }
   function dayInfo(s, custom) {
     const list = between(s, s, custom), seasons = list.filter(o => o.type === 'fast' && (o.kind === 'season' || o.kind === 'day')), feasts = list.filter(o => o.type === 'feast'), cus = list.filter(o => o.type === 'custom');
-    return { date: s, coptic: toCoptic(s), copticText: copticText(s, true), fasts: seasons, feasts, custom: cus, weekly: weeklyFast(s), fasting: seasons.length > 0 || weeklyFast(s), saints: saintsFor(s) };
+    return { date: s, coptic: toCoptic(s), copticText: copticText(s, true), fasts: seasons, feasts, custom: cus, weekly: weeklyFast(s), fasting: seasons.length > 0 || weeklyFast(s), synaxarium: synaxFor(s) };
   }
-  /* تذكارات القديسين من saints-data.js (بالتاريخ القبطي المعتمد eff). الأنبا إبرام يتقدّم دايمًا. */
-  /* رئيس الملائكة ميخائيل: تذكار يوم ١٢ في الشهور اللي اتأكدت في السنكسار (copticchurch.net): بابه وهاتور وكيهك وطوبة وأمشير وبرمهات وبؤونة وأبيب ومسرى. توت وبرمودة وبشنس مش مؤكدين في المصدر فمش مضافين. ١٢ هاتور عيد كبير (مدرج في الأعياد). */
-  const MICHAEL_MONTHS = [2, 4, 5, 6, 7, 10, 11, 12], MICHAEL = 'رئيس الملائكة ميخائيل';
-  const PATRON = /^(?:(?:القديس|الأنبا)\s+)?إبرام أسقف الفيوم/;
-  function saintsFor(s) {
-    const D = root.KTSaintsData; if (!D || !D.days) return { names: [], patron: false, count: 0 };
-    const c = eff(s), list = (D.days[c.month + '-' + c.day] || []).slice(); const pi = list.findIndex(n => PATRON.test(n));
-    if (pi > 0) list.unshift(list.splice(pi, 1)[0]);
-    if (c.day === 12 && MICHAEL_MONTHS.indexOf(c.month) >= 0) list.push(MICHAEL);
-    return { names: list, patron: pi >= 0, count: list.length, label: 'تذكار' };
+  /* السنكسار القبطي (synaxarium.js): عناوين تذكارات اليوم من الفهرس الخفيف، بالتاريخ القبطي المعتمد eff
+     (نفس أساس الأعياد الثابتة)، والنص الكامل بيتحمّل من ملف الشهر عند فتح السنكسار. */
+  function synaxFor(s) {
+    const X = root.KTSynax;
+    if (!X) return { titles: [], patron: false, count: 0 };
+    const titles = X.titles(s);
+    return { titles, patron: X.patron(s), count: titles.length };
   }
   const dayNumber = (o, s) => diffDays(o.start, s) + 1;
   /* ما يخص اجتماعًا في تاريخ معيّن: عيد في اليوم أو خلال 7 أيام بعده (أو قبله بيومين)، وصوم جارٍ أو يبدأ خلال 7 أيام */
@@ -127,6 +124,6 @@
     });
     return res.sort((a, b) => a.rank - b.rank).slice(0, 3);
   }
-  root.KTCoptic = { MONTHS, WEEKDAYS, G_MONTHS, toCoptic, eff, copticText, gregText, copticJdn, easter, build: year, between, dayInfo, weeklyFast, nearMeeting, saintsFor, customFor, addDays, diffDays, weekday, jdnOf, isoOf, arNum, iso, parse, dayNumber, GREET_FEAST, GREET_FAST };
+  root.KTCoptic = { MONTHS, WEEKDAYS, G_MONTHS, toCoptic, eff, copticText, gregText, copticJdn, easter, build: year, between, dayInfo, weeklyFast, nearMeeting, synaxFor, customFor, addDays, diffDays, weekday, jdnOf, isoOf, arNum, iso, parse, dayNumber, GREET_FEAST, GREET_FAST };
 })(typeof window !== 'undefined' ? window : globalThis);
 
