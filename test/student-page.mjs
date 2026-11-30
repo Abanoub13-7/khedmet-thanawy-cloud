@@ -73,8 +73,12 @@ const EXAM = {
   const page = await ctx.newPage();
   page.on('pageerror', e => { console.log('PAGEERR', e.message); bad++; });
   await serveApp(page);
+  let submitCalls = 0;
   await page.route('**/rest/v1/rpc/**', async r => {
     const name = r.request().url().split('/').pop();
+    if (name === 'kt_exam_submit' && ++submitCalls === 1) { /* أول تسليم يفشل زي خطأ 42702 الحقيقي من بوستجرس */
+      return r.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ code: '42702', message: 'column reference "score" is ambiguous' }) });
+    }
     const body = name === 'kt_student_home' ? HOME : name === 'kt_exam_start' ? EXAM : name === 'kt_exam_submit' ? { score: 2, max: 3 } : {};
     r.fulfill({ contentType: 'application/json', body: JSON.stringify(body) });
   });
@@ -121,6 +125,15 @@ const EXAM = {
   await page.locator('.ex-q').nth(2).locator('.ex-opt').nth(0).click();
   ck('العداد 3/3', (await page.locator('#exDone').innerText()) === '3');
   page.on('dialog', d => d.accept());
+  await page.click('#exSubmit');
+  await page.waitForSelector('#exErr', { timeout: 5000 });
+  ck('فشل التسليم بيبين رسالة واضحة', (await page.locator('#exErr').innerText()).includes('التسليم ما تمّش'));
+  ck('إجابات الطالب لسه موجودة بعد الفشل', (await page.locator('.ex-opt.sel').count()) === 3);
+  ck('الزرار رجع متاح للمحاولة', await page.locator('#exSubmit').isEnabled());
+  const t1 = await page.locator('#exTimer').innerText(); await page.waitForTimeout(1300);
+  const t2 = await page.locator('#exTimer').innerText();
+  ck('العداد مكمّل بعد فشل التسليم (مش متجمّد)', t1 !== t2, t1 + ' -> ' + t2);
+  await page.screenshot({ path: OUT + '/2-submit-error.png' });
   await page.click('#exSubmit');
   await page.waitForSelector('.ex-result', { timeout: 5000 });
   const res = await page.evaluate(() => document.body.innerText);
