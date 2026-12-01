@@ -244,7 +244,7 @@
               <button type="button" class="mini-btn" data-edit="${esc(e.id)}">تعديل</button>
               <button type="button" class="mini-btn exm-del" data-del="${esc(e.id)}">حذف</button>
             </div></div>`;
-        }).join('') : '<p class="empty-hint">لسه مفيش امتحانات.</p>'}
+        }).join('') : '<div class="exm-empty"><svg class="ico" aria-hidden="true" focusable="false" width="34" height="34"><use href="#i-clipboard"/></svg><b>لسه مفيش امتحانات</b><p>دوس «امتحان جديد» وابدأ بأول سؤال. المسودة بتتحفظ تلقائيًا على جهازك أثناء الكتابة.</p></div>'}
       </div>
       <div class="exm-foot"><button type="button" class="primary-btn exm-fsave" id="exmNew">+ امتحان جديد</button></div>`;
     flash = '';
@@ -433,7 +433,7 @@
       flash = 'اتحفظ الامتحان «' + d.title + '» ✓' + (linkedTo ? '. درجاته هتتحسب في مسابقة «' + linkedTo.name + '» (' + Number(d.contestPoints) + ' نقطة).' : '');
       screen = 'list'; render();
     } else {
-      showErr('الحفظ ما تمّش — اتأكد من النت وجرب دوس حفظ تاني. مسودتك محفوظة على الجهاز ومش هتضيع.');
+      showErr('الحفظ ما تمّش — اتأكد من النت وجرب دوس حفظ تاني. مسودتك محفوظة على الجهاز، بس متمسحش بيانات المتصفح قبل ما تحفظ.');
     }
   }
 

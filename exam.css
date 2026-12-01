@@ -140,3 +140,5 @@ dialog.exm-modal[open]{animation:none}
 
 /* شاشة مراجعة الإجابات: «سؤال N» نص عادي مش دايرة الرقم بتاعة المحرر */
 .exm-qh b.exm-qlabel{flex:1;display:block;width:auto;height:auto;border-radius:0;background:none;color:var(--navy,#142D4E);font-size:13px}
+
+.exm-empty{display:grid;justify-items:center;gap:6px;text-align:center;padding:34px 18px;background:#fff;border:1px dashed #D9CBA8;border-radius:16px;color:#6A7589}.exm-empty svg{color:#C9973A;width:34px;height:34px}.exm-empty b{color:#142D4E;font-size:15px}.exm-empty p{margin:0;font-size:13px;line-height:1.7;max-width:300px}

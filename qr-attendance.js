@@ -530,7 +530,7 @@
         <div class="qp-id"><h2>${esc(s.name)}</h2><div class="qp-chips"><span class="chip">${esc(s.grade || '')}</span>${s.education ? `<span class="chip">تعليم ${esc(s.education)}</span>` : ''}${s.active === false ? '<span class="chip orange">غير نشط</span>' : ''}${cat ? `<span class="qp-cat ${cat[1]}">${cat[0]}</span>` : ''}</div></div>
         <div class="qp-qr" title="كود الكارنيه">${svgQr(payload(s))}</div></div>
       <div class="qp-stats"><div><b>${pctTxt}</b><span>نسبة الحضور</span></div><div><b>${row ? row.present : 0}</b><span>حاضر</span></div><div><b>${row ? row.absent : 0}</b><span>غائب</span></div><div><b>${row ? row.excused : 0}</b><span>بعذر</span></div></div>
-      <div class="qp-sub">أطول حضور متتالي في آخر ${hist.length} اجتماعات: <b>${streak}</b> · ${esc(lastContact(st, id))}</div>
+      <div class="qp-sub">${hist.length ? `أطول حضور متتالي في آخر ${hist.length} اجتماعات: <b>${streak}</b> · ` : ''}${esc(lastContact(st, id))}</div>
       ${contestSection(st, s)}
       <section class="qp-sec"><h3>آخر الاجتماعات</h3>${hist.length ? `<div class="qp-hist">${hist.map(h => { const t = STAT[h.status] || STAT.unrecorded; return `<div class="qp-h ${t[1]}" title="${esc(h.name)}"><i></i><span>${esc((h.date || '').slice(5).replace('-', '/'))}</span><em>${t[0]}</em></div>`; }).join('')}</div>` : '<p class="muted small">لا توجد اجتماعات مُنهاة محسوبة بعد.</p>'}</section>
       <section class="qp-sec"><h3>عيد الميلاد</h3>${bdOk ? `<p>${esc(dateAr(bd))}${ageText(bd) ? ' · ' + ageText(bd) : ''}</p>${next ? `<p class="muted small">${next.daysUntil === 0 ? 'عيد ميلاده النهاردة' : 'بعد ' + next.daysUntil + ' يوم'}</p>` : ''}` : '<p class="muted small">تاريخ الميلاد غير مسجّل.</p>'}</section>

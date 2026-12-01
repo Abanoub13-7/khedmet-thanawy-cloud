@@ -316,7 +316,7 @@ svg.ts-chart{display:block;width:100%;height:auto;direction:ltr;overflow:visible
 #dashboardView.active .ts-ring-fg{animation:tsRing 1.4s cubic-bezier(.2,.8,.2,1) .35s both}
 #dashboardView.active .ts-kpi{animation:ktUp .5s ease both;animation-delay:calc(.4s + var(--i)*.1s)}
 #dashboardView.active .ts-card{animation:ktUp .55s ease both}
-#dashboardView.active .ts-card:nth-child(2){animation-delay:.6s}
+#dashboardView.active .ts-card:nth-child(2){animation-delay:.2s}
 #dashboardView.active .ts-two .ts-card:nth-child(1){animation-delay:.8s}#dashboardView.active .ts-two .ts-card:nth-child(2){animation-delay:.95s}
 #dashboardView.active .ts-line{animation:tsDraw 1.5s cubic-bezier(.4,.1,.2,1) .9s both}
 #dashboardView.active .ts-area{animation:tsFade 1s ease 1.8s both}

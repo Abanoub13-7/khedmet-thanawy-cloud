@@ -310,3 +310,22 @@ textarea{line-height:1.7}
 /* ---------- 17. حركة أقل ---------- */
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
+
+
+/* ---------- 18. مراجعة التصميم 2.6.0 ---------- */
+/* القايمة الجانبية على شاشات اللاب القصيرة: كل البنود (لحد الإعدادات) تظهر من غير ما تتخبّى ورا زراير الأسفل */
+@media(min-width:900px) and (max-height:900px){
+  .sidebar{padding-block:10px;gap:4px}
+  .sidebar .side-brand{min-height:52px;padding-bottom:8px;margin-bottom:2px}
+  .sidebar .side-item{min-height:38px;padding-block:6px}
+  .sidebar .side-group{padding:8px 12px 2px}
+  .sidebar .side-foot{gap:2px;padding-top:6px}
+}
+@media(min-width:900px) and (max-height:700px){
+  .sidebar .side-group{display:none}
+  .sidebar .side-item{min-height:34px;padding-block:4px}
+}
+/* اختيارات (select) مكانها غير مصنّف: نفس شكل باقي الحقول بدل شكل المتصفح الرمادي */
+#rgPeriod,#rgGrade,#qcGrade{border:1px solid var(--line);border-radius:12px;background-color:#fff;color:var(--text);min-height:44px;padding-block:8px;width:100%}
+/* مربعات الاختيار بلون التطبيق */
+input[type=checkbox],input[type=radio]{accent-color:#14305F}
