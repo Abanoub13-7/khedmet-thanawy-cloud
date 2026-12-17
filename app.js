@@ -425,23 +425,38 @@ function bootStatus(kind,msg){
   $('bootSpinner').hidden=kind==='error';
   $('bootActions').hidden=kind!=='error';
 }
+let bootWatchT=0;
+/* شبكة أمان للتشغيل: لو ما وصلناش لشاشة صالحة في المهلة (ومن غير ما تكون شاشة الدخول مفتوحة) نعرض رسالة */
+function bootWatchdog(ms){
+  clearTimeout(bootWatchT);
+  bootWatchT=setTimeout(()=>{
+    if(window.__ktAppReady||window.__ktGateOpen)return;
+    bootStatus('error','مفيش رد من السيرفر. اتأكد من النت، ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام رجّعه من اللوحة واضغط «إعادة المحاولة».');
+  },ms||18000);
+}
 async function bootApp(){
   bootStatus('loading','جارٍ تجهيز قاعدة البيانات…');
+  bootWatchdog(18000);
   try{
     const info=await KTData.init({normalize:migrate,afterLoad:d=>{if(window.KTRole&&!KTRole.isAdmin())return false;/* الخادم لا يكتب أي صيانة تلقائية */const a=KTMeeting.ensureLifecycle(d);const b=ensureWeekly(d);const c=KTContacts.migrateStudents(d);const e=KTContacts.ensureSettings(d.settings);const f=KTBirthday.normalizeSettings(d.settings);return a||b||c||e||f;},dataVersion:DATA_VERSION});
+    clearTimeout(bootWatchT);
+    try{window.__ktAppReady=true;if(window.__ktRecoverHide)window.__ktRecoverHide();}catch(_){}
     $('statusFilter').value='active';
     bootStatus('ready');
-    refreshAll();
+    /* أي خطأ في الرسم ما يقفش التطبيق على شاشة فاضية: نسجّله ونكمل */
+    try{refreshAll();}catch(renderErr){console.error('render failed',renderErr);}
     // استعادة آخر صفحة من عنوان الموقع بعد اكتمال تحميل IndexedDB.
-    go(routeViewFromHash(),{restorePosition:true});
+    try{go(routeViewFromHash(),{restorePosition:true});}catch(routeErr){console.error('route failed',routeErr);try{go('dashboard');}catch(_){ }}
     window.dispatchEvent(new CustomEvent('kt:ready',{detail:info}));
     const m=info.migration||{};
     if(m.status==='complete'&&m.at&&Date.now()-Date.parse(m.at)<15000)toast('تم نقل بياناتك القديمة إلى قاعدة البيانات الجديدة بنجاح');
     else if(m.status==='legacy-invalid')toast('تعذر قراءة البيانات القديمة؛ حُفظت نسخة منها داخل التطبيق. راجع الإعدادات.');
   }catch(e){
+    clearTimeout(bootWatchT);
     console.error('boot failed',e);
     const detail=e&&e.message?e.message:'خطأ غير معروف';
-    bootStatus('error',(e&&e.name==='KTMigrationError'?'تعذر ترحيل البيانات. ':'تعذر تشغيل قاعدة البيانات المحلية. ')+detail);
+    const net=/network|fetch|timeout|Failed|اتصال|رد من السيرفر/i.test(String(detail));
+    bootStatus('error',(net?'مفيش اتصال بالسيرفر. اتأكد من النت، ولو المشروع متوقف في Supabase رجّعه من اللوحة. ':(e&&e.name==='KTMigrationError'?'تعذر ترحيل البيانات. ':'تعذر تشغيل قاعدة البيانات. '))+detail);
   }
 }
 $('bootRetry').addEventListener('click',()=>location.reload());

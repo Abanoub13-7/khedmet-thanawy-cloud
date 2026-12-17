@@ -13,7 +13,7 @@
   const CSS = `
 #ktCloudGate{position:fixed;inset:0;z-index:9500;display:grid;place-items:center;padding:24px;background:radial-gradient(120% 90% at 50% 0%,#1E4585 0%,#14305F 45%,#0A1A3A 100%);color:#fff;font-family:'Cairo',system-ui,sans-serif}
 #ktCloudGate .cg-card{width:100%;max-width:380px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.16);border-radius:20px;padding:26px 22px;backdrop-filter:blur(8px)}
-#ktCloudGate h1{font-size:20px;margin:0 0 4px;text-align:center}
+#ktCloudGate h1{font-size:20px;margin:0 0 4px;text-align:center;color:#fff}
 #ktCloudGate p.sub{margin:0 0 18px;text-align:center;font-size:13px;opacity:.8}
 #ktCloudGate label{display:block;font-size:13px;margin:0 0 12px}
 #ktCloudGate input{display:block;width:100%;box-sizing:border-box;margin-top:5px;padding:11px 12px;border-radius:12px;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.1);color:#fff;font-family:inherit;font-size:15px;direction:ltr;text-align:left}
@@ -43,7 +43,7 @@
       '<h1>خدمة ثانوي — النسخة السحابية</h1>' +
       '<p class="sub">البيانات مشتركة بين كل الخدام. سجّل دخولك بحسابك.</p>' +
       (mode === 'config'
-        ? '<p class="cg-err">' + message + '</p>'
+        ? '<p class="cg-err">' + message + '</p><button class="cg-go" id="cgRetry" type="button" style="background:rgba(255,255,255,.15);color:#fff">حاول تاني</button>'
         : mode === 'noprofile'
         ? '<p class="cg-err" style="font-size:15px;color:#FFE9B0">' + message + '</p><button class="cg-go" id="cgOut" type="button">تسجيل الخروج</button><button class="cg-go" id="cgRetry" type="button" style="background:rgba(255,255,255,.15);color:#fff">حاول تاني</button>'
         : '<form id="cgForm" novalidate>' +
@@ -53,6 +53,9 @@
           '<p class="cg-err" id="cgErr"></p>' +
           '</form>');
     document.body.appendChild(gateEl);
+    /* شاشة الدخول شاشة صالحة: بنوقف شبكات الأمان (الووتش دوج وشاشة الاسترجاع) عشان ما تغطّيهاش */
+    try { window.__ktGateOpen = true; window.__ktAppReady = true; if (window.__ktRecoverHide) window.__ktRecoverHide(); } catch (_) { }
+    if (mode === 'config') { const r = $('cgRetry'); if (r) r.onclick = () => location.reload(); }
     if (mode === 'noprofile') {
       $('cgOut').onclick = async () => { try { await root.KTDB.signOut(); } catch (_) { /* تجاهل */ } location.reload(); };
       $('cgRetry').onclick = () => location.reload();
@@ -77,11 +80,16 @@
       setTimeout(() => { const em = $('cgEmail'); if (em) em.focus(); }, 60);
     }
   }
-  function hideGate() { if (gateEl) { gateEl.remove(); gateEl = null; } }
+  function hideGate() { if (gateEl) { gateEl.remove(); gateEl = null; } try { window.__ktGateOpen = false; } catch (_) { } }
 
   let gateResolve = null;
   function askLogin() {
     return new Promise(res => { gateResolve = res; showGate('login'); });
+  }
+
+  /* مهلة لأي طلب شبكة: مفيش انتظار لا نهائي (ده كان بيسيب التطبيق على شاشة الافتتاح للأبد) */
+  function withTimeout(p, ms, label) {
+    return Promise.race([p, new Promise((_, rej) => setTimeout(() => { const e = new Error(label || 'مفيش رد من السيرفر'); e.name = 'KTTimeout'; rej(e); }, ms))]);
   }
 
   /* ---------- بوابة التهيئة: تسجيل الدخول قبل أول قراءة ---------- */
@@ -90,12 +98,18 @@
     const prob = root.KTDB.configProblem ? root.KTDB.configProblem() : null;
     if (prob) { showGate('config', prob); throw new Error(prob); }
     let sess = null;
-    try { sess = await root.KTDB.session(); } catch (_) { sess = null; }
+    try { sess = await withTimeout(root.KTDB.session(), 9000, 'مفيش رد من السيرفر'); } catch (_) { sess = null; }
     if (!sess) sess = await askLogin();
     /* الدور: أمين الخدمة أو خادم. الحساب اللي مالوش ملف متربط مبيدخلش (القفل الافتراضي) */
     let me = null;
-    try { me = await root.KTDB.me(); }
-    catch (e) { showGate('config', 'تعذر التأكد من صلاحية حسابك. اتأكد من النت وافتح التطبيق تاني.'); throw e; }
+    try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); }
+    catch (e) {
+      const offline = e && (e.name === 'KTTimeout' || /network|fetch|Failed|timeout|اتصال/i.test(String(e.message || '')));
+      showGate('config', offline
+        ? 'مفيش اتصال بالسيرفر. اتأكد من النت. ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام، رجّعه من لوحة Supabase وبعدها اضغط «حاول تاني».'
+        : 'تعذر التأكد من صلاحية حسابك. اتأكد من النت وافتح التطبيق تاني.');
+      throw e;
+    }
     if (!me) {
       showGate('noprofile', 'حسابك لسه مش متربط بخادم. كلّم أمين الخدمة يربطه من الإعدادات ← حسابات الخدام، وبعدها اضغط «حاول تاني».');
       throw new Error('no_profile');
@@ -113,7 +127,15 @@
     syncStarted = true;
     try { root.KTDB.startRealtime(); } catch (_) { /* تجاهل */ }
     root.KTDB.onAuthState(ev => {
-      if (ev === 'SIGNED_OUT') { toast('اتسجّل خروجك. سجّل دخولك من جديد.'); setTimeout(() => location.reload(), 1200); }
+      if (ev === 'SIGNED_OUT') {
+        toast('اتسجّل خروجك. سجّل دخولك من جديد.');
+        /* من غير حلقة تحديث: مرة واحدة بس كل 20 ثانية، وبعدها تظهر شاشة الدخول على طول */
+        let last = 0;
+        try { last = Number(sessionStorage.getItem('kt-signout-at') || 0) || 0; } catch (_) { }
+        try { sessionStorage.setItem('kt-signout-at', String(Date.now())); } catch (_) { }
+        if (!last || Date.now() - last > 20000) setTimeout(() => location.reload(), 1200);
+        else { try { root.KTCloudAuth.showGate('login'); } catch (_) { } }
+      }
     });
     window.addEventListener('online', () => { try { root.KTDB.notifyChanged(); } catch (_) { /* تجاهل */ } });
     /* لما التطبيق يرجع من الخلفية (موبايل): نسحب أحدث بيانات، لأن الـ websocket ممكن يكون اتقطع وإشعارات ضاعت */

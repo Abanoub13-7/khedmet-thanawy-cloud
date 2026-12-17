@@ -13,7 +13,7 @@
     const on = navigator.onLine !== false;
     document.body.classList.toggle('is-offline', !on);
     const b = $('offlineBadge'); if (b) b.hidden = on;
-    if (!first && on !== wasOnline) say(on ? 'رجع الإنترنت. كل شيء محفوظ على الجهاز.' : 'مفيش إنترنت. التطبيق شغال والتسجيل بيتحفظ على الجهاز.');
+    if (!first && on !== wasOnline) say(on ? 'رجع الإنترنت.' : 'مفيش إنترنت. البيانات مش هتظهر لحد ما الاتصال يرجع.');
     wasOnline = on;
   }
 

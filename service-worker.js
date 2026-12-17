@@ -1,12 +1,18 @@
-/* خدمة ثانوي — النسخة السحابية — Service Worker
+/* خدمة ثانوي — النسخة السحابية — Service Worker (v1-2.5.2)
    - كل ملفات التطبيق (صفحة، سكربتات، أنماط، خط Cairo، أيقونات، مكتبة مسح الـ QR، مكتبة Supabase) تتحمّل في الكاش وقت التثبيت.
      لو فشل تحميل أي ملف، التثبيت كله يفشل ويُعاد لاحقًا (بدل نسخة ناقصة تنكسر بدون نت).
-   - التشغيل: الكاش أولًا (فوري)، وفي الخلفية يتحدّث الملف من الشبكة للمرة الجاية.
-   - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت (عكس النسخة العادية).
+   - فتح الصفحة (navigation): الشبكة أولًا مع مهلة قصيرة، والكاش بديل. كده أي رفع جديد بيظهر فورًا،
+     والنسخة القديمة ما تقدرش تثبّت نفسها على الجهاز.
+   - باقي الملفات: الكاش أولًا (فوري)، وفي الخلفية يتحدّث الملف من الشبكة للمرة الجاية.
+   - 2.5.2: قبل ما نخدم صفحة من الكاش بنتأكد إنها كاملة (فيها علامة kt-app-end). أي نسخة ناقصة/فاضية
+     بتترمي وبنروح للشبكة، وأي رد ناقص من الشبكة ما بيتخزّنش. ده كان بيخلي الصفحة تفضل فاضية للأبد.
+   - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.5.1-cloud';
+const VERSION = 'v1-2.5.2-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
+const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
+const NAV_TIMEOUT = 4500;               // مهلة فتح الصفحة من الشبكة قبل ما نرجع للكاش
 const SHELL = [
   './', './index.html', './supabase.min.js', './cloud-config.js', './cloud-auth.js', './roles.js', './notifications.js', './team-ui.js', './style.css', './redesign.css', './meetings.css', './identity.css', './students.css', './meetings-pro.css', './meetings-pro.js', './birthday-pro.css', './outreach-pro.css', './contest.css', './contest-service.js', './contest-ui.js', './contest-cert.js', './exam.css', './exam-ui.js', './app-lock.js', './drive-backup.js', './drive-backup.css', './app-lock.css', './weekly-dashboard.js', './followup.js', './followup.css', './synaxarium/synaxarium-index.js', './synaxarium.js', './synaxarium.css', './coptic-calendar.js', './coptic-ui.js', './coptic.css', './birthday-pro.js', './motion.js',
   './db.js', './data-service.js', './contacts.js', './contacts-ui.js', './people-service.js', './xlsx-export.js', './xlsx-import.js', './outreach-service.js', './outreach-ui.js', './outreach.css', './birthday-service.js', './birthday-ui.js', './birthday.css', './design-system.css', './shell.js', './backup-service.js',
@@ -23,39 +29,96 @@ const SHELL = [
      (مش بتسجّل الـ SW أصلًا)، وسيبها خارج الكاش يضمن إنها دايمًا بآخر نسخة من الشبكة على أجهزة الخدام. */
 ];
 
+/* هل الصفحة المحفوظة كاملة؟ (وجود علامة النهاية في آخر الملف) */
+async function docIsComplete(res) {
+  if (!res || !res.ok) return false;
+  try {
+    const t = await res.clone().text();
+    return t.indexOf(DOC_MARK) !== -1;
+  } catch (_) { return false; }
+}
+
+/* آخر حل: صفحة بسيطة تقول اللي حصل بدل صفحة فاضية */
+function recoveryHtml() {
+  return '<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">'
+    + '<meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>خدمة ثانوي</title></head>'
+    + '<body style="margin:0;background:#F4F6FA;color:#142D4E;font:600 15px/1.7 Cairo,Tahoma,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;padding:22px;text-align:center">'
+    + '<div style="max-width:380px"><div style="font-size:21px;font-weight:800;margin-bottom:10px">خدمة ثانوي</div>'
+    + '<div style="font-weight:500;color:#3A4A63;margin-bottom:14px">مفيش نت ومفيش نسخة محفوظة من التطبيق على الجهاز. اتأكد من الاتصال وافتح الصفحة تاني.</div>'
+    + '<a href="./index.html" style="display:inline-block;padding:12px 18px;border-radius:12px;background:#142D4E;color:#fff;text-decoration:none;font-weight:800">إعادة المحاولة</a>'
+    + '</div></body></html>';
+}
+
+let HAD_OLD_CACHE = false;
+
 self.addEventListener('install', e => {
-  e.waitUntil(
-    caches.open(CACHE)
-      .then(c => Promise.all(SHELL.map(u => c.add(new Request(u, { cache: 'reload' })))))   // أي فشل = فشل التثبيت (لا نسخة ناقصة)
-      .then(() => self.skipWaiting())
-  );
+  e.waitUntil((async () => {
+    HAD_OLD_CACHE = (await caches.keys()).some(k => k.startsWith('khedmet-thanawy-cloud-shell-'));
+    const c = await caches.open(CACHE);
+    await Promise.all(SHELL.map(u => c.add(new Request(u, { cache: 'reload' }))));   // أي فشل = فشل التثبيت (لا نسخة ناقصة)
+    /* الصفحة نفسها لازم تكون كاملة، وإلا التثبيت يفشل والنسخة القديمة تفضل شغالة بدل ما نثبّت نسخة فاضية */
+    const doc = await c.match('./index.html') || await c.match('./');
+    if (!doc || !(await docIsComplete(doc))) throw new Error('shell-doc-incomplete');
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('khedmet-thanawy-cloud-shell-') && k !== CACHE).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
+  e.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(k => k.startsWith('khedmet-thanawy-cloud-shell-') && k !== CACHE).map(k => caches.delete(k)));
+    await self.clients.claim();
+    /* لو ده تحديث مش أول تثبيت: نبلّغ الصفحات المفتوحة تعرض شريط «نسخة جديدة» */
+    if (HAD_OLD_CACHE) {
+      try {
+        const cs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        cs.forEach(c => { try { c.postMessage({ type: 'kt-updated', version: VERSION }); } catch (_) { } });
+      } catch (_) { }
+    }
+  })());
 });
 
-/* الكاش أولًا + تحديث في الخلفية. أي طلب تنقّل (فتح الصفحة) غير موجود في الكاش يرجع index.html */
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;     // لا نخزّن أي طرف ثالث
   if (/\/data\//.test(url.pathname)) return;           // البيانات الأولية: دائمًا من الشبكة، لا تُخزَّن
+
+  /* ---------- فتح الصفحة: الشبكة أولًا، والكاش بديل ---------- */
+  if (req.mode === 'navigate') {
+    e.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      let cached = await cache.match(req, { ignoreSearch: true }) || await cache.match('./index.html') || await cache.match('./');
+      if (cached && !(await docIsComplete(cached))) cached = null;     // نسخة ناقصة/فاضية: مش بنستخدمها
+      try {
+        const res = await Promise.race([
+          fetch(req),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('nav-timeout')), NAV_TIMEOUT))
+        ]);
+        if (res && res.ok) {
+          if (await docIsComplete(res)) { cache.put('./index.html', res.clone()).catch(() => { }); return res; }
+          if (cached) return cached;                                    // رد ناقص: نستخدم المحفوظ الكامل
+          return res;                                                   // مفيش بديل: نعرضه زي ما هو
+        }
+        throw new Error('nav-status');
+      } catch (err) {
+        if (cached) return cached;
+        return new Response(recoveryHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+      }
+    })());
+    return;
+  }
+
+  /* ---------- الملفات: الكاش أولًا + تحديث في الخلفية ---------- */
   e.respondWith(
     caches.open(CACHE).then(async cache => {
       const hit = await cache.match(req, { ignoreSearch: true });
-      const refresh = fetch(req).then(res => { if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {}); return res; });
-      if (hit) { e.waitUntil(refresh.catch(() => {})); return hit; }
+      const refresh = fetch(req).then(res => { if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => { }); return res; });
+      if (hit) { e.waitUntil(refresh.catch(() => { })); return hit; }
       try { return await refresh; }
-      catch (err) {
-        if (req.mode === 'navigate') { const idx = await cache.match('./index.html'); if (idx) return idx; }
-        return Response.error();
-      }
+      catch (err) { return Response.error(); }
     })
   );
 });
@@ -88,7 +151,7 @@ self.addEventListener('notificationclick', e => {
   const mid = e.notification.data && e.notification.data.meetingId;
   e.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of all) { if ('focus' in c) { try { c.postMessage({ type: 'kt-open-meeting', meetingId: mid }); } catch (_) {} return c.focus(); } }
+    for (const c of all) { if ('focus' in c) { try { c.postMessage({ type: 'kt-open-meeting', meetingId: mid }); } catch (_) { } return c.focus(); } }
     if (self.clients.openWindow) return self.clients.openWindow('./');
   })());
 });
