@@ -184,7 +184,7 @@
   /* ---------- كارت «الحساب السحابي» في الإعدادات ---------- */
   const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" width="26" height="26"><path fill="currentColor" d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1 .5 9H7z"/></svg>';
   async function renderCard() {
-    const anchor = $('driveCard');
+    const anchor = $('settingsSecAnchor') || $('driveCard');   /* كارت الحساب في مجموعة الأمان، مش جوه قسم البيانات */
     if (!anchor) return;
     let card = $('cloudCard');
     if (!card) {

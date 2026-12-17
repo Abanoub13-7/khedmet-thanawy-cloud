@@ -25,6 +25,7 @@ body.role-servant .js-finalize,body.role-servant .js-reopen,
 body.role-servant [data-mc-act="reopen"],body.role-servant [data-mc-act="finalize"],body.role-servant [data-mc-act="legacy"],
 body.role-servant #pmEditBtn,body.role-servant #infoEditBtn,body.role-servant #editTemplateBtn,body.role-servant #openExtraMeetingBtn,
 body.role-servant #pinCard,body.role-servant #backupCard,body.role-servant #driveCard,body.role-servant .danger-card,body.role-servant #teamCard,
+body.role-servant #dataHubBackupGroup,body.role-servant #dataHubRestoreGroup,body.role-servant #dataHubStatus,
 body.role-servant #backupBtn,body.role-servant #quickBackup,
 body.role-servant .admin-only{display:none!important}
 body.role-admin .servant-only{display:none!important}

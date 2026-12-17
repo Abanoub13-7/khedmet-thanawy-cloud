@@ -17,7 +17,7 @@
   function ensureCard(id, before) {
     let card = $(id);
     if (card) return card;
-    const anchor = $(before) || $('driveCard');
+    const anchor = $(before) || $('settingsSecAnchor') || $('driveCard');
     if (!anchor) return null;
     card = document.createElement('div'); card.className = 'panel data-panel'; card.id = id;
     anchor.parentNode.insertBefore(card, anchor);
@@ -27,7 +27,7 @@
   /* ---------- حسابات الخدام ---------- */
   async function renderAccounts() {
     if (!root.KTRole || !root.KTRole.isAdmin()) return;
-    const card = ensureCard('teamCard', 'driveCard'); if (!card) return;
+    const card = ensureCard('teamCard', 'settingsSecAnchor'); if (!card) return;
     let data = null, problem = '';
     if (root.KTRole.get() && root.KTRole.get().legacy) problem = 'شغّل باتش supabase-patch-1.1.0.sql في Supabase الأول عشان الحسابات والأدوار تشتغل.';
     else { try { data = await root.KTDB.adminList(); } catch (e) { problem = 'تعذر تحميل الحسابات: ' + errTxt(e); } }
@@ -66,7 +66,7 @@
   /* ---------- نشاط الخدام ---------- */
   function renderActivity() {
     if (!root.KTRole || !root.KTRole.isAdmin()) return;
-    const card = ensureCard('activityCard', 'driveCard'); if (!card) return;
+    const card = ensureCard('activityCard', 'settingsSecAnchor'); if (!card) return;
     const S = st();
     const withRec = new Set((S.attendance || []).filter(a => a.recordedBy).map(a => a.meetingId));
     const meetings = (S.meetings || []).filter(m => withRec.has(m.id)).sort((a, b) => b.date.localeCompare(a.date));
