@@ -228,6 +228,7 @@
     root.addEventListener('kt:notif', () => refresh(false));
     document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(false); });
     /* احتياطي لو الـ websocket اتقطع: كل دقيقة والتطبيق ظاهر */
+    if (timer) clearInterval(timer);   /* ما نكررش المؤقت لو start اتنادت أكتر من مرة */
     timer = setInterval(() => { if (!document.hidden) refresh(false); }, 60000);
     /* لما البيانات تتحدث (مزامنة)، نحدّث كارت مهامي */
     const orig = root.refreshAll;

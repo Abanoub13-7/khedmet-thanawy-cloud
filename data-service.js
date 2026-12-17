@@ -165,9 +165,19 @@
       return o && Array.isArray(o.ops) && o.ops.length ? o : null;
     } catch (_) { return null; }
   }
+  let pendingStoreFailed = false, pendingStoreFailedNotified = false;
   function writePending(o) {
-    try { if (!o) localStorage.removeItem(PENDING_KEY); else localStorage.setItem(PENDING_KEY, JSON.stringify(o)); }
-    catch (_) { /* مساحة المتصفح ممتلئة: الحفظ المحلي مش مضمون، والواجهة هتقول «فشل الحفظ» */ }
+    try { if (!o) localStorage.removeItem(PENDING_KEY); else localStorage.setItem(PENDING_KEY, JSON.stringify(o)); pendingStoreFailed = false; }
+    catch (e) {
+      /* مساحة المتصفح ممتلئة أو التخزين ممنوع: الطابور في الذاكرة بس، ولو الصفحة اتقفلت الشغل يضيع.
+         ده مش تفصيلة نتجاهلها — بنسجّلها وبنبلّغ المستخدم مرة واحدة. */
+      pendingStoreFailed = true;
+      try { console.warn('[data-service] تعذر حفظ طابور الحفظ على الجهاز:', e && e.message); } catch (_) { }
+      if (!pendingStoreFailedNotified) {
+        pendingStoreFailedNotified = true;
+        try { if (root.toast) root.toast('مفيش مساحة على الجهاز لحفظ التعديلات المؤقتة. لو قفلت التطبيق قبل ما النت يرجع، التعديلات هتضيع.'); } catch (_) { }
+      }
+    }
     notifyPending();
   }
   function diffToOps(diff) {
@@ -196,7 +206,7 @@
   }
   function pendingInfo() {
     const p = readPending();
-    return { count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError };
+    return { count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, notStored: pendingStoreFailed };
   }
   function notifyPending() {
     try { root.dispatchEvent(new CustomEvent('kt:pending', { detail: pendingInfo() })); } catch (_) { /* تجاهل */ }

@@ -29,6 +29,9 @@ const SHELL = [
      (مش بتسجّل الـ SW أصلًا)، وسيبها خارج الكاش يضمن إنها دايمًا بآخر نسخة من الشبكة على أجهزة الخدام. */
 ];
 
+/* ملفات بتتحمل عند الحاجة (مش وقت التثبيت) — بنحسبها في فحص «جاهز للعمل بدون نت» بس */
+const OPTIONAL = ['./pdf-assets.js'];
+
 /* هل الصفحة المحفوظة كاملة؟ (وجود علامة النهاية في آخر الملف) */
 async function docIsComplete(res) {
   if (!res || !res.ok) return false;
@@ -129,7 +132,9 @@ self.addEventListener('message', e => {
   e.waitUntil(caches.open(CACHE).then(async c => {
     const missing = [];
     for (const u of SHELL) { if (!(await c.match(u, { ignoreSearch: true }))) missing.push(u); }
-    e.source.postMessage({ type: 'kt-status', version: VERSION, total: SHELL.length, cached: SHELL.length - missing.length, missing });
+    const total = SHELL.length + OPTIONAL.length;
+    for (const u of OPTIONAL) { if (!(await c.match(u, { ignoreSearch: true }))) missing.push(u); }
+    e.source.postMessage({ type: 'kt-status', version: VERSION, total, cached: total - missing.length, missing });
   }));
 });
 

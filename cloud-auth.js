@@ -21,15 +21,6 @@
 #ktCloudGate button.cg-go{width:100%;padding:12px;border:0;border-radius:12px;background:#F5B301;color:#142D4E;font-weight:700;font-size:16px;font-family:inherit;cursor:pointer;margin-top:6px}
 #ktCloudGate button.cg-go:disabled{opacity:.6;cursor:default}
 #ktCloudGate .cg-err{min-height:20px;font-size:13px;color:#FFD2D2;margin:8px 0 0;text-align:center}
-#ktCloudGate .cg-pass{position:relative;display:block}
-#ktCloudGate .cg-pass input{padding-right:46px}
-#ktCloudGate .cg-eye{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:36px;height:36px;padding:0;border:0;border-radius:10px;background:rgba(255,255,255,.12);color:#E8EEF9;display:grid;place-items:center;cursor:pointer;line-height:0}
-#ktCloudGate .cg-eye:hover{background:rgba(255,255,255,.2)}
-#ktCloudGate .cg-eye:focus-visible{outline:2px solid #F5B301;outline-offset:2px}
-#ktCloudGate .cg-eye .e-off{display:none}
-#ktCloudGate .cg-eye.is-on{background:#F5B301;color:#142D4E}
-#ktCloudGate .cg-eye.is-on .e-on{display:none}
-#ktCloudGate .cg-eye.is-on .e-off{display:block}
 #ktCloudGate .cg-logo{display:block;margin:0 auto 12px;width:72px;height:72px;border-radius:18px}`;
 
   let gateEl = null;
@@ -58,17 +49,16 @@
         ? '<p class="cg-err" style="font-size:15px;color:#FFE9B0">' + message + '</p><button class="cg-go" id="cgOut" type="button">تسجيل الخروج</button><button class="cg-go" id="cgRetry" type="button" style="background:rgba(255,255,255,.15);color:#fff">حاول تاني</button>'
         : '<form id="cgForm" novalidate>' +
           '<label>الإيميل<input id="cgEmail" type="email" inputmode="email" autocomplete="username" placeholder="name@example.com" required></label>' +
-          '<label>كلمة السر<span class="cg-pass">' +
-          '<input id="cgPass" type="password" autocomplete="current-password" placeholder="••••••••" aria-label="كلمة السر" required>' +
-          '<button class="cg-eye" id="cgEye" type="button" aria-label="إظهار كلمة السر" aria-pressed="false" title="إظهار كلمة السر">' +
-          '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">' +
-          '<path class="e-on" fill="currentColor" d="M12 5c-5.05 0-9 4.06-9 7s3.95 7 9 7 9-4.06 9-7-3.95-7-9-7zm0 11.6A4.6 4.6 0 1 1 12 7.4a4.6 4.6 0 0 1 0 9.2zm0-2.1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/>' +
-          '<path class="e-off" fill="currentColor" d="M3.3 4.7 4.7 3.3l16 16-1.4 1.4-2.7-2.7A10.7 10.7 0 0 1 12 19c-5.05 0-9-4.06-9-7 0-1.26 1.02-2.94 2.64-4.3L3.3 4.7zM12 16.6c1.05 0 2.02-.26 2.86-.71l-2.1-2.1a4.6 4.6 0 0 1-5.6-5.6L5.5 6.5C4.24 7.6 3.4 8.9 3.4 10c0 1.9 3.4 6.6 8.6 6.6zM12 5c5.05 0 9 4.06 9 7 0 1.06-.72 2.4-1.9 3.6l-1.5-1.5c.78-.86 1.24-1.66 1.4-2.1-.5-1.9-3.7-5.4-7-5.4-.6 0-1.19.09-1.75.26L8.8 5.34A10 10 0 0 1 12 5z"/>' +
-          '</svg></button></span></label>' +
+          '<label>كلمة السر<input id="cgPass" type="password" autocomplete="current-password" placeholder="••••••••" aria-label="كلمة السر" required></label>' +
           '<button class="cg-go" id="cgGo" type="submit">دخول</button>' +
           '<p class="cg-err" id="cgErr"></p>' +
           '</form>');
     document.body.appendChild(gateEl);
+    /* زر إظهار كلمة السر: نفس مكوّن pw-eye.js المستخدم في باقي التطبيق، مش نسخة تانية هنا */
+    try {
+      const eyeApi = root.KTPwEye && root.KTPwEye.attach($('cgPass'));
+      if (eyeApi) eyeReset = () => eyeApi.reset();
+    } catch (_) { }
     /* شاشة الدخول شاشة صالحة: بنوقف شبكات الأمان (الووتش دوج وشاشة الاسترجاع) عشان ما تغطّيهاش */
     try { window.__ktGateOpen = true; window.__ktAppReady = true; if (window.__ktRecoverHide) window.__ktRecoverHide(); } catch (_) { }
     if (mode === 'config') { const r = $('cgRetry'); if (r) r.onclick = () => location.reload(); }
@@ -78,26 +68,6 @@
     }
     if (mode !== 'config' && mode !== 'noprofile') {
       const form = $('cgForm'), err = $('cgErr'), go = $('cgGo');
-      /* إظهار/إخفاء كلمة السر: بيغيّر نوع الحقل بس. مفيش قراءة ولا نسخ ولا تسجيل للقيمة في أي مكان. */
-      const pass = $('cgPass'), eye = $('cgEye');
-      function setEye(on) {
-        if (!pass || !eye) return;
-        pass.type = on ? 'text' : 'password';
-        eye.classList.toggle('is-on', !!on);
-        eye.setAttribute('aria-pressed', on ? 'true' : 'false');
-        const lbl = on ? 'إخفاء كلمة السر' : 'إظهار كلمة السر';
-        eye.setAttribute('aria-label', lbl);
-        eye.setAttribute('title', lbl);
-      }
-      eyeReset = () => setEye(false);
-      if (eye) {
-        setEye(false);                       // مخفية دايمًا أول ما الشاشة تفتح
-        eye.addEventListener('click', e => {
-          e.preventDefault();                // ما يعملش submit للفورم ولا يقفل الشاشة
-          setEye(pass.type === 'password');
-          try { pass.focus({ preventScroll: true }); } catch (_) { pass.focus(); }
-        });
-      }
       form.addEventListener('submit', async e => {
         e.preventDefault();
         err.textContent = '';
@@ -134,18 +104,34 @@
   root.KTData.init = async function (hooks) {
     const prob = root.KTDB.configProblem ? root.KTDB.configProblem() : null;
     if (prob) { showGate('config', prob); throw new Error(prob); }
-    let sess = null;
-    try { sess = await withTimeout(root.KTDB.session(), 9000, 'مفيش رد من السيرفر'); } catch (_) { sess = null; }
-    if (!sess) sess = await askLogin();
+    /* ---- الفتح بدون إنترنت: لو الشبكة واقعة وعندنا ملف محفوظ من آخر دخول، نفتح على البيانات المحفوظة
+       بدل ما نقفل التطبيق على شاشة الدخول. الملف بيتحفظ بعد كل دخول ناجح، وبيتمسح عند تسجيل الخروج. ---- */
+    const ME_KEY = 'kt-me-cache-v1';
+    const readMe = () => { try { return JSON.parse(localStorage.getItem(ME_KEY) || 'null'); } catch (_) { return null; } };
+    const saveMe = v => { try { localStorage.setItem(ME_KEY, JSON.stringify(v)); } catch (_) { } };
+    const dropMe = () => { try { localStorage.removeItem(ME_KEY); } catch (_) { } };
+    const isNetErr = e => !!e && (e.name === 'KTTimeout' || /network|fetch|Failed|timeout|اتصال|offline/i.test(String(e.message || '')));
+
+    let sess = null, sessErr = null, offlineMode = false;
+    try { sess = await withTimeout(root.KTDB.session(), 9000, 'مفيش رد من السيرفر'); } catch (e) { sessErr = e; sess = null; }
+    if (!sess) {
+      if (sessErr && isNetErr(sessErr) && readMe()) offlineMode = true;
+      else sess = await askLogin();
+    }
     /* الدور: أمين الخدمة أو خادم. الحساب اللي مالوش ملف متربط مبيدخلش (القفل الافتراضي) */
     let me = null;
-    try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); }
+    if (offlineMode) me = readMe();
+    else try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); saveMe(me); }
     catch (e) {
-      const offline = e && (e.name === 'KTTimeout' || /network|fetch|Failed|timeout|اتصال/i.test(String(e.message || '')));
-      showGate('config', offline
-        ? 'مفيش اتصال بالسيرفر. اتأكد من النت. ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام، رجّعه من لوحة Supabase وبعدها اضغط «حاول تاني».'
-        : 'تعذر التأكد من صلاحية حسابك. اتأكد من النت وافتح التطبيق تاني.');
-      throw e;
+      const offline = isNetErr(e);
+      /* النت قطع بعد ما التطبيق فتح: نكمل بالملف المحفوظ بدل شاشة الخطأ */
+      if (offline && readMe()) { offlineMode = true; me = readMe(); }
+      else {
+        showGate('config', offline
+          ? 'مفيش اتصال بالسيرفر. اتأكد من النت. ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام، رجّعه من لوحة Supabase وبعدها اضغط «حاول تاني».'
+          : 'تعذر التأكد من صلاحية حسابك. اتأكد من النت وافتح التطبيق تاني.');
+        throw e;
+      }
     }
     if (!me) {
       showGate('noprofile', 'حسابك لسه مش متربط بخادم. كلّم أمين الخدمة يربطه من الإعدادات ← حسابات الخدام، وبعدها اضغط «حاول تاني».');
@@ -153,18 +139,26 @@
     }
     if (root.KTRole && root.KTRole.set) root.KTRole.set(me === 'legacy' ? { role: 'admin', legacy: true, name: 'أمين الخدمة', email: (sess && sess.user && sess.user.email) || '' } : me);
     const info = await origInit(hooks);
-    startSync();
+    if (offlineMode) {
+      /* وضع بدون إنترنت: البيانات المحفوظة ظاهرة، والمزامنة تبدأ لما النت يرجع */
+      try { document.body.classList.add('is-offline'); } catch (_) { }
+      try { toast('مفيش إنترنت — بتشوف آخر بيانات محفوظة على الجهاز.'); } catch (_) { }
+      const back = () => { if (navigator.onLine !== false) { removeEventListener('online', back); location.reload(); } };
+      try { addEventListener('online', back); } catch (_) { }
+    } else startSync();
     return info;
   };
 
   /* ---------- المزامنة اللحظية ---------- */
-  let syncStarted = false;
+  let syncStarted = false, syncTimer = null;
   function startSync() {
     if (syncStarted) return;
     syncStarted = true;
     try { root.KTDB.startRealtime(); } catch (_) { /* تجاهل */ }
     root.KTDB.onAuthState(ev => {
       if (ev === 'SIGNED_OUT') {
+        dropMe();
+        try { if (syncTimer) { clearInterval(syncTimer); syncTimer = null; } } catch (_) { }
         toast('اتسجّل خروجك. سجّل دخولك من جديد.');
         /* من غير حلقة تحديث: مرة واحدة بس كل 20 ثانية، وبعدها تظهر شاشة الدخول على طول */
         let last = 0;
@@ -178,7 +172,8 @@
     /* لما التطبيق يرجع من الخلفية (موبايل): نسحب أحدث بيانات، لأن الـ websocket ممكن يكون اتقطع وإشعارات ضاعت */
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { root.KTDB.notifyChanged(); } catch (_) { /* تجاهل */ } } });
     /* مزامنة احتياطية كل 5 دقايق والتطبيق مفتوح، لو إشعار لحظي ضاع */
-    setInterval(() => { if (!document.hidden) { try { root.KTDB.notifyChanged(); } catch (_) { /* تجاهل */ } } }, 5 * 60000);
+    if (syncTimer) clearInterval(syncTimer);
+    syncTimer = setInterval(() => { if (!document.hidden) { try { root.KTDB.notifyChanged(); } catch (_) { /* تجاهل */ } } }, 5 * 60000);
   }
 
   /* ---------- كارت «الحساب السحابي» في الإعدادات ---------- */
