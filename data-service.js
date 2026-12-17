@@ -155,19 +155,35 @@
      لو الحفظ فشل، بنكتب الفرق (نفس اللي كان هيتكتب) في localStorage، وبنسيب الذاكرة زي ما هي.
      أول ما النت يرجع — أو أول ما التطبيق يفتح تاني — بنعيد نفس العمليات.
      إعادة الإرسال آمنة: كل صف بيتكتب بمفتاحه (id)، فالتكرار بيحط نفس القيمة، والحذف المكرر مش بيأثر. */
-  const PENDING_KEY = 'kt-pending-writes-v1';
+  /* الطابور مربوط بالحساب: على موبايل مشترك، حساب تاني ما يرفعش شغل حساب قبله.
+     المفتاح القديم (من غير حساب) بيترحّل مرة واحدة لمفتاح الحساب الحالي، وبيتمسح عند تسجيل الخروج. */
+  const PENDING_KEY_BASE = 'kt-pending-writes-v1';
+  let accountScope = '';
+  function pendingKey() { return accountScope ? PENDING_KEY_BASE + ':' + accountScope : PENDING_KEY_BASE; }
+  function setAccountScope(id) {
+    const next = id ? String(id) : '';
+    if (next === accountScope) return;
+    /* لو فيه طابور قديم غير مربوط بحساب، ننقله للحساب ده مرة واحدة */
+    try {
+      const legacy = localStorage.getItem(PENDING_KEY_BASE);
+      if (legacy && next) { localStorage.setItem(PENDING_KEY_BASE + ':' + next, legacy); localStorage.removeItem(PENDING_KEY_BASE); }
+    } catch (_) { /* تجاهل */ }
+    accountScope = next;
+  }
+  function dropPending() { try { localStorage.removeItem(pendingKey()); localStorage.removeItem(PENDING_KEY_BASE); } catch (_) { } }
   let lastSaveError = null;
+  let opSeq = 0;
 
   function readPending() {
     try {
-      const raw = localStorage.getItem(PENDING_KEY);
+      const raw = localStorage.getItem(pendingKey());
       const o = raw ? JSON.parse(raw) : null;
       return o && Array.isArray(o.ops) && o.ops.length ? o : null;
     } catch (_) { return null; }
   }
   let pendingStoreFailed = false, pendingStoreFailedNotified = false;
   function writePending(o) {
-    try { if (!o) localStorage.removeItem(PENDING_KEY); else localStorage.setItem(PENDING_KEY, JSON.stringify(o)); pendingStoreFailed = false; }
+    try { if (!o) localStorage.removeItem(pendingKey()); else localStorage.setItem(pendingKey(), JSON.stringify(o)); pendingStoreFailed = false; }
     catch (e) {
       /* مساحة المتصفح ممتلئة أو التخزين ممنوع: الطابور في الذاكرة بس، ولو الصفحة اتقفلت الشغل يضيع.
          ده مش تفصيلة نتجاهلها — بنسجّلها وبنبلّغ المستخدم مرة واحدة. */
@@ -188,16 +204,40 @@
     });
     return ops;
   }
+  const opKey = o => o.n + '|' + (o.id != null ? o.id : '');
+  /* دمج الطابور القديم مع الجديد: لكل صف عملية واحدة بأحدث قيمة، وترتيب حسب التسلسل.
+     كده إعادة الإرسال ما تقدرش ترجّع صف لقيمة أقدم. */
+  function mergeOps(oldOps, newOps) {
+    const map = new Map();
+    (oldOps || []).forEach(o => { if (o && o.n) map.set(opKey(o), o); });
+    (newOps || []).forEach(o => { if (!o || !o.n) return; map.set(opKey(o), Object.assign({}, o, { seq: ++opSeq })); });
+    return [...map.values()].sort((a, b) => (a.seq || 0) - (b.seq || 0));
+  }
   /* نرجّع الشغل المستني للذاكرة بعد أي إعادة تحميل، عشان يظهر للمستخدم ولينتظر الإرسال */
+  /* بنرجّع عمليات الطابور للذاكرة، لكن بس للصفوف اللي الذاكرة فيها لسه = آخر حالة محفوظة.
+     لو الذاكرة فيها تعديل محلي أحدث من اللي في الطابور، التعديل الأحدث هو اللي يفضل. */
+  function stateRowIsPersisted(n, id) {
+    const arr = state[n]; if (!Array.isArray(arr)) return false;
+    const i = arr.findIndex(r => r && r.id === id);
+    if (i < 0) return true;                       // مش موجود في الذاكرة
+    const persisted = snap[n] ? snap[n].get(id) : undefined;
+    if (persisted === undefined) return false;    // جديد محليًا
+    return ser(arr[i]) === persisted;             // الذاكرة = المحفوظ ⇒ التعديل المحلي مش أحدث
+  }
   function opsToState(ops) {
     (ops || []).forEach(op => {
       if (!op || !op.n) return;
       if (op.n === 'settings') {
+        const key = op.k === 'put' && op.rec ? op.rec.key : op.id;
+        const persisted = snap.settings ? snap.settings.get(key) : undefined;
+        const cur = ser({ key, value: state.settings[key] });
+        if (persisted !== undefined && cur !== persisted) return;   // فيه تعديل محلي أحدث
         if (op.k === 'put' && op.rec) state.settings[op.rec.key] = op.rec.value;
         else if (op.k === 'del') delete state.settings[op.id];
         return;
       }
       const arr = state[op.n]; if (!Array.isArray(arr)) return;
+      if (!stateRowIsPersisted(op.n, op.id)) return;               // تعديل محلي أحدث: مانلمسوش
       if (op.k === 'del') { const i = arr.findIndex(r => r && r.id === op.id); if (i >= 0) arr.splice(i, 1); return; }
       if (!op.rec) return;
       const i = arr.findIndex(r => r && r.id === op.rec.id);
@@ -214,18 +254,24 @@
 
   /* يحفظ، ولو فشل بيحفظ الشغل في الطابور بدل ما يرميه. ما بيرميش خطأً على فشل الشبكة. */
   async function commitQueued() {
-    const old = readPending();
-    if (old) { const r = await flushPending(); if (r.pending) return r; }
+    /* ١) التعديل الجديد يتسجل في الطابور قبل أي محاولة إرسال، مدموجًا مع اللي قبله.
+          (قبل كده كان بيبعت القديم الأول، وإعادة تطبيقه على الذاكرة كانت بترجّع الصف لقيمة أقدم.) */
+    const diff = computeDiff();
+    if (diff.count) {
+      const cur = readPending();
+      writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], diffToOps(diff)), error: null, tries: cur ? (cur.tries || 0) : 0 });
+    }
+    /* ٢) نحاول نرفع كل حاجة؛ لو نجح، الطابور بيخلص */
     try {
       const r = await commit();
       lastSaveError = null;
+      writePending(null);
       return { ok: true, written: r.written || 0, pending: 0 };
     } catch (e) {
-      const diff = computeDiff();
-      if (diff.count) writePending({ at: nowIso(), ops: diffToOps(diff), error: String(e && e.message || e), tries: 1 });
       lastSaveError = e;
+      const p = readPending();
       notifyPending();
-      return { ok: true, written: 0, pending: diff.count, error: e };
+      return { ok: true, written: 0, pending: p ? p.ops.length : 0, error: e };
     }
   }
 
@@ -233,17 +279,19 @@
   async function flushPending() {
     const p = readPending();
     if (!p) return { ok: true, written: 0, pending: 0 };
-    opsToState(p.ops);
+    opsToState(p.ops);                        // بس للصفوف اللي ملهاش تعديل محلي أحدث
     try {
       const r = await commit();
       writePending(null); lastSaveError = null;
       return { ok: true, written: r.written || 0, pending: 0 };
     } catch (e) {
       lastSaveError = e;
+      /* نحافظ على الطابور القديم مدموجًا مع أي تعديل محلي لسه ما اتسجلش */
       const diff = computeDiff();
-      if (diff.count) writePending({ at: p.at, ops: diffToOps(diff), error: String(e && e.message || e), tries: (p.tries || 0) + 1 });
+      const merged = mergeOps(p.ops, diffToOps(diff));
+      if (merged.length) writePending({ at: p.at, ops: merged, error: String(e && e.message || e), tries: (p.tries || 0) + 1 });
       else writePending(null);
-      return { ok: false, written: 0, pending: diff.count, error: e };
+      return { ok: false, written: 0, pending: merged.length, error: e };
     }
   }
 
@@ -462,7 +510,7 @@
 
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
-    state, init, reload, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, replaceAll, snapshotPersisted, resetToInitial, diagnostics,
+    state, init, reload, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, setAccountScope, dropPending, replaceAll, snapshotPersisted, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,

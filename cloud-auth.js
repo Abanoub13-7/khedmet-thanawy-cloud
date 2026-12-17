@@ -101,16 +101,22 @@
 
   /* ---------- بوابة التهيئة: تسجيل الدخول قبل أول قراءة ---------- */
   const origInit = root.KTData.init.bind(root.KTData);
+  /* ---- الفتح بدون إنترنت + ربط الطابور بالحساب ----
+     الدوال دي على نطاق الوحدة عن قصد: معالج تسجيل الخروج برة init بيستخدمها،
+     ولما كانت جواه كان الخروج بيرمي ReferenceError وما بيمسحش الطابور. */
+  const ME_KEY = 'kt-me-cache-v1';
+  const readMe = () => { try { return JSON.parse(localStorage.getItem(ME_KEY) || 'null'); } catch (_) { return null; } };
+  const saveMe = v => { try { localStorage.setItem(ME_KEY, JSON.stringify(v)); } catch (_) { } };
+  const dropMe = () => { try { localStorage.removeItem(ME_KEY); } catch (_) { } };
+  const SCOPE_KEY = 'kt-account-scope-v1';
+  const saveScope = id => { try { if (id) localStorage.setItem(SCOPE_KEY, String(id)); } catch (_) { } };
+  const readScope = () => { try { return localStorage.getItem(SCOPE_KEY) || ''; } catch (_) { return ''; } };
+  const dropScope = () => { try { localStorage.removeItem(SCOPE_KEY); } catch (_) { } };
+  const isNetErr = e => !!e && (e.name === 'KTTimeout' || /network|fetch|Failed|timeout|اتصال|offline/i.test(String(e.message || '')));
+
   root.KTData.init = async function (hooks) {
     const prob = root.KTDB.configProblem ? root.KTDB.configProblem() : null;
     if (prob) { showGate('config', prob); throw new Error(prob); }
-    /* ---- الفتح بدون إنترنت: لو الشبكة واقعة وعندنا ملف محفوظ من آخر دخول، نفتح على البيانات المحفوظة
-       بدل ما نقفل التطبيق على شاشة الدخول. الملف بيتحفظ بعد كل دخول ناجح، وبيتمسح عند تسجيل الخروج. ---- */
-    const ME_KEY = 'kt-me-cache-v1';
-    const readMe = () => { try { return JSON.parse(localStorage.getItem(ME_KEY) || 'null'); } catch (_) { return null; } };
-    const saveMe = v => { try { localStorage.setItem(ME_KEY, JSON.stringify(v)); } catch (_) { } };
-    const dropMe = () => { try { localStorage.removeItem(ME_KEY); } catch (_) { } };
-    const isNetErr = e => !!e && (e.name === 'KTTimeout' || /network|fetch|Failed|timeout|اتصال|offline/i.test(String(e.message || '')));
 
     let sess = null, sessErr = null, offlineMode = false;
     try { sess = await withTimeout(root.KTDB.session(), 9000, 'مفيش رد من السيرفر'); } catch (e) { sessErr = e; sess = null; }
@@ -121,7 +127,7 @@
     /* الدور: أمين الخدمة أو خادم. الحساب اللي مالوش ملف متربط مبيدخلش (القفل الافتراضي) */
     let me = null;
     if (offlineMode) me = readMe();
-    else try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); saveMe(me); }
+    else try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); saveMe(me); if (sess && sess.user && sess.user.id) saveScope(sess.user.id); }
     catch (e) {
       const offline = isNetErr(e);
       /* النت قطع بعد ما التطبيق فتح: نكمل بالملف المحفوظ بدل شاشة الخطأ */
@@ -138,6 +144,11 @@
       throw new Error('no_profile');
     }
     if (root.KTRole && root.KTRole.set) root.KTRole.set(me === 'legacy' ? { role: 'admin', legacy: true, name: 'أمين الخدمة', email: (sess && sess.user && sess.user.email) || '' } : me);
+    /* نطاق الطابور يتظبط قبل أي قراءة أو إرسال، وإلا طابور حساب قديم ممكن يترفع لحساب تاني */
+    try {
+      const scopeId = (sess && sess.user && sess.user.id) || readScope();
+      if (root.KTData.setAccountScope) root.KTData.setAccountScope(scopeId);
+    } catch (_) { }
     const info = await origInit(hooks);
     if (offlineMode) {
       /* وضع بدون إنترنت: البيانات المحفوظة ظاهرة، والمزامنة تبدأ لما النت يرجع */
@@ -158,6 +169,8 @@
     root.KTDB.onAuthState(ev => {
       if (ev === 'SIGNED_OUT') {
         dropMe();
+        dropScope();
+        try { if (root.KTData.dropPending) root.KTData.dropPending(); } catch (_) { }
         try { if (syncTimer) { clearInterval(syncTimer); syncTimer = null; } } catch (_) { }
         toast('اتسجّل خروجك. سجّل دخولك من جديد.');
         /* من غير حلقة تحديث: مرة واحدة بس كل 20 ثانية، وبعدها تظهر شاشة الدخول على طول */
