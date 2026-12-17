@@ -9,16 +9,16 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.5.6-cloud';
+const VERSION = 'v1-2.5.7-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 4500;               // مهلة فتح الصفحة من الشبكة قبل ما نرجع للكاش
 const SHELL = [
   './', './index.html', './supabase.min.js', './cloud-config.js', './cloud-auth.js', './roles.js', './notifications.js', './team-ui.js', './style.css', './redesign.css', './meetings.css', './identity.css', './students.css', './meetings-pro.css', './meetings-pro.js', './birthday-pro.css', './outreach-pro.css', './contest.css', './contest-service.js', './contest-ui.js', './contest-cert.js', './exam.css', './exam-ui.js', './app-lock.js', './drive-backup.js', './drive-backup.css', './app-lock.css', './weekly-dashboard.js', './followup.js', './followup.css', './synaxarium/synaxarium-index.js', './synaxarium.js', './synaxarium.css', './coptic-calendar.js', './coptic-ui.js', './coptic.css', './birthday-pro.js', './motion.js',
   './db.js', './data-service.js', './contacts.js', './contacts-ui.js', './people-service.js', './xlsx-export.js', './xlsx-import.js', './outreach-service.js', './outreach-ui.js', './outreach.css', './birthday-service.js', './birthday-ui.js', './birthday.css', './design-system.css', './shell.js', './backup-service.js',
-  './app.js', './attendance.js', './jsqr.js', './qr-gen.js', './pico.js', './resume.js', './face-crop.js', './qr-attendance.js', './students-ui.js', './plan.js', './settings-ui.js', './pw-eye.js', './pw-eye.css', './data-hub.js', './data-hub.css', './save-state.js', './ui.js', './main.js',
+  './app.js', './attendance.js', './jsqr.js', './qr-gen.js', './pico.js', './resume.js', './face-crop.js', './qr-attendance.js', './students-ui.js', './plan.js', './settings-ui.js', './pw-eye.js', './pw-eye.css', './data-hub.js', './data-hub.css', './save-state.js', './pdf-loader.js', './ui.js', './main.js',
   './dialogs.js', './manager-pin.js', './meeting-service.js', './meetings-ui.js', './regularity-ui.js', './reports-pdf.js',
-  './pdf.js', './pdf-assets.js', './offline-ui.js', './manifest.webmanifest',
+  './pdf.js', './offline-ui.js', './manifest.webmanifest',
   /* ملفات نص السنكسار لكل شهر (synaxarium/synaxarium-mNN.js) مش في القايمة عن قصد: بتتحمّل أول مرة يتفتح فيها
      يوم من الشهر، وبعدها بتتخزّن في الكاش تلقائيًا (نفس سياسة الملفات التانية). كده تثبيت التطبيق ما بيستناش 1.7 ميجا. */
   './assets/fonts/cairo-arabic.woff2', './assets/fonts/cairo-latin.woff2',

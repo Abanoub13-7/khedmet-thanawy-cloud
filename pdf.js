@@ -4,7 +4,7 @@
    - ملف PDF حقيقي A4 (وليس صورة) + معاينة بنفس بيانات التخطيط على Canvas */
 (function (root) {
   'use strict';
-  const A = PDF_ASSETS;
+  let A = (typeof PDF_ASSETS !== 'undefined' && PDF_ASSETS) ? PDF_ASSETS : null;
   const PAGE_W = 595.28, PAGE_H = 841.89, MARGIN_X = 36, MARGIN_TOP = 34, MARGIN_BOTTOM = 46;
   const COLORS = {
     navy: '#072A58', navy2: '#12407F', gold: '#C8962E', goldDark: '#8A6212', goldSoft: '#F3E6C4',
@@ -34,12 +34,24 @@
   }
 
   /* ---------- الخطوط والتشكيل ---------- */
-  const FONTS = {}; ['reg', 'bold'].forEach(k => {
-    const f = A.fonts[k]; FONTS[k] = { key: k, info: f, cmap: f.cmap, adv: f.adv, used: new Set() };
-  });
-  const FORMS = A.forms, LIG = A.lig;
+  /* الأصول (الخط + اللوجو) بقت تتحمّل عند أول تصدير PDF بدل أول فتح للتطبيق (pdf-assets.js).
+     قبل التحميل الدوال الخفيفة شغالة عادي، والثقيلة ترمي رسالة واضحة. */
+  const FONTS = {}; let FORMS = {}, LIG = {};
+  function initFromAssets() {
+    if (!A) return;
+    ['reg', 'bold'].forEach(k => {
+      const f = A.fonts && A.fonts[k]; if (!f) return;
+      FONTS[k] = { key: k, info: f, cmap: f.cmap, adv: f.adv, used: new Set() };
+    });
+    FORMS = A.forms || {}; LIG = A.lig || {};
+    reverseMaps(); KIT.A = A;
+  }
+  initFromAssets();
+  function setAssets(a) { A = a; initFromAssets(); }
+  function needAssets() { if (!A) throw new Error('أصول PDF لسه ما اتحمّلتش. جرّب تاني بعد لحظة.'); }
   const U2 = {}; // gid -> نص يونيكود (للنسخ)
   function reverseMaps() {
+    if (!A) return;
     ['reg', 'bold'].forEach(k => {
       const f = FONTS[k]; f.g2u = {};
       for (const cp in f.cmap) {
@@ -52,7 +64,6 @@
       }
     });
   }
-  reverseMaps();
 
   const isMark = c => (c >= 0x64B && c <= 0x65F) || c === 0x670 || (c >= 0x6D6 && c <= 0x6DC) || (c >= 0x6DF && c <= 0x6E4) || c === 0x6E7 || c === 0x6E8 || (c >= 0x6EA && c <= 0x6ED);
   function cleanCps(str) {
@@ -219,7 +230,9 @@
   const rect = (arr, x, y, w, h, fill, stroke, lw) => arr.push({ t: 'rect', x, y, w, h, fill, stroke, lw });
   const hline = (arr, x1, y, x2, color, w) => arr.push({ t: 'line', x1, y1: y, x2, y2: y, color, w });
 
-  function buildLayout(plan) {
+  function buildLayout(
+plan) {
+    needAssets();
     const pages = []; let page = newPage(); pages.push(page);
     const R = PAGE_W - MARGIN_X, L = MARGIN_X, CW = PAGE_W - 2 * MARGIN_X;
     const segs = plan.segments || [];
@@ -422,7 +435,9 @@
   function utf16hex(str) { let h = 'FEFF'; for (let i = 0; i < str.length; i++) h += hex4(str.charCodeAt(i)); return h; }
   function pdfEscape(s) { return String(s).replace(/[\\()]/g, '\\$&'); }
 
-  function toPdfBytes(layout) {
+  function toPdfBytes(
+layout) {
+    needAssets();
     const objs = []; // {id, parts}
     const reserve = () => { objs.push(null); return objs.length; };
     const set = (id, body, stream) => { objs[id - 1] = { body, stream }; };
@@ -526,7 +541,9 @@
     })();
     return fontsReady;
   }
-  async function renderCanvases(layout, scale) {
+  async function renderCanvases(
+layout, scale) {
+    needAssets();
     await prepareCanvasAssets();
     return layout.pages.map(pg => {
       const c = document.createElement('canvas'); const PW = pg.w || PAGE_W, PH = pg.h || PAGE_H; c.width = Math.round(PW * scale); c.height = Math.round(PH * scale);
@@ -545,9 +562,10 @@
     });
   }
 
-  root.PlanPDF = { buildLayout, toPdfBytes, renderCanvases, pdfFileName, dateLongAr, weekdayAr, time12, PAGE_W, PAGE_H, COLORS, MONTHS, WEEKDAYS, _measure: measure, _shapeLine: shapeLine,
+  const KIT = { newPage, addText, rect, hline, wrapText, measure, A: null, MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM };
+  root.PlanPDF = { setAssets, needAssets, buildLayout, toPdfBytes, renderCanvases, pdfFileName, dateLongAr, weekdayAr, time12, PAGE_W, PAGE_H, COLORS, MONTHS, WEEKDAYS, _measure: measure, _shapeLine: shapeLine,
     /* أدوات التخطيط للتقارير الجديدة (reports-pdf.js): نفس الخط/التشكيل/الكاتب دون تكرار */
-    kit: { newPage, addText, rect, hline, wrapText, measure, A, MARGIN_X, MARGIN_TOP, MARGIN_BOTTOM } };
+    kit: KIT };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 
