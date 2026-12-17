@@ -9,7 +9,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.5.7-cloud';
+const VERSION = 'v1-2.5.8-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 4500;               // مهلة فتح الصفحة من الشبكة قبل ما نرجع للكاش
@@ -23,8 +23,11 @@ const SHELL = [
      يوم من الشهر، وبعدها بتتخزّن في الكاش تلقائيًا (نفس سياسة الملفات التانية). كده تثبيت التطبيق ما بيستناش 1.7 ميجا. */
   './assets/fonts/cairo-arabic.woff2', './assets/fonts/cairo-latin.woff2',
   './assets/logo-khedmet-thanawy.png', './assets/logo-khedmet-thanawy-sm.png',
-  './assets/facefinder.bin', './assets/icon-192.png', './assets/pwa-icon-192.png', './assets/pwa-icon-512.png',
-  './assets/pwa-icon-maskable-512.png'
+  './assets/icon-192.png'
+  /* أصول مش محتاجة عشان التطبيق يفتح، وشيلناها من التثبيت المسبق (كانت ~440 ك.ب بتتنزّل مع أول فتح):
+     facefinder.bin (قص الوش، 240 ك.ب)، وأيقونات 512/512-maskable/192-pwa (بتتحمّل وقت التثبيت من المتصفح)،
+     وبتتخزّن تلقائيًا في الكاش أول مرة تُستخدم. */
+  
   /* صفحة المخدوم (student.html/student.js/student.css) مش في الكاش عن قصد: دي صفحة عامة بتتفتح على موبايل المخدوم
      (مش بتسجّل الـ SW أصلًا)، وسيبها خارج الكاش يضمن إنها دايمًا بآخر نسخة من الشبكة على أجهزة الخدام. */
 ];

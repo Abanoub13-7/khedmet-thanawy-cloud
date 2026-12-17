@@ -220,7 +220,12 @@
   const secure = location.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   if ('serviceWorker' in navigator && secure) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('service-worker.js').catch(() => { /* لا يؤثر على الاستخدام العادي */ });
+      /* تسجيل عامل الخدمة بعد ما الصفحة تهدى: التثبيت المسبق بينزّل ملفات التطبيق كلها،
+         ولو بدأ مع تحميل الصفحة بياخد من سرعة النت على الموبايل البطيء. التأخير ثانيتين بس،
+         والعمل بدون نت بيفضل زي ما هو (التثبيت بيحصل في الخلفية). */
+      const go = () => navigator.serviceWorker.register('service-worker.js').catch(() => { /* لا يؤثر على الاستخدام العادي */ });
+      if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 });
+      else setTimeout(go, 2000);
     });
   }
 
