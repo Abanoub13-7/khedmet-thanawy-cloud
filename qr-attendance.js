@@ -211,11 +211,14 @@
     }
     function drawCard(pg, s, x, y) {
       const R = x + CW, navy = '#0D2147';
-      k.rect(pg.bg, x, y, CW, CH, '#FFFFFF', '#B9C3D6', 0.8);
-      k.rect(pg.bg, x, y, CW, 5, navy);                       /* شريط علوي */
-      k.rect(pg.bg, x, y + 5, CW, 1.6, C.gold);
-      k.rect(pg.bg, x, y + CH - 17, CW, 17, navy);            /* شريط سفلي */
-      k.rect(pg.bg, x, y + CH - 17.8, CW, 1.2, C.gold);
+      /* حافة زيادة زي الضهر بالظبط: 2.5 نقطة (0.88 مم) — الخلفية البيضاء والشريطين بيمتدوا معاها */
+      const BL = 2.5;
+      k.rect(pg.bg, x - BL, y - BL, CW + 2 * BL, CH + 2 * BL, '#FFFFFF');
+      k.rect(pg.bg, x, y, CW, CH, null, '#B9C3D6', 0.8);
+      k.rect(pg.bg, x - BL, y - BL, CW + 2 * BL, 5 + BL, navy);                       /* شريط علوي */
+      k.rect(pg.bg, x - BL, y + 5, CW + 2 * BL, 1.6, C.gold);
+      k.rect(pg.bg, x - BL, y + CH - 17, CW + 2 * BL, 17 + BL, navy);            /* شريط سفلي */
+      k.rect(pg.bg, x - BL, y + CH - 17.8, CW + 2 * BL, 1.2, C.gold);
       /* الشعار + اسم الخدمة (يمين) */
       const lw = 34, lh = lw * k.A.logo.h / k.A.logo.w;
       pg.fg.push({ t: 'img', name: 'Logo', x: R - 10 - lw, y: y + 14, w: lw, h: lh });
