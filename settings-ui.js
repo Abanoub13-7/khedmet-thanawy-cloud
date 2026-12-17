@@ -293,7 +293,7 @@
   }
 
   /* v2.3: لا يوجد رقم «واتساب خادم مرسل». اختيار الخادم المسؤول وقوالب الرسائل في birthday-ui.js. */
-  function render() { renderPinCard(); if (root.KTBirthdayUI) root.KTBirthdayUI.refresh(); renderStorageInfo().catch(e => console.warn(e)); }
+  function render() { renderPinCard(); if (root.KTBirthdayUI) root.KTBirthdayUI.refresh(); renderStorageInfo().catch(e => console.warn(e)); try { if (root.KTDataHub) root.KTDataHub.render().catch(() => { }); } catch (_) { /* القسم يرسم نفسه */ } }
 
   function wire() {
     $('exportServantsBtn').addEventListener('click', () => exportPeople('servants'));

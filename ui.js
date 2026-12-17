@@ -26,8 +26,10 @@
   }
   setCollapsed(safe(() => localStorage.getItem(UI_KEY)) === '1', false);
   $('sidebarToggle').addEventListener('click', () => setCollapsed(!document.body.classList.contains('sb-collapsed'), true));
-  $('sideBackupBtn').addEventListener('click', () => $('backupBtn').click());
-  $('quickBackup').addEventListener('click', () => $('backupBtn').click());
+  /* المدخلان يفتحان قسم «البيانات والنسخ الاحتياطي» في الإعدادات؛ التنزيل بنقرة واحدة باقي في أيقونة الشريط العلوي */
+  const openDataHub = () => { if (window.KTDataHub) window.KTDataHub.open(); else $('backupBtn').click(); };
+  $('sideBackupBtn').addEventListener('click', openDataHub);
+  $('quickBackup').addEventListener('click', openDataHub);
   $('quickAddStudent').addEventListener('click', () => { go('students'); $('addStudentBtn').click(); });
 
   /* ---------- حماية التغييرات غير المحفوظة في الحضور (الحالة داخل attendance.js) ---------- */

@@ -39,7 +39,7 @@
   });
   // أزرار الورقة: الانتقال يتم عبر مستمع data-view الموجود في app.js؛ هنا نغلق الورقة فقط
   sheet.querySelectorAll('.sheet-item').forEach(b => b.addEventListener('click', () => closeSheet(false)));
-  $('moreBackupBtn').addEventListener('click', () => { closeSheet(false); $('backupBtn').click(); });
+  $('moreBackupBtn').addEventListener('click', () => { closeSheet(false); if (window.KTDataHub) window.KTDataHub.open(); else $('backupBtn').click(); });
   const inst = $('moreInstallBtn'); if (inst) inst.addEventListener('click', () => closeSheet(false));
 
   function sync(view) {

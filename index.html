@@ -83,6 +83,7 @@
   <link rel="stylesheet" href="app-lock.css">
   <link rel="stylesheet" href="drive-backup.css">
   <link rel="stylesheet" href="pw-eye.css">
+  <link rel="stylesheet" href="data-hub.css">
   <link rel="stylesheet" href="followup.css">
   <link rel="stylesheet" href="coptic.css">
   <link rel="stylesheet" href="synaxarium.css">
@@ -280,7 +281,7 @@
       <button class="nav-item side-item" data-view="settings" title="الإعدادات"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gear"/></svg></span><span class="side-label">الإعدادات</span></button>
     </nav>
     <div class="side-foot">
-      <button type="button" class="side-item side-action" id="sideBackupBtn" title="نسخة احتياطية"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg></span><span class="side-label">نسخة احتياطية</span></button>
+      <button type="button" class="side-item side-action" id="sideBackupBtn" title="البيانات والنسخ الاحتياطي"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg></span><span class="side-label">النسخ الاحتياطي</span></button>
       <button type="button" class="side-item side-action install-trigger" id="sideInstallBtn" title="تثبيت التطبيق" hidden><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg></span><span class="side-label">تثبيت التطبيق</span></button>
       <button type="button" class="side-item side-action" id="sidebarToggle" aria-expanded="true" aria-controls="sidebar" title="طي القائمة"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chevrons"/></svg></span><span class="side-label">طي القائمة</span></button>
     </div>
@@ -324,7 +325,7 @@
         <button type="button" class="quick-btn" id="quickAddStudent"><span aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg></span>إضافة مخدوم</button>
         <button type="button" class="quick-btn" data-go="plans"><span aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-list"/></svg></span>توزيعة الاجتماع</button>
         <button type="button" class="quick-btn" data-go="outreach"><span aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chat"/></svg></span>التواصل والافتقاد</button>
-        <button type="button" class="quick-btn" id="quickBackup"><span aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg></span>نسخة احتياطية</button>
+        <button type="button" class="quick-btn" id="quickBackup" title="البيانات والنسخ الاحتياطي"><span aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg></span>النسخ الاحتياطي</button>
       </div>
       <div class="panel"><div class="section-heading"><div><h3>اتجاه الحضور</h3><p>نسبة الحضور في آخر الاجتماعات المسجلة (حاضر ÷ حاضر + غائب).</p></div></div><div id="trendChart" class="chart-box"></div></div>
       <div class="section-heading"><div><h3>المخدومون حسب الصف</h3><p>اضغط على صف لعرض مخدوميه.</p></div></div>
@@ -520,11 +521,10 @@
     <section class="view" id="contestsView"><div id="contestsRoot"></div></section>
 
     <section class="view" id="settingsView">
-      <div class="page-heading"><div><span class="eyebrow">إعدادات التطبيق</span><h2>الإعدادات</h2><p>إدارة بيانات الأشخاص، النسخ الاحتياطي، تثبيت التطبيق، وحالة التخزين.</p></div></div>
+      <div class="page-heading"><div><span class="eyebrow">إعدادات التطبيق</span><h2>الإعدادات</h2><p>البيانات والنسخ الاحتياطي، الأمان، تثبيت التطبيق، وحالة التخزين.</p></div></div>
 
       <h3 class="group-title">الأمان</h3>
       <div class="panel data-panel" id="lockCard"></div>
-      <div class="panel data-panel" id="driveCard"></div>
       <div class="panel data-panel" id="pinCard"></div>
 
       <h3 class="group-title">التواصل والافتقاد</h3>
@@ -542,27 +542,46 @@
         <div class="btn-row"><button type="button" class="secondary-btn" id="bdOpenTemplatesSettings">إدارة القوالب</button></div>
       </div>
 
-      <h3 class="group-title">بيانات الأشخاص</h3>
-      <div class="panel data-panel" id="peopleCard">
-        <div class="settings-card nobox"><div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-cap"/></svg></div><div><h3>إدارة بيانات الأشخاص</h3><p>تصدير واستيراد قوائم المخدومين والخدام (ملف JSON بمعرّفات ثابتة). الحضور والتوزيعات لا تتأثر.</p></div></div>
-        <h4 class="sub-h">تصدير</h4>
-        <div class="btn-row"><button type="button" class="secondary-btn" id="exportStudentsBtn">تصدير المخدومين</button><button type="button" class="secondary-btn" id="exportServantsBtn">تصدير الخدام</button><button type="button" class="primary-btn" id="exportPeopleBothBtn">تصدير الاثنين معًا</button></div>
-        <h4 class="sub-h">استيراد</h4>
-        <label class="secondary-btn file-btn">اختيار ملف JSON للاستيراد<input type="file" id="peopleImportInput" hidden></label>
-        <label class="secondary-btn file-btn">استيراد المخدومين من Excel (.xlsx)<input type="file" id="peopleImportXlsxInput" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
-        <p class="muted small">ملف Excel بنفس تنظيم «تصدير Excel» في صفحة المخدومين (نفس العناوين). يمر على نفس المعاينة قبل التنفيذ ولا يتغير شيء قبل تأكيدك.</p>
-        <div id="peopleImportBox" class="import-box" hidden></div>
-      </div>
+      <h3 class="group-title">البيانات والنسخ الاحتياطي</h3>
+      <section class="dh-section" id="dataHubSection" aria-label="البيانات والنسخ الاحتياطي">
+        <p class="dh-intro">كل ما يتعلق بحفظ بياناتك ونقلها في مكان واحد. ثلاثة أنواع: نسخة كاملة ترجع كل البيانات، واستعادة تستبدلها، ونقل أشخاص يخص المخدومين والخدام فقط. أما ملفات الطباعة (PDF وExcel وCSV) فتُنتَج من شاشتها لأنها تعتمد على الفلتر أو الاجتماع المفتوح لحظتها، ودليلها في آخر القسم.</p>
+        <div id="dataHubStatus" class="dh-status" aria-live="polite"></div>
 
-      <h3 class="group-title">النسخ الاحتياطي والاستعادة</h3>
-      <div class="panel data-panel" id="backupCard">
-        <div class="settings-card nobox"><div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg></div><div><h3>النسخ الاحتياطي الكامل</h3><p>كل بيانات التطبيق: المخدومون والخدام والاجتماعات والحضور والتوزيعات والإعدادات.</p></div><button id="exportBackupBtn" class="primary-btn">تصدير نسخة كاملة</button></div>
-        <h4 class="sub-h">استعادة نسخة احتياطية</h4>
-        <p class="muted small">تستبدل كل البيانات الحالية بمحتوى الملف (بعد معاينة ونسخة أمان وتأكيد). لا علاقة لها باستيراد الأشخاص أعلاه.</p>
-        <label class="secondary-btn file-btn">اختيار ملف النسخة<input type="file" id="importBackupInput" hidden></label>
-        <div id="restoreBox" class="import-box" hidden></div>
-        <div id="safetyRow" class="safety-row" hidden><span id="safetyInfo"></span><button type="button" class="mini-btn" id="restoreSafetyBtn">استرجاع نسخة الأمان</button></div>
-      </div>
+        <div class="dh-group dh-full" id="dataHubBackupGroup">
+          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">أ</span><div><h4>نسخة كاملة</h4><p>كل بيانات التطبيق: المخدومون والخدام والاجتماعات والحضور والتوزيعات والإعدادات، في ملف JSON واحد بصيغة واحدة.</p></div></div>
+          <div class="panel data-panel" id="backupCard">
+            <div class="settings-card nobox"><div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg></div><div><h3>تنزيل نسخة كاملة على الجهاز</h3><p>الملف ينزل على الموبايل، وتقدر تحفظه في الدرايف أو تبعته لنفسك.</p></div><button id="exportBackupBtn" class="primary-btn">تنزيل نسخة كاملة</button></div>
+          </div>
+          <div class="panel data-panel" id="driveCard"></div>
+        </div>
+
+        <div class="dh-group dh-restore" id="dataHubRestoreGroup">
+          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">ب</span><div><h4>استعادة</h4><p>تستبدل كل البيانات الحالية بمحتوى الملف، بعد معاينة ونسخة أمان وتأكيد. لا علاقة لها باستيراد الأشخاص تحت.</p></div></div>
+          <div class="panel data-panel">
+            <label class="secondary-btn file-btn">اختيار ملف النسخة<input type="file" id="importBackupInput" hidden></label>
+            <div id="restoreBox" class="import-box" hidden></div>
+            <div id="safetyRow" class="safety-row" hidden><span id="safetyInfo"></span><button type="button" class="mini-btn" id="restoreSafetyBtn">استرجاع نسخة الأمان</button></div>
+          </div>
+        </div>
+
+        <div class="dh-group dh-people" id="dataHubPeopleGroup">
+          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">ج</span><div><h4>نقل الأشخاص</h4><p>هذا القسم يخص المخدومين والخدام فقط، ولا يمسّ الحضور ولا الاجتماعات ولا التوزيعات.</p></div></div>
+          <div class="panel data-panel">
+            <h4 class="sub-h">تصدير</h4>
+            <div class="btn-row"><button type="button" class="secondary-btn" id="exportStudentsBtn">تصدير المخدومين</button><button type="button" class="secondary-btn" id="exportServantsBtn">تصدير الخدام</button><button type="button" class="primary-btn" id="exportPeopleBothBtn">تصدير الاثنين معًا</button></div>
+            <h4 class="sub-h">استيراد</h4>
+            <label class="secondary-btn file-btn">اختيار ملف JSON للاستيراد<input type="file" id="peopleImportInput" hidden></label>
+            <label class="secondary-btn file-btn">استيراد المخدومين من Excel (.xlsx)<input type="file" id="peopleImportXlsxInput" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
+            <p class="muted small">ملف Excel بنفس تنظيم «تصدير Excel» في صفحة المخدومين (نفس العناوين). يمر على نفس المعاينة قبل التنفيذ ولا يتغير شيء قبل تأكيدك.</p>
+            <div id="peopleImportBox" class="import-box" hidden></div>
+          </div>
+        </div>
+
+        <div class="dh-group dh-print" id="dataHubPrintGroup">
+          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">د</span><div><h4>تصدير للطباعة</h4><p>تبقى في مكانها وتُفتح من هنا. هذه ملفات للطباعة أو المشاركة، ولا ترجع إلى الموقع.</p></div></div>
+          <div id="dataHubPrint" class="dh-print-list"></div>
+        </div>
+      </section>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات هذا الجهاز وتعيد البيانات الأولية للمخدومين والخدام (من data/initial-data.json إن وُجد). تُحفظ نسخة أمان أولًا.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>
@@ -596,7 +615,7 @@
       <button type="button" class="sheet-item" data-view="settings"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gear"/></svg></span><span class="sheet-txt"><strong>الإعدادات</strong><small>الأمان والبيانات والنسخ الاحتياطي</small></span></button>
       </div>
       <div class="sheet-tools">
-        <button type="button" class="secondary-btn" id="moreBackupBtn"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span>نسخة احتياطية</span></button>
+        <button type="button" class="secondary-btn" id="moreBackupBtn"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span>النسخ الاحتياطي</span></button>
         <button type="button" class="secondary-btn install-trigger" id="moreInstallBtn" hidden><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg><span>تثبيت التطبيق</span></button>
       </div>
     </div>
@@ -829,6 +848,7 @@
   <script src="ui.js"></script>
   <script src="shell.js"></script>
   <script src="pw-eye.js"></script>
+  <script src="data-hub.js"></script>
   <script src="main.js"></script>
   <script src="motion.js"></script>
   <script src="resume.js"></script>
