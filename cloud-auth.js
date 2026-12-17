@@ -59,7 +59,7 @@
         : '<form id="cgForm" novalidate>' +
           '<label>الإيميل<input id="cgEmail" type="email" inputmode="email" autocomplete="username" placeholder="name@example.com" required></label>' +
           '<label>كلمة السر<span class="cg-pass">' +
-          '<input id="cgPass" type="password" autocomplete="current-password" placeholder="••••••••" required>' +
+          '<input id="cgPass" type="password" autocomplete="current-password" placeholder="••••••••" aria-label="كلمة السر" required>' +
           '<button class="cg-eye" id="cgEye" type="button" aria-label="إظهار كلمة السر" aria-pressed="false" title="إظهار كلمة السر">' +
           '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">' +
           '<path class="e-on" fill="currentColor" d="M12 5c-5.05 0-9 4.06-9 7s3.95 7 9 7 9-4.06 9-7-3.95-7-9-7zm0 11.6A4.6 4.6 0 1 1 12 7.4a4.6 4.6 0 0 1 0 9.2zm0-2.1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/>' +
