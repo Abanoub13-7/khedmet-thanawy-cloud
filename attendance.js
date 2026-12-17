@@ -188,10 +188,11 @@
       root.KTMeeting.syncLifecycle(m, db());                         /* جارٍ تسجيل الحضور + اكتمال الحضور */
       root.KTMeeting.logAttendanceChange(m, db(), changeList.filter(c => c.from !== c.to));
       const ok = await trySave();
-      if (!ok) return;     /* trySave أعادت الذاكرة للمحفوظ وأظهرت الخطأ؛ تبقى التغييرات المعلّقة للمحاولة مجددًا */
+      if (!ok) return;     /* فشل حقيقي: trySave أعادت الذاكرة للمحفوظ وأظهرت الخطأ */
+      const queued = (root.KTData && KTData.pendingInfo) ? KTData.pendingInfo().count : 0;
       snapshot.forEach((_, sid) => { if (pending.get(sid) === snapshot.get(sid)) pending.delete(sid); });
       selected.clear();
-      toast(`تم حفظ الحضور: ${up} حالة${del ? ' و' + del + ' مسح' : ''} في «${m.name}»`);
+      toast(queued ? `الحضور محفوظ على الجهاز (${up} حالة) ومستني النت يترفع` : `تم حفظ الحضور: ${up} حالة${del ? ' و' + del + ' مسح' : ''} في «${m.name}»`);
       refreshAll();
     } finally { saving = false; refreshChrome(); }
   }

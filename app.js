@@ -408,7 +408,12 @@ function dbErrorText(e){
 }
 /* يحفظ كل تغييرات الذاكرة بمعاملة واحدة. عند الفشل: تُعاد الذاكرة إلى المحفوظ فعلًا وتظهر رسالة، وتُرجع false. */
 async function trySave(){
-  try{await KTData.commitOrRollback();return true;}
+  try{
+    /* الحفظ بيمر على الطابور المحلي: لو النت قطع، الشغل بيتحفظ على الجهاز وبيتبعت لوحده بعدين */
+    const r = await KTData.commitQueued();
+    if (r && r.pending) { toast('اتسجل على الجهاز — مستني النت يرجعل يترفع (' + r.pending + ')'); return true; }
+    return true;
+  }
   catch(e){console.error('save failed',e);toast('لم يتم الحفظ: '+dbErrorText(e));try{refreshAll();}catch(_){}return false;}
 }
 
@@ -432,11 +437,11 @@ function bootWatchdog(ms){
   bootWatchT=setTimeout(()=>{
     if(window.__ktAppReady||window.__ktGateOpen)return;
     bootStatus('error','مفيش رد من السيرفر. اتأكد من النت، ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام رجّعه من اللوحة واضغط «إعادة المحاولة».');
-  },ms||18000);
+  },ms||7000);
 }
 async function bootApp(){
   bootStatus('loading','جارٍ تجهيز قاعدة البيانات…');
-  bootWatchdog(18000);
+  bootWatchdog(7000);
   try{
     const info=await KTData.init({normalize:migrate,afterLoad:d=>{if(window.KTRole&&!KTRole.isAdmin())return false;/* الخادم لا يكتب أي صيانة تلقائية */const a=KTMeeting.ensureLifecycle(d);const b=ensureWeekly(d);const c=KTContacts.migrateStudents(d);const e=KTContacts.ensureSettings(d.settings);const f=KTBirthday.normalizeSettings(d.settings);return a||b||c||e||f;},dataVersion:DATA_VERSION});
     clearTimeout(bootWatchT);

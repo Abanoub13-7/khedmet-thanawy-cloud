@@ -150,6 +150,93 @@
     catch (e) { try { await queue.catch(() => {}); await reload(); } catch (_) { /* تجاهل */ } throw e; }
   }
 
+  /* ---------- طابور الحفظ المحلي: التغيير ما يضيعش لو النت قطع ----------
+     الفكرة: الذاكرة (state) فيها التغيير، و snap فيها آخر حاجة اتأكد إنها اتحفظت.
+     لو الحفظ فشل، بنكتب الفرق (نفس اللي كان هيتكتب) في localStorage، وبنسيب الذاكرة زي ما هي.
+     أول ما النت يرجع — أو أول ما التطبيق يفتح تاني — بنعيد نفس العمليات.
+     إعادة الإرسال آمنة: كل صف بيتكتب بمفتاحه (id)، فالتكرار بيحط نفس القيمة، والحذف المكرر مش بيأثر. */
+  const PENDING_KEY = 'kt-pending-writes-v1';
+  let lastSaveError = null;
+
+  function readPending() {
+    try {
+      const raw = localStorage.getItem(PENDING_KEY);
+      const o = raw ? JSON.parse(raw) : null;
+      return o && Array.isArray(o.ops) && o.ops.length ? o : null;
+    } catch (_) { return null; }
+  }
+  function writePending(o) {
+    try { if (!o) localStorage.removeItem(PENDING_KEY); else localStorage.setItem(PENDING_KEY, JSON.stringify(o)); }
+    catch (_) { /* مساحة المتصفح ممتلئة: الحفظ المحلي مش مضمون، والواجهة هتقول «فشل الحفظ» */ }
+    notifyPending();
+  }
+  function diffToOps(diff) {
+    const ops = [];
+    ALL_DATA_STORES.forEach(n => {
+      (diff.dels[n] || []).forEach(id => ops.push({ n, k: 'del', id }));
+      (diff.puts[n] || []).forEach(r => ops.push({ n, k: 'put', rec: r, id: r.id != null ? r.id : r.key }));
+    });
+    return ops;
+  }
+  /* نرجّع الشغل المستني للذاكرة بعد أي إعادة تحميل، عشان يظهر للمستخدم ولينتظر الإرسال */
+  function opsToState(ops) {
+    (ops || []).forEach(op => {
+      if (!op || !op.n) return;
+      if (op.n === 'settings') {
+        if (op.k === 'put' && op.rec) state.settings[op.rec.key] = op.rec.value;
+        else if (op.k === 'del') delete state.settings[op.id];
+        return;
+      }
+      const arr = state[op.n]; if (!Array.isArray(arr)) return;
+      if (op.k === 'del') { const i = arr.findIndex(r => r && r.id === op.id); if (i >= 0) arr.splice(i, 1); return; }
+      if (!op.rec) return;
+      const i = arr.findIndex(r => r && r.id === op.rec.id);
+      if (i >= 0) arr[i] = op.rec; else arr.push(op.rec);
+    });
+  }
+  function pendingInfo() {
+    const p = readPending();
+    return { count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError };
+  }
+  function notifyPending() {
+    try { root.dispatchEvent(new CustomEvent('kt:pending', { detail: pendingInfo() })); } catch (_) { /* تجاهل */ }
+  }
+
+  /* يحفظ، ولو فشل بيحفظ الشغل في الطابور بدل ما يرميه. ما بيرميش خطأً على فشل الشبكة. */
+  async function commitQueued() {
+    const old = readPending();
+    if (old) { const r = await flushPending(); if (r.pending) return r; }
+    try {
+      const r = await commit();
+      lastSaveError = null;
+      return { ok: true, written: r.written || 0, pending: 0 };
+    } catch (e) {
+      const diff = computeDiff();
+      if (diff.count) writePending({ at: nowIso(), ops: diffToOps(diff), error: String(e && e.message || e), tries: 1 });
+      lastSaveError = e;
+      notifyPending();
+      return { ok: true, written: 0, pending: diff.count, error: e };
+    }
+  }
+
+  /* إعادة إرسال اللي في الطابور (بتتنادى لوحدها عند رجوع النت وعند فتح التطبيق) */
+  async function flushPending() {
+    const p = readPending();
+    if (!p) return { ok: true, written: 0, pending: 0 };
+    opsToState(p.ops);
+    try {
+      const r = await commit();
+      writePending(null); lastSaveError = null;
+      return { ok: true, written: r.written || 0, pending: 0 };
+    } catch (e) {
+      lastSaveError = e;
+      const diff = computeDiff();
+      if (diff.count) writePending({ at: p.at, ops: diffToOps(diff), error: String(e && e.message || e), tries: (p.tries || 0) + 1 });
+      else writePending(null);
+      return { ok: false, written: 0, pending: diff.count, error: e };
+    }
+  }
+
   /* ---------- التزامن بين تبويبات المتصفح ---------- */
   function notifyOthers() { try { if (channel) channel.postMessage({ type: 'changed', at: Date.now() }); } catch (_) { /* تجاهل */ } }
   function setupChannel() {
@@ -241,6 +328,9 @@
         await reload();
       }
     }
+
+    /* فيه شغل محفوظ على الجهاز ولسه ما اترفعش؟ نرجّعه للذاكرة ونحاول نبعته */
+    if (readPending()) { try { await flushPending(); } catch (_) { /* يفضل في الطابور */ } }
 
     if (hooks.afterLoad) {
       const changed = hooks.afterLoad(state);
@@ -362,7 +452,7 @@
 
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
-    state, init, reload, commit, commitOrRollback, replaceAll, snapshotPersisted, resetToInitial, diagnostics,
+    state, init, reload, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, replaceAll, snapshotPersisted, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
