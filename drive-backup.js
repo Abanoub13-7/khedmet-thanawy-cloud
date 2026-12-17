@@ -102,6 +102,7 @@
     card.innerHTML = '<div class="card-head"><div class="dv-ic">' + ICON + '</div><div><h3>نسخة على جوجل درايف</h3><p class="muted small">النسخة كاملة بالصور وكل البيانات، وبتتأكد من الحجم والبصمة الرقمية قبل ما تقول وصلت. الرفع بيتم والتطبيق مفتوح وفيه نت.</p></div></div>' + st + form + acts +
       '<div class="lk-actions"><button class="secondary-btn" id="dvShare">مشاركة النسخة (واتساب / درايف / أي تطبيق)</button></div><p class="muted small dv-note">الرابط والكلمة السرية محفوظين على الموبايل ده بس، ومش بيتحطوا في النسخة الاحتياطية.</p>';
     const g = i => $(i);
+    if (g('dvSec') && root.KTPwEye) root.KTPwEye.attach(g('dvSec'));   /* إظهار/إخفاء الكلمة السرية */
     if (g('dvSave')) g('dvSave').onclick = () => { const u = g('dvUrl').value.trim() || DEFAULT_URL, s = g('dvSec').value.trim(); if (!okUrl(u)) { toast('الرابط لازم يبدأ بـ https://script.google.com/'); return; } if (s.length < 4) { toast('الكلمة السرية قصيرة'); return; } const x = cfg(); x.url = u; x.secret = s; x.auto = true; put(x); toast('اتحفظ. دوس "اختبار الاتصال".'); render(); };
     if (g('dvNow')) g('dvNow').onclick = async () => { const r = await upload('manual'); say(r, 'manual'); };
     if (g('dvPing')) g('dvPing').onclick = async () => { toast('بجرّب الاتصال...'); const r = await ping(); toast(r.ok ? 'الاتصال شغال. الفولدر: ' + (r.folder || '') : r.why === 'unreadable' ? 'مقدرتش أقرا رد السكربت. الرفع هيشتغل بس مش هقدر أأكد الوصول.' : r.why === 'offline' ? 'مفيش نت.' : 'السكربت رفض. اتأكد من الكلمة السرية والنشر.'); };

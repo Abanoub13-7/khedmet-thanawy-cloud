@@ -140,6 +140,8 @@
       '<label class="ktl-lab" for="ktlPw">كلمة السر</label><input id="ktlPw" class="ktl-in" dir="ltr" type="password" autocomplete="current-password" style="font-size:16px">' +
       '<button type="button" class="ktl-btn" data-k="acctgo">دخول</button>' +
       '<button type="button" class="ktl-link" data-k="back">رجوع</button></div>';
+    /* إظهار/إخفاء كلمة السر بنفس طريقة باقي الشاشات (pw-eye.js): بيغيّر نوع الحقل بس، وبيبدأ مخفي */
+    if (root.KTPwEye && $('ktlPw')) root.KTPwEye.attach($('ktlPw'));
   }
   function showPin(msg) {
     { const r0 = rec(); if (r0 && r0.bio) return showBio(msg); }
@@ -177,7 +179,7 @@
       const em = $('ktlEmail').value, pw = $('ktlPw').value, sub = $('ktlSub'); if (!em || !pw) { sub.textContent = 'اكتب الإيميل وكلمة السر.'; sub.classList.add('err'); return; }
       busy = true; sub.classList.remove('err'); sub.textContent = 'جارٍ التحقق…';
       try { await root.KTDB.signIn(em, pw); busy = false; remove(); root.toast && root.toast('اتفتح القفل. فعّل البصمة تاني من الإعدادات.'); return; }
-      catch (er) { busy = false; sub.classList.add('err'); sub.textContent = 'الإيميل أو كلمة السر غلط (أو مفيش نت).'; return; }
+      catch (er) { busy = false; if (root.KTPwEye) root.KTPwEye.reset($('ktlPw')); sub.classList.add('err'); sub.textContent = 'الإيميل أو كلمة السر غلط (أو مفيش نت).'; return; }
     }
     if (k === 'forgot') return showForgot(); if (k === 'back') return showPin();
     if (k === 'wait') { startReset(); return showForgot(); } if (k === 'cancelwait') { cancelReset(); return showForgot(); }

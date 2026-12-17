@@ -59,6 +59,7 @@
         inp.id = 'formField_' + f.name; inp.name = f.name; inp.autocomplete = f.autocomplete || 'off';
         if (f.placeholder) inp.placeholder = f.placeholder; if (f.maxLength) inp.maxLength = f.maxLength; if (f.inputMode) inp.inputMode = f.inputMode;
         inp.value = f.value || ''; inputs[f.name] = inp; lab.appendChild(inp);
+        if (f.type === 'password' && window.KTPwEye) window.KTPwEye.attach(inp);   /* إظهار/إخفاء موحّد لكل حقل كلمة سر */
         if (f.hint) { const h = document.createElement('small'); h.className = 'muted'; h.textContent = f.hint; lab.appendChild(h); }
         box.appendChild(lab);
       });
