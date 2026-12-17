@@ -21,9 +21,19 @@
 #ktCloudGate button.cg-go{width:100%;padding:12px;border:0;border-radius:12px;background:#F5B301;color:#142D4E;font-weight:700;font-size:16px;font-family:inherit;cursor:pointer;margin-top:6px}
 #ktCloudGate button.cg-go:disabled{opacity:.6;cursor:default}
 #ktCloudGate .cg-err{min-height:20px;font-size:13px;color:#FFD2D2;margin:8px 0 0;text-align:center}
+#ktCloudGate .cg-pass{position:relative;display:block}
+#ktCloudGate .cg-pass input{padding-right:46px}
+#ktCloudGate .cg-eye{position:absolute;top:50%;right:6px;transform:translateY(-50%);width:36px;height:36px;padding:0;border:0;border-radius:10px;background:rgba(255,255,255,.12);color:#E8EEF9;display:grid;place-items:center;cursor:pointer;line-height:0}
+#ktCloudGate .cg-eye:hover{background:rgba(255,255,255,.2)}
+#ktCloudGate .cg-eye:focus-visible{outline:2px solid #F5B301;outline-offset:2px}
+#ktCloudGate .cg-eye .e-off{display:none}
+#ktCloudGate .cg-eye.is-on{background:#F5B301;color:#142D4E}
+#ktCloudGate .cg-eye.is-on .e-on{display:none}
+#ktCloudGate .cg-eye.is-on .e-off{display:block}
 #ktCloudGate .cg-logo{display:block;margin:0 auto 12px;width:72px;height:72px;border-radius:18px}`;
 
   let gateEl = null;
+  let eyeReset = null;   // إرجاع كلمة السر مخفية بعد أي محاولة دخول فاشلة
   function injectStyles() {
     if ($('ktCloudGateCss')) return;
     const st = document.createElement('style');
@@ -48,7 +58,13 @@
         ? '<p class="cg-err" style="font-size:15px;color:#FFE9B0">' + message + '</p><button class="cg-go" id="cgOut" type="button">تسجيل الخروج</button><button class="cg-go" id="cgRetry" type="button" style="background:rgba(255,255,255,.15);color:#fff">حاول تاني</button>'
         : '<form id="cgForm" novalidate>' +
           '<label>الإيميل<input id="cgEmail" type="email" inputmode="email" autocomplete="username" placeholder="name@example.com" required></label>' +
-          '<label>كلمة السر<input id="cgPass" type="password" autocomplete="current-password" placeholder="••••••••" required></label>' +
+          '<label>كلمة السر<span class="cg-pass">' +
+          '<input id="cgPass" type="password" autocomplete="current-password" placeholder="••••••••" required>' +
+          '<button class="cg-eye" id="cgEye" type="button" aria-label="إظهار كلمة السر" aria-pressed="false" title="إظهار كلمة السر">' +
+          '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">' +
+          '<path class="e-on" fill="currentColor" d="M12 5c-5.05 0-9 4.06-9 7s3.95 7 9 7 9-4.06 9-7-3.95-7-9-7zm0 11.6A4.6 4.6 0 1 1 12 7.4a4.6 4.6 0 0 1 0 9.2zm0-2.1a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/>' +
+          '<path class="e-off" fill="currentColor" d="M3.3 4.7 4.7 3.3l16 16-1.4 1.4-2.7-2.7A10.7 10.7 0 0 1 12 19c-5.05 0-9-4.06-9-7 0-1.26 1.02-2.94 2.64-4.3L3.3 4.7zM12 16.6c1.05 0 2.02-.26 2.86-.71l-2.1-2.1a4.6 4.6 0 0 1-5.6-5.6L5.5 6.5C4.24 7.6 3.4 8.9 3.4 10c0 1.9 3.4 6.6 8.6 6.6zM12 5c5.05 0 9 4.06 9 7 0 1.06-.72 2.4-1.9 3.6l-1.5-1.5c.78-.86 1.24-1.66 1.4-2.1-.5-1.9-3.7-5.4-7-5.4-.6 0-1.19.09-1.75.26L8.8 5.34A10 10 0 0 1 12 5z"/>' +
+          '</svg></button></span></label>' +
           '<button class="cg-go" id="cgGo" type="submit">دخول</button>' +
           '<p class="cg-err" id="cgErr"></p>' +
           '</form>');
@@ -62,6 +78,26 @@
     }
     if (mode !== 'config' && mode !== 'noprofile') {
       const form = $('cgForm'), err = $('cgErr'), go = $('cgGo');
+      /* إظهار/إخفاء كلمة السر: بيغيّر نوع الحقل بس. مفيش قراءة ولا نسخ ولا تسجيل للقيمة في أي مكان. */
+      const pass = $('cgPass'), eye = $('cgEye');
+      function setEye(on) {
+        if (!pass || !eye) return;
+        pass.type = on ? 'text' : 'password';
+        eye.classList.toggle('is-on', !!on);
+        eye.setAttribute('aria-pressed', on ? 'true' : 'false');
+        const lbl = on ? 'إخفاء كلمة السر' : 'إظهار كلمة السر';
+        eye.setAttribute('aria-label', lbl);
+        eye.setAttribute('title', lbl);
+      }
+      eyeReset = () => setEye(false);
+      if (eye) {
+        setEye(false);                       // مخفية دايمًا أول ما الشاشة تفتح
+        eye.addEventListener('click', e => {
+          e.preventDefault();                // ما يعملش submit للفورم ولا يقفل الشاشة
+          setEye(pass.type === 'password');
+          try { pass.focus({ preventScroll: true }); } catch (_) { pass.focus(); }
+        });
+      }
       form.addEventListener('submit', async e => {
         e.preventDefault();
         err.textContent = '';
@@ -74,6 +110,7 @@
         } catch (ex) {
           const m = ex && ex.message ? String(ex.message) : '';
           err.textContent = /invalid|credentials/i.test(m) ? 'الإيميل أو كلمة السر غلط.' : /network|fetch|اتصال/i.test(m) ? 'مفيش اتصال بالسيرفر. اتأكد من النت.' : 'تعذر تسجيل الدخول. حاول تاني.';
+          if (eyeReset) eyeReset();          // ترجع مخفية بعد المحاولة الفاشلة
           go.disabled = false; go.textContent = 'دخول';
         }
       });
