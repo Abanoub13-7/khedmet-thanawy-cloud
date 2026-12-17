@@ -106,11 +106,57 @@
 
   /* ---------- كارنيهات PDF ---------- */
   function cardsSheet(students, opts) {
-    const mirror = !!(opts && opts.mirror);   /* false = الضهر في نفس مكان الوش بالظبط (الافتراضي) ، true = معكوس للطباعة وجهين تلقائي */
+    /* mirror: أعمدة الضهر معكوسة. الافتراضي مفتوح لأن أغلب الطابعات بتقلب الورقة من الحافة الطويلة،
+       فمعكوسة = ضهر كل كارنيه بيطلع ورا وشه بالظبط. لو طابعتك بتقلب من الحافة القصيرة، اقفل الخيار. */
+    const mirror = !(opts && opts.mirror === false);
     const P = root.PlanPDF, k = P.kit, C = P.COLORS, PW = P.PAGE_W, PH = P.PAGE_H;
-    const CW = 242.6, CH = 153, GX = 8, GY = 6, COLS = 2, ROWS = 5;
+    /* الشبكة بتتحسب من مقاس الورقة ومقاس الكارنيه، مش أرقام ثابتة:
+       CR80 = 85.6 × 53.98 مم، فراغ 6 مم أفقي و4 مم رأسي، وأقل هامش 8 مم على الحافة. */
+    const MM = 2.834645669, CARD_W = 85.6 * MM, CARD_H = 53.98 * MM;
+    const GX = 6 * MM, GY = 4 * MM, MIN_M = 5 * MM;
+    const COLS = Math.max(1, Math.floor((PW - 2 * MIN_M + GX) / (CARD_W + GX)));
+    const ROWS = Math.max(1, Math.floor((PH - 2 * MIN_M + GY) / (CARD_H + GY)));
+    const CW = CARD_W, CH = CARD_H;
     const x0 = (PW - (COLS * CW + (COLS - 1) * GX)) / 2, y0 = (PH - (ROWS * CH + (ROWS - 1) * GY)) / 2;
     const pages = []; let page = null, back = null;
+
+    /* علامات القص: خطوط رفيعة في الفراغات بين الكارنيهات، بتمتد 4.5 مم بره الشبكة في الهامش،
+       فبتطلع شبكة نضيفة تتقص بالمقص أو بالمقصلة من غير ما تتقاطع مع الكارنيهات. */
+    const CUT = '#9AA0A8', CUT_W = 0.25, CUT_EXT = 2 * MM;
+    function cutLines(pg) {
+      const gw = COLS * CW + (COLS - 1) * GX, gh = ROWS * CH + (ROWS - 1) * GY;
+      for (let r = 1; r < ROWS; r++) {
+        const yy = y0 + r * (CH + GY) - GY / 2;
+        k.rect(pg.bg, x0 - CUT_EXT, yy - CUT_W / 2, gw + 2 * CUT_EXT, CUT_W, CUT);
+      }
+      for (let c = 1; c < COLS; c++) {
+        const xx = x0 + c * (CW + GX) - GX / 2;
+        k.rect(pg.bg, xx - CUT_W / 2, y0 - CUT_EXT, CUT_W, gh + 2 * CUT_EXT, CUT);
+      }
+      /* علامات على حافة الورقة عند حدود الكارنيهات (فوق وتحت ويمين وشمال) */
+      const tick = 3 * MM;
+      for (let c = 0; c <= COLS; c++) {
+        const xx = x0 + c * (CW + GX) - (c === COLS ? GX : 0);
+        k.rect(pg.bg, xx - CUT_W / 2, y0 - CUT_EXT - tick, CUT_W, tick, CUT);
+        k.rect(pg.bg, xx - CUT_W / 2, y0 + gh + CUT_EXT, CUT_W, tick, CUT);
+      }
+      for (let r = 0; r <= ROWS; r++) {
+        const yy = y0 + r * (CH + GY) - (r === ROWS ? GY : 0);
+        k.rect(pg.bg, x0 - CUT_EXT - tick, yy - CUT_W / 2, tick, CUT_W, CUT);
+        k.rect(pg.bg, x0 + gw + CUT_EXT, yy - CUT_W / 2, tick, CUT_W, CUT);
+      }
+    }
+
+    /* ورقة معايرة: كارنيه واحد في منتصف الصفحة، لتجربة الطابعة قبل طباعة الصف كله */
+    if (opts && opts.test) {
+      const pg = k.newPage(); pg.noWm = true;
+      const x = (PW - CW) / 2, y = (PH - CH) / 2;
+      drawCard(pg, (opts.sample || 'اسم المخدوم'), x, y);
+      k.addText(pg, 'ورقة معايرة — كارنيه واحد في منتصف A4 (85.6 × 53.98 مم)', { x: PW / 2, y: y + CH + 26, size: 9, color: '#5B6270', align: 'center' });
+      k.addText(pg, 'اطبعها الأول، وقيس الكارنيه بالمسطرة، وبعدها اطبع الصفحات الكاملة', { x: PW / 2, y: y + CH + 40, size: 7.5, color: '#8A8F98', align: 'center' });
+      return { pages: [pg], title: 'ورقة معايرة الكارنيه' };
+    }
+
     const list = students.slice();
     list.forEach((s, i) => {
       const slot = i % (COLS * ROWS);
@@ -119,9 +165,11 @@
       /* في الطباعة العربية: العمود الأول على اليمين */
       const cx = x0 + (COLS - 1 - col) * (CW + GX), cy = y0 + row * (CH + GY);
       drawCard(page, s, cx, cy);
-      /* الضهر: صفحة تالية مباشرة، والأعمدة معكوسة (طباعة وجهين، القلب من الحافة الطويلة) فيقع ضهر كل كارنيه خلفه بالظبط */
-      drawBack(back, mirror ? PW - cx - CW : cx, cy);
+      /* الضهر: الصفحة اللي بعدها مباشرة، وبنفس الترتيب — ولو الازدواج شغال، الأعمدة معكوسة فيقع الضهر ورا وشه */
+      const bx = mirror ? PW - cx - CW : cx;
+      drawBack(back, bx, cy);
     });
+    pages.forEach(cutLines);
     if (!pages.length) { page = k.newPage(); page.noWm = true; pages.push(page); k.addText(page, 'لا يوجد مخدومون لطباعة كارنيهاتهم', { x: PW / 2, y: 120, size: 14, align: 'center' }); }
     return { pages, title: 'كارنيهات خدمة ثانوي' };
 
@@ -560,6 +608,14 @@
   }
 
   /* ---------- نافذة الكارنيهات ---------- */
+  /* ورقة معايرة: كارنيه واحد في نص A4، بنفس دالة الرسم — مش صفحة تانية بحسابها */
+  function previewTestCard() {
+    return KTMeetingsUI.showPdfPreview('ورقة معايرة الكارنيه', () => {
+      const layout = cardsSheet([], { test: true, sample: 'اسم المخدوم' });
+      const bytes = root.PlanPDF.toPdfBytes(layout);
+      return { layout, bytes, name: 'ورقة-معايرة-كارنيه.pdf', blob: new Blob([bytes], { type: 'application/pdf' }) };
+    });
+  }
   async function previewCards(list, opts) {
     if (!list.length) { toast('اختر مخدومًا واحدًا على الأقل'); return; }
     try { await ensureTokens(list, { quiet: true }); } catch (e) { /* يطبع بالاحتياطي */ }
@@ -575,7 +631,8 @@
         <label>الصف<select id="qcGrade"><option value="">كل الصفوف</option>${GRADES.map(g => `<option>${g}</option>`).join('')}</select></label>
         <div class="qc-list-head"><label class="checkbox-label"><input type="checkbox" id="qcAll" checked> تحديد الكل</label><span id="qcCount" class="muted small"></span></div>
         <div id="qcList" class="qc-list"></div>
-        <div class="modal-actions wrap"><button type="button" class="secondary-btn" id="qcCancel">إغلاق</button><button type="button" class="primary-btn" id="qcGo">معاينة وتصدير PDF</button></div>`;
+        <label class="checkbox-label"><input type="checkbox" id="qcMirror" checked> طباعة على الوشين — اعكس أعمدة الضهر عشان كل كارنيه يطلع ورا نفسه</label>
+        <div class="modal-actions wrap"><button type="button" class="secondary-btn" id="qcCancel">إغلاق</button><button type="button" class="secondary-btn" id="qcTest">ورقة معايرة (كارنيه واحد)</button><button type="button" class="primary-btn" id="qcGo">معاينة وتصدير PDF</button></div>`;
       document.body.appendChild(d);
       const render = () => {
         const g = $('qcGrade').value; const list = D().students.filter(s => s.active !== false && (!g || s.grade === g)).sort((a, b) => GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade) || String(a.name).localeCompare(b.name, 'ar'));
@@ -588,10 +645,12 @@
       $('qcAll').addEventListener('change', e => { d.querySelectorAll('#qcList input').forEach(i => { i.checked = e.target.checked; }); count(); });
       $('qcList').addEventListener('change', count);
       $('qcClose').addEventListener('click', () => d.close()); $('qcCancel').addEventListener('click', () => d.close());
+      $('qcTest').addEventListener('click', () => { d.close(); previewTestCard(); });
       $('qcGo').addEventListener('click', () => {
         const ids = new Set([...d.querySelectorAll('#qcList input:checked')].map(i => i.value));
         const list = D().students.filter(s => ids.has(s.id)).sort((a, b) => GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade) || String(a.name).localeCompare(b.name, 'ar'));
-        d.close(); previewCards(list);
+        const mirror = !!($('qcMirror') && $('qcMirror').checked);
+        d.close(); previewCards(list, { mirror });
       });
     }
     ensureIds(); d._render(); if (!d.open) d.showModal();
