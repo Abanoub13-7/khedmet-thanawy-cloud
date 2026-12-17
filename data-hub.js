@@ -51,29 +51,16 @@
     const num = k => (c[k] != null ? c[k] : st[k]);
 
     const tiles = [
-      {
-        k: 'آخر نسخة كاملة', tone: last ? 'ok' : 'warn',
-        v: last ? fmtWhen(last.at) : 'لم تُنشأ بعد',
-        s: last ? (last.counts ? `${last.counts.students} مخدوم · ${last.counts.attendance} حضور` : 'ملف JSON على جهازك') : 'زر «تنزيل نسخة كاملة» تحت'
-      },
-      {
-        k: 'آخر رفع للدرايف', tone: sent ? 'ok' : (drive.pending ? 'warn' : ''),
-        v: sent ? fmtWhen(sent.at) : (unconfirmed ? 'اتبعتت ومش متأكد' : 'لسه مفيش رفع'),
-        s: sent ? ('وصلت كاملة' + (sent.size ? ' · ' + fmtSize(sent.size) : '')) : (drive.pending ? 'فيه نسخة مستنية تترفع' : (root.KTDrive && root.KTDrive.configured && root.KTDrive.configured() ? 'الدرايف متصل' : 'الدرايف لسه مش متظبط'))
-      },
-      {
-        k: 'آخر نسخة أمان', tone: safety ? 'ok' : '',
-        v: safety ? fmtWhen(safety.createdAt) : 'لا توجد',
-        s: safety ? (REASON[safety.reason] || 'تلقائية') : 'تُحفظ تلقائيًا قبل أي استعادة'
-      }
+      { k: 'آخر نسخة', v: last ? fmtWhen(last.at) : 'لسه مفيش', tone: last ? 'ok' : 'warn' },
+      { k: 'آخر رفع للدرايف', v: sent ? fmtWhen(sent.at) + (sent.size ? ' · ' + fmtSize(sent.size) : '') : (unconfirmed ? 'اتبعتت ومش متأكد' : 'لسه مفيش'), tone: sent ? 'ok' : (drive.pending ? 'warn' : '') },
+      { k: 'نسخة أمان', v: safety ? fmtWhen(safety.createdAt) : 'لا توجد', tone: safety ? 'ok' : '' }
     ];
 
     box.innerHTML =
-      '<div class="dh-tiles">' + tiles.map(t =>
-        `<div class="dh-tile${t.tone ? ' dh-' + t.tone : ''}"><span class="dh-k">${esc(t.k)}</span><strong class="dh-v">${esc(t.v)}</strong><span class="dh-s">${esc(t.s)}</span></div>`
-      ).join('') + '</div>' +
-      `<p class="dh-now">البيانات الآن: ${num('students')} مخدوم · ${num('servants')} خادم · ${num('meetings')} اجتماع · ${num('attendance')} سجل حضور</p>` +
-      `<p class="dh-fmt">صيغة واحدة للنسخة الكاملة: <code dir="ltr">${esc(backupFormat())}</code> إصدار ${esc(backupVersion())} — والاستعادة تقبل الملفات القديمة كما هي.</p>`;
+      '<p class="dh-oneline">' +
+        tiles.map(t => `<span class="dh-dot${t.tone ? ' dh-' + t.tone : ''}" aria-hidden="true"></span><span class="dh-part"><b>${esc(t.k)}</b> ${esc(t.v)}</span>`).join('<span class="dh-sep" aria-hidden="true">·</span>') +
+      '</p>' +
+      `<p class="dh-fmt">صيغة واحدة لكل النسخ (إصدار ${esc(backupVersion())})، وبتقرأ الملفات القديمة · البيانات الآن ${num('students')} مخدوم، ${num('attendance')} سجل حضور</p>`;
   }
 
   /* ---------- دليل التصدير للطباعة ---------- */

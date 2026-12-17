@@ -196,11 +196,11 @@
     let email = '';
     try { const s = await root.KTDB.session(); email = s && s.user && s.user.email ? s.user.email : ''; } catch (_) { /* تجاهل */ }
     card.innerHTML =
-      '<div class="card-head"><div class="dv-ic">' + ICON + '</div><div><h3>الحساب السحابي</h3>' +
-      '<p class="muted small">النسخة دي بتخزّن كل حاجة (بالصور) على السحابة، وأي خادم يسجّل حاجة بتظهر عند الباقي فورًا. النسخ على جوجل درايف لسه شغالة تحت كنسخة احتياطية.</p></div></div>' +
-      '<div class="dv-st ok">مسجل دخول بحساب: <b dir="ltr">' + (email ? email.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) : '—') + '</b></div>' +
+      '<div class="card-head"><div class="dv-ic">' + ICON + '</div><div><h3>الحساب</h3>' +
+      '' +
+      '<div class="dv-st ok">مسجل دخول: <b dir="ltr">' + (email ? email.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) : '—') + '</b></div>' +
       (root.KTRole ? root.KTRole.cardHtml() : '') +
-      '<div class="lk-actions"><button class="secondary-btn" id="cloudSignOut">تسجيل الخروج من الجهاز ده</button></div>';
+      '<div class="lk-actions"><button class="secondary-btn" id="cloudSignOut">خروج</button></div>' + '<details class="set-more"><summary>تفاصيل</summary><p class="muted small">البيانات على السحابة بالصور، وأي تعديل بيظهر عند الباقي في ثواني. محتاج نت للقراءة والحفظ.</p></details>';
     if (root.KTRole && root.KTRole.wireCard) root.KTRole.wireCard(card);
     const out = $('cloudSignOut');
     if (out) out.onclick = async () => {

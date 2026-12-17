@@ -521,44 +521,32 @@
     <section class="view" id="contestsView"><div id="contestsRoot"></div></section>
 
     <section class="view" id="settingsView">
-      <div class="page-heading"><div><span class="eyebrow">إعدادات التطبيق</span><h2>الإعدادات</h2><p>البيانات والنسخ الاحتياطي، الأمان، تثبيت التطبيق، وحالة التخزين.</p></div></div>
+      <div class="page-heading"><div><span class="eyebrow">إعدادات التطبيق</span><h2>الإعدادات</h2></div></div>
 
-      <h3 class="group-title">الأمان</h3>
-      <div class="panel data-panel" id="lockCard"></div>
-      <div class="panel data-panel" id="pinCard"></div>
+      <h3 class="group-title" id="grpAccount">الحساب</h3>
+      <div class="panel data-panel" id="cloudCard"></div>
       <div id="settingsSecAnchor" hidden></div>
 
-      <h3 class="group-title">التواصل والافتقاد</h3>
+      <h3 class="group-title" id="grpSecurity">الأمان</h3>
+      <div class="panel data-panel" id="lockCard"></div>
+      <div class="panel data-panel" id="pinCard"></div>
 
-      <div class="panel data-panel" id="outreachSettingsCard">
-        <div class="settings-card nobox"><div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chat"/></svg></div><div><h3>الخادم المسؤول عن التواصل</h3><p>اختر الخادم الذي يتولى الافتقاد؛ يُسجَّل اسمه في سجل التواصل وتقرير أعياد الميلاد. اختياري ويدخل في النسخ الاحتياطي.</p></div></div>
-        <label class="stack-label" for="outreachServantSelect">الخادم المسؤول<select id="outreachServantSelect"><option value="">غير محدد</option></select></label>
-        <p class="field-error" id="outreachServantError" role="alert"></p>
-        <div class="notice soft"><span class="notice-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-info"/></svg></span><div><strong>حدود واتساب</strong><p>روابط واتساب تفتح الحساب المسجَّل دخوله على جهاز الخادم نفسه؛ الموقع لا يستطيع اختيار رقم المرسل أو تغييره. الموقع يستخدم رقم المخدوم المستلم فقط كوجهة للمحادثة. اختيار الخادم هنا للتسجيل والمتابعة فقط. الإرسال التلقائي من رقم محدد يحتاج WhatsApp Business API وخدمة خارجية، وهو خارج نطاق هذا الإصدار.</p></div></div>
-        <div class="btn-row"><button type="button" class="primary-btn" id="outreachServantSave">حفظ</button></div>
-      </div>
-
-      <div class="panel data-panel" id="bdTemplatesCard">
-        <div class="settings-card nobox"><div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chat"/></svg></div><div><h3>قوالب رسائل أعياد الميلاد</h3><p>قوالب جاهزة بروح مسيحية مصرية؛ يمكن تعديلها وإضافة قوالبك وتحديد القالب الافتراضي.</p></div></div>
-        <div class="btn-row"><button type="button" class="secondary-btn" id="bdOpenTemplatesSettings">إدارة القوالب</button></div>
-      </div>
-
-      <h3 class="group-title">البيانات والنسخ الاحتياطي</h3>
+      <h3 class="group-title" id="grpData">البيانات والنسخ الاحتياطي</h3>
       <section class="dh-section" id="dataHubSection" aria-label="البيانات والنسخ الاحتياطي">
-        <p class="dh-intro">كل ما يتعلق بحفظ بياناتك ونقلها في مكان واحد. ثلاثة أنواع: نسخة كاملة ترجع كل البيانات، واستعادة تستبدلها، ونقل أشخاص يخص المخدومين والخدام فقط. أما ملفات الطباعة (PDF وExcel وCSV) فتُنتَج من شاشتها لأنها تعتمد على الفلتر أو الاجتماع المفتوح لحظتها، ودليلها في آخر القسم.</p>
         <div id="dataHubStatus" class="dh-status" aria-live="polite"></div>
 
         <div class="dh-group dh-full" id="dataHubBackupGroup">
-          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">أ</span><div><h4>نسخة كاملة</h4><p>كل بيانات التطبيق: المخدومون والخدام والاجتماعات والحضور والتوزيعات والإعدادات، في ملف JSON واحد بصيغة واحدة.</p></div></div>
+          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">أ</span><h4>نسخة كاملة</h4></div>
           <div class="panel data-panel" id="backupCard">
-            <div class="settings-card nobox"><div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg></div><div><h3>تنزيل نسخة كاملة على الجهاز</h3><p>الملف ينزل على الموبايل، وتقدر تحفظه في الدرايف أو تبعته لنفسك.</p></div><button id="exportBackupBtn" class="primary-btn">تنزيل نسخة كاملة</button></div>
+            <div class="settings-card nobox"><div><h3>تنزيل نسخة كاملة</h3></div><button id="exportBackupBtn" class="primary-btn">تنزيل</button></div>
           </div>
           <div class="panel data-panel" id="driveCard"></div>
         </div>
 
         <div class="dh-group dh-restore" id="dataHubRestoreGroup">
-          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">ب</span><div><h4>استعادة</h4><p>تستبدل كل البيانات الحالية بمحتوى الملف، بعد معاينة ونسخة أمان وتأكيد. لا علاقة لها باستيراد الأشخاص تحت.</p></div></div>
+          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">ب</span><h4>استعادة</h4></div>
           <div class="panel data-panel">
+            <p class="dh-line">الاستعادة بتستبدل كل البيانات الحالية، بعد معاينة ونسخة أمان.</p>
             <label class="secondary-btn file-btn">اختيار ملف النسخة<input type="file" id="importBackupInput" hidden></label>
             <div id="restoreBox" class="import-box" hidden></div>
             <div id="safetyRow" class="safety-row" hidden><span id="safetyInfo"></span><button type="button" class="mini-btn" id="restoreSafetyBtn">استرجاع نسخة الأمان</button></div>
@@ -566,34 +554,56 @@
         </div>
 
         <div class="dh-group dh-people" id="dataHubPeopleGroup">
-          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">ج</span><div><h4>نقل الأشخاص</h4><p>هذا القسم يخص المخدومين والخدام فقط، ولا يمسّ الحضور ولا الاجتماعات ولا التوزيعات.</p></div></div>
+          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">ج</span><h4>نقل الأشخاص</h4></div>
           <div class="panel data-panel">
+            <p class="dh-line">أشخاص بس — الحضور والاجتماعات مش بتتأثر.</p>
             <h4 class="sub-h">تصدير</h4>
             <div class="btn-row"><button type="button" class="secondary-btn" id="exportStudentsBtn">تصدير المخدومين</button><button type="button" class="secondary-btn" id="exportServantsBtn">تصدير الخدام</button><button type="button" class="primary-btn" id="exportPeopleBothBtn">تصدير الاثنين معًا</button></div>
             <h4 class="sub-h">استيراد</h4>
             <label class="secondary-btn file-btn">اختيار ملف JSON للاستيراد<input type="file" id="peopleImportInput" hidden></label>
             <label class="secondary-btn file-btn">استيراد المخدومين من Excel (.xlsx)<input type="file" id="peopleImportXlsxInput" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
-            <p class="muted small">ملف Excel بنفس تنظيم «تصدير Excel» في صفحة المخدومين (نفس العناوين). يمر على نفس المعاينة قبل التنفيذ ولا يتغير شيء قبل تأكيدك.</p>
             <div id="peopleImportBox" class="import-box" hidden></div>
           </div>
         </div>
 
         <div class="dh-group dh-print" id="dataHubPrintGroup">
-          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">د</span><div><h4>تصدير للطباعة</h4><p>تبقى في مكانها وتُفتح من هنا. هذه ملفات للطباعة أو المشاركة، ولا ترجع إلى الموقع.</p></div></div>
+          <div class="dh-gh"><span class="dh-badge" aria-hidden="true">د</span><h4>تصدير للطباعة</h4></div>
           <div id="dataHubPrint" class="dh-print-list"></div>
         </div>
       </section>
 
-      <div class="panel settings-card danger-card">
-        <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات هذا الجهاز وتعيد البيانات الأولية للمخدومين والخدام (من data/initial-data.json إن وُجد). تُحفظ نسخة أمان أولًا.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>
+      <h3 class="group-title" id="grpTemplates">القوالب</h3>
+      <div class="panel data-panel set-list" id="templatesCard">
+        <div class="set-row"><div class="set-txt"><b>رسائل أعياد الميلاد</b><small>تعديل القوالب واختيار الافتراضي</small></div><button type="button" class="secondary-btn" id="bdOpenTemplatesSettings">إدارة</button></div>
+        <div class="set-row"><div class="set-txt"><b>فقرات الاجتماع الجديد</b><small>القالب اللي بيتحط لكل اجتماع جديد</small></div><button type="button" class="secondary-btn" id="tplSegmentsBtn">تعديل</button></div>
       </div>
-      <h3 class="group-title">التطبيق والتخزين</h3>
+
+      <h3 class="group-title" id="grpComms">التواصل</h3>
+      <div class="panel data-panel" id="outreachSettingsCard">
+        <div class="settings-card nobox"><div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chat"/></svg></div><div><h3>الخادم المسؤول</h3><p>بيتسجّل في سجل الافتقاد وتقرير أعياد الميلاد.</p></div></div>
+        <label class="stack-label" for="outreachServantSelect">الخادم المسؤول<select id="outreachServantSelect"><option value="">غير محدد</option></select></label>
+        <p class="field-error" id="outreachServantError" role="alert"></p>
+        <p class="muted small">روابط واتساب بتفتح على جهاز الخادم؛ الموقع مش بيبعت لوحده.</p>
+        <div class="btn-row"><button type="button" class="primary-btn" id="outreachServantSave">حفظ</button></div>
+      </div>
+
+      <h3 class="group-title" id="grpTeam">الخدام والحسابات</h3>
+      <div class="panel data-panel" id="teamCard"></div>
+      <details class="set-more" id="activityDetails">
+        <summary>نشاط الخدام في الحضور</summary>
+        <div class="panel data-panel" id="activityCard"></div>
+      </details>
+
+      <h3 class="group-title" id="grpApp">التطبيق</h3>
       <div class="panel settings-card" id="installCard">
-        <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg></div><div><h3>تثبيت التطبيق على الموبايل</h3><p id="installHint">يمكن تثبيت خدمة ثانوي كتطبيق على أندرويد عند فتحه عبر رابط HTTPS (أو localhost للتجربة).</p></div><button id="installBtn" class="primary-btn install-trigger" type="button" hidden>تثبيت</button>
+        <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg></div><div><h3>تثبيت التطبيق</h3><p id="installHint">ثبّته على الموبايل من نفس الرابط.</p></div><button id="installBtn" class="primary-btn install-trigger" type="button" hidden>تثبيت</button>
       </div>
-      <div class="panel info-card"><h3>حالة التخزين والتطبيق</h3><dl class="info-list" id="storageInfo"></dl></div>
-      <div class="notice"><span class="notice-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-info"/></svg></span><div><strong>مهم قبل الاستخدام الفعلي</strong><p>البيانات محفوظة على السحابة (Supabase) ومشتركة بين كل الخدام المسجلين، وأي تعديل بيظهر عند الباقي في ثواني. محتاج نت للقراءة والحفظ. الوصول بحساب خادم (إيميل وباسورد). النسخة الاحتياطية على جوجل درايف هي شبكة الأمان.</p></div></div>
+      <div class="panel info-card"><h3>حالة التخزين</h3><dl class="info-list" id="storageInfo"></dl></div>
       <div class="about-line">خدمة ثانوي · النسخة السحابية 1.0 · Supabase + PWA</div>
+
+      <div class="panel settings-card danger-card">
+        <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>
+      </div>
     </section>
   </main>
   </div>

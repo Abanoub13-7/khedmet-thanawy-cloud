@@ -237,22 +237,24 @@
     const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
     const c = d.counts || {};
     const cur = KTData.state;
-    const rows = [
-      ['نوع التخزين', 'سحابي (Supabase): مشترك بين كل الخدام'],
+    const head = [
       ['حالة السحابة', d.connected ? '<span class="ok-dot">● متصلة</span>' : '<span class="bad-dot">● غير متصلة</span>' + (d.error ? ' — ' + esc(d.error) : '')],
-            ['إصدار بيانات التطبيق', d.dataVersion],
-      ['آخر حفظ ناجح', esc(fmtDateTime(d.lastSave))],
-      ['آخر نسخة احتياطية', d.lastBackup ? esc(fmtDateTime(d.lastBackup.at)) : 'لم تُنشأ بعد'],
+      ['آخر حفظ', esc(fmtDateTime(d.lastSave))],
+      ['آخر نسخة احتياطية', d.lastBackup ? esc(fmtDateTime(d.lastBackup.at)) : 'لم تُنشأ بعد']
+    ];
+    const rest = [
+      ['نوع التخزين', 'سحابي (Supabase): مشترك بين كل الخدام'],
+      ['إصدار بيانات التطبيق', d.dataVersion],
       ['حالة الترحيل', esc(migText) + (mig.at ? ' · ' + esc(fmtDateTime(mig.at)) : '')],
-      ['حجم القاعدة التقريبي', d.storage ? fmtBytes(d.storage.usage) + ' (يشمل ملفات التطبيق المخزنة)' : 'غير متاح في هذا المتصفح'],
+      ['حجم القاعدة التقريبي', d.storage ? fmtBytes(d.storage.usage) : 'غير متاح'],
       ['المخدومون', c.students != null ? c.students : cur.students.length], ['الخدام', c.servants != null ? c.servants : cur.servants.length],
       ['الاجتماعات', c.meetings != null ? c.meetings : cur.meetings.length], ['سجلات الحضور', c.attendance != null ? c.attendance : cur.attendance.length],
-      ['وضع التطبيق', (root.ktIsStandalone && root.ktIsStandalone()) ? 'مثبّت (Standalone)' : 'متصفح'],
-      ['العمل بدون إنترنت', '<span id="offStatus">' + (sw ? 'جارٍ الفحص…' : 'لسه مش جاهز: افتح التطبيق مرة وهو متصل بالنت، وأعد تحميل الصفحة') + '</span>']
+      ['وضع التطبيق', (root.ktIsStandalone && root.ktIsStandalone()) ? 'مثبّت' : 'متصفح'],
+      ['العمل بدون إنترنت', '<span id="offStatus">' + (sw ? 'جارٍ الفحص…' : 'مش جاهز') + '</span>']
     ];
-    box.innerHTML = rows.map(r => `<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`).join('') +
-      (d.hasLegacy && mig.status && mig.status !== 'fresh-install' ? '<p class="muted info-note">ما زالت نسخة البيانات القديمة (localStorage) محفوظة في المتصفح كنسخة احتياطية ولا يستخدمها التطبيق بعد الترحيل.</p>' : '') +
-      '<p class="muted info-note">البيانات محفوظة على هذا المتصفح فقط. مسح بيانات المتصفح أو إلغاء تثبيت التطبيق قد يمسحها، فاحتفظ بنسخة JSON احتياطية دائمًا. الحجم المعروض تقدير من المتصفح وليس سعة مضمونة.</p>';
+    const infoRow = r => `<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`;
+    box.innerHTML = head.map(infoRow).join('') +
+      '<details class="set-more"><summary>تفاصيل</summary><dl class="info-list">' + rest.map(infoRow).join('') + '</dl></details>';
     if (root.KTOffline && sw) root.KTOffline.fill($('offStatus'));
     const safety = d.safetyBackup;
     const row = $('safetyRow');
@@ -269,8 +271,7 @@
     const card = $('pinCard'); if (!card) return;
     const set = KTManager.isConfigured();
     card.innerHTML = `<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg></div><div><h3>رمز المدير (PIN)</h3>
-      <p>${set ? 'الرمز مضبوط. يُطلب لإعادة فتح الاجتماعات المُنهاة ولاعتماد السجلات القديمة وللاستعادة وإعادة الضبط.' : 'لم يُضبط بعد. لا يمكن إعادة فتح الاجتماعات المُنهاة قبل ضبط الرمز.'}</p>
-      <p class="muted small">قفل ناعم على هذا الجهاز فقط وليس مصادقة حقيقية: من يملك أدوات مطوّر المتصفح أو بيانات التطبيق قد يتجاوزه. لا يوجد رمز افتراضي ولا استرجاع للرمز المنسي.</p></div>
+      <p>${set ? 'مضبوط. يُطلب لفتح الاجتماعات المُنهاة، وللاستعادة، وإعادة الضبط.' : 'لسه مش مضبوط. لازم تضبطه قبل إعادة فتح الاجتماعات المُنهاة.'}</p></div>
       <button class="primary-btn" id="pinActionBtn">${set ? 'تغيير الرمز' : 'ضبط رمز المدير'}</button></div>`;
     $('pinActionBtn').addEventListener('click', set ? changePin : setupPin);
   }

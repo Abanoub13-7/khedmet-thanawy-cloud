@@ -1,90 +1,91 @@
-/* خدمة ثانوي — قسم «البيانات والنسخ الاحتياطي» (data-hub.css)
-   ينسّق القسم الموحّد في الإعدادات: سطر الحالة، أربع مجموعات، ودليل التصدير للطباعة. */
+/* خدمة ثانوي — قسم «البيانات والنسخ الاحتياطي» + أدوات الترتيب المشتركة (data-hub.css)
+   ينسّق: سطر الحالة، مجموعات قسم البيانات، دليل التصدير للطباعة، وصفوف «القوالب» و«تفاصيل». */
 
 .dh-section { display: block; }
 
-.dh-intro {
-  margin: 0 2px 12px;
-  font-size: var(--fs-sm, 13px);
-  color: var(--muted, #5F6B7F);
-  line-height: 1.85;
+/* ---------- سطر الحالة: سطر واحد ---------- */
+.dh-status { margin: 0 2px 12px; }
+.dh-oneline {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px;
+  margin: 0; font-size: var(--fs-sm, 13px); color: var(--text, #1E2A3B); line-height: 1.9;
 }
+.dh-part { white-space: nowrap; }
+.dh-part b { font-weight: 700; color: var(--muted, #5F6B7F); font-size: 12px; }
+.dh-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong, #CBD4E1); display: inline-block; }
+.dh-dot.dh-ok { background: var(--ok, #1E7B54); }
+.dh-dot.dh-warn { background: var(--warn, #C77A1E); }
+.dh-sep { color: var(--line-strong, #CBD4E1); }
+.dh-fmt { margin: 4px 0 0; font-size: 11.5px; color: var(--muted, #5F6B7F); line-height: 1.7; }
+.dh-fmt code { font-size: 11px; direction: ltr; unicode-bidi: embed; background: var(--tint, #EEF2F9); padding: 1px 5px; border-radius: 6px; }
+.dh-line { margin: 0 0 10px; font-size: 12.5px; color: var(--muted, #5F6B7F); }
 
-/* ---------- سطر الحالة ---------- */
-.dh-status { margin-bottom: 14px; }
-.dh-tiles { display: grid; grid-template-columns: 1fr; gap: 8px; }
-@media (min-width: 560px) { .dh-tiles { grid-template-columns: repeat(3, 1fr); } }
-.dh-tile {
-  display: flex; flex-direction: column; gap: 3px;
-  padding: 11px 13px;
+/* ---------- المجموعات: إطار واحد بس ---------- */
+.dh-group {
+  margin-top: 10px;
+  padding: 10px 11px 12px;
   border: 1px solid var(--line, #E2E7EF);
   border-radius: var(--r-md, 14px);
   background: #fff;
-  border-inline-start: 3px solid var(--line-strong, #CBD4E1);
 }
-.dh-tile.dh-ok { border-inline-start-color: var(--ok, #1E7B54); background: var(--ok-bg, #E3F4EB); }
-.dh-tile.dh-warn { border-inline-start-color: var(--warn, #C77A1E); background: var(--warn-bg, #FDF0DC); }
-.dh-k { font-size: var(--fs-xs, 12px); color: var(--muted, #5F6B7F); }
-.dh-v { font-size: var(--fs-sm, 13px); color: var(--text, #1E2A3B); font-weight: 800; }
-.dh-s { font-size: 11.5px; color: var(--muted, #5F6B7F); }
-.dh-now {
-  margin: 9px 2px 0; font-size: var(--fs-sm, 13px);
-  color: var(--navy, #142D4E); font-weight: 700;
-}
-.dh-fmt { margin: 4px 2px 0; font-size: 11.5px; color: var(--muted, #5F6B7F); }
-.dh-fmt code { font-size: 11.5px; direction: ltr; unicode-bidi: embed; background: var(--tint, #EEF2F9); padding: 1px 5px; border-radius: 6px; }
+.dh-group .panel { border: 0; box-shadow: none; padding: 0; background: transparent; }
+.dh-group .panel + .panel { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line, #E2E7EF); }
+.dh-full { background: #F7FAFE; border-color: #DCE6F2; }
+.dh-restore { background: #FDFAF2; border-color: #EEE2C6; }
+.dh-people { background: #F6FAFC; border-color: #DCE7EE; }
+.dh-print { background: #F8FAFC; border-color: var(--line, #E2E7EF); }
 
-/* ---------- المجموعات ---------- */
-.dh-group {
-  margin-top: 14px;
-  padding: 12px 12px 14px;
-  border: 1px solid var(--line, #E2E7EF);
-  border-radius: var(--r-lg, 20px);
-  background: var(--bg, #F4F6FA);
-}
-.dh-group .panel { background: #fff; }
-.dh-group .panel + .panel { margin-top: 10px; }
-.dh-full { border-color: #C9D8EC; background: #F1F6FD; }
-.dh-restore { border-color: #EBD9B4; background: #FDF7EA; }
-.dh-people { border-color: #CBDCE8; background: #F2F8FB; }
-.dh-print { border-color: var(--line, #E2E7EF); background: #F7F9FC; }
-
-.dh-gh { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+.dh-gh { display: flex; gap: 9px; align-items: center; margin-bottom: 9px; }
 .dh-badge {
-  flex: 0 0 auto; width: 26px; height: 26px; border-radius: 9px;
+  flex: 0 0 auto; width: 24px; height: 24px; border-radius: 8px;
   display: grid; place-items: center;
-  font: 800 13px var(--font, sans-serif);
+  font: 800 12px var(--font, sans-serif);
   background: var(--navy, #142D4E); color: #fff;
 }
 .dh-restore .dh-badge { background: var(--warn, #C77A1E); }
 .dh-people .dh-badge { background: var(--navy2, #315C86); }
 .dh-print .dh-badge { background: var(--neutral-tx, #4D5B71); }
-.dh-gh h4 { margin: 0 0 2px; font-size: var(--fs-md, 14.5px); color: var(--navy, #142D4E); }
-.dh-gh p { margin: 0; font-size: 12.5px; color: var(--muted, #5F6B7F); line-height: 1.7; }
+.dh-gh h4 { margin: 0; font-size: var(--fs-md, 14.5px); color: var(--navy, #142D4E); }
 
 /* ---------- دليل التصدير للطباعة ---------- */
-.dh-print-list { display: grid; grid-template-columns: 1fr; gap: 7px; }
+.dh-print-list { display: grid; grid-template-columns: 1fr; gap: 6px; }
 @media (min-width: 620px) { .dh-print-list { grid-template-columns: 1fr 1fr; } }
 .dh-pitem {
-  display: grid; grid-template-columns: 1fr auto; gap: 2px 8px;
+  display: grid; grid-template-columns: 1fr auto; gap: 1px 8px;
   align-items: center; text-align: start;
-  padding: 10px 12px;
+  padding: 8px 10px;
   border: 1px solid var(--line, #E2E7EF);
-  border-radius: var(--r-md, 14px);
+  border-radius: var(--r-sm, 10px);
   background: #fff; cursor: pointer;
   font: inherit; color: inherit;
   -webkit-tap-highlight-color: transparent;
 }
-.dh-pitem:hover { border-color: var(--line-strong, #CBD4E1); background: #FBFCFE; }
+.dh-pitem:hover { border-color: var(--line-strong, #CBD4E1); }
 .dh-pitem:focus-visible { outline: 2px solid var(--navy2, #315C86); outline-offset: 1px; }
-.dh-pname { font-size: var(--fs-sm, 13px); font-weight: 800; color: var(--navy, #142D4E); }
-.dh-pwhere { grid-column: 1; font-size: 11.5px; color: var(--muted, #5F6B7F); }
-.dh-pgo {
-  grid-row: 1 / span 2; grid-column: 2;
-  font-size: 11.5px; font-weight: 800; color: var(--navy2, #315C86);
-  border: 1px solid var(--line-strong, #CBD4E1); border-radius: var(--r-pill, 999px);
-  padding: 3px 9px; background: var(--tint, #EEF2F9);
+.dh-pname { font-size: 12.5px; font-weight: 700; color: var(--navy, #142D4E); }
+.dh-pwhere { grid-column: 1; font-size: 11px; color: var(--muted, #5F6B7F); }
+.dh-pgo { grid-row: 1 / span 2; grid-column: 2; font-size: 11px; font-weight: 800; color: var(--navy2, #315C86); }
+
+/* ---------- صفوف القوالب و«تفاصيل» ---------- */
+.set-list { padding: 4px 12px !important; }
+.set-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; }
+.set-row + .set-row { border-top: 1px solid var(--line, #E2E7EF); }
+.set-txt { flex: 1 1 auto; min-width: 0; }
+.set-txt b { display: block; font-size: var(--fs-sm, 13px); color: var(--text, #1E2A3B); }
+.set-txt small { display: block; font-size: 11.5px; color: var(--muted, #5F6B7F); margin-top: 1px; }
+.set-row .secondary-btn { flex: 0 0 auto; }
+
+details.set-more { margin-top: 8px; }
+details.set-more > summary {
+  cursor: pointer; list-style: none;
+  font-size: 12.5px; font-weight: 700; color: var(--navy2, #315C86);
+  padding: 7px 2px;
 }
+details.set-more > summary::-webkit-details-marker { display: none; }
+details.set-more > summary::before { content: "▾ "; font-size: 11px; }
+details.set-more[open] > summary::before { content: "▴ "; }
+details.set-more .info-list { margin-top: 2px; }
+#activityCard .card-head { display: none; }
+#activityCard { padding: 0 !important; border: 0 !important; box-shadow: none !important; }
 
 /* ---------- لمسات ---------- */
 .dh-flash { animation: dhFlash 1.5s ease-out 1; }
@@ -97,6 +98,4 @@
   0% { box-shadow: 0 0 0 3px rgba(212, 166, 79, .65); border-radius: 10px; }
   100% { box-shadow: 0 0 0 3px rgba(212, 166, 79, 0); border-radius: 10px; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .dh-flash, .dh-hit { animation: none; }
-}
+@media (prefers-reduced-motion: reduce) { .dh-flash, .dh-hit { animation: none; } }

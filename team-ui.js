@@ -37,7 +37,7 @@
     const rows = data ? data.profiles.map(p => '<tr><td dir="ltr" style="text-align:left">' + esc(p.email) + '</td><td>' + (p.role === 'admin' ? 'أمين الخدمة' : 'خادم') + '</td><td>' + esc(p.name || '—') + '</td><td>' +
       (p.role === 'admin' ? '' : '<button class="mini-btn" data-unlink="' + esc(p.userId) + '" data-nm="' + esc(p.name || p.email) + '">فصل</button>') + '</td></tr>').join('') : '';
     const unl = data ? data.unlinked.map(u => u.email) : [];
-    card.innerHTML = '<div class="card-head"><div><h3>حسابات الخدام</h3><p class="muted small">اربط كل خادم بحسابه. الحساب بتعمله من Supabase ← Authentication ← Users (إيميل وباسورد). الخادم المربوط بس هو اللي يدخل، ويشوف فصله بس، ويجيله إشعار لما تحطه في التوزيعة.</p></div></div>' +
+    card.innerHTML = '<div class="card-head"><div><h3>حسابات الخدام</h3><p class="muted small">اربط كل خادم بحسابه من Supabase.</p></div></div>' +
       (problem ? '<div class="pi-error">' + esc(problem) + '</div>' : '') +
       (data ? '<div style="overflow:auto"><table class="kv-table" style="width:100%"><thead><tr><th>الإيميل</th><th>الدور</th><th>الخادم</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="4">لا توجد حسابات.</td></tr>') + '</tbody></table></div>' +
         '<h4 class="sub-h">ربط حساب بخادم</h4>' +
@@ -75,7 +75,7 @@
     const by = new Map();
     recs.forEach(a => { const k = a.recordedBy; if (!by.has(k)) by.set(k, { name: k, present: 0, absent: 0, excused: 0, last: '' }); const x = by.get(k); x[a.status] = (x[a.status] || 0) + 1; if ((a.recordedAt || '') > x.last) x.last = a.recordedAt || ''; });
     const rows = [...by.values()].sort((a, b) => (b.last || '').localeCompare(a.last || '')).map(x => '<tr><td>' + esc(x.name) + '</td><td>' + x.present + '</td><td>' + x.absent + '</td><td>' + x.excused + '</td><td>' + esc(fmtDT(x.last)) + '</td></tr>').join('');
-    card.innerHTML = '<div class="card-head"><div><h3>نشاط الخدام في الحضور</h3><p class="muted small">مين سجّل حضور مين في الاجتماع. الاسم بيتختم من السيرفر وقت الحفظ. وكل صف في كشف الحضور مكتوب تحته «سجّله: الاسم».</p></div></div>' +
+    card.innerHTML = '<div class="card-head"><div><h3>نشاط الخدام في الحضور</h3><p class="muted small">مين سجّل حضور مين.</p></div></div>' +
       (meetings.length ? '<label class="stack-label">الاجتماع<select id="activityMeeting">' + meetings.map(m => '<option value="' + esc(m.id) + '"' + (m.id === activityMeeting ? ' selected' : '') + '>' + esc(m.name + ' · ' + m.date) + '</option>').join('') + '</select></label>' +
         '<div style="overflow:auto"><table class="kv-table" style="width:100%"><thead><tr><th>الخادم</th><th>حاضر</th><th>غائب</th><th>معتذر</th><th>آخر تسجيل</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
         : '<div class="empty-hint">لسه مفيش تسجيلات منسوبة لأسماء (التسجيلات القديمة قبل التحديث ملهاش اسم).</div>');

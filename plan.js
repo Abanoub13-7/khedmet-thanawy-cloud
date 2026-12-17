@@ -204,7 +204,10 @@ $('planMeetingForm').addEventListener('submit',async e=>{
 });
 
 /* الفقرات الافتراضية */
-$('editTemplateBtn').addEventListener('click',()=>{$('templateText').value=segmentTemplate(db).join('\n');$('templateDialog').showModal();});
+const openSegTpl=()=>{$('templateText').value=segmentTemplate(db).join('\n');$('templateDialog').showModal();};
+$('editTemplateBtn').addEventListener('click',openSegTpl);
+/* نفس شاشة التعديل مفتوحة كمان من الإعدادات ← القوالب */
+if($('tplSegmentsBtn'))$('tplSegmentsBtn').addEventListener('click',openSegTpl);
 const closeTpl=()=>$('templateDialog').close();
 $('closeTemplate').addEventListener('click',closeTpl);$('cancelTemplate').addEventListener('click',closeTpl);
 $('templateReset').addEventListener('click',()=>{$('templateText').value=DEFAULT_SEGMENTS.join('\n');});

@@ -220,9 +220,9 @@
   const NOTE = 'القفل بيمنع أي حد يفتح التطبيق من غير الرمز، لكنه مش تشفير: بياناتك على الموبايل نفسه بتفضل زي ما هي. يعني بيحميك من فضول الناس، مش من حد متخصص ماسك الموبايل مفتوح وعارف يدوّر في المتصفح.';
   function renderCard() {
     const card = $('lockCard'); if (!card) return; const on = isEnabled(), r = rec(), has = bioOn();
-    const head = '<div class="settings-card nobox">' + ICON + '<div><h3>قفل التطبيق بالبصمة</h3>';
+    const head = '<div class="settings-card nobox">' + ICON + '<div><h3>قفل التطبيق</h3>';
     if (!on) {
-      card.innerHTML = head + '<p>اختياري: فتح التطبيق بالبصمة (أو الوجه) على الموبايل ده بس. تسجيل الدخول بالإيميل والباسورد زي ما هو.</p></div></div><div class="lk-actions"><button class="primary-btn" id="lkBioOn">فعّل البصمة</button></div><p class="muted small" id="lkBioMsg"></p>';
+      card.innerHTML = head + '<p>البصمة بتفتح التطبيق على الجهاز ده. الدخول بالإيميل والباسورد زي ما هو.</p></div></div><div class="lk-actions"><button class="primary-btn" id="lkBioOn">فعّل البصمة</button></div><p class="muted small" id="lkBioMsg"></p>';
       $('lkBioOn').onclick = enableBioOnly;
       bioSupported().then(sup => { if (!sup && $('lkBioMsg')) { $('lkBioMsg').textContent = 'البصمة مش متاحة على الجهاز أو المتصفح ده (لازم الموقع يتفتح بـ HTTPS وعلى موبايل فيه بصمة أو قفل شاشة).'; $('lkBioOn').disabled = true; } });
       return;
