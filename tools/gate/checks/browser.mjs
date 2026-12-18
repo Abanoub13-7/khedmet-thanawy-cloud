@@ -235,6 +235,33 @@ export async function runBrowser() {
       return res;
     });
 
+    /* I11-hang: when a dependency hangs instead of failing, the user must still get a message.
+       Nothing in the boot path is allowed to leave an indefinite blank screen. */
+    await step('I11', 'a hanging dependency still ends in a visible error, never a blank screen', async () => {
+      const hctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+      /* never answer any Supabase call: this is a stall, not a failure */
+      await hctx.route('**/*.supabase.co/**', () => {});
+      const hp = await hctx.newPage();
+      let out = { ok: false, detail: '' };
+      try {
+        await hp.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+        const t0 = Date.now();
+        const seen = await hp.waitForFunction(() => {
+          const rec = document.getElementById('__ktRecover');
+          const ov = document.getElementById('bootOverlay');
+          const msg = document.getElementById('bootMsg');
+          const overlayError = ov && !ov.hidden && msg && /تعذر|مفيش|وقت أطول|مش قادر/i.test(msg.textContent || '');
+          const panel = rec && (rec.textContent || '').length > 20;
+          if (panel || overlayError) return { panel: !!panel, overlayError: !!overlayError, text: ((panel ? rec.textContent : msg.textContent) || '').slice(0, 80) };
+          return false;
+        }, null, { timeout: 16000 }).catch(() => null);
+        const value = seen ? await seen.jsonValue() : null;
+        const ms = Date.now() - t0;
+        out = { ok: !!value && ms < 16000, detail: JSON.stringify({ ms, value }) };
+      } finally { try { await hctx.close(); } catch (_) { } }
+      return out;
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

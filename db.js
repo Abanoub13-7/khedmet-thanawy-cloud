@@ -100,10 +100,23 @@
   function close() { /* لا يوجد اتصال محلي يُغلق */ }
 
   /* ---------- استدعاء السيرفر ---------- */
+  /* أي طلب للشيرفر له سقف زمني. من غير السقف ده، اتصال بيتعلّق (الراديو بينام والسوكيت مفتوح)
+     بيسيب الـ await للأبد: لا رد ولا خطأ، فالشاشة تفضل واقفة على شاشة الافتتاح من غير أي رسالة. */
+  const NET_TIMEOUT = 15000;
+  function withNetTimeout(p, what) {
+    return new Promise((res, rej) => {
+      const t = setTimeout(() => {
+        const e = new Error((what || 'request') + ': timeout after ' + NET_TIMEOUT + 'ms');
+        e.ktTimeout = true;
+        rej(e);
+      }, NET_TIMEOUT);
+      Promise.resolve(p).then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); });
+    });
+  }
   async function rpc(name, args) {
     const c = await open();
     let r;
-    try { r = await c.rpc(name, args || {}); }
+    try { r = await withNetTimeout(c.rpc(name, args || {}), 'rpc:' + name); }
     catch (e) { throw wrap(e, 'مشكلة في الاتصال بالسيرفر.', 'network'); }
     if (r.error) throw wrap(r.error, 'السيرفر رفض العملية.', 'server');
     return r.data;
@@ -131,7 +144,7 @@
     const t = STORE_TABLE[store];
     const cols = KV_STORES[store] ? 'key,value' : 'id,data';
     let r;
-    try { r = await c.from(t).select(cols).order(KV_STORES[store] ? 'key' : 'id'); }
+    try { r = await withNetTimeout(c.from(t).select(cols).order(KV_STORES[store] ? 'key' : 'id'), 'read:' + store); }
     catch (e) { throw wrap(e, 'مشكلة في الاتصال بالسيرفر.', 'network'); }
     if (r.error) throw wrap(r.error, 'تعذرت قراءة البيانات من السيرفر.', 'server');
     return (r.data || []).map(row => KV_STORES[store] ? { key: row.key, value: row.value } : row.data);
@@ -141,7 +154,7 @@
     if (myRole && myRole !== 'admin') return (await pulledStore(store)).length;
     const c = await open();
     let r;
-    try { r = await c.from(STORE_TABLE[store]).select(KV_STORES[store] ? 'key' : 'id', { count: 'exact', head: true }); }
+    try { r = await withNetTimeout(c.from(STORE_TABLE[store]).select(KV_STORES[store] ? 'key' : 'id', { count: 'exact', head: true }), 'count:' + store); }
     catch (e) { throw wrap(e, 'مشكلة في الاتصال بالسيرفر.', 'network'); }
     if (r.error) throw wrap(r.error, 'تعذرت قراءة البيانات من السيرفر.', 'server');
     return r.count || 0;

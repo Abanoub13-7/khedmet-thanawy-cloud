@@ -2,6 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
+  <meta name="kt-version" content="v1-2.6.9-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -16,7 +17,9 @@
       shown = false;
     }
     function panel(msg) {
-      if (shown || window.__ktAppReady) return;
+      /* الشرط بقى «فيه شاشة اترسمت فعلًا» مش «التطبيق قال إنه جاهز»:
+         لو التطبيق قال جاهز وبعدها اتعلّق، لازم المستخدم يشوف رسالة بدل شاشة فاضية للأبد. */
+      if (shown || window.__ktRendered) return;
       shown = true;
       try {
         clearTimeout(timer);
@@ -26,6 +29,7 @@
         d.innerHTML = '<div style="max-width:380px">'
           + '<div style="font-size:21px;font-weight:800;margin-bottom:10px">خدمة ثانوي</div>'
           + '<div style="font-weight:600;color:#22334D;margin-bottom:6px">' + esc(msg || 'التطبيق ما فتحش صح. جرّب تحدّث الصفحة.') + '</div>'
+          + '<div style="font-weight:600;font-size:12px;color:#7A8699;margin-bottom:12px" dir="ltr">' + esc(versionTag()) + '</div>'
           + '<div style="font-weight:500;font-size:13px;color:#5F6B7F;margin-bottom:16px">لو المشكلة فضلت، اضغط «تحديث النسخة من السيرفر». البيانات على السحابة مش بتتأثر.</div>'
           + '<button id="__ktR1" type="button" style="display:block;width:100%;margin:0 0 10px;padding:13px;border:0;border-radius:12px;background:#142D4E;color:#fff;font:800 15px inherit;cursor:pointer">إعادة المحاولة</button>'
           + '<button id="__ktR2" type="button" style="display:block;width:100%;padding:13px;border:1px solid #C7D2E2;border-radius:12px;background:#fff;color:#142D4E;font:800 15px inherit;cursor:pointer">تحديث النسخة من السيرفر</button>'
@@ -47,14 +51,20 @@
         };
       } catch (e) { /* لو حتى ده فشل، مفيش حاجة تانية نقدر نعملها */ }
     }
-    function check() { if (!window.__ktAppReady) panel('التطبيق واخد وقت أطول من المتوقع، أو النت قطع في نص التحميل.'); }
+    function versionTag() {
+      try {
+        var m = document.querySelector('meta[name="kt-version"]');
+        return 'version ' + ((m && m.getAttribute('content')) || '?');
+      } catch (e) { return 'version ?'; }
+    }
+    function check() { if (!window.__ktRendered) panel('التطبيق واخد وقت أطول من المتوقع، أو النت قطع في نص التحميل.'); }
     window.__ktRecover = panel;
     window.__ktRecoverHide = hide;
     /* أي خطأ (سكربت ناقص، ملف ما وصلش) ما بيعرضش الشاشة فورًا: بندي فرصة 3 ثواني للتطبيق يكمل */
     window.addEventListener('error', function () { setTimeout(check, 3000); }, true);
     window.addEventListener('unhandledrejection', function () { setTimeout(check, 3000); });
-    timer = setTimeout(check, 12000);
-    document.addEventListener('DOMContentLoaded', function () { setTimeout(check, 12000); });
+    timer = setTimeout(check, 8000);
+    document.addEventListener('DOMContentLoaded', function () { setTimeout(check, 8000); });
   })();
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">

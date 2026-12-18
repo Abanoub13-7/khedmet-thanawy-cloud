@@ -97,7 +97,11 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I30', 'the first-paint splash is dropped when the real splash exists', () => contains(html, "classList.add('kt-painted')", 'kt-painted switch'));
 
   /* ---- boot safety nets ---- */
-  r.check('I11', 'inline recovery watchdog present (12 s)', () => contains(html, '__ktRecover', 'recovery panel') && contains(html, '12000', '12 s timer'));
+  r.check('I11', 'inline recovery watchdog present and fires on nothing rendered', () =>
+    contains(html, '__ktRecover', 'recovery panel')
+    && contains(html, 'setTimeout(check, 8000)', '8 s timer')
+    && contains(html, 'if (shown || window.__ktRendered) return;', 'silenced only by a rendered screen')
+    && contains(html, 'meta name="kt-version"', 'version meta on the panel'));
   r.check('I11', 'app.js boot watchdog present (7 s)', () => contains(read('app.js'), 'bootWatchdog', 'watchdog'));
 
   /* ---- student page isolation ---- */
@@ -207,6 +211,13 @@ export function runStatic({ updateManifest = false } = {}) {
     const at = dbj.indexOf('function markOwn(');
     const body = at >= 0 ? dbj.slice(at, at + 400) : '';
     return truthy(body.includes('warmData = null') && body.includes('warmPromise = null'), 'markOwn clears the warm pull');
+  });
+
+  /* ---- I36: the shell says which version it is ---- */
+  r.check('I36', 'the version stamp in the shell matches the service worker VERSION', () => {
+    const v = (/const VERSION = '([^']+)'/.exec(sw) || [])[1];
+    const m = (/meta name="kt-version" content="([^"]+)"/.exec(html) || [])[1];
+    return truthy(!!v && !!m && v === m, 'sw=' + v + ' shell=' + m);
   });
 
   /* ---- I29: the client's scope must stay the server's scope ---- */

@@ -163,6 +163,13 @@ function renderViewNow(view,force){
   const fn=VIEW_RENDER[view];
   if(fn)safeRender(VIEW_LABEL[view]||view,fn);
   dirtyViews.delete(view);
+  /* علامة «فيه شاشة اترسمت» للشبكة اللي في index.html: بيها بس تبطّل تشوف إن التطبيق اتعلّق */
+  try{
+    if(view===activeView){
+      const el=document.getElementById(view+'View');
+      if(el&&(el.textContent||'').trim().length>10)window.__ktRendered=true;
+    }
+  }catch(_){ }
 }
 const NAV_STATE_KEY='kt-navigation-state-v1';
 function readNavigationState(){
