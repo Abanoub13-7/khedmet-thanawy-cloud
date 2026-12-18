@@ -107,6 +107,7 @@
     renderSummary(scope, saved);
     const box = $('attendanceRoster');
     if (!m) box.innerHTML = '<div class="empty-hint">لا يوجد اجتماع محدد.</div>';
+    else if (root.KTRole && !root.KTRole.isAdmin() && !root.KTRole.scopeGrades(m).length) box.innerHTML = '<div class="empty-hint">مش متوزّع على فصل في الاجتماع ده، فمفيش مخدومين تسجّلهم فيه. التوزيعة بيحددها أمين الخدمة.</div>';
     else if (!scope.length) box.innerHTML = '<div class="empty-hint">لا يوجد مخدومون نشطون في هذا الصف/نوع التعليم. يمكنك تغيير الاختيارات أو إضافة مخدومين.</div>';
     else if (!vis.length) box.innerHTML = '<div class="empty-hint">لا توجد نتائج مطابقة للبحث.</div>';
     else box.innerHTML = vis.map(s => rowHtml(s, saved)).join('');

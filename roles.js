@@ -55,13 +55,34 @@ body.role-admin .servant-only{display:none!important}
   const servantId = () => (me && me.servantId) || '';
   const label = () => (me && me.role === 'admin' ? 'أمين الخدمة' : 'خادم');
 
-  /* ---------- نطاق الخادم (نفس منطق السيرفر kt__scope بالظبط) ---------- */
+  /* ---------- نطاق الخادم في الاجتماع (نسخة مطابقة لـ kt__scope على السيرفر) ----------
+     ثلاث قواعد بالترتيب، وهي نفسها اللي السيرفر بيفحص بيها كل حفظ (kt__servant_check):
+       1) متوزّع على فصل/فصول في الاجتماع ده  ⇒ الفصول دي بس.
+       2) الاجتماع مفيهوش أي توزيع فصول وهو متوزّع على فقرة  ⇒ كل الصفوف.
+       3) غير كده  ⇒ ولا صف.
+     أمين الخدمة بره الحساب: عنده كل الصفوف.
+     ⚠ أي اختلاف بين الدالة دي و kt__scope معناه إن الواجهة هتعرض شغل السيرفر هيرفضه. */
+  const assignedGrades = m => {
+    const sid = servantId();
+    if (!m || !sid) return [];
+    return [...new Set((m.classAssignments || [])
+      .filter(c => c && c.servantId === sid)
+      .map(c => c.grade)
+      .filter(Boolean))];
+  };
   function scopeGrades(m) {
-    /* 1.1.1: كل الخدام يشوفوا ويسجّلوا كل الصفوف. التوزيعة بس هي اللي للقراءة فقط */
-    return me ? ALL_GRADES.slice() : [];
+    if (!me || !m) return [];
+    if (isAdmin()) return ALL_GRADES.slice();
+    const mine = assignedGrades(m);
+    if (mine.length) return mine;
+    const noClassAssignments = (m.classAssignments || []).length === 0;
+    const inSegment = (m.segments || []).some(g => g && g.servantId === servantId());
+    return (noClassAssignments && inSegment) ? ALL_GRADES.slice() : [];
   }
-  const placedIn = m => isAdmin() || (!!m && (scopeGrades(m).length > 0 || (m.segments || []).some(g => g && g.servantId === servantId()) || (m.classAssignments || []).some(c => c && c.servantId === servantId())));
-  const canSee = (m, s) => !!me && !!s;
+  /* «متوزّع في الاجتماع» = نفس kt__placed على السيرفر (فقرة أو فصل)، مش نفس نطاق الصفوف */
+  const placedIn = m => isAdmin() || (!!m && ((m.segments || []).some(g => g && g.servantId === servantId()) || (m.classAssignments || []).some(c => c && c.servantId === servantId())));
+  /* هل الخادم يشوف المخدوم ده في الاجتماع ده؟ نفس شرط الحفظ على السيرفر */
+  const canSee = (m, s) => !!me && !!s && (isAdmin() || scopeGrades(m).includes(s.grade));
 
   /* وصف دوري في اجتماع (للعرض) */
   function myPart(m) {

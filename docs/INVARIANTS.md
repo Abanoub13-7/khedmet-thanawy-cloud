@@ -184,6 +184,13 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Breaks if:* a new capability is added client-side only, or a server check is "simplified".
 - *Checked by:* a permission matrix test — for each op type, a servant token must be rejected server-side.
 
+**I29 — The client's idea of a servant's scope is the server's scope, rule for rule.**
+- *Why:* they diverged once already: `roles.js` said every servant sees and records every grade while `kt__scope` limited them to the grades assigned in that meeting, so the roster showed students the server then refused to save (map §12.1). A UI that offers work the server rejects is worse than no UI.
+- *Decision (owner, 2026-12-18):* the server is right. A servant sees and records only the grades assigned to them in that meeting; the client narrows to match, never the other way round.
+- *Enforced by:* `roles.js` `scopeGrades()` mirroring `kt__scope()` in `supabase-patch-1.1.0.sql:69` (assigned classes → those; no class assignments and placed in a segment → all grades; otherwise none), `canSee()` mirroring the `kt__servant_check` grade test, and `placedIn()` mirroring `kt__placed`.
+- *Breaks if:* someone re-widens the client ("let servants see everything"), adds a client-only shortcut, or changes `kt__scope` in SQL without changing `roles.js` in the same release.
+- *Checked by:* unit test on `KTRole.scopeGrades/canSee/placedIn` across the four cases (admin, assigned classes, segment with no class assignments, not placed), and a static check that the old all-grades shortcut has not returned.
+
 ### G. Structure and release hygiene
 
 **I26 — Script tag order in `index.html` respects the dependency graph.**
@@ -241,7 +248,7 @@ Five layers, cheapest first. Each layer maps to invariants, so a failure names t
 | Layer | Runs in | Covers | Invariants |
 | --- | --- | --- | --- |
 | **L1 Static** (no browser, < 5 s) | Node | File inventory consistency (`SHELL` = files = what `index.html` loads), `kt-app-end` present and last, `VERSION` bumped when precached files changed, no `student.*` in `SHELL`, script-tag order, no `.from(` in `student.js`, every `rpc('kt_*')` name exists in a repo SQL file (with an explicit allowlist for the known drift), every SQL file parses as balanced `$$`, no duplicate ids in seeded data, `cloud-config.js` has no placeholder values | I6, I8, I9, I10, I12, I14, I23, I26 |
-| **L2 Unit** (pure logic, < 5 s) | Node | `meeting-service` (lifecycle derivation, gates, finalize checks, reopen, regularity), `birthday-service`, `contacts`, `coptic-calendar`, `contest-service`, `backup` digests, `migrate()` over v3–v6 fixtures, `data-service` diff/merge/queue logic against a fake `KTDB`, `qr-attendance` `payload()`/`parse()` golden cases, `ensureTokens` rollback | I3, I4, I12, I13, I17, I18, I19, I27, I28 |
+| **L2 Unit** (pure logic, < 5 s) | Node | `meeting-service` (lifecycle derivation, gates, finalize checks, reopen, regularity), `roles` scope vs `kt__scope` (I29), `birthday-service`, `contacts`, `coptic-calendar`, `contest-service`, `backup` digests, `migrate()` over v3–v6 fixtures, `data-service` diff/merge/queue logic against a fake `KTDB`, `qr-attendance` `payload()`/`parse()` golden cases, `ensureTokens` rollback | I3, I4, I12, I13, I17, I18, I19, I27, I28 |
 | **L3 Contract** (fake server) | Node | `db.transaction` buffering → exactly one `kt_apply` per commit; chunking above 1.5 MB → begin/chunk/commit; error classification (auth vs network vs constraint); `kt_pull` shape consumed without loss; no client-side `recordedBy` in the payload | I4, I5, I20 |
 | **L4 Browser** (Playwright + Chrome, ~90 s) | Existing harness, rewritten as assertions | Boot online/offline/no-session; login gate; admin vs servant; attendance save online / offline / flush-on-reconnect; **sign-out clears queue**; SW navigation matrix (`/`, `/index.html`, `/student.html`, unknown path, offline); cards layout (card rect, QR box, back mirroring); student page with mocked RPCs (home, exam start/submit/review); exam timer + submit; no `pageerror` on any screen | I1, I2, I5, I6, I7, I11, I15, I16, I19, I21, I22 |
 | **L5 Deploy verification** (after deploy) | Shell/curl | Live `service-worker.js`, `index.html`, `cloud-config.js` hash-equal the commit; `VERSION` is the expected one; root returns the shell doc with `kt-app-end`; `student.html` returns the student shell (not the app); a headless smoke: root loads, gate shows, no console error | I6, I7, I8, I9 |

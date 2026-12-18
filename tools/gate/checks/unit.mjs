@@ -328,6 +328,46 @@ export async function runUnit() {
         });
       }
 
+      /* ========================================================== roles scope */
+      {
+        const rsb = makeSandbox({
+          MutationObserver: class { observe() {} disconnect() {} },
+          KTDB: { setRole() {} },
+          KTMeeting: { attendanceGate: () => ({ editable: true }) },
+        });
+        load(rsb, 'roles.js');
+        const R = rsb.KTRole;
+        const mClass = () => ({ segments: [{ servantId: 'V1' }], classAssignments: [{ servantId: 'V1', grade: 'أولى ثانوي' }, { servantId: 'V2', grade: 'تانية ثانوي' }] });
+
+        await run('I29', 'admin scope is every grade', () => {
+          R.set({ role: 'admin' });
+          return eq(R.scopeGrades({ classAssignments: [] }).length, 3, 'grades');
+        });
+
+        R.set({ role: 'servant', servantId: 'V1' });
+
+        await run('I29', 'assigned classes limit a servant to those grades', () =>
+          eq(R.scopeGrades(mClass()).join(','), 'أولى ثانوي', 'scope'));
+
+        await run('I29', 'canSee matches the server grade test', () => {
+          const m = mClass();
+          return { ok: R.canSee(m, { grade: 'أولى ثانوي' }) === true && R.canSee(m, { grade: 'تانية ثانوي' }) === false, detail: 'canSee mismatch' };
+        });
+
+        await run('I29', 'a segment with no class assignments covers every grade', () =>
+          eq(R.scopeGrades({ segments: [{ servantId: 'V1' }], classAssignments: [] }).length, 3, 'scope'));
+
+        await run('I29', 'a meeting that does not involve the servant gives no scope', () => {
+          const m = { segments: [{ servantId: 'V2' }], classAssignments: [{ servantId: 'V2', grade: 'تانية ثانوي' }] };
+          return { ok: R.scopeGrades(m).length === 0 && R.canSee(m, { grade: 'تانية ثانوي' }) === false && R.placedIn(m) === false, detail: 'scope leaked' };
+        });
+
+        await run('I29', 'placedIn still counts a segment assignment', () => {
+          const m = { segments: [{ servantId: 'V1' }], classAssignments: [{ servantId: 'V2', grade: 'تانية ثانوي' }] };
+          return { ok: R.placedIn(m) === true && R.scopeGrades(m).length === 0, detail: 'placedIn=' + R.placedIn(m) + ' scope=' + R.scopeGrades(m).length };
+        });
+      }
+
       /* ========================================================== card geometry */
       {
         const MM = 2.834645669, CARD_W = 85.6 * MM, CARD_H = 53.98 * MM;

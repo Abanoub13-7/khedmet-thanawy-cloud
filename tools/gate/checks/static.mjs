@@ -132,6 +132,11 @@ export function runStatic({ updateManifest = false } = {}) {
     ['dropMe()', 'dropScope()', 'dropPending()'].every(s => signOutBlock.includes(s)) ? true
       : { ok: false, detail: 'missing one of dropMe/dropScope/dropPending' });
 
+  /* ---- I29: the client's scope must stay the server's scope ---- */
+  const roles = read('roles.js');
+  r.check('I29', 'no all-grades shortcut for servants', () => falsy(/return me \? ALL_GRADES\.slice\(\) : \[\];/.test(roles), 'the 1.1.1 shortcut is back'));
+  r.check('I29', 'client scope reads classAssignments like kt__scope', () => contains(roles, 'c.servantId === sid', 'classAssignments branch'));
+
   /* ---- server-side enforcement is still there ---- */
   const p110 = read('supabase-patch-1.1.0.sql');
   r.check('I19', 'server rejects writes to a locked meeting', () => contains(p110, 'public.kt__locked(m)', 'kt__locked in servant check'));
