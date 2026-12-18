@@ -1,0 +1,6 @@
+# Files that belong in the repo but must not be served on the live domain.
+# Vercel serves every file in the repo root, so without this the engineering
+# docs and the test gate would be reachable at /docs/... on the site students use.
+/docs
+/tools
+/test
