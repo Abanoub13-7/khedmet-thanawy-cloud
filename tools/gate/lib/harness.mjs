@@ -137,7 +137,7 @@ export function makeFakeDB(seed = {}) {
     settings: [], metadata: [],
   };
   for (const [k, rows] of Object.entries(seed)) tables[k] = rows.map(r => structuredClone(r));
-  const state = { writes: 0, failWrites: false, failReads: false, transactions: [], rpcCalls: [] };
+  const state = { writes: 0, failWrites: false, failReads: false, transactions: [], rpcCalls: [], rejectWhen: null, rejectError: null, applied: [] };
   const keyOf = (store, rec) => (store === 'settings' || store === 'metadata') ? rec.key : rec.id;
 
   const fakeReq = promise => {
@@ -175,6 +175,10 @@ export function makeFakeDB(seed = {}) {
       const result = await fn(stores);
       if (mode === 'readwrite' && buffer.length) {
         if (state.failWrites) throw new Error('Failed to fetch');
+        const asOps = buffer.map(op => op.o === 'put'
+          ? { s: op.store, o: 'put', id: String(op.rec.id != null ? op.rec.id : op.rec.key), d: op.rec }
+          : { s: op.store, o: op.o, id: String(op.key) });
+        if (state.rejectWhen && state.rejectWhen(asOps)) throw state.rejectError || new Error('rejected');
         for (const op of buffer) {
           const arr = tables[op.store];
           // buffer entries are not tagged by store in this fake; single-store writes only
@@ -185,6 +189,24 @@ export function makeFakeDB(seed = {}) {
         state.writes++;
       }
       return result;
+    },
+    /* دفعة عمليات جاهزة (تُستخدم لعزل عملية مرفوضة). rejectWhen بتحاكي رفض السيرفر
+       لدفعة معينة، فتقدر تختبر العزل والترتيب بنفس سلوك الخادم: الدفعة كلها تفشل أو تنجح. */
+    applyOps: async (ops) => {
+      state.rpcCalls.push({ rpc: 'kt_apply', ops });
+      if (state.rejectWhen && state.rejectWhen(ops)) throw state.rejectError || new Error('rejected');
+      if (state.failWrites) throw new Error('Failed to fetch');
+      for (const op of ops) {
+        const arr = tables[op.s] || (tables[op.s] = []);
+        const kv = (op.s === 'settings' || op.s === 'metadata');
+        if (op.o === 'clear') { arr.length = 0; continue; }
+        if (op.o === 'del') { const i = arr.findIndex(r => (kv ? r.key : r.id) === op.id); if (i >= 0) arr.splice(i, 1); continue; }
+        const rec = kv ? { key: op.id, value: op.v } : op.d;
+        const i = arr.findIndex(r => (kv ? r.key : r.id) === op.id);
+        if (i >= 0) arr[i] = structuredClone(rec); else arr.push(structuredClone(rec));
+      }
+      state.applied.push(...ops);
+      state.writes++;
     },
     reqP: req => new Promise((res, rej) => { req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error); }),
     getMeta: async k => (tables.metadata.find(r => r.key === k) || {}).value,

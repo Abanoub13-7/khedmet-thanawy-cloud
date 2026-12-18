@@ -248,6 +248,104 @@ export async function runUnit() {
         return { ok: before && !after, detail: 'before=' + before + ' after=' + after };
       });
 
+      /* ============================== I43: a refused write cannot poison the queue */
+      const rejectErr = (msg, pg) => ({ code: 'server', message: 'السيرفر رفض العملية. [' + msg + ']', cause: { code: pg || 'P0001', message: msg } });
+      const stu = (id) => ({ n: 'students', k: 'put', id, rec: { id, name: 'مخدوم ' + id, grade: 'أولى ثانوي', active: true } });
+      const resetQueues = () => { D.dropPending(); fake.state.applied.length = 0; fake.state.rpcCalls.length = 0; fake.state.rejectWhen = null; };
+      const mkQueue = (ops) => sb.localStorage.setItem('kt-pending-writes-v1:u-1', JSON.stringify({ at: '2026-01-01T00:00:00Z', ops, tries: 0 }));
+
+      await run('I43', 'errors are classified: permanent, transient, auth', async () => {
+        const perm = D.classifySaveError(rejectErr('الاجتماع مُنهى ولا يقبل تعديل'));
+        const net = D.classifySaveError({ code: 'network', message: 'مفيش اتصال' });
+        const auth = D.classifySaveError({ code: 'auth', message: 'انتهت الجلسة' });
+        const dup = D.classifySaveError({ code: 'constraint', message: 'duplicate' });
+        return { ok: perm === 'permanent' && net === 'transient' && auth === 'auth' && dup === 'permanent', detail: [perm, net, auth, dup].join(',') };
+      });
+
+      await run('I43', 'a refused op is isolated, dead-lettered, and the rest lands', async () => {
+        resetQueues();
+        mkQueue([stu('S-A'), stu('S-B'), stu('S-C')]);
+        fake.state.rejectWhen = ops => ops.some(o => o.id === 'S-B');
+        fake.state.rejectError = rejectErr('الاجتماع مُنهى أو ملغي ولا يقبل تعديل الحضور');
+        const r = await D.flushPending();
+        const rej = D.rejectedInfo();
+        const applied = fake.state.applied.map(o => o.id);
+        const inMemory = !!D.state.students.find(x => x.id === 'S-B');
+        fake.state.rejectWhen = null;
+        return {
+          ok: r.ok && rej.length === 1 && rej[0].recId === 'S-B' && /مُنهى/.test(rej[0].reason) && D.pendingInfo().count === 0
+            && applied.includes('S-A') && applied.includes('S-C') && !applied.includes('S-B') && !inMemory,
+          detail: JSON.stringify({ r, rej: rej.map(x => [x.recId, x.reason]), applied, inMemory }),
+        };
+      });
+
+      await run('I43', 'bisection isolates one bad op in 32 and keeps the order', async () => {
+        resetQueues();
+        const ids = Array.from({ length: 32 }, (_, i) => 'S-' + String(i + 1).padStart(2, '0'));
+        mkQueue(ids.map(stu));
+        fake.state.rejectWhen = ops => ops.some(o => o.id === 'S-31');
+        fake.state.rejectError = rejectErr('مش مسموح لك تسجل حضور المخدوم ده');
+        const r = await D.flushPending();
+        const applied = fake.state.applied.map(o => o.id).filter(id => /^S-[0-9]{2}$/.test(id));
+        const rej = D.rejectedInfo();
+        const calls = fake.state.rpcCalls.length;
+        fake.state.rejectWhen = null;
+        const expected = ids.filter(id => id !== 'S-31');
+        /* الفحص الخطي كان هيبقى 32 نداء؛ البحث الثنائي حوالي 2*log2(32) */
+        return {
+          ok: r.ok && rej.length === 1 && rej[0].recId === 'S-31' && JSON.stringify(applied) === JSON.stringify(expected) && calls <= 14,
+          detail: JSON.stringify({ applied: applied.length, calls, rej: rej.map(x => x.recId) }),
+        };
+      });
+
+      await run('I43', 'a network failure drops nothing', async () => {
+        resetQueues();
+        mkQueue([stu('S-N1')]);
+        fake.state.failWrites = true;
+        const r = await D.flushPending();
+        fake.state.failWrites = false;
+        return { ok: !r.ok && r.kind === 'transient' && D.rejectedInfo().length === 0 && D.pendingInfo().count === 1, detail: JSON.stringify({ kind: r.kind, rej: D.rejectedInfo().length, q: D.pendingInfo().count }) };
+      });
+
+      await run('I43', 'an expired session drops nothing and asks to sign in', async () => {
+        resetQueues();
+        mkQueue([stu('S-A1')]);
+        fake.state.rejectWhen = () => true;
+        fake.state.rejectError = { code: 'auth', message: 'انتهت الجلسة أو مفيش صلاحية.' };
+        const r = await D.flushPending();
+        fake.state.rejectWhen = null;
+        const raw = JSON.parse(sb.localStorage.getItem('kt-pending-writes-v1:u-1') || '{"ops":[]}');
+        const kept = D.rejectedInfo().length === 0 && raw.ops.some(o => o.id === 'S-A1');
+        return { ok: !r.ok && r.kind === 'auth' && kept, detail: JSON.stringify({ kind: r.kind, rej: D.rejectedInfo().length, q: raw.ops.map(o => o.id) }) };
+      });
+
+      await run('I43', 'the rejected entry can be retried later without losing it', async () => {
+        resetQueues();
+        mkQueue([stu('S-R1')]);
+        fake.state.rejectWhen = () => true;
+        fake.state.rejectError = rejectErr('غير صالح');
+        await D.flushPending();
+        fake.state.rejectWhen = null;
+        const before = D.rejectedInfo();
+        const moved = D.requeueRejected([before[0].id]);
+        const r = await D.flushPending();
+        const landed = !!fake.tables.students.find(x => x.id === 'S-R1');
+        return { ok: before.length === 1 && moved === 1 && r.ok && landed && D.rejectedInfo().length === 0, detail: JSON.stringify({ moved, landed, r }) };
+      });
+
+      await run('I43', 'sign-out clears the rejected list too', async () => {
+        resetQueues();
+        mkQueue([stu('S-Z')]);
+        fake.state.rejectWhen = () => true;
+        fake.state.rejectError = rejectErr('غير صالح');
+        await D.flushPending();
+        fake.state.rejectWhen = null;
+        const before = D.rejectedInfo().length;
+        D.dropPending();
+        const after = D.rejectedInfo().length;
+        return { ok: before > 0 && after === 0, detail: before + ' -> ' + after };
+      });
+
       await run('I3', 'replay is idempotent (same row, same value)', async () => {
         await D.commitQueued();
         const first = fake.tables.students.length;

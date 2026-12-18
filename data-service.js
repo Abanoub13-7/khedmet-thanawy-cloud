@@ -182,7 +182,12 @@
     } catch (_) { /* تجاهل */ }
     accountScope = next;
   }
-  function dropPending() { try { localStorage.removeItem(pendingKey()); localStorage.removeItem(PENDING_KEY_BASE); } catch (_) { } }
+  function dropPending() {
+    try {
+      localStorage.removeItem(pendingKey()); localStorage.removeItem(PENDING_KEY_BASE);
+      localStorage.removeItem(rejectedKey()); localStorage.removeItem(REJECTED_KEY_BASE);
+    } catch (_) { }
+  }
   let lastSaveError = null;
   let opSeq = 0;
 
@@ -264,6 +269,168 @@
     try { root.dispatchEvent(new CustomEvent('kt:pending', { detail: pendingInfo() })); } catch (_) { /* تجاهل */ }
   }
 
+  /* ---------- تصنيف فشل الإرسال ----------
+     مؤقت (نت/سيرفر مشغول): نعيد المحاولة.
+     جلسة (توكن منتهي): نوقف ونطلب تسجيل دخول، وما بنرميش شغل.
+     دائم (السيرفر رفض العملية نفسها): إعادة المحاولة مش هتنجح أبدًا — لازم تتعزل عن الطابور
+     وإلا كل تعديل جديد بيتزنق وراها للأبد. */
+  function classifySaveError(e) {
+    const code = String((e && e.code) || '');
+    const cause = (e && e.cause) || null;
+    const pg = String((cause && (cause.code || cause.status)) || '');
+    const text = String((cause && cause.message) || (e && e.message) || '');
+    if (code === 'auth' || pg === '401' || pg === '403') return 'auth';
+    if (code === 'network' || code === 'tx' || code === 'tx_failed') return 'transient';
+    if (pg === 'P0001' || pg === '42501' || pg === '23505' || pg === '23514' || pg === '23503') return 'permanent';
+    if (code === 'constraint') return 'permanent';
+    if (code === 'server' && /مش مسموح|مُنهى|منهى|غير موجود|غير صالح|مفيش صلاحية|مرفوض|مش متربط|لازم يكون/.test(text)) return 'permanent';
+    return 'transient';
+  }
+  /* سبب الرفض بكلام السيرفر نفسه لو عربي، وإلا جملة واضحة من غير أي كود */
+  function serverReason(e) {
+    const cause = (e && e.cause) || null;
+    const raw = String((cause && cause.message) || (e && e.message) || '').trim();
+    const inner = /\[([^\]]+)\]/.exec(raw);
+    const text = (inner ? inner[1] : raw).trim();
+    if (/[\u0600-\u06FF]/.test(text)) return text;
+    const pg = String((cause && cause.code) || '');
+    if (pg === '23505') return 'فيه سجل بنفس المفتاح على السيرفر.';
+    if (pg === '42501') return 'مفيش صلاحية على السيرفر للعملية دي.';
+    if (pg === 'P0001') return 'السيرفر رفض التعديل ده.';
+    return 'السيرفر رفض التعديل ده.';
+  }
+
+  /* ---------- الطابور المرفوض ----------
+     العملية اللي السيرفر بيرفضها بشكل دائم ما ترجعش للطابور (كانت بتزنقه للأبد)، وما بترميش:
+     بتتنقل هنا، والمستخدم بيشوفها ويقرر «حاول تاني» أو «تجاهل». */
+  const REJECTED_KEY_BASE = 'kt-rejected-writes-v1';
+  const REJECTED_MAX = 50;
+  let rejectedSeq = 0;
+  const rejectedKey = () => accountScope ? REJECTED_KEY_BASE + ':' + accountScope : REJECTED_KEY_BASE;
+  function readRejected() {
+    try { const raw = localStorage.getItem(rejectedKey()); const a = raw ? JSON.parse(raw) : []; return Array.isArray(a) ? a : []; }
+    catch (_) { return []; }
+  }
+  function writeRejected(list) {
+    try {
+      const a = (list || []).slice(-REJECTED_MAX);
+      if (!a.length) localStorage.removeItem(rejectedKey());
+      else localStorage.setItem(rejectedKey(), JSON.stringify(a));
+    } catch (_) { /* التخزين ممتلئ: أسوأ حالة نخسر القائمة نفسها، والشغل الأصلي مش هنا أصلًا */ }
+    notifyPending();
+  }
+  function rejectedInfo() {
+    return readRejected().map(r => ({ id: r.id, at: r.at, reason: r.reason, store: (r.op && r.op.n) || '', recId: (r.op && r.op.id) || '', tries: r.tries || 0 }));
+  }
+  function dropRejected(ids) {
+    const set = new Set(ids || []);
+    writeRejected(readRejected().filter(r => !set.has(r.id)));
+    return readRejected().length;
+  }
+  function requeueRejected(ids) {
+    const set = new Set(ids || []);
+    const list = readRejected();
+    const move = list.filter(r => set.has(r.id));
+    if (!move.length) return 0;
+    const cur = readPending();
+    writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], move.map(r => r.op)), error: null, tries: 0 });
+    writeRejected(list.filter(r => !set.has(r.id)));
+    return move.length;
+  }
+  function deadLetter(ops, err) {
+    const list = readRejected();
+    const at = nowIso();
+    ops.forEach(op => { list.push({ id: 'rj-' + (++rejectedSeq) + '-' + Date.now().toString(36), at, reason: serverReason(err), op, tries: 1 }); });
+    writeRejected(list);
+  }
+  /* تحويل عملية من شكل الطابور لشكل طبقة القاعدة */
+  function toBuffer(op) {
+    if (!op || !op.n) return null;
+    if (op.k === 'del') return { s: op.n, o: 'del', id: String(op.id) };
+    const rec = op.rec || {};
+    const kv = op.n === 'settings' || op.n === 'metadata';
+    return kv ? { s: op.n, o: 'put', id: String(rec.key), v: rec.value === undefined ? null : rec.value }
+              : { s: op.n, o: 'put', id: String(rec.id), d: rec };
+  }
+  /* بعد ما نرسل عمليات لوحدها، لازم اللقطة (snap) تعرف إنها اتحفظت، وإلا هتتبعت تاني */
+  function markPersisted(ops) {
+    (ops || []).forEach(op => {
+      if (!op || !op.n) return;
+      if (op.n === 'settings') {
+        if (!snap.settings) return;
+        const key = op.k === 'put' && op.rec ? op.rec.key : op.id;
+        if (op.k === 'put' && op.rec) snap.settings.set(key, ser({ key, value: op.rec.value })); else snap.settings.delete(key);
+        return;
+      }
+      if (!snap[op.n]) return;
+      if (op.k === 'del') snap[op.n].delete(op.id);
+      else if (op.rec) snap[op.n].set(op.rec.id, ser(op.rec));
+    });
+  }
+  /* إرجاع أثر العملية المرفوضة في الذاكرة لآخر حالة محفوظة فعلًا على السيرفر.
+     من غير ده الفرق (diff) بيفضل شايلها، فكل حفظ جديد بيتبعت ويرجع مرفوض للأبد.
+     لو نفس الصف اتغيّر بعديها بعملية تانية (أحدث)، ما بنلمسوش: الأحدث هو اللي هيتبعت. */
+  const canon = v => v == null ? '' : JSON.stringify(sortKeys(v));
+  function sortKeys(v) {
+    if (Array.isArray(v)) return v.map(sortKeys);
+    if (!v || typeof v !== 'object') return v;
+    const o = {};
+    Object.keys(v).sort().forEach(k => { o[k] = sortKeys(v[k]); });
+    return o;
+  }
+  function revertOp(op) {
+    if (!op || !op.n) return false;
+    const n = op.n;
+    if (n === 'settings') {
+      const key = op.k === 'put' && op.rec ? op.rec.key : String(op.id);
+      const cur = (state.settings && Object.prototype.hasOwnProperty.call(state.settings, key)) ? { key, value: state.settings[key] } : null;
+      const want = op.k === 'put' ? { key, value: op.rec ? op.rec.value : null } : null;
+      if (canon(cur) !== canon(want)) return false;
+      const base = snap.settings && snap.settings.get(key);
+      if (base) state.settings[key] = JSON.parse(base).value;
+      else delete state.settings[key];
+      return true;
+    }
+    const arr = state[n];
+    if (!Array.isArray(arr)) return false;
+    const i = arr.findIndex(r => r && r.id === op.id);
+    const cur = i >= 0 ? arr[i] : null;
+    const want = op.k === 'del' ? null : (op.rec || null);
+    if (canon(cur) !== canon(want)) return false;
+    const base = snap[n] && snap[n].get(op.id);
+    if (base) { const b = JSON.parse(base); if (i >= 0) arr[i] = b; else arr.push(b); }
+    else if (i >= 0) arr.splice(i, 1);
+    return true;
+  }
+
+  async function sendOps(ops) {
+    const buffer = (ops || []).map(toBuffer).filter(Boolean);
+    if (!buffer.length) return;
+    if (typeof DB.applyOps !== 'function') throw new Error('applyOps غير متاح');
+    await DB.applyOps(buffer);
+  }
+  /* عزل العملية المرفوضة: نقسم الدفعة نصين ونجرّب، لحد ما نوصل لعملية واحدة لوحدها.
+     الترتيب النسبي للعمليات الناجحة بيفضل زي ما هو (يسار قبل يمين) — مش بنعيد ترتيب حاجة. */
+  async function isolateRejected(ops, depth) {
+    if (!ops.length) return { good: [], bad: [] };
+    if (ops.length === 1) {
+      try { await sendOps(ops); return { good: ops, bad: [] }; }
+      catch (_) { return { good: [], bad: ops }; }
+    }
+    if (depth >= 6) return { good: [], bad: ops };     /* سقف: ما نعملش دوامة محاولات */
+    const mid = Math.ceil(ops.length / 2);
+    const left = ops.slice(0, mid), right = ops.slice(mid);
+    try {
+      await sendOps(left);
+      const r = await isolateRejected(right, depth + 1);
+      return { good: left.concat(r.good), bad: r.bad };
+    } catch (_) {
+      const l = await isolateRejected(left, depth + 1);
+      const r = await isolateRejected(right, depth + 1);
+      return { good: l.good.concat(r.good), bad: l.bad.concat(r.bad) };
+    }
+  }
+
   /* يحفظ، ولو فشل بيحفظ الشغل في الطابور بدل ما يرميه. ما بيرميش خطأً على فشل الشبكة. */
   async function commitQueued() {
     /* ١) التعديل الجديد يتسجل في الطابور قبل أي محاولة إرسال، مدموجًا مع اللي قبله.
@@ -290,20 +457,51 @@
   /* إعادة إرسال اللي في الطابور (بتتنادى لوحدها عند رجوع النت وعند فتح التطبيق) */
   async function flushPending() {
     const p = readPending();
-    if (!p) return { ok: true, written: 0, pending: 0 };
+    if (!p) return { ok: true, written: 0, pending: 0, rejected: 0 };
     opsToState(p.ops);                        // بس للصفوف اللي ملهاش تعديل محلي أحدث
     try {
       const r = await commit();
       writePending(null); lastSaveError = null;
-      return { ok: true, written: r.written || 0, pending: 0 };
+      return { ok: true, written: r.written || 0, pending: 0, rejected: 0 };
     } catch (e) {
       lastSaveError = e;
-      /* نحافظ على الطابور القديم مدموجًا مع أي تعديل محلي لسه ما اتسجلش */
+      const kind = classifySaveError(e);
+      /* جلسة منتهية: وقوف وطلب دخول، وما بنرميش أي شغل */
+      if (kind === 'auth') {
+        const merged = mergeOps(p.ops, diffToOps(computeDiff()));
+        if (merged.length) writePending({ at: p.at, ops: merged, error: String(e && e.message || e), tries: (p.tries || 0) + 1 });
+        else writePending(null);
+        return { ok: false, written: 0, pending: merged.length, rejected: 0, kind, error: e };
+      }
+      /* مؤقت: نفس السلوك القديم — الطابور يفضل زي ما هو */
+      if (kind !== 'permanent') {
+        const merged = mergeOps(p.ops, diffToOps(computeDiff()));
+        if (merged.length) writePending({ at: p.at, ops: merged, error: String(e && e.message || e), tries: (p.tries || 0) + 1 });
+        else writePending(null);
+        return { ok: false, written: 0, pending: merged.length, rejected: 0, kind, error: e };
+      }
+      /* دائم: نعزل العملية المرفوضة، ننقلها للطابور المرفوض، ونكمّل الباقي */
+      const split = await isolateRejected(p.ops, 0);
+      if (split.bad.length) deadLetter(split.bad, e);
+      if (split.good.length) markPersisted(split.good);
+      split.bad.forEach(revertOp);              /* أثر العملية المرفوضة يرجع لآخر حالة على السيرفر */
       const diff = computeDiff();
-      const merged = mergeOps(p.ops, diffToOps(diff));
-      if (merged.length) writePending({ at: p.at, ops: merged, error: String(e && e.message || e), tries: (p.tries || 0) + 1 });
-      else writePending(null);
-      return { ok: false, written: 0, pending: merged.length, error: e };
+      const merged = mergeOps(split.good, diffToOps(diff));
+      writePending(merged.length ? { at: p.at, ops: merged, error: null, tries: 0 } : null);
+      if (merged.length) {
+        try {
+          const r2 = await commit();
+          writePending(null); lastSaveError = null;
+          return { ok: true, written: (r2.written || 0) + split.good.length, pending: 0, rejected: split.bad.length };
+        } catch (e2) {
+          lastSaveError = e2;
+          const again = mergeOps(merged, diffToOps(computeDiff()));
+          writePending(again.length ? { at: p.at, ops: again, error: String(e2 && e2.message || e2), tries: (p.tries || 0) + 1 } : null);
+          return { ok: false, written: split.good.length, pending: again.length, rejected: split.bad.length, kind: classifySaveError(e2), error: e2 };
+        }
+      }
+      lastSaveError = null;
+      return { ok: true, written: split.good.length, pending: 0, rejected: split.bad.length };
     }
   }
 
@@ -522,7 +720,7 @@
 
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
-    state, init, reload, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, setAccountScope, dropPending, replaceAll, snapshotPersisted, resetToInitial, diagnostics,
+    state, init, reload, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, setAccountScope, dropPending, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,

@@ -401,6 +401,8 @@
     DB_NAME, DB_VERSION, STORES, STORE_NAMES, KTDBError,
     open, close, transaction, reqP, destroy, estimate, countsAll,
     getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta, startWarmPull,
+    /* تنفيذ دفعة عمليات جاهزة (بنستخدمها لعزل عملية مرفوضة عن الطابور) */
+    applyOps: (buffer) => flush(buffer),
     isOpen: () => !!client,
     onVersionChange: fn => { versionChangeHandler = fn; },
 
