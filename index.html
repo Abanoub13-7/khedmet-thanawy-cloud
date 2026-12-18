@@ -96,6 +96,11 @@
     html:not(.kt-locked) #ktLock{display:none!important}
     #ktLock{position:fixed;inset:0;z-index:99999;display:grid;place-items:center;padding:18px;background:radial-gradient(120% 90% at 50% 0%,#1E4585 0%,#14305F 45%,#0A1A3A 100%);color:#fff;overflow:auto}
     #bootOverlay{position:fixed;inset:0;z-index:9000;display:grid;place-items:center;padding:24px;overflow:hidden;color:#fff;background:radial-gradient(120% 90% at 50% 0%,#1E4585 0%,#14305F 45%,#0A1A3A 100%)}
+    /* أول رسمة في الصفحة هي شاشة الافتتاح نفسها: كحلي + الشعار، مش صفحة فاضية.
+       بتتشال أول ما شاشة الافتتاح الحقيقية تبقى موجودة في الصفحة (kt-painted). */
+    html:not(.kt-locked):not(.kt-painted){background:#0A1A3A}
+    html:not(.kt-locked):not(.kt-painted)::before{content:"";position:fixed;inset:0;z-index:8000;pointer-events:none;background:radial-gradient(120% 90% at 50% 0%,#1E4585 0%,#14305F 45%,#0A1A3A 100%)}
+    html:not(.kt-locked):not(.kt-painted)::after{content:"";position:fixed;z-index:8001;pointer-events:none;left:50%;top:50%;width:108px;height:108px;margin:-54px 0 0 -54px;border-radius:50%;background:#fff url("assets/logo-khedmet-thanawy-sm.png") center/contain no-repeat;box-shadow:0 0 0 3px #C9973A,0 16px 36px rgba(0,0,0,.45)}
     #bootOverlay[hidden]{display:none!important}
     #bootOverlay.done{opacity:0;transform:scale(1.04);transition:opacity .4s ease,transform .4s ease;pointer-events:none}
     .kti-stage{display:grid;justify-items:center;width:min(340px,100%);text-align:center}
@@ -184,6 +189,14 @@
       /* شبكة أمان: لو التطبيق ما وصلش لشاشة صالحة في المهلة، تظهر رسالة وزرار بدل ما تفضل الشاشة سايبة */
       watchdog:function(ms){ clearTimeout(watchdog); watchdog=setTimeout(function(){ if(!done) showFail('التطبيق واخد وقت أطول من المتوقع. غالبًا النت ضعيف أو السيرفر مش متاح دلوقتي.'); },ms||18000); }
     };
+    /* أول ما شاشة الافتتاح الحقيقية تبقى في الصفحة، نشيل اللوحة اللي رسمناها قبلها.
+       لو الصفحة ما وصلتش لشاشة الافتتاح خالص، اللوحة تفضل — أحسن من صفحة فاضية. */
+    (function(){
+      var root=document.documentElement;
+      function painted(){ if(document.getElementById('bootOverlay')){ root.classList.add('kt-painted'); return true; } return false; }
+      if(painted())return;
+      var n=0;(function loop(){ if(painted()||++n>900)return; requestAnimationFrame(loop); })();
+    })();
     slow=setTimeout(function(){ if(done)return; var m=el('bootMsg'); if(m)m.textContent='أول تشغيل بياخد ثانية زيادة…'; },4200);
     watchdog=setTimeout(function(){ if(!done) showFail('التطبيق واخد وقت أطول من المتوقع. غالبًا النت ضعيف أو السيرفر مش متاح دلوقتي.'); },18000);
   })();

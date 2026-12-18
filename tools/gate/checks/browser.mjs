@@ -135,6 +135,14 @@ export async function runBrowser() {
       return { ok: shell, detail: 'shell=' + shell };
     });
 
+    await step('I30', 'the first-paint splash hands over to the real splash', async p => {
+      const res = await p.evaluate(() => ({
+        painted: document.documentElement.classList.contains('kt-painted'),
+        overlay: !!document.getElementById('bootOverlay'),
+      }));
+      return { ok: res.painted && res.overlay, detail: JSON.stringify(res) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

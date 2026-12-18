@@ -92,6 +92,10 @@ export function runStatic({ updateManifest = false } = {}) {
   const dupes = [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))];
   r.check('I11', 'no duplicate element ids in index.html', () => eq(dupes.length, 0, dupes.join(', ')));
 
+  /* ---- I30: the very first paint is the splash, never a blank page ---- */
+  r.check('I30', 'a first-paint splash is declared before any body markup', () => contains(html, 'html:not(.kt-locked):not(.kt-painted)::before', 'first-paint rule'));
+  r.check('I30', 'the first-paint splash is dropped when the real splash exists', () => contains(html, "classList.add('kt-painted')", 'kt-painted switch'));
+
   /* ---- boot safety nets ---- */
   r.check('I11', 'inline recovery watchdog present (12 s)', () => contains(html, '__ktRecover', 'recovery panel') && contains(html, '12000', '12 s timer'));
   r.check('I11', 'app.js boot watchdog present (7 s)', () => contains(read('app.js'), 'bootWatchdog', 'watchdog'));
