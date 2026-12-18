@@ -8,9 +8,18 @@
 -- مين يقدر يعيد الفتح: ده محكوم بالدور قبل كده (kt__servant_check بيرفض أي كتابة على اجتماع
 -- مقفول، وأمين الخدمة بس هو اللي بيعدّي) — الباتش ده مابيغيّرش الصلاحيات، بيضيف الشرط والسجل.
 --
+-- ملاحظة مهمة: الدالة تحت مبنية على النسخة اللي شغالة فعلًا على المشروع (فيها ختم recordedBy
+-- لسجلات kt_outreach وkt_auditlog اللي اتضاف بعد 1.1.0)، مش على 1.1.0 نفسها. لو بنيت الباتش
+-- على 1.1.0 كان هيرجّع الختم ده لورا.
+--
 -- تطبيق: انسخ الملف كله والصقه في SQL Editor وشغّله مرة واحدة. آمن يتشغّل أكتر من مرة
 -- (create or replace فقط، مافيش حذف ولا تغيير بيانات). للرجوع: أعِد تشغيل
 -- supabase-patch-1.1.0.sql (نفس الدالة بدون الشرط والسجل) — البيانات ما بتتأثرش في الحالتين.
+--
+-- حالة التطبيق: اتشغّل على المشروع ljucxyyfyuyybrlvhawm يوم 2026-12-18 عن طريق Management API،
+-- والتحقق بعده: has_reason_guard = t، has_server_audit = t، keeps_outreach_stamp = t،
+-- والدالة المنشورة مطابقة للنص اللي تحت بالحرف، وصفر صفوف إعادة فتح مكررة (الجدول كان فاضي أصلًا:
+-- 0 صف 'reopened' و5 اجتماعات مُنهى من 23). اختبار الرفض الحقيقي (سبب فاضي) بيتعمل من التطبيق.
 --
 -- تحقق بعد التشغيل (المتوقع مكتوب في كل سطر):
 --   -- 1) الدالة اتحدثت وبتشوف السبب:
@@ -36,8 +45,12 @@
 --   --    المتوقع: رسالة «سبب إعادة الفتح إجباري» من الواجهة، ولو اتخطتها الواجهة
 --   --    السيرفر بيرفض بنفس الرسالة، والاجتماع بيفضل مُنهى.
 
-create or replace function public.kt__apply(ops jsonb, p_stamp boolean) returns void
-language plpgsql security definer set search_path = public as $$
+CREATE OR REPLACE FUNCTION public.kt__apply(ops jsonb, p_stamp boolean)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
 declare
   op jsonb; tbl text; me_role text; me_sid text; me_name text;
   d jsonb; old jsonb; conflict_row record; stamp jsonb; ts text;
@@ -119,7 +132,6 @@ begin
           if length(btrim(coalesce(d->>'reopeningReason',''))) < 3 then
             raise exception 'إعادة فتح اجتماع مُنهى لازم يكون معاها سبب مكتوب (3 أحرف على الأقل)';
           end if;
-          /* لو العميل بعت سجل التدقيق بنفسه في نفس الدفعة، ما نكررش السجل */
           select exists (
             select 1 from jsonb_array_elements(ops) x
             where coalesce(x->>'s','') = 'auditLog' and coalesce(x->>'o','') = 'put'
@@ -165,9 +177,19 @@ begin
         end if;
 
       else
+        d := op->'d';
+        if p_stamp and tbl in ('kt_outreach','kt_auditlog') then
+          -- نختم السجل باسم اللي سجّله (ونحافظ على الختم القديم لو موجود)
+          execute format('select data from public.%I where id = $1', tbl) into old using (op->>'id');
+          if old is not null and old->>'recordedBy' is not null then
+            d := d || jsonb_build_object('recordedBy', old->'recordedBy', 'recordedByUid', old->'recordedByUid', 'recordedAt', old->'recordedAt');
+          else
+            d := d || jsonb_build_object('recordedBy', me_name, 'recordedByUid', auth.uid()::text, 'recordedAt', ts);
+          end if;
+        end if;
         execute format('insert into public.%I (id, data, updated_at) values ($1, $2, now())
                         on conflict (id) do update set data = excluded.data, updated_at = now()', tbl)
-          using (op->>'id'), (op->'d');
+          using (op->>'id'), d;
       end if;
       touched := true;
     else
@@ -176,4 +198,4 @@ begin
   end loop;
 
   if touched then update public.kt_pulse set at = now() where id = 1; end if;
-end $$;
+end $function$

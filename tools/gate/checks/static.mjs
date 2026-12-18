@@ -281,7 +281,7 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I41', 'the server writes the reopen audit row itself', () =>
     truthy(patch120.includes("insert into public.kt_auditlog") && patch120.includes("'srv-reopen-'"), 'server audit insert'));
   r.check('I41', 'the patch is forward-only', () =>
-    truthy(patch120.includes('create or replace function public.kt__apply') && !/\bdrop\s+(table|function|schema)\b/i.test(patch120), 'create or replace only'));
+    truthy(/create or replace function public\.kt__apply/i.test(patch120) && !/\bdrop\s+(table|function|schema)\b/i.test(patch120), 'create or replace only'));
   r.check('I41', 'the client no longer writes the reopen audit row', () => {
     const i = msjs.indexOf('function reopen(m, d, o)');
     const j = msjs.indexOf('function logAttendanceChange(', i);
