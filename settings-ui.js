@@ -279,9 +279,18 @@
     if (row) { row.hidden = !safety; if (safety) $('safetyInfo').textContent = `آخر نسخة أمان: ${fmtDateTime(safety.createdAt)} (${safety.reason === 'before-restore' ? 'قبل استعادة' : safety.reason === 'before-reset' ? 'قبل إعادة ضبط' : safety.reason === 'before-people-replace' ? 'قبل استبدال الأشخاص' : 'تلقائية'})`; }
   }
   /* إجراءات تستبدل كل البيانات (استعادة/إعادة ضبط) تتطلب رمز المدير إن كان مضبوطًا، حتى لا تُستعمل لتجاوز قفل الاجتماعات المُنهاة */
+  /* إجراءات تستبدل كل البيانات: الرمز لو مضبوط، وإلا تأكيد بكتابة كلمة — مفيش إجراء بيتقفل بسبب رمز مش مضبوط */
   async function requireManagerIfSet(title, message) {
-    if (!KTManager.isConfigured()) return true;
-    return !!(await KTManager.prompt({ title: 'رمز المدير مطلوب — ' + title, message, okText: 'متابعة', danger: true }));
+    if (KTManager.isConfigured()) {
+      return !!(await KTManager.prompt({ title: 'رمز المدير مطلوب — ' + title, message, okText: 'متابعة', danger: true }));
+    }
+    const v = await askForm({
+      title: title, message: message + '\n\nمفيش رمز مدير مضبوط، فالتأكيد بكتابة الكلمة.',
+      okText: 'متابعة', danger: true,
+      fields: [{ name: 'confirm', label: 'اكتب «تأكيد» للمتابعة', type: 'text', required: true, maxLength: 20 }],
+      validate: x => (String(x.confirm || '').trim() === 'تأكيد' ? null : 'اكتب كلمة «تأكيد» زي ما هي.')
+    });
+    return !!v;
   }
 
   /* ---------- بطاقة رمز المدير ---------- */
@@ -289,9 +298,23 @@
     const card = $('pinCard'); if (!card) return;
     const set = KTManager.isConfigured();
     card.innerHTML = `<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg></div><div><h3>رمز المدير (PIN)</h3>
-      <p>${set ? 'مضبوط. يُطلب لفتح الاجتماعات المُنهاة، وللاستعادة، وإعادة الضبط.' : 'لسه مش مضبوط. لازم تضبطه قبل إعادة فتح الاجتماعات المُنهاة.'}</p></div>
-      <button class="primary-btn" id="pinActionBtn">${set ? 'تغيير الرمز' : 'ضبط رمز المدير'}</button></div>`;
+      <p>${set ? 'مضبوط. يُطلب في استعادة البيانات وإعادة ضبطها، وفي اعتماد السجلات القديمة. مش مطلوب لفتح اجتماع مُنهى: ده صلاحية أمين الخدمة.' : 'غير مضبوط — اختياري. الإجراءات الحساسة بتتأكد بكتابة كلمة تأكيد بدل الرمز.'}</p></div>
+      <div class="pin-actions"><button class="primary-btn" id="pinActionBtn">${set ? 'تغيير الرمز' : 'ضبط رمز المدير (اختياري)'}</button>${set ? '<button class="secondary-btn" id="pinRemoveBtn">إزالة الرمز</button>' : ''}</div></div>`;
     $('pinActionBtn').addEventListener('click', set ? changePin : setupPin);
+    if (set) $('pinRemoveBtn').addEventListener('click', removePin);
+  }
+  /* إزالة الرمز: يتطلب الرمز الحالي نفسه، وما بيمسحش أي بيانات تانية */
+  async function removePin() {
+    const v = await KTManager.prompt({
+      title: 'إزالة رمز المدير', message: 'اكتب الرمز الحالي لتأكيد الإزالة.',
+      items: ['بعد الإزالة مش هيتم طلبه تاني، والاستعادة وإعادة الضبط هيبقى تأكيدها بكتابة كلمة.'],
+      okText: 'إزالة الرمز', danger: true
+    });
+    if (!v) return;
+    delete KTData.state.settings.managerPin;
+    if (!await trySave()) { toast('تعذر حفظ التغيير'); return; }
+    toast('تمت إزالة رمز المدير');
+    renderPinCard();
   }
   const PIN_HINT = 'من ' + KTManager.MIN_LEN + ' إلى ' + KTManager.MAX_LEN + ' رقمًا.';
   async function setupPin() {

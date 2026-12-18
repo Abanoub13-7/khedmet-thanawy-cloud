@@ -263,6 +263,17 @@ export function runStatic({ updateManifest = false } = {}) {
     return truthy(block.length > 0 && !block.includes('KTManager') && block.includes('سبب إعادة الفتح') && msjs.includes("const actor = (me && (me.name || me.email)) || 'أمين الخدمة'"), 'dialog without PIN + named actor');
   });
 
+  /* ---- I40: the PIN is optional and never blocks a normal action ---- */
+  const stui = read('settings-ui.js');
+  r.check('I40', 'the settings card does not nag about a missing PIN', () =>
+    truthy(!stui.includes('لازم تضبطه قبل إعادة فتح') && stui.includes('غير مضبوط — اختياري'), 'neutral wording'));
+  r.check('I40', 'the PIN can be removed with the current PIN', () =>
+    truthy(stui.includes('async function removePin()') && stui.includes('delete KTData.state.settings.managerPin'), 'remove action'));
+  r.check('I40', 'restore and reset fall back to a typed confirmation', () =>
+    truthy(/if \(KTManager.isConfigured\(\)\) \{[\s\S]{0,200}askForm\(/.test(stui) && stui.includes("x.confirm || '').trim() === 'تأكيد'"), 'typed confirmation fallback'));
+  r.check('I40', 'legacy approval works without a PIN', () =>
+    truthy(read('manager-pin.js').includes('async function promptOrConfirm(') && read('meetings-ui.js').includes('KTManager.promptOrConfirm('), 'promptOrConfirm wired'));
+
   /* ---- I29: the client's scope must stay the server's scope ---- */
   const roles = read('roles.js');
   r.check('I29', 'no all-grades shortcut for servants', () => falsy(/return me \? ALL_GRADES\.slice\(\) : \[\];/.test(roles), 'the 1.1.1 shortcut is back'));

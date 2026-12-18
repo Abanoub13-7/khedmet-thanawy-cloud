@@ -147,6 +147,27 @@
     });
   }
 
-  root.KTManager = { KEY, ITERATIONS, ACTOR, ACTOR_AR, MIN_LEN, MAX_LEN, isConfigured, formatError, validateRecord, verify, verifyMessage, setup, change, prompt, normalizePin, issueProof, consumeProof };
+  /* نفس الحوار لكن من غير رمز: لو مفيش رمز مضبوط، التأكيد بكتابة كلمة.
+     الإثبات (proof) بيتصدر في الحالتين، فطبقة الخدمة ما بتتغيرش. */
+  async function promptOrConfirm(opts) {
+    const o = opts || {};
+    if (isConfigured()) return prompt(o);
+    const word = o.confirmWord || 'تأكيد';
+    const fields = [...(o.fields || []), { name: 'confirm', label: 'اكتب «' + word + '» للتأكيد', type: 'text', required: true, maxLength: 30 }];
+    const vals = await root.askForm({
+      title: o.title || 'تأكيد', message: o.message || '', items: o.items || [], fields,
+      okText: o.okText || 'تأكيد', cancelText: o.cancelText || 'إلغاء', danger: !!o.danger,
+      validate: async v => {
+        if (String(v.confirm || '').trim() !== word) return 'اكتب كلمة «' + word + '» زي ما هي.';
+        if (o.validateExtra) { const e = await o.validateExtra(v); if (e) return e; }
+        return null;
+      }
+    });
+    if (!vals) return null;
+    if (o.proofScope) vals.managerProof = issueProof(o.proofScope);
+    return vals;
+  }
+
+  root.KTManager = { KEY, ITERATIONS, ACTOR, ACTOR_AR, MIN_LEN, MAX_LEN, isConfigured, formatError, validateRecord, verify, verifyMessage, setup, change, prompt, promptOrConfirm, normalizePin, issueProof, consumeProof };
 })(window);
 

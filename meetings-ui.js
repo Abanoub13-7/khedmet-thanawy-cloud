@@ -190,8 +190,8 @@
     const as = M().legacyAssessment(m, st());
     if (!as.eligible) { await askDialog({ title: 'بيانات الحضور غير كافية للاعتماد', message: 'لا تُختلق حالات حضور. استكمل التالي أولًا:', items: as.problems, okText: 'حسنًا', hideCancel: true }); return; }
     const s = as.stats;
-    const vals = await root.KTManager.prompt({
-      title: 'اعتماد سجل قديم لاحتساب الانتظام', message: `«${m.name}» — ${m.date}`,
+    const vals = await root.KTManager.promptOrConfirm({
+      title: 'اعتماد سجل قديم لاحتساب الانتظام', message: `«${m.name}» — ${m.date}`, confirmWord: 'اعتماد',
       items: [`حاضر ${s.present} · غائب ${s.absent} · معتذر ${s.excused} من ${s.expected}.`, 'بعد الاعتماد يدخل في «متابعة الانتظام» ويُقفل ضد التعديل العادي.', 'لا تُنشأ لهذا الاجتماع تواريخ اعتماد توزيعة أو إنهاء قديمة؛ يُسجَّل اعتماد المدير الحالي فقط.'],
       okText: 'اعتماد', fields: [{ name: 'note', label: 'ملاحظة المراجعة (اختياري)', type: 'text', maxLength: 200 }],
       proofScope: 'legacy_approval'
