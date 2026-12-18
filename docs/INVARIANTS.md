@@ -232,6 +232,15 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Checked by:* static checks on the patch (guard present, server insert present, forward-only), and the verification queries in the patch header (function definition contains the reason check, no duplicate reopen rows, a reopen without a reason is refused).
 - *Deploy order:* apply the patch first, then push the client. A patched server is harmless to an old client.
 
+**I42 — A SQL patch is rebuilt from the deployed function, never from the repo file.**
+- *Why:* the deployed `kt__apply` carried a stamping block for `kt_outreach` and `kt_auditlog` that no file in the repo had (added after 1.1.0 and never written back). A patch drafted from `supabase-patch-1.1.0.sql` would have silently reverted it, and nothing in the gate could have seen it. The repo is a record of intent; the database is the state.
+- *Enforced by:* process. Before writing any `create or replace`, pull the current definition and build the patch on top of it:
+  `select pg_get_functiondef(p.oid) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='<fn>';`
+  Then diff the new body against that definition and confirm the only changes are the intended ones.
+- *Breaks if:* a patch is written from a repo file, a function is edited in the dashboard without a patch file, or a patch is applied without the before/after diff.
+- *Checked by:* the diff itself, recorded in the patch header, plus the post-apply verification queries (definition matches the file, the feature flags are true, and every pre-existing behaviour flag — like the outreach stamp — is still true).
+- *Corollary:* every dashboard-only change is a debt. Any function found drifted must be written back to the repo as a patch, which is what 1.2.0 did for `kt__apply`.
+
 ---
 
 ## 3. Change protocol (binding)
