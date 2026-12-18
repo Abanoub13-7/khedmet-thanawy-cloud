@@ -124,6 +124,9 @@
       if (sessErr && isNetErr(sessErr) && readMe()) offlineMode = true;
       else sess = await askLogin();
     }
+    /* نبدأ سحب البيانات في نفس لحظة فحص الحساب: الطلبين بيتنفذوا مع بعض بدل ورا بعض.
+       لو الحساب اتقفل أو اتلغى، الرد بيتلغى معاه ومش بيتستخدم. */
+    if (!offlineMode && root.KTDB.startWarmPull) { try { root.KTDB.startWarmPull(); } catch (_) { /* تجاهل */ } }
     /* الدور: أمين الخدمة أو خادم. الحساب اللي مالوش ملف متربط مبيدخلش (القفل الافتراضي) */
     let me = null;
     if (offlineMode) me = readMe();

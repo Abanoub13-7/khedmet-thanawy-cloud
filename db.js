@@ -123,6 +123,10 @@
 
   async function selectAll(store) {
     if (myRole && myRole !== 'admin') return pulledStore(store);
+    /* الـ metadata موجودة جوّه السحب المبكر: نقراها من هناك بدل رحلة تانية */
+    if (KV_STORES[store] && warmData && warmData[store] && typeof warmData[store] === 'object') {
+      return Object.keys(warmData[store]).map(k => ({ key: k, value: warmData[store][k] }));
+    }
     const c = await open();
     const t = STORE_TABLE[store];
     const cols = KV_STORES[store] ? 'key,value' : 'id,data';
@@ -143,11 +147,24 @@
     return r.count || 0;
   }
 
+  /* سحب مبكر: يبدأ في نفس لحظة فحص الحساب بدل ما يستنى دوره.
+     نفس الرد بيستخدمه kt_pull بعد كده، فبدل ثلاث رحلات ورا بعض بقى رحلة واحدة
+     بالتوازي مع فحص الحساب. الرد مربوط بالجلسة (JWT) مش بنتيجة kt_me،
+     فحجب بيانات الخادم (servant strip) بيفضل زي ما هو بالحرف. */
+  let warmPromise = null, warmData = null;
+  function startWarmPull() {
+    if (!warmPromise && !warmData) {
+      warmPromise = rpc('kt_pull').then(d => { warmData = d; warmPromise = null; return d; })
+        .catch(e => { warmPromise = null; throw e; });
+    }
+    return warmPromise || Promise.resolve(warmData);
+  }
+
   /* سحب كل المخازن في طلب واحد وترجيعها بشكل {مخزن: [سجلات]}
      حارس: أي رد مش شكل {مخزن: سجلات} كان بيتحوّل لمخازن فاضية، فالتطبيق يفتح فاضي
      من غير أي رسالة. دلوقتي الرد الغلط بيترمي كخطأ واضح، ومستحيل يبقى «بيانات فاضية». */
   async function pullAll() {
-    const d = await rpc('kt_pull');
+    const d = warmData || await (warmPromise || rpc('kt_pull'));
     if (!d || typeof d !== 'object' || Array.isArray(d)) {
       throw wrap(new Error('pull: response is not an object'), 'تعذر قراءة البيانات من السيرفر: الرد مش صالح.', 'server');
     }
@@ -165,7 +182,7 @@
 
   /* ---------- كتابة ذرية ---------- */
   const ownWriteAt = {};   /* جدول → وقت آخر كتابة منا (لتجاهل صدى المزامنة) */
-  function markOwn(buffer) { buffer.forEach(op => { ownWriteAt[STORE_TABLE[op.s]] = Date.now(); }); ownWriteAt.kt_pulse = Date.now(); pullCache = null; }
+  function markOwn(buffer) { buffer.forEach(op => { ownWriteAt[STORE_TABLE[op.s]] = Date.now(); }); ownWriteAt.kt_pulse = Date.now(); pullCache = null; warmData = null; warmPromise = null; }
 
   async function flush(buffer) {
     markOwn(buffer);
@@ -301,6 +318,13 @@
   }
   async function getMeta(key) {
     if (LOCAL_META[key]) { try { return await localGet(key); } catch (_) { return undefined; } }
+    /* لو السحب المبكر شغال، مفتاح الـ metadata بييجي معاه في نفس الرد — مش رحلة تانية */
+    {
+      let d = warmData;
+      if (!d && warmPromise) { try { d = await warmPromise; } catch (_) { d = null; } }
+      const bag = d && d.metadata;
+      if (bag && typeof bag === 'object' && Object.prototype.hasOwnProperty.call(bag, key)) return bag[key];
+    }
     const r = await get('metadata', key); return r ? r.value : undefined;
   }
   async function setMeta(key, value) {
@@ -363,7 +387,7 @@
   root.KTDB = {
     DB_NAME, DB_VERSION, STORES, STORE_NAMES, KTDBError,
     open, close, transaction, reqP, destroy, estimate, countsAll,
-    getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta,
+    getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta, startWarmPull,
     isOpen: () => !!client,
     onVersionChange: fn => { versionChangeHandler = fn; },
 

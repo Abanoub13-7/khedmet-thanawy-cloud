@@ -187,6 +187,28 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I33', 'state is only assigned through the guarded reload', () =>
     truthy((dsjs.match(/assignState\(/g) || []).length === 2, 'assignState used once, inside reload'));
 
+  /* ---- I35: the boot reads are one round trip, not three ---- */
+  r.check('I35', 'a warm pull exists and is started before the profile check', () => {
+    const dbj = read('db.js'), ca = read('cloud-auth.js');
+    const started = dbj.includes('function startWarmPull(');
+    const used = /startWarmPull\(\);/.test(ca);
+    const before = ca.indexOf('startWarmPull') > 0 && ca.indexOf('startWarmPull') < ca.indexOf('KTDB.me()');
+    return truthy(started && used && before, 'startWarmPull present/used/before kt_me');
+  });
+  r.check('I35', 'the pull and the metadata reads reuse the warm snapshot', () => {
+    const dbj = read('db.js');
+    const pull = /const d = warmData \|\| await \(warmPromise \|\| rpc\('kt_pull'\)\)/.test(dbj);
+    const meta = dbj.includes('warmData') && dbj.includes('Object.prototype.hasOwnProperty.call(bag, key)');
+    const store = /KV_STORES\[store\] && warmData && warmData\[store\]/.test(dbj);
+    return truthy(pull && meta && store, 'pull/meta/store reuse');
+  });
+  r.check('I35', 'a write drops the warm snapshot so nothing stale is served', () => {
+    const dbj = read('db.js');
+    const at = dbj.indexOf('function markOwn(');
+    const body = at >= 0 ? dbj.slice(at, at + 400) : '';
+    return truthy(body.includes('warmData = null') && body.includes('warmPromise = null'), 'markOwn clears the warm pull');
+  });
+
   /* ---- I29: the client's scope must stay the server's scope ---- */
   const roles = read('roles.js');
   r.check('I29', 'no all-grades shortcut for servants', () => falsy(/return me \? ALL_GRADES\.slice\(\) : \[\];/.test(roles), 'the 1.1.1 shortcut is back'));
