@@ -262,6 +262,18 @@ export async function runBrowser() {
       return out;
     });
 
+    await step('I38', 'the splash shows which version is running', async p => {
+      const res = await p.evaluate(() => {
+        const v = document.getElementById('bootVer');
+        const m = document.querySelector('meta[name="kt-version"]');
+        const want = m && m.getAttribute('content');
+        const shown = v ? (v.textContent || '').trim() : '';
+        const visible = !!v && v.getBoundingClientRect().height > 0;
+        return { ok: !!want && shown === want && visible, detail: JSON.stringify({ shown, want, visible }) };
+      });
+      return res;
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

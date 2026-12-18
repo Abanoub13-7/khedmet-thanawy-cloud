@@ -228,6 +228,12 @@
     } catch (e) { console.error(e); refreshAll(); toast('تعذرت إعادة الضبط، لم يتغير شيء: ' + errText(e)); }
   }
 
+  /* إصدار التطبيق من ميتا kt-version (نفس رقم نسخة الـ Service Worker، والبوابة بتتحقق من ده) */
+  function shellVersion() {
+    try { const m = document.querySelector('meta[name="kt-version"]'); return (m && m.getAttribute('content')) || '؟'; }
+    catch (_) { return '؟'; }
+  }
+
   /* ===================== حالة التخزين ===================== */
   async function renderStorageInfo() {
     const box = $('storageInfo'); if (!box) return;
@@ -249,6 +255,7 @@
       ['حجم القاعدة التقريبي', d.storage ? fmtBytes(d.storage.usage) : 'غير متاح'],
       ['المخدومون', c.students != null ? c.students : cur.students.length], ['الخدام', c.servants != null ? c.servants : cur.servants.length],
       ['الاجتماعات', c.meetings != null ? c.meetings : cur.meetings.length], ['سجلات الحضور', c.attendance != null ? c.attendance : cur.attendance.length],
+      ['إصدار التطبيق', '<span id="appVersion" dir="ltr">' + esc(shellVersion()) + '</span>'],
       ['وضع التطبيق', (root.ktIsStandalone && root.ktIsStandalone()) ? 'مثبّت' : 'متصفح'],
       ['العمل بدون إنترنت', '<span id="offStatus">' + (sw ? 'جارٍ الفحص…' : 'مش جاهز') + '</span>']
     ];
@@ -256,6 +263,17 @@
     box.innerHTML = head.map(infoRow).join('') +
       '<details class="set-more"><summary>تفاصيل</summary><dl class="info-list">' + rest.map(infoRow).join('') + '</dl></details>';
     if (root.KTOffline && sw) root.KTOffline.fill($('offStatus'));
+    /* نسخة الـ SW الشغال فعلًا (مش بس نسخة الصفحة): الفرق بينهم هو سبب الشاشات القديمة */
+    if (sw && navigator.serviceWorker && navigator.serviceWorker.controller) {
+      const onMsg = e => {
+        if (!e.data || e.data.type !== 'kt-status') return;
+        navigator.serviceWorker.removeEventListener('message', onMsg);
+        const el = $('appVersion');
+        if (el && e.data.version && e.data.version !== shellVersion()) el.textContent = shellVersion() + ' · العامل: ' + e.data.version;
+      };
+      navigator.serviceWorker.addEventListener('message', onMsg);
+      try { navigator.serviceWorker.controller.postMessage({ type: 'kt-status' }); } catch (_) { }
+    }
     const safety = d.safetyBackup;
     const row = $('safetyRow');
     if (row) { row.hidden = !safety; if (safety) $('safetyInfo').textContent = `آخر نسخة أمان: ${fmtDateTime(safety.createdAt)} (${safety.reason === 'before-restore' ? 'قبل استعادة' : safety.reason === 'before-reset' ? 'قبل إعادة ضبط' : safety.reason === 'before-people-replace' ? 'قبل استبدال الأشخاص' : 'تلقائية'})`; }

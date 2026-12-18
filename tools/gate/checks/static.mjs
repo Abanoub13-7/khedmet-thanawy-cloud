@@ -213,6 +213,14 @@ export function runStatic({ updateManifest = false } = {}) {
     return truthy(body.includes('warmData = null') && body.includes('warmPromise = null'), 'markOwn clears the warm pull');
   });
 
+  /* ---- I38: the version is visible on the splash and in settings ---- */
+  r.check('I38', 'the boot splash shows the version from the shell meta', () =>
+    truthy(html.includes('id="bootVer"') && /__bv\.textContent=__mv\.getAttribute\('content'\)/.test(html), 'splash version line'));
+  r.check('I38', 'settings shows the running app version and the running worker version', () => {
+    const st = read('settings-ui.js');
+    return truthy(st.includes('function shellVersion()') && st.includes("id=\"appVersion\"") && st.includes("' · العامل: '"), 'settings version row');
+  });
+
   /* ---- I36: the shell says which version it is ---- */
   r.check('I36', 'the version stamp in the shell matches the service worker VERSION', () => {
     const v = (/const VERSION = '([^']+)'/.exec(sw) || [])[1];

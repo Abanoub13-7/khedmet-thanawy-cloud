@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.6.10-cloud">
+  <meta name="kt-version" content="v1-2.6.11-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -126,6 +126,7 @@
     .kti-bar[hidden]{display:none!important}
     .kti-bar i{display:block;width:45%;height:100%;border-radius:99px;background:linear-gradient(90deg,#C9973A,#E3B756);animation:ktiSlide 1.1s ease-in-out infinite}
     .kti-msg{margin:12px 0 0;font:600 12.5px/1.6 "Cairo",system-ui,sans-serif;color:#9FB1CF;min-height:20px;animation:ktiRise .5s ease .7s both}
+    .kti-ver{margin:6px 0 0;font:700 11px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;color:#6E82A6;letter-spacing:.04em;opacity:.85;min-height:14px;animation:ktiRise .5s ease .8s both}
     #bootActions{display:grid;gap:10px;justify-items:center;margin-top:14px;animation:ktiRise .4s ease both}
     #bootActions[hidden]{display:none}
     @keyframes ktiLogo{0%{opacity:0;transform:translateY(16px) scale(.6) rotate(-8deg)}60%{opacity:1;transform:translateY(-4px) scale(1.05) rotate(2deg)}100%{opacity:1;transform:none}}
@@ -160,6 +161,7 @@
     <p class="kti-sub">كنيسة الملكة والأنبا إبرام بالتحدي</p>
     <div class="kti-bar" id="bootSpinner" aria-hidden="true"><i></i></div>
     <p class="kti-msg" id="bootMsg">جارٍ تجهيز البيانات…</p>
+    <p class="kti-ver" id="bootVer" dir="ltr" aria-label="إصدار التطبيق"></p>
     <div id="bootActions" hidden>
       <button type="button" class="primary-btn" id="bootRetry">إعادة المحاولة</button>
       <button type="button" class="secondary-btn" id="bootHard" style="margin-top:8px">تحديث النسخة من السيرفر</button>
@@ -207,6 +209,12 @@
       if(painted())return;
       var n=0;(function loop(){ if(painted()||++n>900)return; requestAnimationFrame(loop); })();
     })();
+    /* إصدار التطبيق ظاهر على شاشة الافتتاح: أي سكرين شوت يقول على أي نسخة الجهاز */
+    try{
+      var __mv=document.querySelector('meta[name="kt-version"]');
+      var __bv=el('bootVer');
+      if(__mv&&__bv)__bv.textContent=__mv.getAttribute('content')||'';
+    }catch(e){}
     slow=setTimeout(function(){ if(done)return; var m=el('bootMsg'); if(m)m.textContent='أول تشغيل بياخد ثانية زيادة…'; },4200);
     watchdog=setTimeout(function(){ if(!done) showFail('التطبيق واخد وقت أطول من المتوقع. غالبًا النت ضعيف أو السيرفر مش متاح دلوقتي.'); },18000);
   })();
