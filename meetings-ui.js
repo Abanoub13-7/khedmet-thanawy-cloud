@@ -181,6 +181,8 @@
     const r = M().reopen(m, st(), { reason: vals.reason });
     if (!r.ok) { await askDialog({ title: 'تعذرت إعادة الفتح', message: '', items: r.errors, okText: 'حسنًا', hideCancel: true }); return; }
     if (!await trySave()) return;
+    /* السجل بقى بيتكتب على السيرفر، فبنسحب عشان يظهر في سجل التدقيق فورًا */
+    try { await KTData.reload(); } catch (_) { /* لو فشل، السجل هيظهر مع أول مزامنة */ }
     toast('أُعيد فتح الاجتماع للتعديل. لا تنسَ إنهاءه واعتماده بعد التعديل'); refreshEverything();
   }
 

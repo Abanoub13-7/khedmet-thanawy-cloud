@@ -274,6 +274,21 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I40', 'legacy approval works without a PIN', () =>
     truthy(read('manager-pin.js').includes('async function promptOrConfirm(') && read('meetings-ui.js').includes('KTManager.promptOrConfirm('), 'promptOrConfirm wired'));
 
+  /* ---- I41: the reopen audit row comes from the server ---- */
+  const patch120 = read('supabase-patch-1.2.0-reopen-audit.sql');
+  r.check('I41', 'the server refuses a reopen without a written reason', () =>
+    truthy(patch120.includes("raise exception 'إعادة فتح اجتماع مُنهى لازم يكون معاها سبب مكتوب"), 'reason guard in kt__apply'));
+  r.check('I41', 'the server writes the reopen audit row itself', () =>
+    truthy(patch120.includes("insert into public.kt_auditlog") && patch120.includes("'srv-reopen-'"), 'server audit insert'));
+  r.check('I41', 'the patch is forward-only', () =>
+    truthy(patch120.includes('create or replace function public.kt__apply') && !/\bdrop\s+(table|function|schema)\b/i.test(patch120), 'create or replace only'));
+  r.check('I41', 'the client no longer writes the reopen audit row', () => {
+    const i = msjs.indexOf('function reopen(m, d, o)');
+    const j = msjs.indexOf('function logAttendanceChange(', i);
+    const block = i >= 0 && j > i ? msjs.slice(i, j) : '';
+    return truthy(block.length > 0 && !block.includes("'reopened'"), 'no client reopen audit');
+  });
+
   /* ---- I29: the client's scope must stay the server's scope ---- */
   const roles = read('roles.js');
   r.check('I29', 'no all-grades shortcut for servants', () => falsy(/return me \? ALL_GRADES\.slice\(\) : \[\];/.test(roles), 'the 1.1.1 shortcut is back'));

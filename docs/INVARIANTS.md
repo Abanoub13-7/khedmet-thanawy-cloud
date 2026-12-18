@@ -211,6 +211,27 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Breaks if:* the format is bumped without keeping a reader for the previous version.
 - *Checked by:* round-trip unit test on a fixture backup of each schema version.
 
+### H. Authority, secrets, and the audit trail
+
+**I39 — Reopening a closed meeting is the admin's role, not a second secret.**
+- *Why:* the manager PIN was a client-side flag on a door the server already closes by role; with no PIN configured it blocked the admin from his own action, and with one it protected nothing (manager-pin.js says so itself).
+- *Enforced by:* `meeting-service.js` `reopen()` requires `KTRole.isAdmin()` and a reason of 3+ characters; `kt__servant_check` refuses any servant write to a locked meeting (`supabase-patch-1.1.0.sql:157`), and admins are the only role that bypasses it (`:192-195`); the client hides the control from servants (`roles.js:98-103`, ADMIN_TEXT).
+- *Breaks if:* `reopen()` is changed to accept a flag again, the servant check stops covering meeting puts, or the reopen control is shown to servants.
+- *Checked by:* unit tests (servant refused, short reason refused, admin succeeds with no PIN at all) and static checks that the reopen block contains no PIN check.
+
+**I40 — A secret that is not configured never blocks a normal action.**
+- *Why:* the PIN nag blocked reopening; an optional secret must degrade to a typed confirmation, never to a dead end.
+- *Enforced by:* `KTManager.promptOrConfirm()` (PIN when configured, typed word when not), `settings-ui.js` `requireManagerIfSet()` typed fallback, and the neutral settings card.
+- *Breaks if:* a new action calls `KTManager.prompt()` directly without a fallback, or the card starts warning about an unset PIN again.
+- *Checked by:* static checks (no nag, removal with the current PIN, both fallbacks present).
+
+**I41 — The reopen audit row is written by the server, not by the client.**
+- *Why:* the client can skip its own audit call; a trail the client controls is not a trail. The reason requirement and the row must be enforced where the write happens.
+- *Enforced by:* `supabase-patch-1.2.0-reopen-audit.sql` — `kt__apply` refuses a meeting put that flips `completed`/`legacy_approved` to `in_progress` without `reopeningReason` (3+ chars), and inserts the `reopened` audit row itself when the batch carries none (dedupe keeps old clients from producing two rows).
+- *Breaks if:* the patch is not applied before a client that stopped writing its own row, the guard is dropped, or the dedupe is removed while clients still send the row.
+- *Checked by:* static checks on the patch (guard present, server insert present, forward-only), and the verification queries in the patch header (function definition contains the reason check, no duplicate reopen rows, a reopen without a reason is refused).
+- *Deploy order:* apply the patch first, then push the client. A patched server is harmless to an old client.
+
 ---
 
 ## 3. Change protocol (binding)

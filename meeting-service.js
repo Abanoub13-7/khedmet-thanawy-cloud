@@ -276,7 +276,8 @@
     if (wasLegacy) { m.lifecycle = LC.LEGACY; m.legacyReview = Object.assign({}, m.legacyReview, { reopenedAt: m.reopenedAt }); }
     else { m.lifecycle = LC.IN_PROGRESS; m.attendanceCompletedAt = null; }
     m.finalizedAt_previous = m.finalizedAt || null;   /* التاريخ السابق يبقى ظاهرًا؛ والسجل الكامل في auditLog */
-    audit(st, m, 'reopened', { previousValues: prev, newValues: coreOf(m), reason, actor });
+    /* سجل التدقيق لإعادة الفتح بقى بيتكتب من السيرفر (باتش 1.2.0) باسم الحساب والسبب،
+       فمافيش سجل من العميل هنا: العميل يقدر يتخطاه، والسيرفر لأ. */
     return { ok: true, errors: [] };
   }
   function logAttendanceChange(m, d, changes) {

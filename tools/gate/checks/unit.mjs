@@ -142,11 +142,11 @@ export async function runUnit() {
       return falsy(res.ok, JSON.stringify(res));
     });
 
-    r.check('I19', 'reopen needs no PIN, reopens, audits, and names the signed-in account', () => {
+    r.check('I19', 'reopen needs no PIN, reopens, and leaves the audit row to the server', () => {
       const before = st2.auditLog.length;
       const res = M2.reopen(m2, st2, { reason: 'خطأ في التسجيل' });
-      const entry = st2.auditLog.slice(before).find(e => e.eventType === 'reopened');
-      return { ok: res.ok && m2.lifecycle === 'in_progress' && m2.reopenActive === true && !!entry && entry.actor === 'أمين الخدمة' && entry.reason === 'خطأ في التسجيل', detail: JSON.stringify({ res, actor: entry && entry.actor }) };
+      const clientRow = st2.auditLog.slice(before).find(e => e.eventType === 'reopened');
+      return { ok: res.ok && m2.lifecycle === 'in_progress' && m2.reopenActive === true && !clientRow && m2.reopenedBy === 'أمين الخدمة' && m2.reopeningReason === 'خطأ في التسجيل', detail: JSON.stringify({ res, clientRow: !!clientRow, by: m2.reopenedBy }) };
     });
 
     r.check('I19', 'a meeting with an audit trail cannot be deleted', () => {

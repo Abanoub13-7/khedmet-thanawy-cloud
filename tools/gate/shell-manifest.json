@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.6.13-cloud",
+  "version": "v1-2.6.14-cloud",
   "files": {
-    "index.html": "2c3f6a9bcee0ad6f49f7912ef6fe0c0df8f5f5e40e57e3d5307455373f3117a7",
+    "index.html": "935e8e34a3ef519acd24d0eb56c3d986341ec6118cfa995bb4c9d5ef6016c97e",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
     "cloud-auth.js": "565831c2caa5b2f9cd4a6538b581981d1fb7fc038331679e8e83a31a2542c5d3",
@@ -75,8 +75,8 @@
     "main.js": "86f8932bcda1d68872fe328a323965a06548c728cebb5860a063b8929693f14b",
     "dialogs.js": "06ca373c7e5f345a604f5e9e18a52552ca07b44ce6fffe1cf8be4d4416213b0d",
     "manager-pin.js": "a607ee039d27ba786d0df55f911e3aeadf116700deaaef223f55d968a3575e57",
-    "meeting-service.js": "ff8d2434dd60efcfd50cf1104b334a5df14fc46eb1834eaf51fc1590b2da7477",
-    "meetings-ui.js": "bee2bc7417222b3f7559d26f4f138eac71a479ba22bec1dee6ade0286882a5f1",
+    "meeting-service.js": "e1b8b84e34c2b0c2e4872f7a952f79e9b2bacc66da41e0c5a15ed18b38830e8d",
+    "meetings-ui.js": "14865538d92cb020d9efb9267a5e895e206fd6813d8a2c033e3bedac016b2bb3",
     "regularity-ui.js": "97206c4cffbcc62f24e47d3e0a042a2c602fd40f57e660823c2e4b42200410e5",
     "reports-pdf.js": "d7ccaf717579aaa86afe244f85a459c372cc76c3b0e916bf08fce3fea664b4ae",
     "pdf.js": "f9737685600c4defa0f5387e07fd2864e5f2ba5b800850a4915ea164329e93ee",
@@ -87,6 +87,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "25cc9369085d0c1a8fed9c9c3dce75c07d78f9def207f67c8c5e6e19234781c7"
+    "service-worker.js": "4d4feb8d2c4562c6d006ed38c0859c9c289d19f1cbf7338f68ee7882ab25e1a4"
   }
 }
