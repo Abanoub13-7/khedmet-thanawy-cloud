@@ -1,0 +1,280 @@
+# خدمة ثانوي — الثوابت (Invariants) + بروتوكول التغيير + بوابة الجودة
+
+**Status:** invariants are binding from now on. The gate (§4) is a **proposal**, not built.
+**Companion:** `docs/PROJECT-MAP.md` (what the system is, file by file).
+**Written:** 2026-12-18, against commit `70ac79e` / app 2.6.1.
+
+---
+
+## 1. How to read an invariant
+
+Each one is written so that it can be checked mechanically:
+
+- **Statement** — a property of the running system, not of the code.
+- **Why** — what actually broke, or what would break, if it is violated.
+- **Enforced by** — the mechanism that holds it today (and whether that mechanism is real or cosmetic).
+- **Breaks if** — the specific change that would silently violate it.
+- **Checked by** — the gate check (see §4) that catches it.
+
+An invariant is violated by *any* change that makes it false, including changes to files that "look unrelated". If a change cannot preserve an invariant, the change stops and the conflict is raised with the owner.
+
+---
+
+## 2. The invariants
+
+### A. Session and the offline queue
+
+**I1 — Sign-out clears the session and the offline queue, completely.**
+- *Why:* a shared phone: the next servant must not inherit the previous one's session, cached profile, account scope, or unsent edits. This broke before (a `ReferenceError` inside `init` meant sign-out never cleared the queue — fixed in `090975c`).
+- *Enforced by:* `cloud-auth.js:169-183` on `SIGNED_OUT` → `dropMe()`, `dropScope()`, `KTData.dropPending()`, sync timer stopped, reload.
+- *Breaks if:* the sign-out path is changed to a plain `signOut()` without the event handler; a new cache key is added and not dropped; the handler is moved back inside `init`.
+- *Checked by:* browser test — fill the queue offline, sign out, assert `kt-pending-writes-v1*`, `kt-me-cache-v1`, `kt-account-scope-v1` are all gone and the login gate is showing.
+
+**I2 — The pending queue is account-scoped, and no write happens before the scope is set.**
+- *Why:* two accounts on one device must never upload each other's work.
+- *Enforced by:* `data-service.js:160-172` (`pendingKey()` = `kt-pending-writes-v1:<uid>`), and `cloud-auth.js:147-151` sets the scope **before** `KTData.init` reads or flushes.
+- *Breaks if:* a read/flush is added before `setAccountScope`, or the key drops the account suffix.
+- *Checked by:* unit test on `setAccountScope` + browser test with two sequential accounts.
+
+**I3 — Every queued op is idempotent on replay.**
+- *Why:* a flush can be retried any number of times; a retry must not duplicate attendance, resurrect a deleted row, or move a row backwards.
+- *Enforced by:* per-row op keys (`n|id`), `mergeOps` keeping one op per row with the newest value (`data-service.js:207-215`), and server-side upsert by `id` plus the unique (meeting, student) index.
+- *Breaks if:* ops become append-only, or the server insert path stops being `on conflict do update`.
+- *Checked by:* unit test — replay the same op set twice, assert one row and the newest value.
+
+**I4 — A save either commits the whole batch or none of it.**
+- *Why:* attendance + meeting lifecycle + audit entry are one logical write; a partial write leaves a finalized meeting with half a roster.
+- *Enforced by:* `kt_apply` runs in one transaction; `db.transaction` sends one buffered batch; the staging path commits via `kt_stage_commit`.
+- *Breaks if:* ops are sent per store, or an error is swallowed mid-batch.
+- *Checked by:* contract test on the adapter (single `kt_apply` call per commit) + a server-rejection test.
+
+**I5 — A failed save never leaves the UI claiming success.**
+- *Why:* the user must know whether the work is on the server, on the device, or lost.
+- *Enforced by:* `trySave()` → `commitQueued()` returns `{pending}`; the save bar (`save-state.js`) shows the count; a real failure reloads memory from the server.
+- *Breaks if:* a new save path bypasses `trySave`, or the toast is treated as the state.
+- *Checked by:* browser test — force a rejected write and assert the bar text and the retained memory.
+
+### B. Service worker and cache
+
+**I6 — The service worker never answers a non-root navigation with the cached app shell.**
+- *Why:* it made `student.html` open the servant platform — a student scanning their card landed in the admin app (fixed in `70ac79e`).
+- *Enforced by:* `service-worker.js:37-52` — `isShellNav` is exactly `/`, `/index.html`, or empty; everything else goes network-only, then the recovery page.
+- *Breaks if:* the path test is widened (e.g. "any `.html`"), or a fallback to `cache.match('./index.html')` is added to that branch.
+- *Checked by:* navigation matrix test (below).
+
+**I7 — A cached document is served only if it is complete.**
+- *Why:* a truncated HTML response was cached and served forever → blank page (2.5.2).
+- *Enforced by:* `docIsComplete()` requires `kt-app-end`; install fails if the shell doc is incomplete; network responses are cached only when complete.
+- *Breaks if:* the marker is removed/renamed, a minifier strips HTML comments, or the check is dropped from one of the three places.
+- *Checked by:* static test — `index.html` ends with `<!--kt-app-end-->`; plus a SW test with a truncated response.
+
+**I8 — The precache list equals what the app loads equals what the repo contains.**
+- *Why:* a missing file aborts the install (the update never lands); a stale entry 404s and aborts it too.
+- *Enforced by:* manual discipline in `service-worker.js:17-56` (currently 86 entries, all present, all loaded by `index.html`).
+- *Breaks if:* a script is added to `index.html` and not to `SHELL`, a file is renamed/deleted, or a new asset is precached before it exists.
+- *Checked by:* static test — set equality of `SHELL` ∩ files ∩ `index.html` srcs/hrefs, plus "no missing file".
+
+**I9 — The cache version is bumped in the same release as any change to a precached file.**
+- *Why:* assets are cache-first; without a bump the deploy is invisible, and with a half-bump the client can run new HTML against old JS.
+- *Enforced by:* nothing today — a single manual constant (`service-worker.js:12`).
+- *Breaks if:* a file changes and `VERSION` does not, or `VERSION` is bumped but the release is not deployed as one unit.
+- *Checked by:* static test — compare the commit's changed precached files against the `VERSION` change.
+
+**I10 — `student.html` stays out of the shell cache and out of the app's navigation fallback.**
+- *Why:* it is a public page, opened on students' phones, and must always be the newest network copy.
+- *Enforced by:* the comment at `service-worker.js:50-53` and the non-shell branch.
+- *Breaks if:* someone adds it to `SHELL` "so it works offline".
+- *Checked by:* static test — `student.html`/`student.js`/`student.css` are not in `SHELL`.
+
+**I11 — The app boots to a usable screen or an explicit error, never a blank page.**
+- *Why:* the 2.5.2 incident: stuck on splash with no message.
+- *Enforced by:* the inline recovery watchdog (`index.html:1-58`, 12 s), `bootWatchdog(7000)` (`app.js:435`), and the login gate setting `__ktGateOpen`/`__ktAppReady` so the watchdog does not cover it.
+- *Breaks if:* the gate stops setting those flags, or the watchdog is removed during a "cleanup".
+- *Checked by:* browser test — block the network, assert a message with a retry button appears.
+
+### C. QR payload and the student page
+
+**I12 — The QR payload shape is stable: `student.html#t=<token>` (absolute URL) or `KT1:<id>`.**
+- *Why:* printed cards are physical. A card that stops parsing is a reprint of every card.
+- *Enforced by:* `qr-attendance.js:23-42` (`payload()` / `parse()`), `TOKEN_RE = ^[A-Za-z0-9_\-]{16,80}$`, server-side `kt__student_by_token` accepting the same shape.
+- *Breaks if:* the URL form, the hash parameter name, the token alphabet/length, or the `KT1:` prefix changes; or the parser stops accepting the legacy form.
+- *Checked by:* unit test with frozen golden payloads (token form, legacy form, absolute URL with query/host variants) that must parse to the same student.
+
+**I13 — The token is generated once, is unique, and is never re-issued silently.**
+- *Why:* re-issuing invalidates printed cards; a collision would show one student another's page.
+- *Enforced by:* `genToken()` (16 random bytes), `TOKEN_RE` guard in `ensureTokens` (only fills missing/invalid), `kt_student_tokens.token` unique, `kt_register_tokens` idempotent.
+- *Breaks if:* tokens are regenerated on every boot, or on a save failure (note: `ensureTokens` rolls the field back if the save fails — keep that).
+- *Checked by:* unit test on `ensureTokens` with a stubbed save (existing token untouched; failure rolls back).
+
+**I14 — The student page exposes only the token owner's data, and only through `kt_*` RPCs.**
+- *Why:* it is anonymous (`anon` role) and linked from a printed card.
+- *Enforced by:* `kt_student_home` / `kt_exam_start` / `kt_exam_submit` (security definer, token-scoped), no RLS policy at all on `kt_student_tokens`, `kt_exam_attempts`, `kt_token_failures`.
+- *Breaks if:* any table gets an `anon` policy, or the page reads a table directly.
+- *Checked by:* static test — no `.from(` in `student.js`; SQL test — those tables have zero policies.
+
+**I15 — Exam answers never reach a student device before release.**
+- *Why:* `settings.exams` contains the correct answers.
+- *Enforced by:* `kt_pull` returning `settings = {}` for servants, and `kt_exam_start` stripping answers.
+- *Breaks if:* settings are included in a servant pull, or an exam is sent whole to the student page.
+- *Checked by:* static test on the `kt_pull` servant branch; browser test asserting the student payload has no `correct` field.
+
+### D. Attendance
+
+**I16 — There is exactly one attendance row per (meeting, student), forever.**
+- *Why:* duplicate rows double-count and break finalize and regularity.
+- *Enforced by:* the unique index `kt_attendance_meeting_student`; `kt__apply` merging onto the existing row id; `migrate()` de-duplicating; `finalizeChecks` rejecting duplicates.
+- *Breaks if:* a new write path inserts with a new id without the merge, or the index is dropped in a patch.
+- *Checked by:* SQL test (index exists) + a double-save browser test.
+
+**I17 — Attendance is never lost, and never replayed out of order.**
+- *Why:* this is the app's core record. The queue exists for this; the ordering bug in `mergeOps` was the 2.5.9 fix.
+- *Enforced by:* the queue (§I2-I4), `computeDiff` against the last-persisted snapshot, `stateRowIsPersisted` before replaying queued ops into memory, and `opSeq` ordering within one session.
+- *Breaks if:* the queue is cleared on a non-success path, `snap` is updated before the write succeeds, replay overwrites a newer local edit, or `opSeq` is trusted across reloads (it currently restarts — see map §12.3).
+- *Checked by:* unit tests — (a) offline save then online flush writes once; (b) two edits to the same row leave the newest; (c) an edit made while a flush is in flight survives; (d) queued op replay never overwrites a newer local row.
+
+**I18 — "لم يسجل" is not absence.**
+- *Why:* the whole reporting model depends on it: unrecorded students are not counted absent, and finalize refuses while any expected student has no status.
+- *Enforced by:* no row is created for empty status (`attendance.js:59-62`, `182-187`); `attendanceStats` counts `unrecorded`; `finalizeChecks` blocks; regularity excludes it.
+- *Breaks if:* an empty status is written as `absent`, or a report treats "no row" as absent.
+- *Checked by:* unit test on `attendanceStats` + `finalizeChecks`.
+
+**I19 — A finalized (or legacy-approved) meeting is immutable except through reopen, which requires a manager PIN, a reason, and leaves an audit trail.**
+- *Why:* a locked record is the church's official attendance; silent edits destroy its value.
+- *Enforced by:* `attendanceGate`/`editGate`/`deleteGate` in `meeting-service.js`, `kt__locked` + `kt__servant_check` on the server, `reopen()` requiring `managerVerified` and reason ≥ 3 chars, and `audit()` on every state change.
+- *Breaks if:* a UI path edits attendance without `guard()`, or the server check on `kt__locked` is relaxed.
+- *Checked by:* unit tests on the gates + a browser test that a locked meeting's buttons are disabled.
+
+**I20 — The recorded-by stamp is set by the server, never by the client.**
+- *Why:* "سجّله: فلان" is evidence of who recorded what.
+- *Enforced by:* `kt__apply` overwriting `recordedBy/recordedByUid/recordedAt` when the status changed; the client only reads them back (`data-service.js:121-134`).
+- *Breaks if:* the client sends its own stamp and the server keeps it, or the client stops reading the server value.
+- *Checked by:* contract test on the op payload (no `recordedBy` sent) + SQL test (function body still overwrites).
+
+### E. Cards PDF
+
+**I21 — Every printed card is exactly 85.6 × 53.98 mm, and the QR is a 92 pt box with a 2-module quiet zone.**
+- *Why:* cards are cut to a CR80 standard and read by phone cameras; a size change invalidates the cutter, the holders and scan reliability.
+- *Enforced by:* `qr-attendance.js:115` (`CARD_W`/`CARD_H` from mm), `:240` (`box = 92, quiet = 2`), grid computed from the page size (`:117-120`), `PDF` units in points (`1 mm = 2.834645669 pt`).
+- *Breaks if:* the constants are changed, the grid switches to fixed counts, the QR box or quiet zone changes, or a "fit more per page" tweak shrinks the card.
+- *Checked by:* unit test on `cardsSheet()` with a stubbed `PlanPDF.kit` capturing every `rect()`: assert card rects are 242.65 × 153.02 pt, the QR box is 92 × 92 pt, cards do not overlap, and the grid fits inside the A4 page.
+
+**I22 — The card QR encodes the same payload the scanner parses (§I12), and the duplex back stays mirrored by default.**
+- *Why:* front/back registration on a long-edge printer is what makes a stack of cards usable; a payload change orphans printed cards.
+- *Enforced by:* `payload()` used by both the card and `svgQr`; `mirror` default `true`; a single-card calibration sheet.
+- *Breaks if:* the mirror default flips, the bleed (2.5 pt) changes on one side only, or the QR is drawn with a different encoder.
+- *Checked by:* the same layout test (assert `bx = PW − cx − CW` for the back) + a payload golden test.
+
+### F. Roles, accounts, and data exposure
+
+**I23 — An account without a profile can read and write nothing.**
+- *Why:* a stray Supabase user must not see the service's data.
+- *Enforced by:* `kt__role()` returning null → `kt_pull`/`kt__apply` raise; `cloud-auth.js:142-145` shows the "not linked" gate; RLS select policies require `kt__role() = 'admin'`.
+- *Breaks if:* a policy is widened to `authenticated`, or a new RPC forgets the role check.
+- *Checked by:* SQL test — every function granted to `authenticated` or `anon` begins with an auth check (or, for the token RPCs, a token check); static test — no table select for servants.
+
+**I24 — A servant never receives a student's personal fields, another grade's students (per server scope), settings, audit log or outreach.**
+- *Why:* privacy of minors' phone numbers/addresses, and exam answers in settings.
+- *Enforced by:* the `strip_student` list and grade filter in `kt_pull` (patch 1.1.0 §5).
+- *Breaks if:* a new field is added to students and not added to `strip_student`; or the client is "fixed" to show all grades without changing the server (map §12.1).
+- *Checked by:* static test — every student field written by the client is either in `strip_student` or explicitly public; contract test on the pull shape.
+
+**I25 — Client-side role hiding is never the only defence.**
+- *Why:* `roles.js` hides buttons; it enforces nothing (`roles.js:88-102` are no-ops by design). Anyone with dev tools is an admin in the UI.
+- *Enforced by:* `kt__servant_check` on every op and `kt_pull` scoping.
+- *Breaks if:* a new capability is added client-side only, or a server check is "simplified".
+- *Checked by:* a permission matrix test — for each op type, a servant token must be rejected server-side.
+
+### G. Structure and release hygiene
+
+**I26 — Script tag order in `index.html` respects the dependency graph.**
+- *Why:* globals are read at parse time (`db.js`, `data-service.js` before `app.js`; `ui.js` after `go`; `main.js` last).
+- *Enforced by:* nothing today but review.
+- *Breaks if:* a tag is moved to "tidy up", or a new file assumes a global defined later.
+- *Checked by:* static test — assert the relative order of a short list of critical tags, plus a boot smoke test in the browser that fails on any `pageerror`.
+
+**I27 — One schema version per shape change; migrations are additive and never delete.**
+- *Why:* `migrate()` must be able to run on an old backup and an old device; it is also the only thing standing between a bad deploy and data loss.
+- *Enforced by:* `DATA_VERSION` (`app.js:5`), `migrate()` (additive, de-duplicating), `ALLOWED_TERMINAL` migration markers, and `verifyAgainst()` after a full write.
+- *Breaks if:* a migration removes a field, a new store is added without a backup-format bump, or `DATA_VERSION` is bumped without a migration branch.
+- *Checked by:* unit test — feed a v3/v4/v5/v6 sample through `migrate()` and assert no field is lost.
+
+**I28 — The backup format stays restorable by the app that is deployed.**
+- *Why:* it is the only backup path (the Supabase free plan has none).
+- *Enforced by:* `backup-service.js` `FORMAT`/`BACKUP_SCHEMA_VERSION`, digest verification, and restore going through `replaceAll` (one transaction + verification).
+- *Breaks if:* the format is bumped without keeping a reader for the previous version.
+- *Checked by:* round-trip unit test on a fixture backup of each schema version.
+
+---
+
+## 3. Change protocol (binding)
+
+**Before any change**, state in the change note:
+
+```
+Touches:      <files, and the exact functions/constants>
+Invariants:   <I-numbers that apply, and how they are preserved>
+Affected:     <who/what else depends on it: screens, servants, admins, students, printed cards, DB rows>
+Risk:         <what can break, and how we would notice>
+Rollback:     <the exact revert, including any SQL>
+Gate:         <which checks were added/run>
+```
+
+Rules:
+
+1. No change without the note above. A one-line change still gets the three lines that matter (`Touches`, `Invariants`, `Affected`).
+2. One concern per commit. A commit that changes a feature **and** the service worker version says so in the subject.
+3. Any change to a precached file bumps `VERSION` in the same commit.
+4. Any change to the payload, card geometry, queue keys, RPC names, or SQL functions is a **contract change**: it needs a written migration/compatibility plan before code.
+5. SQL is forward-only and idempotent, one file per change, named `supabase-patch-<version>.sql`, and the file goes in the repo (the repo must become the source of truth for the database — see map §13).
+6. **No deploys at night** (the owner's instruction). Deploy in his working hours, Cairo time, with him reachable.
+7. After a deploy: verify the live files match the commit (hash), the SW version is the new one, the root loads, the login gate appears, and `student.html#t=` still opens a student page.
+8. The map (`docs/PROJECT-MAP.md`) is updated in the same commit as any structural change.
+
+---
+
+## 4. The quality gate — proposal (not built)
+
+### 4.1 What it covers
+
+Five layers, cheapest first. Each layer maps to invariants, so a failure names the rule it broke.
+
+| Layer | Runs in | Covers | Invariants |
+| --- | --- | --- | --- |
+| **L1 Static** (no browser, < 5 s) | Node | File inventory consistency (`SHELL` = files = what `index.html` loads), `kt-app-end` present and last, `VERSION` bumped when precached files changed, no `student.*` in `SHELL`, script-tag order, no `.from(` in `student.js`, every `rpc('kt_*')` name exists in a repo SQL file (with an explicit allowlist for the known drift), every SQL file parses as balanced `$$`, no duplicate ids in seeded data, `cloud-config.js` has no placeholder values | I6, I8, I9, I10, I12, I14, I23, I26 |
+| **L2 Unit** (pure logic, < 5 s) | Node | `meeting-service` (lifecycle derivation, gates, finalize checks, reopen, regularity), `birthday-service`, `contacts`, `coptic-calendar`, `contest-service`, `backup` digests, `migrate()` over v3–v6 fixtures, `data-service` diff/merge/queue logic against a fake `KTDB`, `qr-attendance` `payload()`/`parse()` golden cases, `ensureTokens` rollback | I3, I4, I12, I13, I17, I18, I19, I27, I28 |
+| **L3 Contract** (fake server) | Node | `db.transaction` buffering → exactly one `kt_apply` per commit; chunking above 1.5 MB → begin/chunk/commit; error classification (auth vs network vs constraint); `kt_pull` shape consumed without loss; no client-side `recordedBy` in the payload | I4, I5, I20 |
+| **L4 Browser** (Playwright + Chrome, ~90 s) | Existing harness, rewritten as assertions | Boot online/offline/no-session; login gate; admin vs servant; attendance save online / offline / flush-on-reconnect; **sign-out clears queue**; SW navigation matrix (`/`, `/index.html`, `/student.html`, unknown path, offline); cards layout (card rect, QR box, back mirroring); student page with mocked RPCs (home, exam start/submit/review); exam timer + submit; no `pageerror` on any screen | I1, I2, I5, I6, I7, I11, I15, I16, I19, I21, I22 |
+| **L5 Deploy verification** (after deploy) | Shell/curl | Live `service-worker.js`, `index.html`, `cloud-config.js` hash-equal the commit; `VERSION` is the expected one; root returns the shell doc with `kt-app-end`; `student.html` returns the student shell (not the app); a headless smoke: root loads, gate shows, no console error | I6, I7, I8, I9 |
+
+**What it deliberately does not cover** (and says so):
+- The live Supabase database. There is one project and no disposable copy, so the SQL itself is not executed by the gate. Instead: L1 checks that every function the client calls exists in the repo, and any SQL change requires a written migration + a manual verification plan against the real DB during working hours.
+- Anything requiring real phones, real cameras or a real printer. The card test asserts the PDF layout numbers, not the paper.
+
+### 4.2 How it runs
+
+- One entry point: `node tools/gate.mjs` → runs L1→L4 in order, stops at the first red layer, prints `ok/FAIL` per check with the invariant id (`[I17] queue replay keeps newest`).
+- `node tools/gate.mjs --fast` → L1+L2+L3 only (used on every save/commit); full run before a deploy.
+- No new dependencies: Node's built-ins plus the `playwright-core` + `/usr/bin/google-chrome` the existing `test/*.mjs` scripts already use. The repo has no `package.json`; the gate will need one (`"scripts": {"gate": "node tools/gate.mjs"}`) — that is a deliberate, small change to propose with the gate itself.
+- Every existing `test/*.mjs` script becomes a gate step or is deleted. None may read `/tmp/base/*` (that is a hidden dependency on a machine state).
+- Output: one summary block (`L1 34/34 · L2 61/61 · L3 9/9 · L4 22/22`) plus a machine-readable JSON for CI.
+
+### 4.3 How it is enforced before a deploy
+
+1. **Local:** the full gate must be green before `git push`. The change note in §3 records the run.
+2. **CI:** a GitHub Actions workflow on `push` and `pull_request` running `--fast` on every push and the full gate on `main`. This needs the repo owner's approval to add (a workflow file + secrets), and it is the only way the rule stops depending on memory.
+3. **Branch rule:** `main` is what Vercel serves, so `main` must only receive commits whose gate ran. Until CI exists, the rule is: no direct push to `main` for anything touching a precached file; work on a branch, gate, then merge.
+4. **Deploy window:** Cairo working hours only (no night deploys). Deploy = push to `main` (or the manual upload, whichever is confirmed as the real path — this is currently undocumented and must be settled before the gate can enforce it).
+5. **Post-deploy:** L5 must pass, or the deploy is reverted to the previous commit immediately. Rollback target is always the previous commit + the previous `VERSION`; SQL is forward-only, so a SQL change is never part of a rollback — it gets a corrective patch.
+6. **A red gate is never bypassed "just this once".** If a check is wrong, the check is fixed in its own commit with a reason.
+
+### 4.4 What I would build first (order)
+
+1. L1 static checks — they catch the three failure modes that caused this month's outages (missing precache entry, stale `VERSION`, marker removed) with no browser at all.
+2. L2 unit tests for `meeting-service` + `data-service` — the two files where a wrong change costs real attendance.
+3. L4 sign-out/queue/SW-navigation tests — the exact things the owner named.
+4. L3 contract tests, then L5 deploy verification.
+5. CI, last, because it needs his GitHub approval.
+
+---
+
+*End. The gate is a proposal; nothing in §4 exists in the repo yet.*

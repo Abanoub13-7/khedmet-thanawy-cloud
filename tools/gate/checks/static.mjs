@@ -1,0 +1,183 @@
+/* tools/gate/checks/static.mjs — L1: the checks that need no browser.
+ *
+ * These catch the three failure modes that caused this month's outages:
+ * a stale precache list, an unbumped cache version, and a missing completion marker.
+ */
+import { read, exists, sha256, createRun, eq, truthy, falsy, contains, ROOT } from '../lib/harness.mjs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+
+const RPC_DRIFT_ALLOWLIST = [
+  /* Present in the deployed database, absent from this repo. See docs/PROJECT-MAP.md §13. */
+  'kt_push_save', 'kt_push_remove',
+  'kt_exam_active', 'kt_exam_save', 'kt_exam_review', 'kt_exam_rank',
+];
+
+export function runStatic({ updateManifest = false } = {}) {
+  const r = createRun('L1 static');
+  const sw = read('service-worker.js');
+  const html = read('index.html');
+
+  /* ---- index.html: completion marker ---- */
+  const lines = html.split('\n').map(s => s.trim()).filter(Boolean);
+  r.check('I7', 'index.html ends with the kt-app-end marker', () =>
+    truthy(lines[lines.length - 1].includes('kt-app-end'), 'last line is: ' + lines[lines.length - 1].slice(0, 60)));
+
+  /* ---- SHELL parsing ---- */
+  const shellBlock = /const SHELL = \[([\s\S]*?)\];/.exec(sw);
+  r.check('I8', 'SHELL list is parseable', () => truthy(shellBlock, 'const SHELL = [...] not found'));
+  const SHELL = shellBlock ? [...shellBlock[1].matchAll(/'(\.\/[^']+)'/g)].map(m => m[1].replace(/^\.\//, '')) : [];
+
+  const missingFiles = SHELL.filter(f => !exists(f));
+  r.check('I8', 'every precached file exists in the repo', () => eq(missingFiles.length, 0, 'missing: ' + missingFiles.join(', ')));
+
+  const htmlScripts = [...html.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m => m[1]);
+  const htmlCss = [...html.matchAll(/<link[^>]*rel="stylesheet"[^>]*href="([^"]+)"/g)].map(m => m[1]);
+  const htmlManifest = [...html.matchAll(/<link[^>]*rel="manifest"[^>]*href="([^"]+)"/g)].map(m => m[1]);
+  const loaded = [...new Set([...htmlScripts, ...htmlCss, ...htmlManifest])];
+  const notPrecached = loaded.filter(f => !SHELL.includes(f));
+  r.check('I8', 'everything index.html loads is precached', () => eq(notPrecached.length, 0, 'not in SHELL: ' + notPrecached.join(', ')));
+
+  const notLoaded = SHELL.filter(f => !loaded.includes(f) && !f.startsWith('assets/') && f !== '' && f !== 'index.html');
+  r.check('I8', 'nothing dead in the precache list', () => eq(notLoaded.length, 0, 'in SHELL but not loaded by index.html: ' + notLoaded.join(', ')));
+
+  /* ---- student page must stay out of the shell ---- */
+  const studentInShell = SHELL.filter(f => /^student\.(html|js|css)$/.test(f));
+  r.check('I10', 'student page is not precached', () => eq(studentInShell.length, 0, studentInShell.join(', ')));
+
+  /* ---- cache version vs file contents ---- */
+  const version = (/const VERSION = '([^']+)'/.exec(sw) || [])[1];
+  r.check('I9', 'cache VERSION is a non-empty literal', () => truthy(version, 'const VERSION not found'));
+
+  const manifestPath = path.join(ROOT, 'tools/gate/shell-manifest.json');
+  const covered = [...SHELL, 'index.html', 'service-worker.js'].filter(f => exists(f));
+  const hashes = Object.fromEntries(covered.map(f => [f, sha256(f)]));
+
+  if (updateManifest) {
+    writeFileSync(manifestPath, JSON.stringify({ version, files: hashes }, null, 2) + '\n');
+    r.check('I9', 'manifest regenerated for ' + version, () => true);
+  } else if (!exists('tools/gate/shell-manifest.json')) {
+    r.check('I9', 'manifest exists', () => ({ ok: false, detail: 'run: node tools/gate.mjs --update-manifest' }));
+  } else {
+    const manifest = JSON.parse(read('tools/gate/shell-manifest.json'));
+    r.check('I9', 'manifest matches the current cache VERSION', () => eq(manifest.version, version, 'manifest.version'));
+    const changed = Object.keys(hashes).filter(f => manifest.files[f] !== hashes[f]);
+    const added = Object.keys(hashes).filter(f => !(f in manifest.files));
+    r.check('I9', 'no precached file changed without a VERSION bump', () =>
+      ({ ok: changed.length === 0 && added.length === 0, detail: changed.concat(added).join(', ') }));
+  }
+
+  /* ---- script order: the dependency graph ---- */
+  const order = ['supabase.min.js', 'cloud-config.js', 'db.js', 'data-service.js', 'cloud-auth.js', 'roles.js',
+    'app.js', 'qr-attendance.js', 'ui.js', 'main.js'];
+  const idx = f => htmlScripts.indexOf(f);
+  const badOrder = [];
+  for (let i = 1; i < order.length; i++) if (idx(order[i]) < idx(order[i - 1])) badOrder.push(order[i - 1] + ' → ' + order[i]);
+  r.check('I26', 'critical scripts load in dependency order', () => eq(badOrder.length, 0, badOrder.join(', ')));
+  r.check('I26', 'main.js comes after the modules it boots', () => {
+    const need = ['app.js', 'attendance.js', 'settings-ui.js'];
+    const bad = need.filter(f => idx(f) > idx('main.js'));
+    return { ok: bad.length === 0, detail: 'after main.js: ' + bad.join(', ') };
+  });
+  r.check('I26', 'only display-only scripts load after main.js', () => {
+    const tail = htmlScripts.slice(htmlScripts.indexOf('main.js') + 1);
+    const allowed = ['motion.js', 'resume.js'];
+    const bad = tail.filter(f => !allowed.includes(f));
+    return { ok: bad.length === 0, detail: bad.join(', ') };
+  });
+
+  /* ---- duplicate element ids (they break every getElementById lookup) ---- */
+  const ids = [...html.matchAll(/\sid="([A-Za-z0-9_\-]+)"/g)].map(m => m[1]);
+  const dupes = [...new Set(ids.filter((x, i) => ids.indexOf(x) !== i))];
+  r.check('I11', 'no duplicate element ids in index.html', () => eq(dupes.length, 0, dupes.join(', ')));
+
+  /* ---- boot safety nets ---- */
+  r.check('I11', 'inline recovery watchdog present (12 s)', () => contains(html, '__ktRecover', 'recovery panel') && contains(html, '12000', '12 s timer'));
+  r.check('I11', 'app.js boot watchdog present (7 s)', () => contains(read('app.js'), 'bootWatchdog', 'watchdog'));
+
+  /* ---- student page isolation ---- */
+  const student = read('student.js');
+  r.check('I14', 'student.js never reads a table directly', () => falsy(/\.from\s*\(/.test(student), '.from( found'));
+  r.check('I14', 'student.js never uses the servant data layer', () => falsy(/KTDB|KTData/.test(student), 'KTDB/KTData found'));
+
+  /* ---- token shape agreement across client and SQL ---- */
+  const TOKEN_RE = '^[A-Za-z0-9_\\-]{16,80}$';
+  r.check('I12', 'token regex in qr-attendance.js', () => contains(read('qr-attendance.js'), '/^[A-Za-z0-9_\\-]{16,80}$/', 'TOKEN_RE'));
+  r.check('I12', 'token regex in student.js', () => contains(student, '{16,80}', 'hash token regex'));
+  r.check('I12', 'token regex in the SQL patch', () => contains(read('supabase-patch-2.0.0.sql'), "'^[A-Za-z0-9_\\-]{16,80}$'", 'SQL token regex'));
+  r.check('I12', 'legacy KT1 payload prefix still accepted', () => contains(read('qr-attendance.js'), "const PREFIX = 'KT1:'", 'PREFIX'));
+
+  /* ---- card geometry constants ---- */
+  const qr = read('qr-attendance.js');
+  r.check('I21', 'card width is 85.6 mm', () => contains(qr, 'CARD_W = 85.6 * MM', 'CARD_W'));
+  r.check('I21', 'card height is 53.98 mm', () => contains(qr, 'CARD_H = 53.98 * MM', 'CARD_H'));
+  r.check('I21', 'QR box is 92 pt with a 2-module quiet zone', () => contains(qr, 'box = 92, quiet = 2', 'QR box'));
+  r.check('I22', 'duplex backs are mirrored by default', () => contains(qr, 'const mirror = !(opts && opts.mirror === false)', 'mirror default'));
+
+  /* ---- queue keys ---- */
+  const ds = read('data-service.js');
+  r.check('I2', 'pending queue key is account-scoped', () => contains(ds, "PENDING_KEY_BASE + ':' + accountScope", 'account scope suffix'));
+  r.check('I2', 'account scope is set before init reads or flushes', () => {
+    const auth = read('cloud-auth.js');
+    const a = auth.indexOf('setAccountScope');
+    const b = auth.indexOf('origInit(hooks)');
+    return { ok: a > 0 && b > a, detail: a > 0 && b > a ? '' : 'setAccountScope must precede origInit' };
+  });
+
+  /* ---- sign-out path ---- */
+  const auth = read('cloud-auth.js');
+  const signOutBlock = auth.slice(auth.indexOf("ev === 'SIGNED_OUT'"), auth.indexOf("ev === 'SIGNED_OUT'") + 700);
+  r.check('I1', 'SIGNED_OUT drops profile, scope and queue', () =>
+    ['dropMe()', 'dropScope()', 'dropPending()'].every(s => signOutBlock.includes(s)) ? true
+      : { ok: false, detail: 'missing one of dropMe/dropScope/dropPending' });
+
+  /* ---- server-side enforcement is still there ---- */
+  const p110 = read('supabase-patch-1.1.0.sql');
+  r.check('I19', 'server rejects writes to a locked meeting', () => contains(p110, 'public.kt__locked(m)', 'kt__locked in servant check'));
+  r.check('I20', 'server stamps recordedBy', () => contains(p110, "'recordedBy', me_name", 'stamp'));
+  r.check('I24', 'servant pull strips personal fields', () => contains(p110, 'strip_student', 'strip list'));
+  r.check('I25', 'every granted function checks auth or role', () => {
+    const granted = [...p110.matchAll(/grant execute on function public\.([a-z_]+)\(/g)].map(m => m[1]);
+    const bodies = {};
+    for (const fn of granted) {
+      const re = new RegExp('create or replace function public\\.' + fn + '\\([\\s\\S]*?\\$\\$([\\s\\S]*?)\\$\\$', 'g');
+      let m, last = null; while ((m = re.exec(p110))) last = m[1];
+      bodies[fn] = last || '';
+    }
+    /* A function is gated if it explicitly refuses anonymous callers, checks a role,
+     * checks a student token, or is inherently scoped by auth.uid() in its own query. */
+    const ungated = granted.filter(fn => !/auth\.uid\(\)|kt__role\(\)|kt__student_by_token/.test(bodies[fn]));
+    return { ok: ungated.length === 0, detail: ungated.join(', ') };
+  });
+
+  /* ---- every RPC the client calls exists in a repo SQL file (with the known drift allowlisted) ---- */
+  const sqlAll = ['supabase-setup.sql', 'supabase-patch-1.0.4.sql', 'supabase-patch-1.1.0.sql', 'supabase-patch-2.0.0.sql']
+    .map(f => read(f)).join('\n');
+  const defined = new Set([...sqlAll.matchAll(/function public\.([a-z_]+)/g)].map(m => m[1]));
+  const jsFiles = ['db.js', 'student.js', 'qr-attendance.js', 'cloud-auth.js', 'notifications.js', 'team-ui.js', 'exam-ui.js'];
+  const used = new Set();
+  for (const f of jsFiles) for (const m of read(f).matchAll(/(?:rpc|call)\(\s*'(kt_[a-z_]+)'/g)) used.add(m[1]);
+  const unknown = [...used].filter(n => !defined.has(n) && !RPC_DRIFT_ALLOWLIST.includes(n));
+  r.check('I23', 'every RPC the client calls exists in a repo SQL file', () => eq(unknown.length, 0, 'undefined: ' + unknown.join(', ')));
+
+  /* ---- every JS file parses ---- */
+  const jsFilesAll = SHELL.filter(f => f.endsWith('.js') && !f.startsWith('assets/'));
+  const syntax = [];
+  for (const f of jsFilesAll) {
+    try { execFileSync(process.execPath, ['--check', path.join(ROOT, f)], { stdio: 'pipe' }); }
+    catch (e) { syntax.push(f + ': ' + String(e.stderr || e.message).split('\n').find(l => l.includes('Error')) || 'syntax error'); }
+  }
+  r.check('I26', 'every app script parses', () => eq(syntax.length, 0, syntax.join(' | ')));
+
+  /* ---- config sanity ---- */
+  r.check('I23', 'cloud-config has real values, not placeholders', () => {
+    const cfg = read('cloud-config.js');
+    return falsy(/ضع_رابط_المشروع_هنا|ضع_المفتاح_العام_هنا/.test(cfg), 'placeholder left in cloud-config.js');
+  });
+
+  /* ---- manifest validity ---- */
+  r.check('I8', 'manifest.webmanifest parses', () => { JSON.parse(read('manifest.webmanifest')); return true; });
+
+  return r;
+}

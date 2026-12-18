@@ -1,0 +1,148 @@
+/* tools/gate/checks/browser.mjs — L4: the real app in a real Chrome.
+ *
+ * Covers the two things that only a browser can prove: what the service worker
+ * serves for each kind of navigation, and that the app reaches a usable screen
+ * without a single script error.
+ *
+ * Needs playwright-core. It is deliberately NOT a dependency of this repo
+ * (a root package.json would change how Vercel builds the site). Install it
+ * outside the repo and point the gate at it:
+ *     npm i playwright-core --prefix /workspace/gate-deps
+ * or set KTGATE_DEPS to any directory that has node_modules/playwright-core.
+ */
+import http from 'node:http';
+import { readFileSync, existsSync } from 'node:fs';
+import path from 'node:path';
+import { ROOT, createRun } from '../lib/harness.mjs';
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png',
+  '.woff2': 'font/woff2', '.bin': 'application/octet-stream', '.svg': 'image/svg+xml',
+};
+
+async function loadChromium() {
+  const candidates = [
+    process.env.KTGATE_DEPS ? path.join(process.env.KTGATE_DEPS, 'node_modules/playwright-core/index.js') : null,
+    '/workspace/gate-deps/node_modules/playwright-core/index.js',
+  ].filter(Boolean);
+  const pick = m => m.chromium || (m.default && m.default.chromium) || null;
+  try { const m = await import('playwright-core'); if (pick(m)) return pick(m); } catch { /* fall through */ }
+  for (const c of candidates) {
+    if (!existsSync(c)) continue;
+    try { const m = await import('file://' + c); if (pick(m)) return pick(m); } catch { /* next */ }
+  }
+  return null;
+}
+
+function startServer() {
+  const server = http.createServer((req, res) => {
+    let rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (rel === '/' || rel === '') rel = '/index.html';
+    const file = path.join(ROOT, rel);
+    if (!file.startsWith(ROOT) || !existsSync(file)) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found'); return; }
+    const type = MIME[path.extname(file)] || 'application/octet-stream';
+    const body = readFileSync(file);
+    res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-store' });
+    res.end(body);
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
+}
+
+export async function runBrowser() {
+  const chromium = await loadChromium();
+  if (!chromium) {
+    return { name: 'L4 browser', results: [], passed: 0, total: 0, skipped: 'playwright-core not found (npm i playwright-core --prefix /workspace/gate-deps)' };
+  }
+  const r = createRun('L4 browser');
+  const { server, port } = await startServer();
+  const base = `http://127.0.0.1:${port}`;
+  const browser = await chromium.launch({
+    executablePath: process.env.KTGATE_CHROME || '/usr/bin/google-chrome',
+    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  });
+  const errors = [];
+  let ctx;
+  try {
+    ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    /* Never touch the real Supabase project from a test run. */
+    await ctx.route('**/*.supabase.co/**', route => route.abort());
+    await ctx.route('**/supabase.co/**', route => route.abort());
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errors.push(e.message));
+
+    const step = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(page); if (res && typeof res === 'object' && 'ok' in res) { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message ? e.message.split('\n')[0] : String(e)); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
+
+    await step('I11', 'the app reaches a usable screen at /', async p => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const hasGate = await p.evaluate(() => !!document.getElementById('ktCloudGate'));
+      const hasBoot = await p.evaluate(() => {
+        const o = document.getElementById('bootOverlay');
+        return !!(o && !o.hidden);
+      });
+      return { ok: hasGate || !hasBoot, detail: 'gate=' + hasGate + ' booting=' + hasBoot };
+    });
+
+    await step('I6', 'the service worker installs and controls the page', async p => {
+      const ready = await p.evaluate(() => Promise.race([
+        navigator.serviceWorker.ready.then(reg => !!reg.active),
+        new Promise(res => setTimeout(() => res(false), 20000)),
+      ]));
+      if (!ready) return { ok: false, detail: 'service worker never became ready' };
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      const controlled = await p.evaluate(() => !!navigator.serviceWorker.controller);
+      return { ok: controlled, detail: 'controlled=' + controlled };
+    });
+
+    await step('I6', 'a student page navigation is never answered with the app shell', async p => {
+      await p.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUv', { waitUntil: 'domcontentloaded', timeout: 15000 });
+      const res = await p.evaluate(() => ({
+        stuRoot: !!document.getElementById('stuRoot'),
+        appShell: !!document.getElementById('dashboardView'),
+        title: document.title,
+      }));
+      return { ok: res.stuRoot && !res.appShell, detail: JSON.stringify(res) };
+    });
+
+    await step('I6', 'an unknown path is not answered with the app shell', async p => {
+      await p.goto(base + '/this-page-does-not-exist', { waitUntil: 'domcontentloaded', timeout: 15000 });
+      const appShell = await p.evaluate(() => !!document.getElementById('dashboardView'));
+      return { ok: !appShell, detail: 'appShell=' + appShell };
+    });
+
+    await step('I6', 'offline, a student page navigation fails honestly instead of opening the app', async p => {
+      await ctx.setOffline(true);
+      await p.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUv', { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+      const res = await p.evaluate(() => ({
+        appShell: !!document.getElementById('dashboardView'),
+        text: (document.body ? document.body.textContent : '').slice(0, 120),
+      }));
+      return { ok: !res.appShell && res.text.includes('مفيش نت'), detail: JSON.stringify(res) };
+    });
+
+    await step('I7', 'offline, the app root still opens from the cached shell', async p => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
+      const shell = await p.evaluate(() => !!document.getElementById('dashboardView'));
+      await ctx.setOffline(false);
+      return { ok: shell, detail: 'shell=' + shell };
+    });
+
+    await step('I11', 'no script error on any screen the gate visited', async () => {
+      const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
+      return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
+    });
+  } finally {
+    try { if (ctx) await ctx.close(); } catch { /* ignore */ }
+    try { await browser.close(); } catch { /* ignore */ }
+    server.close();
+  }
+  return r;
+}

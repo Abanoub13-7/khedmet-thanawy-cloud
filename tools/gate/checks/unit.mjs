@@ -1,0 +1,408 @@
+/* tools/gate/checks/unit.mjs — L2: the pure logic, loaded exactly as the browser loads it. */
+import { createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
+
+const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
+const past = '2020-01-03';
+const future = '2999-01-01';
+
+function baseState(over = {}) {
+  return {
+    version: 7,
+    servants: [{ id: 'V1', name: 'خادم أول', active: true }],
+    students: [
+      { id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true },
+      { id: 'S2', name: 'مريم', grade: 'تانية ثانوي', active: true },
+    ],
+    meetings: [],
+    attendance: [],
+    auditLog: [],
+    outreach: [],
+    settings: {},
+    ...over,
+  };
+}
+
+function meeting(over = {}) {
+  return {
+    id: 'W-2020-01-03', date: past, slot: past, name: 'اجتماع الخدمة', grade: '', type: 'weekly',
+    status: 'upcoming', lifecycle: 'preparing', startTime: '', endTime: '', notes: '',
+    segments: [{ id: 'G1', title: 'الدرس', servantId: 'V1', servantName: 'خادم أول' }],
+    classAssignments: [],
+    ...over,
+  };
+}
+
+export async function runUnit() {
+  const r = createRun('L2 unit');
+
+  /* ============================================================ meeting-service */
+  {
+    const state = baseState();
+    const sb = makeSandbox({ KTData: { state } });
+    load(sb, 'meeting-service.js');
+    const M = sb.KTMeeting;
+
+    r.check('I19', 'attendance gate opens after the meeting starts', () => {
+      const g = M.attendanceGate(meeting());
+      return truthy(g.editable, 'gate: ' + JSON.stringify(g));
+    });
+
+    r.check('I19', 'attendance gate refuses before the start time', () => {
+      const g = M.attendanceGate(meeting({ date: future, startTime: '10:00' }));
+      return { ok: !g.editable && !!g.notStarted, detail: JSON.stringify(g) };
+    });
+
+    r.check('I19', 'attendance gate refuses a finalized meeting', () => {
+      const g = M.attendanceGate(meeting({ lifecycle: 'completed' }));
+      return { ok: !g.editable && !!g.locked, detail: JSON.stringify(g) };
+    });
+
+    r.check('I19', 'attendance gate refuses a cancelled meeting', () => {
+      const g = M.attendanceGate(meeting({ status: 'cancelled' }));
+      return falsy(g.editable, JSON.stringify(g));
+    });
+
+    r.check('I18', 'expected students include only the meeting grade', () => {
+      const m = meeting({ grade: 'أولى ثانوي' });
+      const exp = M.expectedStudents(m, state).map(s => s.id);
+      return eq(exp.join(','), 'S1', 'expected');
+    });
+
+    r.check('I18', 'unrecorded students are counted, not treated as absent', () => {
+      const a = M.attendanceStats(meeting({ grade: 'أولى ثانوي' }), state);
+      return { ok: a.expected === 1 && a.unrecorded === 1 && a.absent === 0 && !a.complete, detail: JSON.stringify(a) };
+    });
+
+    r.check('I19', 'finalize is blocked while anyone is unrecorded', () => {
+      const chk = M.finalizeChecks(meeting({ grade: 'أولى ثانوي' }), state);
+      return { ok: !chk.ok && chk.errors.some(e => e.includes('غير مكتمل')), detail: chk.errors.join(' | ') };
+    });
+
+    r.check('I19', 'finalize is blocked before the meeting starts', () => {
+      const chk = M.finalizeChecks(meeting({ date: future, startTime: '10:00' }), state);
+      return { ok: !chk.ok && chk.errors.some(e => e.includes('قبل موعد بدايته')), detail: chk.errors.join(' | ') };
+    });
+
+    /* a complete, approved meeting can be finalized and then locks */
+    const st2 = baseState({ attendance: [{ id: 'A1', meetingId: 'W-2020-01-03', studentId: 'S1', status: 'present' }] });
+    const sb2 = makeSandbox({ KTData: { state: st2 } });
+    load(sb2, 'meeting-service.js');
+    const M2 = sb2.KTMeeting;
+    const m2 = meeting({ grade: 'أولى ثانوي' });
+    st2.meetings.push(m2);
+
+    r.check('I19', 'lifecycle moves to in_progress once attendance exists', () => {
+      M2.syncLifecycle(m2, st2);
+      return eq(m2.lifecycle, 'in_progress', 'lifecycle');
+    });
+
+    r.check('I19', 'distribution approval requires a complete distribution', () => {
+      const bad = M2.approveDistribution(meeting({ segments: [{ id: 'G1', title: '', servantId: '' }] }), st2, 'tester');
+      return { ok: !bad.ok && bad.errors.length > 0, detail: bad.errors.join(' | ') };
+    });
+
+    r.check('I19', 'distribution approval succeeds and is audited', () => {
+      const ok = M2.approveDistribution(m2, st2, 'tester');
+      return { ok: ok.ok && !!m2.distributionApprovedAt && st2.auditLog.some(e => e.eventType === 'distribution_approved'), detail: JSON.stringify(ok) };
+    });
+
+    r.check('I19', 'a distribution edit after approval drops the approval', () => {
+      const before = M2.distHash(m2);
+      m2.segments.push({ id: 'G2', title: 'الترانيم', servantId: 'V1' });
+      const res = M2.afterDistributionEdit(m2, st2, before);
+      return { ok: res.unapproved && !m2.distributionApprovedAt, detail: JSON.stringify(res) };
+    });
+
+    r.check('I19', 'finalize succeeds when the record is complete', () => {
+      M2.approveDistribution(m2, st2, 'tester');
+      const fin = M2.finalize(m2, st2, 'tester');
+      return { ok: fin.ok && m2.lifecycle === 'completed' && M2.isLocked(m2), detail: JSON.stringify(fin.errors || fin) };
+    });
+
+    r.check('I19', 'finalize freezes the expected list', () => {
+      st2.students.push({ id: 'S9', name: 'جديد', grade: 'أولى ثانوي', active: true });
+      const exp = M2.expectedStudents(m2, st2).map(s => s.id);
+      return { ok: !exp.includes('S9'), detail: exp.join(',') };
+    });
+
+    r.check('I19', 'finalize writes a finalized audit entry', () => {
+      return truthy(st2.auditLog.some(e => e.eventType === 'finalized'), 'no finalized entry');
+    });
+
+    r.check('I19', 'reopen is refused without a manager proof', () => {
+      const res = M2.reopen(m2, st2, { reason: 'خطأ في التسجيل' });
+      return falsy(res.ok, JSON.stringify(res));
+    });
+
+    r.check('I19', 'reopen is refused with a reason that is too short', () => {
+      const res = M2.reopen(m2, st2, { managerVerified: true, reason: 'خ' });
+      return falsy(res.ok, JSON.stringify(res));
+    });
+
+    r.check('I19', 'reopen with proof reopens and audits', () => {
+      const res = M2.reopen(m2, st2, { managerVerified: true, reason: 'خطأ في التسجيل' });
+      return { ok: res.ok && m2.lifecycle === 'in_progress' && m2.reopenActive === true && st2.auditLog.some(e => e.eventType === 'reopened'), detail: JSON.stringify(res) };
+    });
+
+    r.check('I19', 'a meeting with an audit trail cannot be deleted', () => {
+      const g = M2.deleteGate(m2, st2);
+      return falsy(g.ok, JSON.stringify(g));
+    });
+
+    /* regularity */
+    const st3 = baseState({
+      meetings: [
+        meeting({ id: 'W1', date: '2020-01-03', lifecycle: 'completed' }),
+        meeting({ id: 'W2', date: '2020-01-10', lifecycle: 'completed' }),
+      ],
+      attendance: [
+        { id: 'A1', meetingId: 'W1', studentId: 'S1', status: 'present' },
+        { id: 'A2', meetingId: 'W2', studentId: 'S1', status: 'absent' },
+      ],
+    });
+    const sb3 = makeSandbox({ KTData: { state: st3 } });
+    load(sb3, 'meeting-service.js');
+    r.check('I18', 'regularity counts only completed meetings and ignores unrecorded', () => {
+      const reg = sb3.KTMeeting.regularity(st3, { mode: 'last', n: 8, studentId: 'S1' });
+      const row = reg.rows[0];
+      return { ok: row && row.present === 1 && row.absent === 1 && row.pct === 50, detail: JSON.stringify(row && { p: row.present, a: row.absent, pct: row.pct }) };
+    });
+  }
+
+  /* ============================================================ data-service */
+  {
+    const seed = {
+      students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+      meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: [],
+      metadata: [{ key: 'migration', value: { status: 'complete' } }],
+    };
+    const fake = makeFakeDB(seed);
+    const sb = makeSandbox({ KTDB: fake.DB });
+    load(sb, 'data-service.js');
+    const D = sb.KTData;
+
+    return (async () => {
+      const run = async (id, label, fn) => {
+        let ok = false, detail = '';
+        try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+        catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+        r.results.push({ id, label, ok, detail });
+        if (!ok) { /* keep going */ }
+        return ok;
+      };
+
+      await run('I3', 'init loads the persisted state', async () => {
+        await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+        return eq(D.state.students.length, 1, 'students');
+      });
+
+      await run('I4', 'a commit writes the diff and clears the queue', async () => {
+        D.state.students.push({ id: 'S2', name: 'مريم', grade: 'تانية ثانوي', active: true });
+        const res = await D.commitQueued();
+        return { ok: res.ok && res.pending === 0 && fake.tables.students.length === 2, detail: JSON.stringify(res) };
+      });
+
+      await run('I2', 'a failed commit is queued under the account scope', async () => {
+        D.setAccountScope('u-1');
+        fake.state.failWrites = true;
+        D.state.students.push({ id: 'S3', name: 'بطرس', grade: 'أولى ثانوي', active: true });
+        const res = await D.commitQueued();
+        const key = 'kt-pending-writes-v1:u-1';
+        const raw = sb.localStorage.getItem(key);
+        fake.state.failWrites = false;
+        return { ok: res.pending > 0 && !!raw, detail: 'pending=' + res.pending + ' key=' + !!raw };
+      });
+
+      await run('I17', 'flush uploads the queued work', async () => {
+        const res = await D.flushPending();
+        const gone = !sb.localStorage.getItem('kt-pending-writes-v1:u-1');
+        return { ok: res.pending === 0 && gone && fake.tables.students.some(s => s.id === 'S3'), detail: JSON.stringify(res) };
+      });
+
+      await run('I17', 'two offline edits to one row keep the newest value', async () => {
+        fake.state.failWrites = true;
+        const row = D.state.students.find(s => s.id === 'S1');
+        row.name = 'أحمد الأول';
+        await D.commitQueued();
+        row.name = 'أحمد الثاني';
+        await D.commitQueued();
+        fake.state.failWrites = false;
+        await D.flushPending();
+        const saved = fake.tables.students.find(s => s.id === 'S1');
+        return eq(saved.name, 'أحمد الثاني', 'name');
+      });
+
+      await run('I1', 'dropPending clears the account queue', async () => {
+        fake.state.failWrites = true;
+        D.state.students.push({ id: 'S4', name: 'x', grade: 'أولى ثانوي', active: true });
+        await D.commitQueued();
+        const before = !!sb.localStorage.getItem('kt-pending-writes-v1:u-1');
+        D.dropPending();
+        const after = !!sb.localStorage.getItem('kt-pending-writes-v1:u-1');
+        fake.state.failWrites = false;
+        return { ok: before && !after, detail: 'before=' + before + ' after=' + after };
+      });
+
+      await run('I3', 'replay is idempotent (same row, same value)', async () => {
+        await D.commitQueued();
+        const first = fake.tables.students.length;
+        D.state.students.find(s => s.id === 'S2').name = 'مريم';
+        await D.commitQueued();
+        await D.commitQueued();
+        return eq(fake.tables.students.length, first, 'row count after a repeated commit');
+      });
+
+      /* ========================================================== qr payload */
+      {
+        const qsb = makeSandbox({ KTData: { state: { students: [], meetings: [], attendance: [] } } });
+        load(qsb, 'qr-attendance.js');
+        const Q = qsb.KTQR;
+        const withToken = { id: 'S-1', name: 'أحمد', examToken: 'AbCdEfGhIjKlMnOpQrStUv' };
+        const legacy = { id: 'S-2', name: 'مريم' };
+
+        await run('I12', 'payload for a student with a token is the student page URL', () => {
+          const p = Q.payload(withToken);
+          return { ok: p === 'https://app.test/student.html#t=AbCdEfGhIjKlMnOpQrStUv', detail: p };
+        });
+
+        await run('I12', 'payload falls back to KT1:<id> without a token', () => eq(Q.payload(legacy), 'KT1:S-2', 'payload'));
+
+        await run('I12', 'parse reads the token back', () => {
+          const p = Q.parse(Q.payload(withToken));
+          return eq(p && p.token, 'AbCdEfGhIjKlMnOpQrStUv', 'token');
+        });
+
+        await run('I12', 'parse still accepts the legacy payload', () => {
+          const p = Q.parse('KT1:S-2');
+          return eq(p && p.id, 'S-2', 'id');
+        });
+
+        await run('I12', 'parse rejects anything else', () => {
+          return { ok: Q.parse('https://evil.test/x') === null && Q.parse('KT1:') === null && Q.parse('') === null, detail: 'accepted garbage' };
+        });
+
+        await run('I12', 'token with an illegal character is not printed as a page URL', () => {
+          const bad = { id: 'S-3', examToken: 'short' };
+          return eq(Q.payload(bad), 'KT1:S-3', 'fallback');
+        });
+      }
+
+      /* ========================================================== birthday */
+      {
+        const bsb = makeSandbox({});
+        load(bsb, 'birthday-service.js');
+        const B = bsb.KTBirthday;
+
+        await run('I27', 'birthday classify: ISO stays ISO', () => {
+          const c = B.classify('2010-05-13', '2026-12-18');
+          return eq(c.kind, 'iso', 'kind');
+        });
+
+        await run('I27', 'birthday classify: an incomplete legacy value is not guessed', () => {
+          const c = B.classify('5/25', '2026-12-18');
+          return { ok: c.kind !== 'iso' && String(c.text || '').includes('5/25'), detail: JSON.stringify(c) };
+        });
+
+        await run('I27', 'birthday validateInput rejects an impossible date', () => {
+          const v = B.validateInput('2010-02-31', '2026-12-18');
+          return falsy(v.ok, JSON.stringify(v));
+        });
+      }
+
+      /* ========================================================== contacts */
+      {
+        const csb = makeSandbox({});
+        load(csb, 'contacts.js');
+        const C = csb.KTContacts;
+
+        await run('I27', 'phone normalisation accepts an Egyptian mobile', () => {
+          return truthy(C.isValidMobile && C.isValidMobile(C.waNumber ? C.waNumber('01012345678') : '201012345678'), 'not valid');
+        });
+
+        await run('I27', 'migrateStudent is idempotent', () => {
+          const s = { id: 'S1', name: 'x', phone: '01012345678', phoneOwner: 'المخدوم' };
+          C.migrateStudent(s);
+          const a = JSON.stringify(s);
+          C.migrateStudent(s);
+          return eq(JSON.stringify(s), a, 'second migration changed the record');
+        });
+      }
+
+      /* ========================================================== card geometry */
+      {
+        const MM = 2.834645669, CARD_W = 85.6 * MM, CARD_H = 53.98 * MM;
+        const kit = {
+          A: { logo: { w: 100, h: 40 } },
+          newPage() { return { bg: [], fg: [], texts: [] }; },
+          rect(arr, x, y, w, h, fill, stroke, lw) { arr.push({ x, y, w, h, fill, stroke, lw }); },
+          addText(pg, str, o) { pg.texts.push(Object.assign({ str }, o)); },
+          measure(str, font, size) { return String(str).length * size * 0.5; },
+          wrapText(str) { return [String(str)]; },
+        };
+        const PlanPDF = { kit, COLORS: { navy: '#0D2147', gold: '#C9973A', goldDark: '#8A6212', muted: '#5C677A' }, PAGE_W: 595.28, PAGE_H: 841.89 };
+        const csb = makeSandbox({ PlanPDF, KTData: { state: { students: [] } } });
+        load(csb, 'qr-gen.js');
+        load(csb, 'qr-attendance.js');
+        const Q = csb.KTQR;
+
+        await run('I21', 'a full sheet is 2 by 5 cards of 85.6 x 53.98 mm', () => {
+          const students = Array.from({ length: 3 }, (_, i) => ({ id: 'S' + i, name: 'مخدوم ' + i, grade: 'أولى ثانوي', examToken: 'TokenTokenToken' + i + 'x' }));
+          const layout = Q.cardsSheet(students, {});
+          const front = layout.pages[0];
+          const cards = front.bg.filter(r => Math.abs(r.w - (CARD_W + 5)) < 0.01 && Math.abs(r.h - (CARD_H + 5)) < 0.01);
+          const ok = cards.length === 3;
+          return { ok, detail: 'white card rects: ' + cards.length + ' of 3, size ' + CARD_W.toFixed(2) + 'x' + CARD_H.toFixed(2) };
+        });
+
+        await run('I21', 'the QR frame is a 92 pt box with a 2-module quiet zone', () => {
+          const students = [{ id: 'S0', name: 'مخدوم', grade: 'أولى ثانوي', examToken: 'TokenTokenToken0x' }];
+          const layout = Q.cardsSheet(students, {});
+          const front = layout.pages[0];
+          const frame = front.fg.filter(r => Math.abs(r.w - 98) < 0.01 && Math.abs(r.h - 98) < 0.01);
+          const modules = front.fg.filter(r => r !== frame[0] && r.w < 10 && r.h < 10);
+          const qx = frame.length ? frame[0].x + 3 : -1, qy = frame.length ? frame[0].y + 3 : -1;
+          const inside = modules.every(m => m.x >= qx - 0.001 && m.y >= qy - 0.001 && m.x + m.w <= qx + 92.001 && m.y + m.h <= qy + 92.001);
+          return { ok: frame.length === 1 && modules.length > 0 && inside, detail: 'frames=' + frame.length + ' modules=' + modules.length + ' inside=' + inside };
+        });
+
+        await run('I22', 'the duplex back is mirrored to sit behind its front', () => {
+          const students = [{ id: 'S0', name: 'مخدوم', grade: 'أولى ثانوي', examToken: 'TokenTokenToken0x' }];
+          const layout = Q.cardsSheet(students, {});
+          const front = layout.pages[0], back = layout.pages[1];
+          const fcard = front.bg.find(r => Math.abs(r.w - (CARD_W + 5)) < 0.01 && Math.abs(r.h - (CARD_H + 5)) < 0.01);
+          const bcard = back.bg.find(r => Math.abs(r.w - (CARD_W + 5)) < 0.01 && Math.abs(r.h - (CARD_H + 5)) < 0.01);
+          if (!fcard || !bcard) return { ok: false, detail: 'card rects not found' };
+          const fCentre = fcard.x + fcard.w / 2, bCentre = bcard.x + bcard.w / 2;
+          return near(bCentre, 595.28 - fCentre, 0.02, 'mirrored centre');
+        });
+
+        await run('I22', 'the unmirrored option puts the back in the same column', () => {
+          const students = [{ id: 'S0', name: 'مخدوم', grade: 'أولى ثانوي', examToken: 'TokenTokenToken0x' }];
+          const layout = Q.cardsSheet(students, { mirror: false });
+          const fcard = layout.pages[0].bg.find(r => Math.abs(r.w - (CARD_W + 5)) < 0.01 && Math.abs(r.h - (CARD_H + 5)) < 0.01);
+          const bcard = layout.pages[1].bg.find(r => Math.abs(r.w - (CARD_W + 5)) < 0.01 && Math.abs(r.h - (CARD_H + 5)) < 0.01);
+          if (!fcard || !bcard) return { ok: false, detail: 'card rects not found' };
+          return near(bcard.x + bcard.w / 2, fcard.x + fcard.w / 2, 0.02, 'unmirrored centre');
+        });
+
+        await run('I21', 'ten cards fill one page, the eleventh starts a new one', () => {
+          const mk = n => Array.from({ length: n }, (_, i) => ({ id: 'S' + i, name: 'م' + i, grade: 'أولى ثانوي', examToken: 'TokenTokenToken' + String(i).padStart(2, '0') }));
+          const ten = Q.cardsSheet(mk(10), {});
+          const eleven = Q.cardsSheet(mk(11), {});
+          const count = layout => layout.pages[0].bg.filter(r => Math.abs(r.w - (CARD_W + 5)) < 0.01 && Math.abs(r.h - (CARD_H + 5)) < 0.01).length;
+          return { ok: count(ten) === 10 && count(eleven) === 10 && eleven.pages.length === 4, detail: 'ten=' + count(ten) + ' eleven-first-page=' + count(eleven) + ' pages=' + eleven.pages.length };
+        });
+
+        await run('I21', 'cards never overflow the page', () => {
+          const mk = n => Array.from({ length: n }, (_, i) => ({ id: 'S' + i, name: 'م' + i, grade: 'أولى ثانوي', examToken: 'TokenTokenToken' + String(i).padStart(2, '0') }));
+          const layout = Q.cardsSheet(mk(10), {});
+          const out = [];
+          for (const pg of layout.pages) for (const r of pg.bg) if (r.x < -1 || r.y < -1 || r.x + r.w > 596.3 || r.y + r.h > 842.9) out.push(`${r.x.toFixed(1)},${r.y.toFixed(1)} ${r.w.toFixed(1)}x${r.h.toFixed(1)}`);
+          return { ok: out.length === 0, detail: out.slice(0, 3).join(' | ') };
+        });
+      }
+
+      return r;
+    })();
+  }
+}
