@@ -333,6 +333,20 @@ export async function runUnit() {
         return { ok: before.length === 1 && moved === 1 && r.ok && landed && D.rejectedInfo().length === 0, detail: JSON.stringify({ moved, landed, r }) };
       });
 
+      await run('I43', 'a full rejected list drops the oldest and says how many', async () => {
+        resetQueues();
+        const ops = Array.from({ length: 55 }, (_, i) => stu('S-F' + i));
+        mkQueue(ops);
+        fake.state.rejectWhen = () => true;
+        fake.state.rejectError = rejectErr('غير صالح');
+        await D.flushPending();
+        fake.state.rejectWhen = null;
+        const kept = D.rejectedInfo().length;
+        const dropped = D.rejectedDropped();
+        D.dropPending();
+        return { ok: kept === 50 && dropped === 5 && D.rejectedDropped() === 0, detail: JSON.stringify({ kept, dropped }) };
+      });
+
       await run('I43', 'sign-out clears the rejected list too', async () => {
         resetQueues();
         mkQueue([stu('S-Z')]);

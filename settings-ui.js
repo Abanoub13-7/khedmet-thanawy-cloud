@@ -301,7 +301,16 @@
       '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div>' +
       '<h3>تعديلات رفضها السيرفر</h3>' +
       '<p>التعديل ده مش هيتحفظ مهما استنينا. «حاول تاني» يبعته مرة كمان، و«تجاهل» يشيله من القائمة.</p>' +
+      droppedNote() +
       '</div></div>' + rows;
+  }
+
+  /* القائمة بتشيل الأقدم لما تتملي — لازم يتقال، ما ينفعش يختفي شغل في صمت */
+  function droppedNote() {
+    let n = 0;
+    try { n = (root.KTData && typeof root.KTData.rejectedDropped === 'function') ? root.KTData.rejectedDropped() : 0; } catch (_) { n = 0; }
+    if (!n) return '';
+    return '<p class="rj-dropped">وفيه ' + n + (n === 1 ? ' تعديل قديم اتشال' : ' تعديلات قديمة اتشالوا') + ' من القائمة لأنها وصلت لحدها الأقصى.</p>';
   }
 
   async function onRejectedClick(e) {

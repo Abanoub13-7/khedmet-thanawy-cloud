@@ -186,6 +186,7 @@
     try {
       localStorage.removeItem(pendingKey()); localStorage.removeItem(PENDING_KEY_BASE);
       localStorage.removeItem(rejectedKey()); localStorage.removeItem(REJECTED_KEY_BASE);
+      localStorage.removeItem(droppedKey()); localStorage.removeItem(REJECTED_DROPPED_BASE);
     } catch (_) { }
   }
   let lastSaveError = null;
@@ -267,7 +268,7 @@
     const last = rj.length ? rj[rj.length - 1] : null;
     return {
       count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, notStored: pendingStoreFailed,
-      rejected: rj.length,
+      rejected: rj.length, rejectedDropped: readDropped(),
       lastRejected: last ? { label: last.label || opLabel(last.op), reason: last.reason, at: last.at } : null
     };
   }
@@ -310,6 +311,7 @@
      العملية اللي السيرفر بيرفضها بشكل دائم ما ترجعش للطابور (كانت بتزنقه للأبد)، وما بترميش:
      بتتنقل هنا، والمستخدم بيشوفها ويقرر «حاول تاني» أو «تجاهل». */
   const REJECTED_KEY_BASE = 'kt-rejected-writes-v1';
+  const REJECTED_DROPPED_BASE = 'kt-rejected-dropped-v1';
   const REJECTED_MAX = 50;
   let rejectedSeq = 0;
   const rejectedKey = () => accountScope ? REJECTED_KEY_BASE + ':' + accountScope : REJECTED_KEY_BASE;
@@ -317,14 +319,25 @@
     try { const raw = localStorage.getItem(rejectedKey()); const a = raw ? JSON.parse(raw) : []; return Array.isArray(a) ? a : []; }
     catch (_) { return []; }
   }
+  /* القائمة محدودة الحجم. لو زادت، بنشيل الأقدم — بس بنعدّه وبنقوله للمستخدم،
+     عشان ما يبقاش فيه شغل اتشال من غير ما حد يعرف (الإفصاح أهم من الصمت). */
+  const droppedKey = () => accountScope ? REJECTED_DROPPED_BASE + ':' + accountScope : REJECTED_DROPPED_BASE;
+  function readDropped() { try { return Number(localStorage.getItem(droppedKey()) || 0) || 0; } catch (_) { return 0; } }
+  function writeDropped(n) {
+    try { if (n > 0) localStorage.setItem(droppedKey(), String(n)); else localStorage.removeItem(droppedKey()); } catch (_) { }
+  }
   function writeRejected(list) {
     try {
-      const a = (list || []).slice(-REJECTED_MAX);
+      const all = list || [];
+      const a = all.slice(-REJECTED_MAX);
+      const over = all.length - a.length;
+      if (over > 0) writeDropped(readDropped() + over);
       if (!a.length) localStorage.removeItem(rejectedKey());
       else localStorage.setItem(rejectedKey(), JSON.stringify(a));
     } catch (_) { /* التخزين ممتلئ: أسوأ حالة نخسر القائمة نفسها، والشغل الأصلي مش هنا أصلًا */ }
     notifyPending();
   }
+  function rejectedDropped() { return readDropped(); }
   function rejectedInfo() {
     return readRejected().map(r => ({ id: r.id, at: r.at, label: r.label || opLabel(r.op), reason: r.reason, store: (r.op && r.op.n) || '', recId: (r.op && r.op.id) || '', tries: r.tries || 0 }));
   }
@@ -741,7 +754,7 @@
 
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
-    state, init, reload, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, setAccountScope, dropPending, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, dropRejected, requeueRejected, resetToInitial, diagnostics,
+    state, init, reload, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, setAccountScope, dropPending, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
