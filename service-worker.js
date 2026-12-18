@@ -9,7 +9,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.6.0-cloud';
+const VERSION = 'v1-2.6.1-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 4500;               // مهلة فتح الصفحة من الشبكة قبل ما نرجع للكاش
@@ -94,6 +94,22 @@ self.addEventListener('fetch', e => {
 
   /* ---------- فتح الصفحة: الشبكة أولًا، والكاش بديل ---------- */
   if (req.mode === 'navigate') {
+    /* غلاف التطبيق هو الصفحة الجذر بس. أي صفحة تانية (زي student.html) ممنوع نرد عليها
+       بالغلاف المحفوظ: علامة kt-app-end موجودة في index.html بس، فكانت أي صفحة تانية
+       بتتحسب «ناقصة» ويرجع لها التطبيق — وده اللي كان بيخلي كود المخدوم يفتح المنصة. */
+    const isShellNav = url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '';
+    if (!isShellNav) {
+      e.respondWith((async () => {
+        try {
+          const res = await fetch(req);
+          if (res) return res;                        // اللي ترجعه الشبكة زي ما هو، حتى لو 404
+          throw new Error('nav-empty');
+        } catch (err) {
+          return new Response(recoveryHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+        }
+      })());
+      return;
+    }
     e.respondWith((async () => {
       const cache = await caches.open(CACHE);
       let cached = await cache.match(req, { ignoreSearch: true }) || await cache.match('./index.html') || await cache.match('./');
