@@ -143,9 +143,18 @@
     return r.count || 0;
   }
 
-  /* سحب كل المخازن في طلب واحد وترجيعها بشكل {مخزن: [سجلات]} */
+  /* سحب كل المخازن في طلب واحد وترجيعها بشكل {مخزن: [سجلات]}
+     حارس: أي رد مش شكل {مخزن: سجلات} كان بيتحوّل لمخازن فاضية، فالتطبيق يفتح فاضي
+     من غير أي رسالة. دلوقتي الرد الغلط بيترمي كخطأ واضح، ومستحيل يبقى «بيانات فاضية». */
   async function pullAll() {
     const d = await rpc('kt_pull');
+    if (!d || typeof d !== 'object' || Array.isArray(d)) {
+      throw wrap(new Error('pull: response is not an object'), 'تعذر قراءة البيانات من السيرفر: الرد مش صالح.', 'server');
+    }
+    const present = STORE_NAMES.filter(n => Object.prototype.hasOwnProperty.call(d, n));
+    if (!present.length) {
+      throw wrap(new Error('pull: response has none of the expected stores'), 'تعذر قراءة البيانات من السيرفر: الرد فاضي.', 'server');
+    }
     const out = {};
     STORE_NAMES.forEach(n => {
       if (KV_STORES[n]) out[n] = Object.keys((d && d[n]) || {}).map(k => ({ key: k, value: d[n][k] }));

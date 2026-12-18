@@ -67,8 +67,20 @@
     });
   }
 
+  /* حارس القراءة: السيرفر مايمسحش الشاشة.
+     لو الرد سليم الشكل لكن كل المخازن فاضية والذاكرة فيها سجلات، ده مش «قاعدة فاضية»
+     ده عطل — بنرفض ونحتفظ باللي في الذاكرة بدل ما نعرض تطبيق فاضي. */
+  function emptyPullError() {
+    const err = new Error('pull: server returned zero rows while the app holds data');
+    err.ktEmptyPull = true;
+    err.friendly = 'السيرفر رجّع صفر سجلات، فما عرضناش تطبيق فاضي. البيانات اللي على الشاشة ما اتمسحتش. جرّب تحديث الصفحة، ولو المشكلة فضلت راجع حالة المشروع على Supabase.';
+    return err;
+  }
   async function reload() {
     const d = await readAll();
+    const had = ENTITY_STORES.some(n => (state[n] || []).length > 0);
+    const empty = ENTITY_STORES.every(n => (d[n] || []).length === 0);
+    if (had && empty) throw emptyPullError();
     assignState(d);
     snap = snapshotFromState();
     const ls = await DB.getMeta('lastSave');

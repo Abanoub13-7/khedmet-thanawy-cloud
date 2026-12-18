@@ -174,6 +174,18 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I32', 'navigation renders every view inside the guard', () =>
     truthy(/if\(RENDER\[view\]\)safeRender\(/.test(read('app.js')), 'go() renders through safeRender'));
 
+  /* ---- I33: a bad or empty pull is an error, never an empty app ---- */
+  const dbjs = read('db.js');
+  const dsjs = read('data-service.js');
+  r.check('I33', 'the pull rejects a response that is not an object', () =>
+    truthy(/typeof d !== 'object' \|\| Array\.isArray\(d\)/.test(dbjs), 'pullAll shape guard'));
+  r.check('I33', 'the pull rejects a response with none of the expected stores', () =>
+    truthy(dbjs.includes("pull: response has none of the expected stores"), 'empty-response guard'));
+  r.check('I33', 'an all-empty pull cannot wipe the screen when the app holds data', () =>
+    truthy(dsjs.includes('ktEmptyPull') && /if \(had && empty\) throw emptyPullError\(\);/.test(dsjs), 'reload empty guard'));
+  r.check('I33', 'state is only assigned through the guarded reload', () =>
+    truthy((dsjs.match(/assignState\(/g) || []).length === 2, 'assignState used once, inside reload'));
+
   /* ---- I29: the client's scope must stay the server's scope ---- */
   const roles = read('roles.js');
   r.check('I29', 'no all-grades shortcut for servants', () => falsy(/return me \? ALL_GRADES\.slice\(\) : \[\];/.test(roles), 'the 1.1.1 shortcut is back'));
