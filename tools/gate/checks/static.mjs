@@ -274,6 +274,29 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I40', 'legacy approval works without a PIN', () =>
     truthy(read('manager-pin.js').includes('async function promptOrConfirm(') && read('meetings-ui.js').includes('KTManager.promptOrConfirm('), 'promptOrConfirm wired'));
 
+  /* ---- I43: a refused write is visible and is never auto-retried ---- */
+  {
+    const ds = read('data-service.js');
+    const ss = read('save-state.js');
+    const dropFn = /function dropPending\(\)[\s\S]{0,400}?\n  \}/.exec(ds);
+    const flushFn = /async function flushPending\(\)[\s\S]*?\n  \}/.exec(ds);
+    r.check('I43', 'a refused op is parked, not dropped, when the send fails', () =>
+      truthy(/function deadLetter\(/.test(ds) && /deadLetter\(split\.bad/.test(ds) && /split\.bad\.forEach\(revertOp\)/.test(ds), 'deadLetter/revertOp wiring'));
+    r.check('I43', 'sign-out clears the rejected list with the queue', () =>
+      truthy(!!dropFn && /rejectedKey\(\)/.test(dropFn[0]), 'dropPending must remove the rejected key'));
+    r.check('I43', 'the flush never re-queues a rejected op by itself', () => {
+      const body = flushFn ? flushFn[0] : '';
+      return { ok: !!body && !/readRejected\(/.test(body), detail: body ? (/readRejected\(/.test(body) ? 'flushPending reads the rejected list' : 'clean') : 'flushPending not found' };
+    });
+    r.check('I43', 'the save bar tells a refusal apart from a network wait', () =>
+      truthy(/info\.rejected/.test(ss) && /is-rejected/.test(ss) && /شوف السبب/.test(ss), 'save-state rejected branch'));
+    r.check('I43', 'a refusal reason is never a raw SQLSTATE', () => {
+      const sr = /function serverReason\(e\)[\s\S]*?\n  \}/.exec(ds);
+      const body = sr ? sr[0] : '';
+      return { ok: !!body && !/return\s+pg\s*;/.test(body), detail: body ? (/return\s+pg\s*;/.test(body) ? 'returns the pg code' : 'clean') : 'serverReason not found' };
+    });
+  }
+
   /* ---- I41: the reopen audit row comes from the server ---- */
   const patch120 = read('supabase-patch-1.2.0-reopen-audit.sql');
   r.check('I41', 'the server refuses a reopen without a written reason', () =>

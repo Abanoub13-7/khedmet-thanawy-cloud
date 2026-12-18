@@ -241,6 +241,14 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Checked by:* the diff itself, recorded in the patch header, plus the post-apply verification queries (definition matches the file, the feature flags are true, and every pre-existing behaviour flag — like the outreach stamp — is still true).
 - *Corollary:* every dashboard-only change is a debt. Any function found drifted must be written back to the repo as a patch, which is what 1.2.0 did for `kt__apply`.
 
+**I43 — A write the server refuses is isolated, parked and never silently dropped.**
+- *Why:* the offline queue treated every failure the same way: keep it and retry. One op the server will never accept (a closed meeting, a locked row, a missing profile, a duplicate) therefore blocked every later edit behind it, forever, and the user was told «مستني النت» for something the network could never fix. The alternative — dropping it — loses a servant's work with no notice.
+- *Enforced by:* `data-service.js`. `classifySaveError` sorts a failure into `auth` (keep everything, ask for a sign-in), `transient` (network/timeout: the old retry behaviour) and `permanent` (`P0001`, `42501`, `23505`, `23514`, `23503`, `constraint`, or a `server` error whose text is an Arabic refusal). A permanent failure bisects the batch to the single refused op, moves it to the rejected list (`kt-rejected-writes-v1:<uid>`, 50 max), rolls its effect in memory back to the last persisted state so the diff stops re-sending it, and sends the survivors. `serverReason` returns the server's own Arabic text when it has one and never a SQLSTATE.
+- *Order rule:* bisection is left-before-right and only on the permanent class, so a successful op never overtakes another successful op. The order proof is a unit check, not a claim: 32 ops with the 31st refused land in exactly the original order, in 7 calls (a linear scan costs 32).
+- *Never automatic:* a rejected op is not retried on its own. «حاول تاني» puts it back in the queue (a user action), «تجاهل» drops it after a confirmation, and sign-out clears it with the queue. There is no one-tap reopen from a rejected entry: reopening a closed meeting is an admin action with a reason, so a retry of that op is refused again with the server's message.
+- *Breaks if:* a permanent failure is classified as transient (the queue blocks again), the rejected list is read back into the queue without a user action, `revertOp` is removed (the diff re-sends the refused op forever), or the reason shown becomes a code.
+- *Checked by:* unit checks on classification, isolation with order preserved, transient/auth keeping everything, retry-and-land, and sign-out clearing both keys; a browser check that a seeded rejection renders the Arabic reason in the bar, the toast and the settings card with no SQLSTATE; static checks that the bar has a rejected state and that sign-out clears the rejected key.
+
 ---
 
 ## 3. Change protocol (binding)
