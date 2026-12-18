@@ -236,6 +236,7 @@ Rules:
 6. **No deploys at night** (the owner's instruction). Deploy in his working hours, Cairo time, with him reachable.
 7. After a deploy: verify the live files match the commit (hash), the SW version is the new one, the root loads, the login gate appears, and `student.html#t=` still opens a student page.
 8. The map (`docs/PROJECT-MAP.md`) is updated in the same commit as any structural change.
+9. After committing, read `git show --stat HEAD` and confirm the commit contains every file the gate just tested. Git can silently skip a file whose size and mtime match its cached entry (it happened: the 2.6.2 version bump stayed in the working tree while the commit kept 2.6.1). The post-deploy check is the backstop, because it compares the live site with the working tree, not with the commit.
 
 ---
 
