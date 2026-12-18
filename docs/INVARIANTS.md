@@ -250,6 +250,13 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Breaks if:* a permanent failure is classified as transient (the queue blocks again), the rejected list is read back into the queue without a user action, `revertOp` is removed (the diff re-sends the refused op forever), or the reason shown becomes a code.
 - *Checked by:* unit checks on classification, isolation with order preserved, transient/auth keeping everything, retry-and-land, and sign-out clearing both keys; a browser check that a seeded rejection renders the Arabic reason in the bar, the toast and the settings card with no SQLSTATE; static checks that the bar has a rejected state and that sign-out clears the rejected key.
 
+**I44 — The OS splash always resolves into a painted frame.**
+- *Why:* on 18 Dec the owner's installed app sat on the Android launch splash with no page at all. The in-page watchdog cannot help there: it appends to the same document, and a pending render-blocking stylesheet blocks that document from painting. Measured on the old worker: with the shell cache complete and every request stalled, the page painted at 4,727 ms; with one render-blocking stylesheet missing from the cache, `requestAnimationFrame` never fired, `readyState` stayed `loading`, and nothing painted at all.
+- *Enforced by:* `service-worker.js`. A complete cached shell is served immediately and refreshed in the background (`refreshShellDoc`, which never caches a document from another version). A cold start fetches with one `AbortController` budget covering headers and body (`fetchTextBounded`), and every subresource fetch is bounded (`fetchBounded`); on timeout the browser gets an explicit failure so it unblocks rendering instead of waiting forever. A file missing from the current cache is looked up in the older shell cache before the network, and the old cache is only deleted when the new one is complete. Install fetches in batches of 6 so it cannot starve the first launch.
+- *Breaks if:* the navigation goes back to racing the network before serving the cache, any network fetch loses its budget, a body read happens after a race has settled, or activate deletes the old cache while the new one is incomplete.
+- *Checked by:* two browser checks that fail on the pre-2.6.18 worker and pass on it: a stalled network paints the cached shell (290 ms, was 4,727 ms) and one stylesheet missing from the cache still paints (6,089 ms, was never).
+- *Known cost:* a new version is seen one launch later, because the navigation no longer waits for the network. The update-on-resume path and the «نسخة جديدة» banner move it.
+
 ---
 
 ## 3. Change protocol (binding)

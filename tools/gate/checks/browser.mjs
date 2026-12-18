@@ -36,9 +36,19 @@ async function loadChromium() {
   return null;
 }
 
+/* A stalled connection: the server accepts the request and never answers.
+   This is what the worker sees on a bad mobile network, and it is the only way to
+   reproduce the endless OS splash, because the page never gets a frame to paint. */
+let STALL = false;
+const HELD = [];
+
 function startServer() {
   const server = http.createServer((req, res) => {
-    let rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/__stall/on') { STALL = true; res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('on'); return; }
+    if (u.pathname === '/__stall/off') { STALL = false; HELD.splice(0).forEach(r => { try { r.destroy(); } catch (_) { } }); res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('off'); return; }
+    if (STALL) { HELD.push(res); return; }
+    let rel = decodeURIComponent(u.pathname);
     if (rel === '/' || rel === '') rel = '/index.html';
     const file = path.join(ROOT, rel);
     if (!file.startsWith(ROOT) || !existsSync(file)) { res.writeHead(404, { 'Content-Type': 'text/plain' }); res.end('not found'); return; }
@@ -302,6 +312,58 @@ export async function runBrowser() {
         return { ok: !!want && shown === want && visible, detail: JSON.stringify({ shown, want, visible }) };
       });
       return res;
+    });
+
+    /* I44: the OS splash always resolves into a painted frame.
+       Before 2.6.18 both of these held the splash forever: the navigation waited on a
+       stalled network, and a render-blocking stylesheet missing from the cache was
+       awaited with no timer, so the document parsed but could not paint. */
+    await ctx.addInitScript(() => {
+      window.__raf = 0; window.__rafT = 0;
+      requestAnimationFrame(function (t) { window.__raf = 1; window.__rafT = Math.round(t); });
+    });
+    const stall = on => fetch(base + '/__stall/' + (on ? 'on' : 'off')).then(r => r.text());
+    const frame = p => p.evaluate(() => ({
+      raf: window.__raf || 0, rafT: window.__rafT || 0, rs: document.readyState,
+      text: (document.body ? document.body.innerText : '').trim().slice(0, 40),
+    })).catch(e => ({ err: String(e).slice(0, 70) }));
+
+    await step('I44', 'a stalled network paints the cached shell, it does not hold the splash', async p => {
+      await stall(false);
+      await p.goto(base + '/', { waitUntil: 'load', timeout: 30000 });
+      await p.evaluate(() => navigator.serviceWorker.ready.then(r => !!r.active));
+      await p.waitForTimeout(800);
+      await p.reload({ waitUntil: 'load', timeout: 30000 });
+      const ctl = await p.evaluate(() => !!navigator.serviceWorker.controller);
+      await stall(true);
+      const t0 = Date.now();
+      await p.reload({ waitUntil: 'commit', timeout: 30000 }).catch(() => { });
+      const commitMs = Date.now() - t0;
+      await p.waitForTimeout(4000);
+      const st = await frame(p);
+      await stall(false);
+      return { ok: ctl && st.raf === 1 && st.rafT < 2000 && !!st.text, detail: JSON.stringify({ ctl, commitMs, ...st }) };
+    });
+
+    await step('I44', 'one stylesheet missing from the cache still paints on a stalled network', async p => {
+      await p.reload({ waitUntil: 'load', timeout: 30000 }).catch(() => { });
+      await p.waitForTimeout(1500);
+      const del = await p.evaluate(async () => {
+        const ks = await caches.keys();
+        const k = ks.find(x => x.startsWith('khedmet-thanawy-cloud-shell-'));
+        if (!k) return { had: false, gone: false };
+        const c = await caches.open(k);
+        const had = !!(await c.match('./style.css'));
+        await c.delete('./style.css');
+        return { had, gone: !(await c.match('./style.css')) };
+      });
+      await stall(true);
+      p.reload({ waitUntil: 'commit', timeout: 30000 }).catch(() => { });
+      await p.waitForTimeout(9000);
+      const st = await frame(p);
+      await stall(false);
+      await p.reload({ waitUntil: 'load', timeout: 30000 }).catch(() => { });   /* refill the cache */
+      return { ok: del.had && del.gone && st.raf === 1 && !!st.text, detail: JSON.stringify({ del, ...st }) };
     });
 
     await step('I11', 'no script error on any screen the gate visited', async () => {

@@ -1,18 +1,24 @@
-/* خدمة ثانوي — النسخة السحابية — Service Worker (v1-2.5.2)
+/* خدمة ثانوي — النسخة السحابية — Service Worker (v1-2.6.18)
    - كل ملفات التطبيق (صفحة، سكربتات، أنماط، خط Cairo، أيقونات، مكتبة مسح الـ QR، مكتبة Supabase) تتحمّل في الكاش وقت التثبيت.
      لو فشل تحميل أي ملف، التثبيت كله يفشل ويُعاد لاحقًا (بدل نسخة ناقصة تنكسر بدون نت).
-   - فتح الصفحة (navigation): الشبكة أولًا مع مهلة قصيرة، والكاش بديل. كده أي رفع جديد بيظهر فورًا،
-     والنسخة القديمة ما تقدرش تثبّت نفسها على الجهاز.
+   - فتح الصفحة (navigation): الكاش أولًا (فوري) لو فيه نسخة كاملة، والتحديث في الخلفية.
+     نسخة قديمة بترسم أحسن من شاشة بداية ما تخلصش أبدًا؛ والنسخة الجديدة بتوصل مع تحديث الـ SW.
+     2.6.18: كل طلب شبكة (الصفحة وأي ملف) له ميزانية، والملف اللي ميزانيته تخلص بيرجع فشل صريح
+     بدل ما يعلّق الرسم. ولو الكاش ناقص ملف، بندوّر في الكاش القديم قبل الشبكة، وما بنمسحش
+     الكاش القديم إلا لما الجديد يبقى كامل. الشاشة ما تفضلش على شاشة بداية النظام أبدًا.
    - باقي الملفات: الكاش أولًا (فوري)، وفي الخلفية يتحدّث الملف من الشبكة للمرة الجاية.
    - 2.5.2: قبل ما نخدم صفحة من الكاش بنتأكد إنها كاملة (فيها علامة kt-app-end). أي نسخة ناقصة/فاضية
      بتترمي وبنروح للشبكة، وأي رد ناقص من الشبكة ما بيتخزّنش. ده كان بيخلي الصفحة تفضل فاضية للأبد.
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.6.17-cloud';
+const VERSION = 'v1-2.6.18-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
-const NAV_TIMEOUT = 4500;               // مهلة فتح الصفحة من الشبكة قبل ما نرجع للكاش
+const NAV_TIMEOUT = 6000;               // ميزانية الصفحة من الشبكة لما مفيش نسخة محفوظة (هيدرز + جسم)
+const SUB_TIMEOUT = 6000;               // ميزانية أي ملف: بعدها نسيب المتصفح يفكّ الرسم بدل ما يعلّق
+const INSTALL_BATCH = 6;                // التثبيت على دفعات صغيرة، عشان ما يزنقش أول فتح على نت بطيء
+const SHELL_PREFIX = 'khedmet-thanawy-cloud-shell-';
 const SHELL = [
   './', './index.html', './supabase.min.js', './cloud-config.js', './cloud-auth.js', './roles.js', './notifications.js', './team-ui.js', './style.css', './redesign.css', './meetings.css', './identity.css', './students.css', './meetings-pro.css', './meetings-pro.js', './birthday-pro.css', './outreach-pro.css', './contest.css', './contest-service.js', './contest-ui.js', './contest-cert.js', './exam.css', './exam-ui.js', './app-lock.js', './drive-backup.js', './drive-backup.css', './app-lock.css', './weekly-dashboard.js', './followup.js', './followup.css', './synaxarium/synaxarium-index.js', './synaxarium.js', './synaxarium.css', './coptic-calendar.js', './coptic-ui.js', './coptic.css', './birthday-pro.js', './motion.js',
   './db.js', './data-service.js', './contacts.js', './contacts-ui.js', './people-service.js', './xlsx-export.js', './xlsx-import.js', './outreach-service.js', './outreach-ui.js', './outreach.css', './birthday-service.js', './birthday-ui.js', './birthday.css', './design-system.css', './shell.js', './backup-service.js',
@@ -35,12 +41,6 @@ const SHELL = [
 /* ملفات بتتحمل عند الحاجة (مش وقت التثبيت) — بنحسبها في فحص «جاهز للعمل بدون نت» بس */
 const OPTIONAL = ['./pdf-assets.js'];
 
-/* نسخة الصفحة من ميتا kt-version */
-async function docVersion(res) {
-  try { const t = await res.text(); const m = /meta name="kt-version" content="([^"]+)"/.exec(t); return m ? m[1] : null; }
-  catch (_) { return null; }
-}
-
 /* هل الصفحة المحفوظة كاملة؟ (وجود علامة النهاية في آخر الملف) */
 async function docIsComplete(res) {
   if (!res || !res.ok) return false;
@@ -48,6 +48,55 @@ async function docIsComplete(res) {
     const t = await res.clone().text();
     return t.indexOf(DOC_MARK) !== -1;
   } catch (_) { return false; }
+}
+
+/* ---------- جلب بميزانية ----------
+   المشكلة اللي كانت بتخلّي الشاشة تعلّق للأبد: fetch() بترجع لما الهيدرز توصل، وبعدها قراءة
+   الجسم (docIsComplete / text) كانت من غير أي مؤقت. اتصال بيوصل هيدرز وبيقف في نص الجسم
+   كان بيخلّي الرد على الصفحة ما يوصلش أبدًا. المؤقت هنا بيمتد على الاتنين، ولما يخلص بنلغي الطلب. */
+async function fetchBounded(req, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) { } }, ms);
+  try { return await fetch(req, { signal: ctrl.signal }); }
+  finally { clearTimeout(timer); }
+}
+async function fetchTextBounded(req, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) { } }, ms);
+  try {
+    const res = await fetch(req, { signal: ctrl.signal });
+    if (!res) return { res: null, text: '' };
+    const text = await res.text();                 /* نفس الإشارة: التعليق في الجسم بيقطع هنا */
+    return { res, text };
+  } finally { clearTimeout(timer); }
+}
+const docMetaVersion = text => { const m = /meta name="kt-version" content="([^"]+)"/.exec(text || ''); return m ? m[1] : null; };
+const htmlResponse = text => new Response(text, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+
+/* تحديث نسخة الصفحة في الخلفية بعد ما سلّمنا المحفوظ. ممنوع نكتب نسخة مختلفة عن نسخة الـ SW
+   الشغال (خلط صفحة جديدة بكود قديم)، والنسخة الأحدث بياخدها الـ SW الجديد لما يثبت. */
+async function refreshShellDoc(cache, req) {
+  const got = await fetchTextBounded(req, NAV_TIMEOUT);
+  const text = got.text || '';
+  if (!got.res || !got.res.ok || text.indexOf(DOC_MARK) === -1) return;
+  const ver = docMetaVersion(text);
+  if (ver && ver !== VERSION) return;
+  await cache.put('./index.html', htmlResponse(text));
+}
+
+/* ملف ناقص في الكاش الحالي: بندوّر في نسخة تانية قبل ما نروح للشبكة.
+   كده نسخة ناقصة واحدة ما تقدرش تعلّق الصفحة على نت واقف. */
+async function matchOlderShell(req) {
+  try {
+    const keys = await caches.keys();
+    for (const k of keys) {
+      if (k === CACHE || !k.startsWith(SHELL_PREFIX)) continue;
+      const c = await caches.open(k);
+      const hit = await c.match(req, { ignoreSearch: true });
+      if (hit) return hit;
+    }
+  } catch (_) { }
+  return null;
 }
 
 /* آخر حل: صفحة بسيطة تقول اللي حصل بدل صفحة فاضية */
@@ -72,12 +121,16 @@ self.addEventListener('install', e => {
        جهاز على نسخة قديمة مايقدرش يوصل للجديدة أبدًا)، والملف الناقص بيتجاب من الشبكة أول ما
        يُطلب ويتخزّن وقتها. الملف الحاسم — الصفحة نفسها — لسه شرط تثبيت، وفحص الاكتمال زي ما هو. */
     const missing = [];
-    await Promise.all(SHELL.map(async u => {
+    const one = async u => {
       for (let attempt = 0; attempt < 3; attempt++) {
         try { await c.add(new Request(u, { cache: 'reload' })); return; }
         catch (e) { if (attempt === 2) missing.push(u); else await new Promise(r => setTimeout(r, 400 * (attempt + 1))); }
       }
-    }));
+    };
+    /* على دفعات: تثبيت ٩٠ ملف مرة واحدة بيسحب النت كله من أول فتح للصفحة */
+    for (let i = 0; i < SHELL.length; i += INSTALL_BATCH) {
+      await Promise.all(SHELL.slice(i, i + INSTALL_BATCH).map(one));
+    }
     if (missing.length) { try { console.warn('[kt-sw] installed with missing files:', missing.join(', ')); } catch (_) { } }
     /* الصفحة نفسها لازم تكون كاملة، وإلا التثبيت يفشل والنسخة القديمة تفضل شغالة بدل ما نثبّت نسخة فاضية */
     const doc = await c.match('./index.html') || await c.match('./');
@@ -89,7 +142,12 @@ self.addEventListener('install', e => {
 self.addEventListener('activate', e => {
   e.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k.startsWith('khedmet-thanawy-cloud-shell-') && k !== CACHE).map(k => caches.delete(k)));
+    const old = keys.filter(k => k.startsWith(SHELL_PREFIX) && k !== CACHE);
+    /* الكاش القديم بيتشال بس لو الجديد كامل. نسخة ناقصة (ملف فشل تحميله) بتسيب القديم
+       كطبقة احتياطية، فالملف الناقص يتجاب من هناك بدل ما يعلّق الصفحة على نت واقف. */
+    const mine = await caches.open(CACHE);
+    const have = (await mine.keys()).length;
+    if (have >= SHELL.length - 3) await Promise.all(old.map(k => caches.delete(k)));
     await self.clients.claim();
     /* لو ده تحديث مش أول تثبيت: نبلّغ الصفحات المفتوحة تعرض شريط «نسخة جديدة» */
     if (HAD_OLD_CACHE) {
@@ -130,43 +188,50 @@ self.addEventListener('fetch', e => {
       const cache = await caches.open(CACHE);
       let cached = await cache.match(req, { ignoreSearch: true }) || await cache.match('./index.html') || await cache.match('./');
       if (cached && !(await docIsComplete(cached))) cached = null;     // نسخة ناقصة/فاضية: مش بنستخدمها
-      try {
-        const res = await Promise.race([
-          fetch(req),
-          new Promise((_, rej) => setTimeout(() => rej(new Error('nav-timeout')), NAV_TIMEOUT))
-        ]);
-        if (res && res.ok) {
-          if (await docIsComplete(res)) {
-            /* خلط النسخ ممنوع: لو الصفحة اللي جاية من الشبكة نسخة أحدث من الـ SW اللي شغال،
-               سكربتاتها هتتقرأ من الكاش القديم (كاش-أولًا)، فنطلع صفحة جديدة بكود قديم.
-               في الحالة دي بنخدم النسخة المحفوظة المتسقة، والـ SW الجديد بيثبت وياخد المكان. */
-            const netVer = await docVersion(res.clone());
-            if (netVer && netVer !== VERSION && cached) return cached;
-            cache.put('./index.html', res.clone()).catch(() => { }); return res;
-          }
-          if (cached) return cached;                                    // رد ناقص: نستخدم المحفوظ الكامل
-          /* مفيش نسخة محفوظة والرد ناقص: صفحة ناقصة = شاشة فاضية للأبد. بنقولها بالعربي بدل كده. */
-          return new Response(recoveryHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
-        }
-        throw new Error('nav-status');
-      } catch (err) {
-        if (cached) return cached;
-        return new Response(recoveryHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
+      /* نسخة محفوظة كاملة = بنسلّمها فورًا، من غير أي انتظار للشبكة.
+         كل ثانية انتظار هنا معناها ثانية شاشة البداية بتاعة النظام على الموبايل،
+         ولو الشبكة واقفة كان الانتظار بيوصل ٤.٥ ثانية قبل أي رسم. التحديث في الخلفية. */
+      if (cached) {
+        e.waitUntil(refreshShellDoc(cache, req).catch(() => { }));
+        return cached;
       }
+      /* مفيش نسخة محفوظة: الشبكة بميزانية واحدة على الهيدرز والجسم */
+      try {
+        const got = await fetchTextBounded(req, NAV_TIMEOUT);
+        const text = got.text || '';
+        if (got.res && got.res.ok && text.indexOf(DOC_MARK) !== -1) {
+          const ver = docMetaVersion(text);
+          if (!ver || ver === VERSION) {
+            const res = htmlResponse(text);
+            cache.put('./index.html', htmlResponse(text)).catch(() => { });
+            return res;
+          }
+        }
+      } catch (_) { /* الميزانية خلصت أو الاتصال قطع */ }
+      /* صفحة ناقصة = شاشة فاضية للأبد. بنقولها بالعربي بدل كده. */
+      return new Response(recoveryHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
     })());
     return;
   }
 
   /* ---------- الملفات: الكاش أولًا + تحديث في الخلفية ---------- */
-  e.respondWith(
-    caches.open(CACHE).then(async cache => {
-      const hit = await cache.match(req, { ignoreSearch: true });
-      const refresh = fetch(req).then(res => { if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => { }); return res; });
-      if (hit) { e.waitUntil(refresh.catch(() => { })); return hit; }
-      try { return await refresh; }
-      catch (err) { return Response.error(); }
-    })
-  );
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    let hit = await cache.match(req, { ignoreSearch: true });
+    if (!hit) hit = await matchOlderShell(req);
+    const refresh = (async () => {
+      try {
+        const res = await fetchBounded(req, SUB_TIMEOUT);
+        if (res && res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => { });
+        return res;
+      } catch (_) { return null; }
+    })();
+    if (hit) { e.waitUntil(refresh.catch(() => { })); return hit; }
+    const res = await refresh;
+    /* ملف مش موجود في الكاش والشبكة واقفة: بنرجّع فشل صريح. المتصفح بيفكّ الرسم،
+       وشاشة الاسترجاع بتظهر، بدل ما الستايل يفضل «مستني» والصفحة ما ترسمش أبدًا. */
+    return res || Response.error();
+  })());
 });
 
 /* الصفحة تسأل: هل كل الملفات في الكاش؟ (تُعرض في الإعدادات) */

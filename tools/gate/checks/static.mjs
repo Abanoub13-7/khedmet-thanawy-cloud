@@ -240,8 +240,10 @@ export function runStatic({ updateManifest = false } = {}) {
     const u = read('ui.js');
     return truthy(u.includes('visibilitychange') && u.includes('r.update()') && u.includes("addEventListener('pageshow'"), 'update-on-resume hooks');
   });
+  /* 2.6.18: the guard moved with the cache-first navigation — the background refresh refuses
+     to cache a document from another version, and the cold path serves only its own version. */
   r.check('I37', 'a newer document is never paired with older cached code', () =>
-    truthy(sw.includes('async function docVersion(') && /if \(netVer && netVer !== VERSION && cached\) return cached;/.test(sw), 'version-skew guard'));
+    truthy(/async function refreshShellDoc\(/.test(sw) && /if \(ver && ver !== VERSION\) return;/.test(sw) && /if \(!ver \|\| ver === VERSION\)/.test(sw), 'version-skew guard on both paths'));
   r.check('I37', 'the worker still takes over immediately and keeps the navigation rules', () =>
     truthy(sw.includes('await self.skipWaiting()') && sw.includes('await self.clients.claim()') && sw.includes('const isShellNav'), 'skipWaiting + claim + isShellNav'));
 
