@@ -278,6 +278,64 @@
     const row = $('safetyRow');
     if (row) { row.hidden = !safety; if (safety) $('safetyInfo').textContent = `آخر نسخة أمان: ${fmtDateTime(safety.createdAt)} (${safety.reason === 'before-restore' ? 'قبل استعادة' : safety.reason === 'before-reset' ? 'قبل إعادة ضبط' : safety.reason === 'before-people-replace' ? 'قبل استبدال الأشخاص' : 'تلقائية'})`; }
   }
+  /* ===================== تعديلات رفضها السيرفر =====================
+     العملية اللي السيرفر بيرفضها بشكل دائم مش هتنجح بإعادة المحاولة، بس مش بنرميها:
+     بتظهر هنا بالسبب بكلام السيرفر، والمستخدم يقرر «حاول تاني» أو «تجاهل».
+     مفيش إعادة فتح بضغطة واحدة من هنا: إعادة الفتح إجراء مدير وله سبب (I43). */
+  async function renderRejectedCard() {
+    const box = $('rejectedCard'); if (!box) return;
+    const list = (root.KTData && typeof root.KTData.rejectedInfo === 'function') ? root.KTData.rejectedInfo() : [];
+    box.hidden = !list.length;
+    if (!list.length) { box.innerHTML = ''; return; }
+    const rows = list.map(r =>
+      '<div class="rj-row">' +
+        '<div class="rj-main"><b>' + esc(r.label || 'تعديل') + '</b>' +
+        '<p>' + esc(r.reason || 'السيرفر رفض التعديل.') + '</p>' +
+        '<span class="rj-at">' + esc(fmtDateTime(r.at)) + '</span></div>' +
+        '<div class="rj-actions">' +
+          '<button type="button" class="primary-btn" data-rj-retry="' + esc(r.id) + '">حاول تاني</button>' +
+          '<button type="button" class="secondary-btn" data-rj-drop="' + esc(r.id) + '">تجاهل</button>' +
+        '</div>' +
+      '</div>').join('');
+    box.innerHTML = '<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true">' +
+      '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div>' +
+      '<h3>تعديلات رفضها السيرفر</h3>' +
+      '<p>التعديل ده مش هيتحفظ مهما استنينا. «حاول تاني» يبعته مرة كمان، و«تجاهل» يشيله من القائمة.</p>' +
+      '</div></div>' + rows;
+  }
+
+  async function onRejectedClick(e) {
+    const t = e.target.closest('[data-rj-retry],[data-rj-drop]'); if (!t) return;
+    const retryId = t.getAttribute('data-rj-retry');
+    const dropId = t.getAttribute('data-rj-drop');
+    if (retryId) {
+      setBusy(t, true, 'جارٍ المحاولة…');
+      try {
+        root.KTData.requeueRejected([retryId]);
+        const r = await root.KTData.flushPending();
+        if (r && r.ok) toast('تم إرسال التعديل');
+        else if (r && r.kind === 'auth') toast('انتهت الجلسة — سجّل دخولك');
+        else if (r && r.kind === 'permanent') toast('السيرفر رفضه تاني — السبب ظاهر في القائمة');
+        else toast('لسه مفيش نت — التعديل رجع للطابور');
+      } catch (err) { toast(errText(err)); }
+      setBusy(t, false);
+      renderRejectedCard();
+      return;
+    }
+    if (dropId) {
+      const ok = await root.askDialog({
+        title: 'تجاهل التعديل المرفوض',
+        message: 'التعديل ده هيتشال من القائمة نهائيًا، ومش هيتحفظ على السيرفر.',
+        items: ['لو التعديل مهم، اقفله من الشاشة الأصلية بعد ما تعرف سبب الرفض.'],
+        okText: 'تجاهل', cancelText: 'رجوع', danger: true
+      });
+      if (!ok) return;
+      root.KTData.dropRejected([dropId]);
+      renderRejectedCard();
+      toast('تم تجاهل التعديل');
+    }
+  }
+
   /* إجراءات تستبدل كل البيانات (استعادة/إعادة ضبط) تتطلب رمز المدير إن كان مضبوطًا، حتى لا تُستعمل لتجاوز قفل الاجتماعات المُنهاة */
   /* إجراءات تستبدل كل البيانات: الرمز لو مضبوط، وإلا تأكيد بكتابة كلمة — مفيش إجراء بيتقفل بسبب رمز مش مضبوط */
   async function requireManagerIfSet(title, message) {
@@ -335,7 +393,7 @@
   }
 
   /* v2.3: لا يوجد رقم «واتساب خادم مرسل». اختيار الخادم المسؤول وقوالب الرسائل في birthday-ui.js. */
-  function render() { renderPinCard(); if (root.KTBirthdayUI) root.KTBirthdayUI.refresh(); renderStorageInfo().catch(e => console.warn(e)); try { if (root.KTDataHub) root.KTDataHub.render().catch(() => { }); } catch (_) { /* القسم يرسم نفسه */ } }
+  function render() { renderPinCard(); renderRejectedCard().catch(e => console.warn(e)); if (root.KTBirthdayUI) root.KTBirthdayUI.refresh(); renderStorageInfo().catch(e => console.warn(e)); try { if (root.KTDataHub) root.KTDataHub.render().catch(() => { }); } catch (_) { /* القسم يرسم نفسه */ } }
 
   function wire() {
     $('exportServantsBtn').addEventListener('click', () => exportPeople('servants'));
@@ -348,10 +406,13 @@
     $('importBackupInput').addEventListener('change', onRestoreFile);
     $('restoreSafetyBtn').addEventListener('click', restoreSafety);
     $('resetDataBtn').addEventListener('click', resetData);
+    const rc = $('rejectedCard');
+    if (rc) rc.addEventListener('click', onRejectedClick);
+    window.addEventListener('kt:pending', () => { renderRejectedCard().catch(() => { }); });
     window.addEventListener('kt:ready', render);
   }
 
-  root.KTSettings = { wire, render, exportFullBackup };
+  root.KTSettings = { wire, render, exportFullBackup, renderRejectedCard };
 })(window);
 
 

@@ -9,17 +9,42 @@
 
   function ensure() { if (el && el.isConnected) return el; el = $('saveState'); return el; }
 
+  /* شريط الحالة بيفرّق بين حالتين مختلفتين تمامًا:
+     - «مستني النت»: الشغل هيروح لوحده أول ما الاتصال يرجع.
+     - «رفضه السيرفر»: مش هيروح مهما استنينا؛ لازم المستخدم يشوف السبب ويقرر.
+       السبب نفسه في الإعدادات، والشريط بيوصّله هناك. */
   function paint(info) {
     const box = ensure(); if (!box) return;
     const n = (info && info.count) || 0;
-    box.hidden = !n;
-    box.className = 'save-state' + (n ? ' is-waiting' : '');
-    if (!n) { box.innerHTML = ''; return; }
+    const rj = (info && info.rejected) || 0;
+    box.hidden = !n && !rj;
+    box.className = 'save-state' + (rj ? ' is-rejected' : n ? ' is-waiting' : '');
+    if (!n && !rj) { box.innerHTML = ''; return; }
+    if (rj) {
+      box.innerHTML = '<span class="ss-dot" aria-hidden="true"></span>' +
+        '<span class="ss-txt">السيرفر رفض ' + rj + (rj === 1 ? ' تعديل' : ' تعديلات') + (n ? ' — و' + n + ' لسه مستني' : '') + '</span>' +
+        '<button type="button" class="ss-retry" id="ssOpen">شوف السبب</button>';
+      const o = $('ssOpen');
+      if (o) o.onclick = () => { try { root.go && root.go('settings'); } catch (_) { } };
+      return;
+    }
     box.innerHTML = '<span class="ss-dot" aria-hidden="true"></span>' +
       '<span class="ss-txt">مستني النت — ' + n + ' تعديل محفوظ على الجهاز</span>' +
       '<button type="button" class="ss-retry" id="ssRetry">حاول الآن</button>';
     const b = $('ssRetry');
     if (b) b.onclick = retry;
+  }
+
+  /* إعلان الرفض مرة واحدة عند حدوثه: اسم السجل + سبب السيرفر بكلامه.
+     الرفض اللي كان موجود قبل فتح التطبيق ما بيعملش إعلان تاني — الشريط والإعدادات بيعرضوه. */
+  let seenRejected = 0;
+  function announce(info) {
+    const rj = (info && info.rejected) || 0;
+    if (rj > seenRejected) {
+      const l = (info && info.lastRejected) || {};
+      try { root.toast && root.toast('السيرفر رفض حفظ ' + (l.label || 'تعديل') + ' — ' + (l.reason || 'السبب في الإعدادات')); } catch (_) { }
+    }
+    seenRejected = rj;
   }
 
   async function retry() {
@@ -38,8 +63,10 @@
 
   function init() {
     if (!root.KTData || typeof root.KTData.pendingInfo !== 'function') return;
-    paint(root.KTData.pendingInfo());
-    root.addEventListener('kt:pending', e => paint(e.detail));
+    const first = root.KTData.pendingInfo();
+    seenRejected = (first && first.rejected) || 0;
+    paint(first);
+    root.addEventListener('kt:pending', e => { announce(e.detail); paint(e.detail); });
     root.addEventListener('online', () => { retry(); });
     document.addEventListener('visibilitychange', () => { if (!document.hidden) paint(root.KTData.pendingInfo()); });
   }

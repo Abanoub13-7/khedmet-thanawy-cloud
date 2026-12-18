@@ -263,7 +263,13 @@
   }
   function pendingInfo() {
     const p = readPending();
-    return { count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, notStored: pendingStoreFailed };
+    const rj = readRejected();
+    const last = rj.length ? rj[rj.length - 1] : null;
+    return {
+      count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, notStored: pendingStoreFailed,
+      rejected: rj.length,
+      lastRejected: last ? { label: last.label || opLabel(last.op), reason: last.reason, at: last.at } : null
+    };
   }
   function notifyPending() {
     try { root.dispatchEvent(new CustomEvent('kt:pending', { detail: pendingInfo() })); } catch (_) { /* تجاهل */ }
@@ -320,7 +326,7 @@
     notifyPending();
   }
   function rejectedInfo() {
-    return readRejected().map(r => ({ id: r.id, at: r.at, reason: r.reason, store: (r.op && r.op.n) || '', recId: (r.op && r.op.id) || '', tries: r.tries || 0 }));
+    return readRejected().map(r => ({ id: r.id, at: r.at, label: r.label || opLabel(r.op), reason: r.reason, store: (r.op && r.op.n) || '', recId: (r.op && r.op.id) || '', tries: r.tries || 0 }));
   }
   function dropRejected(ids) {
     const set = new Set(ids || []);
@@ -337,10 +343,25 @@
     writeRejected(list.filter(r => !set.has(r.id)));
     return move.length;
   }
+  /* اسم مقروء للسجل، عشان الشاشة تقول «المخدوم فلان» مش معرّف داخلي */
+  function opLabel(op) {
+    if (!op || !op.n) return 'تعديل';
+    const rec = op.rec || {};
+    const name = rec.name || rec.title || '';
+    const del = op.k === 'del';
+    switch (op.n) {
+      case 'students': return (del ? 'حذف المخدوم ' : 'المخدوم ') + (name || op.id);
+      case 'servants': return (del ? 'حذف الخادم ' : 'الخادم ') + (name || op.id);
+      case 'meetings': return (del ? 'حذف الاجتماع ' : 'الاجتماع ') + (name || rec.date || op.id);
+      case 'attendance': return (del ? 'حذف حضور ' : 'حضور ') + (rec.date || rec.meetingId || op.id);
+      case 'settings': return (del ? 'حذف إعداد ' : 'إعداد ') + (rec.key || op.id);
+      default: return (name || op.id || 'تعديل') + ' — ' + op.n;
+    }
+  }
   function deadLetter(ops, err) {
     const list = readRejected();
     const at = nowIso();
-    ops.forEach(op => { list.push({ id: 'rj-' + (++rejectedSeq) + '-' + Date.now().toString(36), at, reason: serverReason(err), op, tries: 1 }); });
+    ops.forEach(op => { list.push({ id: 'rj-' + (++rejectedSeq) + '-' + Date.now().toString(36), at, label: opLabel(op), reason: serverReason(err), op, tries: 1 }); });
     writeRejected(list);
   }
   /* تحويل عملية من شكل الطابور لشكل طبقة القاعدة */

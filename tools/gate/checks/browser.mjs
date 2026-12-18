@@ -135,6 +135,36 @@ export async function runBrowser() {
       return { ok: shell, detail: 'shell=' + shell };
     });
 
+    await step('I43', 'a rejected write is shown with the server reason, not a code', async p => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const reason = 'الاجتماع مُنهى أو ملغي ولا يقبل تعديل الحضور';
+      const out = await p.evaluate(async (reasonText) => {
+        const KEY = 'kt-rejected-writes-v1';
+        localStorage.setItem(KEY, JSON.stringify([{
+          id: 'rj-test-1', at: new Date().toISOString(), label: 'المخدوم مينا',
+          reason: reasonText, tries: 1, op: { n: 'students', k: 'put', id: 'S1', rec: { id: 'S1', name: 'مينا' } },
+        }]));
+        /* الشريط والإعلان بيقروا من pendingInfo، والكارت بيرسم من نفس القائمة */
+        const info = window.KTData.pendingInfo();
+        window.KTState.paint(info);
+        window.dispatchEvent(new CustomEvent('kt:pending', { detail: info }));
+        await window.KTSettings.renderRejectedCard();
+        const bar = (document.getElementById('saveState') || {}).textContent || '';
+        const card = (document.getElementById('rejectedCard') || {}).textContent || '';
+        const cardHidden = !!(document.getElementById('rejectedCard') || {}).hidden;
+        const toastText = (document.getElementById('toast') || {}).textContent || '';
+        localStorage.removeItem(KEY);
+        return { bar, card, cardHidden, toastText, count: info.rejected };
+      }, reason);
+      const clean = !/P0001|42501|SQLSTATE/.test(out.card + out.bar + out.toastText);
+      return {
+        ok: out.count === 1 && !out.cardHidden && out.card.includes(reason) && out.card.includes('حاول تاني') && out.card.includes('تجاهل')
+          && out.bar.includes('رفض') && out.bar.includes('شوف السبب') && out.toastText.includes(reason) && clean,
+        detail: JSON.stringify({ count: out.count, bar: out.bar.slice(0, 60), toast: out.toastText.slice(0, 80), card: out.card.slice(0, 80), clean }),
+      };
+    });
+
     await step('I30', 'the first-paint splash hands over to the real splash', async p => {
       const res = await p.evaluate(() => ({
         painted: document.documentElement.classList.contains('kt-painted'),
