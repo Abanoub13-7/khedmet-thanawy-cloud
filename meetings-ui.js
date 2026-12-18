@@ -169,15 +169,16 @@
   /* ---------- إعادة الفتح ---------- */
   async function reopen(id) {
     const m = meeting(id); if (!m || !M().isLocked(m)) return;
-    const vals = await root.KTManager.prompt({
-      title: 'إعادة فتح الاجتماع للتعديل', message: `«${m.name}» — ${m.date}. هذا الإجراء للمدير فقط.`,
-      items: ['يتطلب رمز المدير وسببًا مكتوبًا إجباريًا.', 'تبقى بياناتك السابقة محفوظة، ويُسجَّل كل تغيير في سجل التدقيق، ويلزم إنهاء الاجتماع واعتماده من جديد.'],
-      okText: 'إعادة الفتح', danger: true,
+    const vals = await root.askForm({
+      title: 'إعادة فتح الاجتماع للتعديل',
+      message: `«${m.name}» — ${m.date}.`,
+      items: ['إعادة الفتح بتخلي الخدام المسجّلين في توزيعة الاجتماع يسجّلوا الحضور تاني.', 'البيانات السابقة تفضل محفوظة، والسبب بيتسجّل في سجل التدقيق باسم حسابك.'],
+      okText: 'إعادة الفتح', cancelText: 'إلغاء', danger: true,
       fields: [{ name: 'reason', label: 'سبب إعادة الفتح (إجباري)', type: 'textarea', required: true, maxLength: 300 }],
-      validateExtra: async v => (String(v.reason || '').trim().length < 3 ? 'اكتب سببًا واضحًا (3 أحرف على الأقل).' : null)
+      validate: v => (String(v.reason || '').trim().length < 3 ? 'اكتب سببًا واضحًا (3 أحرف على الأقل).' : null)
     });
     if (!vals) return;
-    const r = M().reopen(m, st(), { reason: vals.reason, managerVerified: true });
+    const r = M().reopen(m, st(), { reason: vals.reason });
     if (!r.ok) { await askDialog({ title: 'تعذرت إعادة الفتح', message: '', items: r.errors, okText: 'حسنًا', hideCancel: true }); return; }
     if (!await trySave()) return;
     toast('أُعيد فتح الاجتماع للتعديل. لا تنسَ إنهاءه واعتماده بعد التعديل'); refreshEverything();

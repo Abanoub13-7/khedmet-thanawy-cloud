@@ -85,7 +85,8 @@ export async function runUnit() {
 
     /* a complete, approved meeting can be finalized and then locks */
     const st2 = baseState({ attendance: [{ id: 'A1', meetingId: 'W-2020-01-03', studentId: 'S1', status: 'present' }] });
-    const sb2 = makeSandbox({ KTData: { state: st2 } });
+    const roleState = { admin: true };
+    const sb2 = makeSandbox({ KTData: { state: st2 }, KTRole: { isAdmin: () => roleState.admin, get: () => ({ role: roleState.admin ? 'admin' : 'servant', name: roleState.admin ? 'أمين الخدمة' : 'خادم' }) } });
     load(sb2, 'meeting-service.js');
     const M2 = sb2.KTMeeting;
     const m2 = meeting({ grade: 'أولى ثانوي' });
@@ -129,19 +130,23 @@ export async function runUnit() {
       return truthy(st2.auditLog.some(e => e.eventType === 'finalized'), 'no finalized entry');
     });
 
-    r.check('I19', 'reopen is refused without a manager proof', () => {
+    r.check('I19', 'a servant cannot reopen a closed meeting', () => {
+      roleState.admin = false;
       const res = M2.reopen(m2, st2, { reason: 'خطأ في التسجيل' });
-      return falsy(res.ok, JSON.stringify(res));
+      roleState.admin = true;
+      return { ok: !res.ok && res.errors.some(e => e.includes('أمين الخدمة')), detail: JSON.stringify(res) };
     });
 
     r.check('I19', 'reopen is refused with a reason that is too short', () => {
-      const res = M2.reopen(m2, st2, { managerVerified: true, reason: 'خ' });
+      const res = M2.reopen(m2, st2, { reason: 'خ' });
       return falsy(res.ok, JSON.stringify(res));
     });
 
-    r.check('I19', 'reopen with proof reopens and audits', () => {
-      const res = M2.reopen(m2, st2, { managerVerified: true, reason: 'خطأ في التسجيل' });
-      return { ok: res.ok && m2.lifecycle === 'in_progress' && m2.reopenActive === true && st2.auditLog.some(e => e.eventType === 'reopened'), detail: JSON.stringify(res) };
+    r.check('I19', 'reopen needs no PIN, reopens, audits, and names the signed-in account', () => {
+      const before = st2.auditLog.length;
+      const res = M2.reopen(m2, st2, { reason: 'خطأ في التسجيل' });
+      const entry = st2.auditLog.slice(before).find(e => e.eventType === 'reopened');
+      return { ok: res.ok && m2.lifecycle === 'in_progress' && m2.reopenActive === true && !!entry && entry.actor === 'أمين الخدمة' && entry.reason === 'خطأ في التسجيل', detail: JSON.stringify({ res, actor: entry && entry.actor }) };
     });
 
     r.check('I19', 'a meeting with an audit trail cannot be deleted', () => {

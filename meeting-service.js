@@ -257,20 +257,26 @@
     return { ok: true, errors: [], warnings: chk.warnings };
   }
 
-  /* ---------- إعادة الفتح (المدير فقط؛ يتحقق الواجهة من الرمز قبل الاستدعاء) ---------- */
+  /* ---------- إعادة الفتح (أمين الخدمة فقط؛ والخادم هو اللي بيفرضها) ----------
+     مفيش رمز مدير هنا: الدور بيمنع أي حد تاني، والخادم بيرفض أي كتابة على اجتماع مقفول
+     من غير أمين الخدمة، والسبب بيتسجّل في سجل التدقيق باسم الحساب اللي عملها. */
   function reopen(m, d, o) {
     const st = d || D(); const reason = String(o && o.reason || '').trim();
-    if (!o || o.managerVerified !== true) return { ok: false, errors: ['إعادة الفتح تتطلب التحقق من رمز المدير.'] };
+    if (!root.KTRole || typeof root.KTRole.isAdmin !== 'function' || !root.KTRole.isAdmin()) {
+      return { ok: false, errors: ['إعادة فتح اجتماع مُنهى من صلاحية أمين الخدمة بس.'] };
+    }
     if (!isLocked(m)) return { ok: false, errors: ['الاجتماع غير مُنهى، لا حاجة لإعادة فتحه.'] };
     if (reason.length < 3) return { ok: false, errors: ['سبب إعادة الفتح إجباري (3 أحرف على الأقل).'] };
     const prev = coreOf(m); const wasLegacy = m.lifecycle === LC.LEGACY_OK;
-    m.reopenedAt = nowIso(); m.reopenedBy = ACTOR_MANAGER; m.reopeningReason = reason; m.reopenCount = (m.reopenCount || 0) + 1;
+    const me = (root.KTRole && root.KTRole.get && root.KTRole.get()) || null;
+    const actor = (me && (me.name || me.email)) || 'أمين الخدمة';
+    m.reopenedAt = nowIso(); m.reopenedBy = actor; m.reopeningReason = reason; m.reopenCount = (m.reopenCount || 0) + 1;
     m.reopenActive = true;
     m.reopenBaseline = { at: m.reopenedAt, attendance: snapshotAttendance(m, st), distributionHash: distHash(m), details: detailsOf(m) };
     if (wasLegacy) { m.lifecycle = LC.LEGACY; m.legacyReview = Object.assign({}, m.legacyReview, { reopenedAt: m.reopenedAt }); }
     else { m.lifecycle = LC.IN_PROGRESS; m.attendanceCompletedAt = null; }
     m.finalizedAt_previous = m.finalizedAt || null;   /* التاريخ السابق يبقى ظاهرًا؛ والسجل الكامل في auditLog */
-    audit(st, m, 'reopened', { previousValues: prev, newValues: coreOf(m), reason, actor: ACTOR_MANAGER });
+    audit(st, m, 'reopened', { previousValues: prev, newValues: coreOf(m), reason, actor });
     return { ok: true, errors: [] };
   }
   function logAttendanceChange(m, d, changes) {

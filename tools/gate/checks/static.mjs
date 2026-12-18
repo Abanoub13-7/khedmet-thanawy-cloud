@@ -245,6 +245,24 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I37', 'the worker still takes over immediately and keeps the navigation rules', () =>
     truthy(sw.includes('await self.skipWaiting()') && sw.includes('await self.clients.claim()') && sw.includes('const isShellNav'), 'skipWaiting + claim + isShellNav'));
 
+  /* ---- I39: reopening a closed meeting is a role, not a second secret ---- */
+  const msjs = read('meeting-service.js');
+  const mui = read('meetings-ui.js');
+  r.check('I39', 'reopen is guarded by the admin role', () =>
+    truthy(/function reopen\(m, d, o\) \{[\s\S]{0,400}KTRole\.isAdmin/.test(msjs), 'reopen checks KTRole.isAdmin'));
+  r.check('I39', 'reopen does not ask for a PIN', () => {
+    const i = msjs.indexOf('function reopen(m, d, o)');
+    const j = msjs.indexOf('function logAttendanceChange(', i);
+    const block = i >= 0 && j > i ? msjs.slice(i, j) : '';
+    return truthy(block.length > 0 && !block.includes('managerVerified') && !block.includes('KTManager'), 'reopen block free of PIN checks');
+  });
+  r.check('I39', 'the reopen dialog has no PIN field and the audit names the account', () => {
+    const i = mui.indexOf('async function reopen(id)');
+    const j = mui.indexOf('async function approveLegacy(id)');
+    const block = i >= 0 && j > i ? mui.slice(i, j) : '';
+    return truthy(block.length > 0 && !block.includes('KTManager') && block.includes('سبب إعادة الفتح') && msjs.includes("const actor = (me && (me.name || me.email)) || 'أمين الخدمة'"), 'dialog without PIN + named actor');
+  });
+
   /* ---- I29: the client's scope must stay the server's scope ---- */
   const roles = read('roles.js');
   r.check('I29', 'no all-grades shortcut for servants', () => falsy(/return me \? ALL_GRADES\.slice\(\) : \[\];/.test(roles), 'the 1.1.1 shortcut is back'));
