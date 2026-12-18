@@ -393,7 +393,48 @@ async function deleteMeeting(id){
 function download(filename,content,type='application/json;charset=utf-8'){
   const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
-function refreshAll(){renderDashboard();renderStudents();KTAttendance.refresh();renderReports();if(typeof refreshPlanViews==='function')refreshPlanViews();if(window.KTOutreachUI)KTOutreachUI.refresh();if(window.KTBirthdayUI)KTBirthdayUI.refresh();if(activeView==="contests"&&window.KTContestUI)KTContestUI.render();}
+/* ===== تشخيص أخطاء العرض =====
+   قبل كده أي خطأ في الرسم كان بيتسجل في الكونسول بس، فالمستخدم كان بيشوف تطبيق فاضي
+   من غير أي رسالة. دلوقتي كل شاشة بتترسم لوحدها: اللي تفشل بتظهر برسالة واضحة،
+   والباقي بيفضل شغال، والسجل بيقول اسم الشاشة والسجلات المشكوك فيها. */
+function badRecords(d){
+  const out=[];
+  const push=(kind,rec,why)=>out.push(kind+':'+((rec&&rec.id)||'?')+' ('+why+')');
+  (d.students||[]).forEach(s=>{ if(!s){push('student',null,'null');return;} if(typeof s.name!=='string'||!s.name.trim())push('student',s,'name'); if(s.grade==null)push('student',s,'grade'); });
+  (d.meetings||[]).forEach(m=>{ if(!m){push('meeting',null,'null');return;} if(!/^\d{4}-\d{2}-\d{2}$/.test(String(m.date||'')))push('meeting',m,'date'); });
+  (d.attendance||[]).forEach(a=>{ if(!a){push('attendance',null,'null');return;} if(!a.meetingId||!a.studentId)push('attendance',a,'ids'); });
+  return out.slice(0,20);
+}
+let lastRenderError=null;
+function reportRenderError(screen,err){
+  const bad=badRecords(db);
+  lastRenderError={screen,message:(err&&err.message)||String(err),stack:(err&&err.stack)||'',bad,at:new Date().toISOString()};
+  try{console.error('[kt-render] '+screen, (err&&err.stack)||err, {bad});}catch(_){}
+  let box=$('ktRenderError');
+  if(!box){
+    box=document.createElement('div');box.id='ktRenderError';box.setAttribute('role','alert');
+    box.style.cssText='position:fixed;inset-inline:12px;bottom:78px;z-index:9400;background:#7A1F1F;color:#fff;border-radius:14px;padding:12px 14px;font:600 13px/1.6 Cairo,system-ui,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35)';
+    box.innerHTML='<div id="ktRenderErrorTxt"></div><button type="button" id="ktRenderErrorX" style="margin-top:8px;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:10px;padding:7px 12px;font:700 12px Cairo,system-ui,sans-serif">إخفاء</button>';
+    document.body.appendChild(box);
+    box.querySelector('#ktRenderErrorX').onclick=function(){box.remove();};
+  }
+  const t=$('ktRenderErrorTxt');
+  if(t)t.textContent='تعذّر عرض شاشة «'+screen+'». باقي التطبيق شغال، لكن الشاشة دي ناقصة. '+lastRenderError.message+(bad.length?' · سجلات مشكلة: '+bad.slice(0,3).join('، '):'');
+}
+function safeRender(screen,fn){ try{ fn(); }catch(e){ reportRenderError(screen,e); } }
+window.KTDiag={badRecords,reportRenderError,last:()=>lastRenderError};
+
+function refreshAll(){
+  /* كل شاشة معزولة: فشل واحدة ما بيسقطش الباقي ولا بيسيب التطبيق فاضي من غير كلمة */
+  safeRender('الرئيسية',renderDashboard);
+  safeRender('المخدومون',renderStudents);
+  safeRender('الحضور',()=>KTAttendance.refresh());
+  safeRender('التقارير',renderReports);
+  safeRender('التوزيعة',()=>{if(typeof refreshPlanViews==='function')refreshPlanViews();});
+  safeRender('التواصل',()=>{if(window.KTOutreachUI)KTOutreachUI.refresh();});
+  safeRender('أعياد الميلاد',()=>{if(window.KTBirthdayUI)KTBirthdayUI.refresh();});
+  safeRender('المسابقات',()=>{if(activeView==="contests"&&window.KTContestUI)KTContestUI.render();});
+}
 function csvCell(v){return '"'+String(v??'').replace(/"/g,'""')+'"';}
 $('exportCsvBtn').addEventListener('click',()=>{
   const {meetings,entries}=reportData();const rows=[['اسم المخدوم','النوع','الصف','نوع التعليم','الاجتماع','التاريخ','الحالة']];
@@ -448,8 +489,8 @@ async function bootApp(){
     try{window.__ktAppReady=true;if(window.__ktRecoverHide)window.__ktRecoverHide();}catch(_){}
     $('statusFilter').value='active';
     bootStatus('ready');
-    /* أي خطأ في الرسم ما يقفش التطبيق على شاشة فاضية: نسجّله ونكمل */
-    try{refreshAll();}catch(renderErr){console.error('render failed',renderErr);}
+    /* أي خطأ في الرسم ما يقفش التطبيق على شاشة فاضية: بيتسجل، وبيظهر للمستخدم، والباقي بيكمّل */
+    refreshAll();
     // استعادة آخر صفحة من عنوان الموقع بعد اكتمال تحميل IndexedDB.
     try{go(routeViewFromHash(),{restorePosition:true});}catch(routeErr){console.error('route failed',routeErr);try{go('dashboard');}catch(_){ }}
     window.dispatchEvent(new CustomEvent('kt:ready',{detail:info}));

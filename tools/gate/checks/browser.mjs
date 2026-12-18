@@ -143,6 +143,25 @@ export async function runBrowser() {
       return { ok: res.painted && res.overlay, detail: JSON.stringify(res) };
     });
 
+    /* I31 runs after I11 on purpose: it raises a render error, and that error is the point. */
+    await step('I31', 'a failing screen shows a message naming the screen and the suspect record', async p => {
+      const res = await p.evaluate(() => {
+        const api = window.KTDiag || {};
+        if (typeof api.reportRenderError !== 'function') return { api: false };
+        api.reportRenderError('اختبار', new Error('boom-test'));
+        const box = document.getElementById('ktRenderError');
+        const txt = box ? box.textContent : '';
+        const bad = typeof api.badRecords === 'function'
+          ? api.badRecords({ students: [{ id: 'S-BAD-1' }], meetings: [{ id: 'M-BAD-1', date: 'nope' }], attendance: [{ id: 'A-BAD-1' }] })
+          : [];
+        return { api: true, visible: !!box, role: box ? box.getAttribute('role') : '', txt, bad };
+      });
+      if (!res.api) return { ok: false, detail: 'window.KTDiag is missing' };
+      const msg = res.visible && res.role === 'alert' && res.txt.includes('اختبار') && res.txt.includes('boom-test');
+      const bad = (res.bad || []).some(b => b.includes('S-BAD-1')) && (res.bad || []).some(b => b.includes('M-BAD-1'));
+      return { ok: msg && bad, detail: JSON.stringify({ visible: res.visible, role: res.role, txt: (res.txt || '').slice(0, 110), bad: res.bad }) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

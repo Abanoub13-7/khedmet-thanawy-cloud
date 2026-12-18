@@ -1,5 +1,5 @@
 {
-  "version": "v1-2.6.3-cloud",
+  "version": "v1-2.6.4-cloud",
   "files": {
     "index.html": "611e4e3fbe7400b7d1fdccbf857d0721f0870cddaba2a5ae1710ebde6743aad4",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
@@ -54,7 +54,7 @@
     "design-system.css": "033881475807d2afc3e386e6243979420e51b098e914ef84e8efb14690ad3b54",
     "shell.js": "5fadac29fad8ac37db1e726c517f4e3093a3dc2af9ed2e1f69c2be7e92a36146",
     "backup-service.js": "008a59ebf2c4f21212aca0f1d3ab41aef928229e7b06657fd8cd6106519c18a7",
-    "app.js": "cb6439be34d668ed33531e95c1158a06a6e65329e0b2d664d7ead1cfdfc30383",
+    "app.js": "26e7b42e93b9fe4f464e907446855373eae630131c762f2dda5e6b0280e0137e",
     "attendance.js": "bbc7eb9a738ab29dd3ffac277f59dbbae5f096a924fc21eef7b3deee52087ff5",
     "jsqr.js": "9fe288a770b80532943291c7f756ad0df4e8e98ad52403f8dd3848260838d090",
     "qr-gen.js": "aa988519e3865ea3aa6b0b133f3b82e515ebf83e163294189b9bc134e7a2537f",
@@ -87,6 +87,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "59acbcc35a3debc0107207289f076684f4f2bdbb2fd951c0222d3797f75122ce"
+    "service-worker.js": "087169f51fbb82457a7ddcd3e52ae2158b560e070dd4e31e99bc51ebef4fbf9f"
   }
 }
