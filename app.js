@@ -141,6 +141,29 @@ function defaultMeetingId(){
 }
 const VALID_VIEWS=new Set(['dashboard','students','attendance','servants','plans','outreach','contests','regularity','reports','settings']);
 const VIEW_LABEL={dashboard:'الرئيسية',students:'المخدومون',attendance:'الحضور',servants:'الخدام',plans:'التوزيعة',outreach:'التواصل',contests:'المسابقات',regularity:'الانتظام',reports:'التقارير',settings:'الإعدادات'};
+/* ===== رسم عند الطلب =====
+   قبل كده كل الشاشات (٨) كانت بتترسم مع بعض عند التشغيل، فالموبايل البطيء كان بيستنى
+   شغل مش شايفه. دلوقتي الشاشة الظاهرة بس هي اللي بتترسم، والباقي بيتعلّم «متسخ» وبيترسم
+   أول ما تتفتح. أي تغيير في البيانات بيعلّم الكل متسخ، فمافيش شاشة بتفضل قديمة. */
+const dirtyViews=new Set(VALID_VIEWS);   /* في الأول كل الشاشات «متسخة» = لسه ما اترسمتش */
+function markAllDirty(){VALID_VIEWS.forEach(v=>dirtyViews.add(v));}
+const VIEW_RENDER={
+  dashboard:()=>renderDashboard(),
+  students:()=>renderStudents(),
+  attendance:()=>KTAttendance.refresh(),
+  reports:()=>renderReports(),
+  servants:()=>{if(typeof renderServants==='function')renderServants();},
+  plans:()=>{if(typeof refreshPlanViews==='function')refreshPlanViews();},
+  outreach:()=>{if(window.KTOutreachUI)(KTOutreachUI.refresh||KTOutreachUI.render).call(KTOutreachUI);},
+  contests:()=>{if(window.KTContestUI)KTContestUI.render();},
+  regularity:()=>{if(window.KTRegularityUI)KTRegularityUI.render();}
+};
+function renderViewNow(view,force){
+  if(!force&&!dirtyViews.has(view))return;
+  const fn=VIEW_RENDER[view];
+  if(fn)safeRender(VIEW_LABEL[view]||view,fn);
+  dirtyViews.delete(view);
+}
 const NAV_STATE_KEY='kt-navigation-state-v1';
 function readNavigationState(){
   try{const value=JSON.parse(sessionStorage.getItem(NAV_STATE_KEY)||'null');return value&&typeof value==='object'?value:null;}catch(_){return null;}
@@ -174,19 +197,8 @@ function go(view,options={}){
   }
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===view+'View'));
   document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===(view==='attendance'?'plans':view)));
-  /* كل شاشة بترسم جوه حارسها: شاشة تفشل ما تمنعش التنقل لباقي الشاشات */
-  const RENDER={
-    dashboard:()=>renderDashboard(),
-    students:()=>renderStudents(),
-    attendance:()=>KTAttendance.render(),
-    reports:()=>renderReports(),
-    servants:()=>{if(typeof renderServants==='function')renderServants();},
-    plans:()=>{if(typeof renderPlansView==='function')renderPlansView();},
-    outreach:()=>{if(window.KTOutreachUI)KTOutreachUI.render();},
-    contests:()=>{if(window.KTContestUI)KTContestUI.render();},
-    regularity:()=>{if(window.KTRegularityUI)KTRegularityUI.render();}
-  };
-  if(RENDER[view])safeRender(VIEW_LABEL[view]||view,RENDER[view]);
+  /* الشاشة بتترسم لو متسخة (أو أول مرة)، جوه حارسها: شاشة تفشل ما تمنعش التنقل */
+  renderViewNow(view,false);
   if(options.restorePosition){
     const saved=readNavigationState();
     const y=saved&&saved.view===view&&Number.isFinite(Number(saved.scrollY))?Math.max(0,Number(saved.scrollY)):0;
@@ -428,18 +440,14 @@ function reportRenderError(screen,err){
   if(t)t.textContent='تعذّر عرض شاشة «'+screen+'». باقي التطبيق شغال، لكن الشاشة دي ناقصة. '+lastRenderError.message+(bad.length?' · سجلات مشكلة: '+bad.slice(0,3).join('، '):'');
 }
 function safeRender(screen,fn){ try{ fn(); }catch(e){ reportRenderError(screen,e); } }
-window.KTDiag={badRecords,reportRenderError,last:()=>lastRenderError,refresh:()=>refreshAll(),go:v=>go(v),views:()=>Array.from(VALID_VIEWS)};
+window.KTDiag={badRecords,reportRenderError,last:()=>lastRenderError,refresh:()=>refreshAll(),go:v=>go(v),views:()=>Array.from(VALID_VIEWS),dirty:()=>Array.from(dirtyViews),markAllDirty:()=>markAllDirty(),active:()=>activeView,rendered:v=>!!document.getElementById(v+'View')&&(document.getElementById(v+'View').textContent||'').trim().length>0};
 
 function refreshAll(){
-  /* كل شاشة معزولة: فشل واحدة ما بيسقطش الباقي ولا بيسيب التطبيق فاضي من غير كلمة */
-  safeRender('الرئيسية',renderDashboard);
-  safeRender('المخدومون',renderStudents);
-  safeRender('الحضور',()=>KTAttendance.refresh());
-  safeRender('التقارير',renderReports);
-  safeRender('التوزيعة',()=>{if(typeof refreshPlanViews==='function')refreshPlanViews();});
-  safeRender('التواصل',()=>{if(window.KTOutreachUI)KTOutreachUI.refresh();});
-  safeRender('أعياد الميلاد',()=>{if(window.KTBirthdayUI)KTBirthdayUI.refresh();});
-  safeRender('المسابقات',()=>{if(activeView==="contests"&&window.KTContestUI)KTContestUI.render();});
+  /* البيانات اتغيرت: كل الشاشات بقت قديمة، بنعلّمها كلها ونرسم الظاهرة بس.
+     أعياد الميلاد شريطها على الرئيسية، فبتتحدّث مع كل تغيير زي الأول. */
+  markAllDirty();
+  if(window.KTBirthdayUI&&KTBirthdayUI.refresh)safeRender('أعياد الميلاد',()=>KTBirthdayUI.refresh());
+  renderViewNow(activeView,true);
 }
 function csvCell(v){return '"'+String(v??'').replace(/"/g,'""')+'"';}
 $('exportCsvBtn').addEventListener('click',()=>{

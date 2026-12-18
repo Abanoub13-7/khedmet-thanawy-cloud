@@ -143,9 +143,10 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I31', 'a render failure shows a message that names the screen', () =>
     truthy(appjs.includes('[kt-render]') && appjs.includes("box.id='ktRenderError'"), 'kt-render log + visible banner'));
   r.check('I31', 'every screen is rendered in isolation', () => {
-    const missing = ['الرئيسية','المخدومون','الحضور','التقارير','التوزيعة','التواصل','أعياد الميلاد','المسابقات']
-      .filter(n => !appjs.includes("safeRender('" + n + "'"));
-    return truthy(missing.length === 0, 'screens not isolated: ' + missing.join(', '));
+    const missing = ['dashboard','students','attendance','reports','plans','outreach','contests','regularity','servants']
+      .filter(v => !new RegExp('\\b' + v + ':\\(\\)=>').test(appjs));
+    const guarded = /function renderViewNow\(view,force\)\{[\s\S]{0,220}safeRender\(VIEW_LABEL\[view\]\|\|view,fn\)/.test(appjs);
+    return truthy(missing.length === 0 && guarded, 'screens not isolated: ' + missing.join(', ') + (guarded ? '' : ' (renderViewNow not guarded)'));
   });
   r.check('I31', 'the diagnostic names the suspect records', () =>
     truthy(appjs.includes('function badRecords(') && appjs.includes("push('student'") && appjs.includes("push('meeting'"), 'badRecords names students and meetings'));
@@ -172,7 +173,7 @@ export function runStatic({ updateManifest = false } = {}) {
     return truthy(missing.length === 0, 'no guard in: ' + missing.join(', '));
   });
   r.check('I32', 'navigation renders every view inside the guard', () =>
-    truthy(/if\(RENDER\[view\]\)safeRender\(/.test(read('app.js')), 'go() renders through safeRender'));
+    truthy(/renderViewNow\(view,false\);/.test(read('app.js')), 'go() renders through renderViewNow -> safeRender'));
 
   /* ---- I33: a bad or empty pull is an error, never an empty app ---- */
   const dbjs = read('db.js');

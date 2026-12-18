@@ -193,6 +193,48 @@ export async function runBrowser() {
       return { ok: !res.banner && badViews.length === 0 && res.placeholder === true, detail: JSON.stringify({ bad: badViews, banner: res.banner, placeholder: res.placeholder }) };
     });
 
+    /* I17 across a deferred render: attendance is only rendered when it is opened,
+       so its unsaved marks have to survive being deferred. */
+    await step('I17', 'attendance keeps its unsaved marks when the screen is deferred', async p => {
+      const res = await p.evaluate(() => {
+        const st = window.KTData && window.KTData.state;
+        const A = window.KTAttendance;
+        if (!st || !A) return { ok: false, detail: 'no state/KTAttendance' };
+        const g = document.getElementById('attendanceGrade');
+        const grade = (document.getElementById('attendanceGrade') || {}).value || 'أولى ثانوي';
+        st.students.push({ id: 'S-T1', name: 'طالب اختبار', grade: grade, active: true, education: '' });
+        if (window.KTRole && KTRole.set) KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        const me = window.KTRole && KTRole.servantId ? KTRole.servantId() : '';
+        st.meetings.push({ id: 'M-T1', date: '2026-12-18', type: 'weekly', grade: grade, status: 'open', name: 'اجتماع اختبار', classAssignments: [{ grade: grade, servantId: me }], segments: [] });
+        window.KTDiag.go('attendance');
+        A.setMeeting('M-T1');
+        A.refresh();
+        const row = document.querySelector('#attendanceRoster [data-sid="S-T1"]');
+        if (!row) {
+          const box = document.getElementById('attendanceRoster');
+          const sel = document.getElementById('attendanceGrade');
+          const msel = document.getElementById('attendanceMeeting');
+          return { ok: false, detail: 'not in roster: ' + JSON.stringify({ box: box ? (box.textContent || '').slice(0, 90) : null, grade: sel ? sel.value : null, meetingSel: msel ? msel.value : null, cur: A.currentMeetingId() }) };
+        }
+        const btn = row.querySelector('[data-st="present"]');
+        if (!btn) return { ok: false, detail: 'no status button in the row' };
+        btn.click();
+        const marked = A.pendingCount();
+        /* now defer it: mark it dirty again (what a data change does) and re-enter the screen */
+        window.KTDiag.go('dashboard');
+        window.KTDiag.markAllDirty();
+        const deferred = window.KTDiag.dirty().indexOf('attendance') >= 0;
+        window.KTDiag.go('attendance');
+        const after = A.pendingCount();
+        const badge = document.getElementById('dirtyBadge');
+        return {
+          ok: marked > 0 && after === marked && deferred && !!(badge && !badge.hidden),
+          detail: JSON.stringify({ marked, after, deferred, badge: badge ? !badge.hidden : null, badgeText: badge ? badge.textContent : '' }),
+        };
+      });
+      return res;
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
