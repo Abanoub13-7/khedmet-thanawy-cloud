@@ -226,6 +226,19 @@
       const go = () => navigator.serviceWorker.register('service-worker.js').catch(() => { /* لا يؤثر على الاستخدام العادي */ });
       if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 3000 });
       else setTimeout(go, 2000);
+      /* فحص التحديث عند الرجوع للتطبيق: المتصفح بيفحص نسخة جديدة وقت التنقل بس،
+         والتاب اللي بيرجع من الخلفية (زي سامسونج إنترنت) ما بيتنقّلش، فكان بيفضل على
+         النسخة القديمة للأبد. الفحص ده بيخلّي أحدث نسخة توصل أول ما يرجع. */
+      const checkUpdate = () => {
+        try {
+          if (!navigator.serviceWorker.getRegistration) return;
+          navigator.serviceWorker.getRegistration().then(r => { if (r && r.update) r.update().catch(() => { }); }).catch(() => { });
+        } catch (_) { }
+      };
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+      window.addEventListener('pageshow', e => { if (e && e.persisted) checkUpdate(); });
+      window.addEventListener('online', checkUpdate);
+      setTimeout(checkUpdate, 6000);
     });
   }
 

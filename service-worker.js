@@ -9,7 +9,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.6.9-cloud';
+const VERSION = 'v1-2.6.10-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 4500;               // مهلة فتح الصفحة من الشبكة قبل ما نرجع للكاش
@@ -34,6 +34,12 @@ const SHELL = [
 
 /* ملفات بتتحمل عند الحاجة (مش وقت التثبيت) — بنحسبها في فحص «جاهز للعمل بدون نت» بس */
 const OPTIONAL = ['./pdf-assets.js'];
+
+/* نسخة الصفحة من ميتا kt-version */
+async function docVersion(res) {
+  try { const t = await res.text(); const m = /meta name="kt-version" content="([^"]+)"/.exec(t); return m ? m[1] : null; }
+  catch (_) { return null; }
+}
 
 /* هل الصفحة المحفوظة كاملة؟ (وجود علامة النهاية في آخر الملف) */
 async function docIsComplete(res) {
@@ -62,7 +68,17 @@ self.addEventListener('install', e => {
   e.waitUntil((async () => {
     HAD_OLD_CACHE = (await caches.keys()).some(k => k.startsWith('khedmet-thanawy-cloud-shell-'));
     const c = await caches.open(CACHE);
-    await Promise.all(SHELL.map(u => c.add(new Request(u, { cache: 'reload' }))));   // أي فشل = فشل التثبيت (لا نسخة ناقصة)
+    /* كل ملف بيتحاول ٣ مرات. ملف واحد بيفشل مايقدرش يوقف التحديث للأبد (كان ده اللي بيخلّي
+       جهاز على نسخة قديمة مايقدرش يوصل للجديدة أبدًا)، والملف الناقص بيتجاب من الشبكة أول ما
+       يُطلب ويتخزّن وقتها. الملف الحاسم — الصفحة نفسها — لسه شرط تثبيت، وفحص الاكتمال زي ما هو. */
+    const missing = [];
+    await Promise.all(SHELL.map(async u => {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try { await c.add(new Request(u, { cache: 'reload' })); return; }
+        catch (e) { if (attempt === 2) missing.push(u); else await new Promise(r => setTimeout(r, 400 * (attempt + 1))); }
+      }
+    }));
+    if (missing.length) { try { console.warn('[kt-sw] installed with missing files:', missing.join(', ')); } catch (_) { } }
     /* الصفحة نفسها لازم تكون كاملة، وإلا التثبيت يفشل والنسخة القديمة تفضل شغالة بدل ما نثبّت نسخة فاضية */
     const doc = await c.match('./index.html') || await c.match('./');
     if (!doc || !(await docIsComplete(doc))) throw new Error('shell-doc-incomplete');
@@ -120,9 +136,17 @@ self.addEventListener('fetch', e => {
           new Promise((_, rej) => setTimeout(() => rej(new Error('nav-timeout')), NAV_TIMEOUT))
         ]);
         if (res && res.ok) {
-          if (await docIsComplete(res)) { cache.put('./index.html', res.clone()).catch(() => { }); return res; }
+          if (await docIsComplete(res)) {
+            /* خلط النسخ ممنوع: لو الصفحة اللي جاية من الشبكة نسخة أحدث من الـ SW اللي شغال،
+               سكربتاتها هتتقرأ من الكاش القديم (كاش-أولًا)، فنطلع صفحة جديدة بكود قديم.
+               في الحالة دي بنخدم النسخة المحفوظة المتسقة، والـ SW الجديد بيثبت وياخد المكان. */
+            const netVer = await docVersion(res.clone());
+            if (netVer && netVer !== VERSION && cached) return cached;
+            cache.put('./index.html', res.clone()).catch(() => { }); return res;
+          }
           if (cached) return cached;                                    // رد ناقص: نستخدم المحفوظ الكامل
-          return res;                                                   // مفيش بديل: نعرضه زي ما هو
+          /* مفيش نسخة محفوظة والرد ناقص: صفحة ناقصة = شاشة فاضية للأبد. بنقولها بالعربي بدل كده. */
+          return new Response(recoveryHtml(), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } });
         }
         throw new Error('nav-status');
       } catch (err) {

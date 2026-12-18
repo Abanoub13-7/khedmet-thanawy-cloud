@@ -220,6 +220,23 @@ export function runStatic({ updateManifest = false } = {}) {
     return truthy(!!v && !!m && v === m, 'sw=' + v + ' shell=' + m);
   });
 
+  /* ---- I37: an update always lands, and never leaves a shell that cannot render ---- */
+  r.check('I37', 'install retries every file and survives a partial cache', () => {
+    const hasRetry = /for \(let attempt = 0; attempt < 3; attempt\+\+\)/.test(sw);
+    const keepsDoc = sw.includes("throw new Error('shell-doc-incomplete')");
+    return truthy(hasRetry && keepsDoc, 'retry loop + mandatory complete document');
+  });
+  r.check('I37', 'a truncated document is never served as the app shell', () =>
+    truthy(/return new Response\(recoveryHtml\(\), \{ headers/.test(sw) && !/return res;\s*\/\/ مفيش بديل/.test(sw), 'no incomplete shell'));
+  r.check('I37', 'the page asks for an update when the app comes back', () => {
+    const u = read('ui.js');
+    return truthy(u.includes('visibilitychange') && u.includes('r.update()') && u.includes("addEventListener('pageshow'"), 'update-on-resume hooks');
+  });
+  r.check('I37', 'a newer document is never paired with older cached code', () =>
+    truthy(sw.includes('async function docVersion(') && /if \(netVer && netVer !== VERSION && cached\) return cached;/.test(sw), 'version-skew guard'));
+  r.check('I37', 'the worker still takes over immediately and keeps the navigation rules', () =>
+    truthy(sw.includes('await self.skipWaiting()') && sw.includes('await self.clients.claim()') && sw.includes('const isShellNav'), 'skipWaiting + claim + isShellNav'));
+
   /* ---- I29: the client's scope must stay the server's scope ---- */
   const roles = read('roles.js');
   r.check('I29', 'no all-grades shortcut for servants', () => falsy(/return me \? ALL_GRADES\.slice\(\) : \[\];/.test(roles), 'the 1.1.1 shortcut is back'));
