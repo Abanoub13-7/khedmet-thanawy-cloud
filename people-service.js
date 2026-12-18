@@ -49,7 +49,7 @@
     const errs = [];
     const where = (kind === 'students' ? 'مخدوم' : 'خادم') + ' رقم ' + (i + 1);
     if (!r || typeof r !== 'object' || Array.isArray(r)) return [where + ': السجل ليس كائنًا.'];
-    const name = isStr(r.name) ? r.name.trim() : '';
+    const name = KTText.text(r.name);   /* نفس الحارس: أي شكل غلط بيتحوّل لنص معروض أو فراغ */
     if (!name) errs.push(where + ': الاسم مطلوب.');
     else if (name.length > 100) errs.push(where + ' («' + name.slice(0, 20) + '…»): الاسم أطول من 100 حرف.');
     const label = name ? where + ' («' + name + '»)' : where;

@@ -4,7 +4,7 @@
 
 /* ===================== أدوات مشتركة ===================== */
 function servantById(id){return (db.servants||[]).find(s=>s.id===id);}
-function activeServantsList(){return (db.servants||[]).filter(s=>s.active!==false).sort((a,b)=>a.name.localeCompare(b.name,'ar'));}
+function activeServantsList(){return (db.servants||[]).filter(s=>s.active!==false).sort((a,b)=>KTText.name(a).localeCompare(KTText.name(b),'ar'));}
 function initialOf(name){return esc(String(name||'').trim().slice(0,1)||'؟');}
 function assignmentsOf(servantId){let n=0;db.meetings.forEach(m=>(m.segments||[]).forEach(s=>{if(s.servantId===servantId)n++;}));return n;}
 /* حالة الخادم داخل فقرة: ok / inactive / removed / none */
@@ -39,7 +39,7 @@ function renderServants(){
   const arr=all.filter(s=>{
     const act=s.active!==false;
     return (!q||normAr(s.name).includes(q))&&(status==='all'||(status==='active'&&act)||(status==='inactive'&&!act))&&(!sel.value||s.skill===sel.value);
-  }).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+  }).sort((a,b)=>KTText.name(a).localeCompare(KTText.name(b),'ar'));
   const activeCount=all.filter(s=>s.active!==false).length;
   const todayS=today(),upMeet=db.meetings.filter(m=>m.date>=todayS&&m.status!=='cancelled'&&m.lifecycle!=='completed');
   const upOf=id=>{let n=0;upMeet.forEach(m=>(m.segments||[]).forEach(g=>{if(g.servantId===id)n++;}));return n;};

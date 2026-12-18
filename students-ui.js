@@ -103,8 +103,8 @@
     return '<div class="sd-actions">'
       + '<button type="button" class="sd-btn main" data-act="profile" data-id="' + esc(s.id) + '">' + ico('i-qr') + '<span>الملف و QR</span></button>'
       + '<button type="button" class="sd-btn" data-act="edit" data-id="' + esc(s.id) + '">' + ico('i-edit') + '<span>تعديل</span></button>'
-      + (i.waUrl ? '<a class="sd-btn icon wa" href="' + esc(i.waUrl) + '" target="_blank" rel="noopener" aria-label="فتح محادثة واتساب مع ' + esc(s.name) + '">' + ico('i-wa') + '</a>' : '')
-      + (i.tel ? '<a class="sd-btn icon" href="' + esc(i.tel) + '" aria-label="اتصال بـ ' + esc(s.name) + '">' + ico('i-phone') + '</a>' : '')
+      + (i.waUrl ? '<a class="sd-btn icon wa" href="' + esc(i.waUrl) + '" target="_blank" rel="noopener" aria-label="فتح محادثة واتساب مع ' + esc(KTText.name(s)) + '">' + ico('i-wa') + '</a>' : '')
+      + (i.tel ? '<a class="sd-btn icon" href="' + esc(i.tel) + '" aria-label="اتصال بـ ' + esc(KTText.name(s)) + '">' + ico('i-phone') + '</a>' : '')
       + '</div>';
   }
   function card(s, n, fresh) {
@@ -112,7 +112,7 @@
     const soon = i.bd && i.bd.days <= BDAY_SOON;
     return '<article class="sd-card t-' + i.cat + (s.active === false ? ' inactive' : '') + (fresh ? ' sd-new' : '') + '" role="listitem" data-id="' + esc(s.id) + '" style="--i:' + n + '">'
       + '<div class="sd-top">' + ring(s, i, fresh)
-      + '<div class="sd-who"><strong>' + esc(s.name) + '</strong><div class="sd-chips">' + chips(s) + '</div></div>'
+      + '<div class="sd-who"><strong>' + esc(KTText.name(s)) + '</strong>' + (KTText.badName(s) ? '<span class="chip orange">اسم غير صالح</span>' : '') + '<div class="sd-chips">' + chips(s) + '</div></div>'
       + '<div class="sd-pctbox"><b>' + pct + (i.pct == null ? '' : '<i>%</i>') + '</b><small>انتظام</small></div></div>'
       + '<div class="sd-trail">' + dots(i) + '<span class="sd-badge">' + esc(catLabel(i.cat)) + '</span></div>'
       + '<ul class="sd-facts">'
@@ -124,13 +124,13 @@
   function trow(s, n, fresh) {
     const i = info(s); const pct = i.pct == null ? null : Math.round(i.pct);
     return '<tr class="sd-row t-' + i.cat + (s.active === false ? ' inactive' : '') + (fresh ? ' sd-new' : '') + '" tabindex="0" data-act="profile" data-id="' + esc(s.id) + '" style="--i:' + n + '">'
-      + '<th scope="row"><div class="sd-nm"><span class="sd-av sm ' + gClass(s) + (s.photo ? ' has-photo' : '') + '">' + avInner(s) + '</span><strong>' + esc(s.name) + '</strong></div></th>'
+      + '<th scope="row"><div class="sd-nm"><span class="sd-av sm ' + gClass(s) + (s.photo ? ' has-photo' : '') + '">' + avInner(s) + '</span><strong>' + esc(KTText.name(s)) + '</strong>' + (KTText.badName(s) ? '<span class="chip orange">اسم غير صالح</span>' : '') + '</div></th>'
       + '<td>' + esc(s.grade || '—') + (s.education ? '<small>' + esc(s.education) + '</small>' : '') + '</td>'
       + '<td><div class="sd-mini"><span class="sd-minibar"><i style="width:' + (pct == null ? 0 : pct) + '%"></i></span><b>' + (pct == null ? '—' : pct + '%') + '</b></div></td>'
       + '<td><span class="sd-badge">' + esc(catLabel(i.cat)) + '</span></td>'
       + '<td dir="ltr" class="sd-num">' + esc(i.phone || '—') + '</td>'
       + '<td class="' + (i.bd && i.bd.days <= BDAY_SOON ? 'hot' : '') + '">' + (i.bd ? esc(dm(i.bd.date)) + (i.bd.days <= BDAY_SOON ? '<small>' + esc(daysText(i.bd.days)) + '</small>' : '') : '—') + '</td>'
-      + '<td class="sd-acts">' + (i.waUrl ? '<a class="sd-btn icon wa" href="' + esc(i.waUrl) + '" target="_blank" rel="noopener" aria-label="واتساب ' + esc(s.name) + '">' + ico('i-wa') + '</a>' : '') + '<button type="button" class="sd-btn icon" data-act="edit" data-id="' + esc(s.id) + '" aria-label="تعديل ' + esc(s.name) + '">' + ico('i-edit') + '</button></td></tr>';
+      + '<td class="sd-acts">' + (i.waUrl ? '<a class="sd-btn icon wa" href="' + esc(i.waUrl) + '" target="_blank" rel="noopener" aria-label="واتساب ' + esc(KTText.name(s)) + '">' + ico('i-wa') + '</a>' : '') + '<button type="button" class="sd-btn icon" data-act="edit" data-id="' + esc(s.id) + '" aria-label="تعديل ' + esc(KTText.name(s)) + '">' + ico('i-edit') + '</button></td></tr>';
   }
   function groupsOf(arr) {
     const m = new Map(); arr.forEach(s => { const k = s.grade || 'بلا صف'; if (!m.has(k)) m.set(k, []); m.get(k).push(s); });
@@ -141,7 +141,7 @@
     return a ? Math.round(p / a * 100) : null;
   }
   function sortList(arr) {
-    const nm = (a, b) => String(a.name).localeCompare(String(b.name), 'ar');
+    const nm = (a, b) => KTText.name(a).localeCompare(KTText.name(b), 'ar');
     const by = {
       name: nm,
       'pct-asc': (a, b) => { const x = info(a).pct, y = info(b).pct; return (x == null ? 1e9 : x) - (y == null ? 1e9 : y) || nm(a, b); },

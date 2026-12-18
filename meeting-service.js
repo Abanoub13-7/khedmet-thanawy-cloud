@@ -349,7 +349,7 @@
       rows.push({ student: s, present, absent, excused, unrecorded, analyzed, pct: pctOf(present, analyzed), category: categoryOf(present, analyzed, th), incomplete: unrecorded > 0, history });
     });
     let filtered = o.category ? rows.filter(r => r.category === o.category) : rows;
-    filtered.sort((a, b) => (a.pct == null ? 1e9 : a.pct) - (b.pct == null ? 1e9 : b.pct) || a.student.name.localeCompare(b.student.name, 'ar'));
+    filtered.sort((a, b) => (a.pct == null ? 1e9 : a.pct) - (b.pct == null ? 1e9 : b.pct) || KTText.name(a.student).localeCompare(KTText.name(b.student), 'ar'));
     const group = keyFn => { const g = new Map(); rows.forEach(r => { const k = keyFn(r.student) || '—'; if (!g.has(k)) g.set(k, { key: k, students: 0, present: 0, analyzed: 0, absent: 0, excused: 0, cats: { perfect: 0, regular: 0, follow: 0, irregular: 0, nodata: 0 } }); const x = g.get(k); x.students++; x.present += r.present; x.analyzed += r.analyzed; x.absent += r.absent; x.excused += r.excused; x.cats[r.category]++; }); return [...g.values()].map(x => Object.assign(x, { pct: pctOf(x.present, x.analyzed) })); };
     return { options: o, thresholds: th, meetings, rows: filtered, allRows: rows, byGrade: group(s => s.grade), byEducation: group(s => s.education || 'غير محدد'), legacyPending, countableTotal: all.length, needFollowUp: rows.filter(r => r.category === 'follow' || r.category === 'irregular') };
   }

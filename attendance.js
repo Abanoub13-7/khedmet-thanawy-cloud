@@ -49,7 +49,7 @@
       const inClass = (!grade || s.grade === grade) && (!edu || (edu === EDU_NONE ? !s.education : s.education === edu));
       if (!inClass) return false;
       return s.active !== false || saved.has(s.id) || pending.has(s.id);
-    }).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    }).sort((a, b) => KTText.name(a).localeCompare(KTText.name(b), 'ar'));
   }
   function visibleStudents(scope) {
     const q = normAr($('attendanceSearch').value);

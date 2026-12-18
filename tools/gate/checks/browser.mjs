@@ -162,6 +162,37 @@ export async function runBrowser() {
       return { ok: msg && bad, detail: JSON.stringify({ visible: res.visible, role: res.role, txt: (res.txt || '').slice(0, 110), bad: res.bad }) };
     });
 
+    /* I32 runs after I31 on purpose: it injects bad records and expects NO banner. */
+    await step('I32', 'one bad record does not break any screen', async p => {
+      const res = await p.evaluate(() => {
+        const x = document.getElementById('ktRenderErrorX'); if (x) x.click();
+        const st = window.KTData && window.KTData.state;
+        if (!st || !window.KTDiag) return { ok: false, detail: 'no state/KTDiag' };
+        const bad = [
+          { id: 'BAD-1', name: 12345, grade: null, active: true },
+          { id: 'BAD-2', name: null, grade: 'x', active: true },
+          { id: 'BAD-3', name: { first: 'x' }, grade: 3, active: true },
+          { id: 'BAD-4', name: '   ', grade: 'x', active: true },
+        ];
+        const start = st.students.length;
+        bad.forEach(b => st.students.push(b));
+        const report = {};
+        for (const v of window.KTDiag.views().filter(v => v !== 'settings')) {
+          try { window.KTDiag.go(v); } catch (e) { report[v] = 'threw: ' + e.message; continue; }
+          const el = document.getElementById(v + 'View');
+          report[v] = el ? (el.textContent || '').trim().length : -1;
+        }
+        const banner = !!document.getElementById('ktRenderError');
+        const placeholder = (document.body.textContent || '').indexOf('بدون اسم') >= 0;
+        st.students.length = start;
+        window.KTDiag.go('dashboard');
+        window.KTDiag.refresh();
+        return { report, banner, placeholder };
+      });
+      const badViews = Object.entries(res.report || {}).filter(([, n]) => typeof n !== 'number' || n < 20);
+      return { ok: !res.banner && badViews.length === 0 && res.placeholder === true, detail: JSON.stringify({ bad: badViews, banner: res.banner, placeholder: res.placeholder }) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

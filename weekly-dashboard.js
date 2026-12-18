@@ -25,7 +25,7 @@
       const need = streak >= 2 || (streak >= 1 && r.analyzed >= 3 && r.pct != null && r.pct < 50);
       if (need) out.needs.push({ id: r.student.id, name: r.student.name, streak, pct: r.pct, contact: (cm.get(r.student.id) || {}).level || '', reason: streak > 1 ? 'غاب ' + streak + ' مرات ورا بعض' : 'نسبة حضوره ' + r.pct + '%' });
     });
-    out.needs.sort((a, b) => b.streak - a.streak || (a.pct == null ? 101 : a.pct) - (b.pct == null ? 101 : b.pct) || a.name.localeCompare(b.name, 'ar'));
+    out.needs.sort((a, b) => b.streak - a.streak || (a.pct == null ? 101 : a.pct) - (b.pct == null ? 101 : b.pct) || KTText.name(a).localeCompare(KTText.name(b), 'ar'));
     try { const B = root.KTBirthday, t = B.todayLocal(), d = new Date(t + 'T00:00:00'); d.setDate(d.getDate() + BD_DAYS); const to = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); const rep = B.buildReport(st, { from: t, to }, t); if (rep.ok) out.birthdays = rep.rows.map(x => ({ id: x.studentId, name: x.name, date: x.occurrence, days: x.daysUntil, age: x.age })); } catch (e) { out.birthdays = []; }
     return out;
   }

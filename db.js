@@ -11,6 +11,22 @@
 (function (root) {
   'use strict';
 
+  /* ===== حراسة النصوص عند حدود العرض =====
+     سجل واحد فيه اسم مش نص كان بيوقّع شاشات كاملة (s.name.trim is not a function).
+     أي قراءة لنص من سجل بتعدّي من هنا: القيمة الغلط بتتحوّل لنص معروض أو لبديل واضح،
+     وعمرها ما بترمي استثناء، والسجل الأصلي ما بيتغيّرش. */
+  function ktStr(v) {
+    if (v == null) return '';
+    if (typeof v === 'string') return v;
+    if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+    if (Array.isArray(v)) return v.filter(function (x) { return x != null; }).map(ktStr).join(' ').trim();
+    return '';
+  }
+  function ktText(v, fallback) { var t = ktStr(v).trim(); return t || (fallback == null ? '' : fallback); }
+  function ktName(rec) { return ktText(rec && rec.name, 'بدون اسم'); }
+  function ktNameBad(rec) { var v = rec && rec.name; return !(typeof v === 'string' && v.trim()); }
+  root.KTText = { str: ktStr, text: ktText, name: ktName, badName: ktNameBad };
+
   const DB_NAME = 'khedmet-thanawy-cloud';
   const DB_VERSION = 3;   // محفوظ للتوافق مع صيغة النسخ الاحتياطية (dbSchemaVersion)
 

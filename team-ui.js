@@ -31,7 +31,7 @@
     let data = null, problem = '';
     if (root.KTRole.get() && root.KTRole.get().legacy) problem = 'شغّل باتش supabase-patch-1.1.0.sql في Supabase الأول عشان الحسابات والأدوار تشتغل.';
     else { try { data = await root.KTDB.adminList(); } catch (e) { problem = 'تعذر تحميل الحسابات: ' + errTxt(e); } }
-    const servants = (st().servants || []).filter(s => s.active !== false).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    const servants = (st().servants || []).filter(s => s.active !== false).sort((a, b) => KTText.name(a).localeCompare(KTText.name(b), 'ar'));
     const linkedIds = new Set(data ? data.profiles.map(p => p.servantId).filter(Boolean) : []);
     const free = servants.filter(s => !linkedIds.has(s.id));
     const rows = data ? data.profiles.map(p => '<tr><td dir="ltr" style="text-align:left">' + esc(p.email) + '</td><td>' + (p.role === 'admin' ? 'أمين الخدمة' : 'خادم') + '</td><td>' + esc(p.name || '—') + '</td><td>' +

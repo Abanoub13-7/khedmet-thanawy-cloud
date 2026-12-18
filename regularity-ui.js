@@ -82,7 +82,7 @@
     if (f.view !== 'all') return renderFocus(host, S);
     const grades = [...new Set(S.students.map(s => s.grade).filter(Boolean))];
     const edus = [...new Set(S.students.map(s => s.education).filter(Boolean))];
-    const stus = S.students.filter(s => (!f.grade || s.grade === f.grade)).slice().sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+    const stus = S.students.filter(s => (!f.grade || s.grade === f.grade)).slice().sort((a, b) => KTText.name(a).localeCompare(KTText.name(b), 'ar'));
     const rep = M().regularity(S, options());
     const cnt = k => rep.allRows.filter(r => r.category === k).length;
     const card = (l, v, c) => `<div class="att-stat ${c || ''}"><strong>${v}</strong><span>${l}</span></div>`;

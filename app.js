@@ -140,6 +140,7 @@ function defaultMeetingId(){
   return cur?cur.id:null;
 }
 const VALID_VIEWS=new Set(['dashboard','students','attendance','servants','plans','outreach','contests','regularity','reports','settings']);
+const VIEW_LABEL={dashboard:'الرئيسية',students:'المخدومون',attendance:'الحضور',servants:'الخدام',plans:'التوزيعة',outreach:'التواصل',contests:'المسابقات',regularity:'الانتظام',reports:'التقارير',settings:'الإعدادات'};
 const NAV_STATE_KEY='kt-navigation-state-v1';
 function readNavigationState(){
   try{const value=JSON.parse(sessionStorage.getItem(NAV_STATE_KEY)||'null');return value&&typeof value==='object'?value:null;}catch(_){return null;}
@@ -173,15 +174,19 @@ function go(view,options={}){
   }
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===view+'View'));
   document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===(view==='attendance'?'plans':view)));
-  if(view==='dashboard') renderDashboard();
-  if(view==='students') renderStudents();
-  if(view==='attendance')KTAttendance.render();
-  if(view==='reports') renderReports();
-  if(view==='servants'&&typeof renderServants==='function') renderServants();
-  if(view==='plans'&&typeof renderPlansView==='function') renderPlansView();
-  if(view==='outreach'&&window.KTOutreachUI)KTOutreachUI.render();
-  if(view==='contests'&&window.KTContestUI)KTContestUI.render();
-  if(view==='regularity'&&window.KTRegularityUI) KTRegularityUI.render();
+  /* كل شاشة بترسم جوه حارسها: شاشة تفشل ما تمنعش التنقل لباقي الشاشات */
+  const RENDER={
+    dashboard:()=>renderDashboard(),
+    students:()=>renderStudents(),
+    attendance:()=>KTAttendance.render(),
+    reports:()=>renderReports(),
+    servants:()=>{if(typeof renderServants==='function')renderServants();},
+    plans:()=>{if(typeof renderPlansView==='function')renderPlansView();},
+    outreach:()=>{if(window.KTOutreachUI)KTOutreachUI.render();},
+    contests:()=>{if(window.KTContestUI)KTContestUI.render();},
+    regularity:()=>{if(window.KTRegularityUI)KTRegularityUI.render();}
+  };
+  if(RENDER[view])safeRender(VIEW_LABEL[view]||view,RENDER[view]);
   if(options.restorePosition){
     const saved=readNavigationState();
     const y=saved&&saved.view===view&&Number.isFinite(Number(saved.scrollY))?Math.max(0,Number(saved.scrollY)):0;
@@ -243,13 +248,13 @@ function filteredStudents(){
     const eduOk=!education||(education===EDU_NONE?!s.education:s.education===education);
     const statusOk=status==='all'||(status==='active'&&isActive)||(status==='inactive'&&!isActive);
     return textOk&&genderOk&&gradeOk&&eduOk&&statusOk&&(!window.KTStudentsUI||KTStudentsUI.extraOk(s));
-  }).sort((a,b)=>a.name.localeCompare(b.name,'ar'));
+  }).sort((a,b)=>KTText.name(a).localeCompare(KTText.name(b),'ar'));
 }
 function renderStudents(){
   const arr=filteredStudents();
   if(window.KTStudentsUI&&KTStudentsUI.render){KTStudentsUI.render(arr);return;}   /* واجهة المخدومين الجديدة (students-ui.js)؛ ما بعد هذا السطر هو العرض القديم الاحتياطي */
   $('studentsCount').textContent=`${arr.length} مخدوم مطابق من أصل ${db.students.length}`;
-  $('studentsList').innerHTML=arr.length?arr.map(s=>`<article class="student-card ${s.active===false?'inactive':''}"><div class="avatar ${s.gender==='ولد'?'boy':s.gender==='بنت'?'girl':''}">${s.photo&&String(s.photo).startsWith('data:image/')?`<img alt="" src="${esc(s.photo)}">`:esc(s.name.trim().split(/\s+/)[0]?.slice(0,1)||'؟')}</div><div class="student-main"><strong>${esc(s.name)}</strong><div class="student-meta">${genderChip(s.gender)}<span class="chip">${esc(s.grade)}</span><span class="chip">${s.education?'تعليم '+esc(s.education):'نوع التعليم غير محدد'}</span>${s.active===false?'<span class="chip orange">غير نشط</span>':''}</div><div class="student-meta">${s.whatsappNumber?`<span class="chip green" title="رقم واتساب المخدوم">واتساب: ${esc(s.whatsappNumber)}</span>`:'<span class="chip orange">لا يوجد رقم واتساب</span>'}${s.contactNumber&&!s.sameWhatsappContact?`<span class="chip" title="رقم التواصل">تواصل: ${esc(s.contactNumber)}</span>`:''}${(s.additionalPhones||[]).length?`<span class="chip navy">+${(s.additionalPhones||[]).length} رقم إضافي</span>`:''}</div></div><div class="student-actions"><button class="mini-btn" data-details="${s.id}">الملف</button><button class="mini-btn" data-edit="${s.id}">تعديل</button></div></article>`).join(''):'<div class="panel empty-hint">لا توجد نتائج مطابقة لهذه الفلاتر. جرّب تغيير البحث أو اضغط «مسح الفلاتر».</div>';
+  $('studentsList').innerHTML=arr.length?arr.map(s=>`<article class="student-card ${s.active===false?'inactive':''}"><div class="avatar ${s.gender==='ولد'?'boy':s.gender==='بنت'?'girl':''}">${s.photo&&String(s.photo).startsWith('data:image/')?`<img alt="" src="${esc(s.photo)}">`:esc(KTText.name(s).split(/\s+/)[0]?.slice(0,1)||'؟')}</div><div class="student-main"><strong>${esc(KTText.name(s))}</strong>${KTText.badName(s)?'<span class="chip orange">اسم غير صالح</span>':''}<div class="student-meta">${genderChip(s.gender)}<span class="chip">${esc(s.grade)}</span><span class="chip">${s.education?'تعليم '+esc(s.education):'نوع التعليم غير محدد'}</span>${s.active===false?'<span class="chip orange">غير نشط</span>':''}</div><div class="student-meta">${s.whatsappNumber?`<span class="chip green" title="رقم واتساب المخدوم">واتساب: ${esc(s.whatsappNumber)}</span>`:'<span class="chip orange">لا يوجد رقم واتساب</span>'}${s.contactNumber&&!s.sameWhatsappContact?`<span class="chip" title="رقم التواصل">تواصل: ${esc(s.contactNumber)}</span>`:''}${(s.additionalPhones||[]).length?`<span class="chip navy">+${(s.additionalPhones||[]).length} رقم إضافي</span>`:''}</div></div><div class="student-actions"><button class="mini-btn" data-details="${s.id}">الملف</button><button class="mini-btn" data-edit="${s.id}">تعديل</button></div></article>`).join(''):'<div class="panel empty-hint">لا توجد نتائج مطابقة لهذه الفلاتر. جرّب تغيير البحث أو اضغط «مسح الفلاتر».</div>';
   $('studentsList').querySelectorAll('[data-details]').forEach(b=>b.addEventListener('click',()=>window.KTQR?KTQR.openProfile(b.dataset.details):openDetails(b.dataset.details)));
   $('studentsList').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>openStudentForm(b.dataset.edit)));
 }
@@ -368,7 +373,7 @@ function renderReports(){
 $('applyReportBtn').addEventListener('click',renderReports);
 function openMeetingDetails(id){
   const m=meetingById(id);if(!m)return;selectedMeetingId=id;$('meetingDetailsTitle').textContent=m.name+' · '+fmtDate(m.date);
-  const es=entriesOf(id).map(a=>({a,s:studentById(a.studentId)})).filter(x=>x.s).sort((x,y)=>x.s.grade.localeCompare(y.s.grade,'ar')||x.s.name.localeCompare(y.s.name,'ar'));
+  const es=entriesOf(id).map(a=>({a,s:studentById(a.studentId)})).filter(x=>x.s).sort((x,y)=>KTText.str(x.s.grade).localeCompare(KTText.str(y.s.grade),'ar')||KTText.name(x.s).localeCompare(KTText.name(y.s),'ar'));
   $('meetingDetailsContent').innerHTML=`<p class="muted">${esc(weekdayName(m.date))} · ${es.length} حالة مسجلة</p>${es.map(x=>`<div class="meeting-row"><div class="meeting-main"><strong>${esc(x.s.name)}</strong><small>${esc(x.s.grade)}${x.s.education?' · '+esc(x.s.education):''}</small></div><span class="chip ${x.a.status==='present'?'green':x.a.status==='absent'?'orange':''}">${statusLabel(x.a.status)}</span></div>`).join('')||'<div class="empty-hint">الكشف فارغ.</div>'}`;
   $('meetingDetailsDialog').showModal();
 }
@@ -400,8 +405,9 @@ function download(filename,content,type='application/json;charset=utf-8'){
 function badRecords(d){
   const out=[];
   const push=(kind,rec,why)=>out.push(kind+':'+((rec&&rec.id)||'?')+' ('+why+')');
-  (d.students||[]).forEach(s=>{ if(!s){push('student',null,'null');return;} if(typeof s.name!=='string'||!s.name.trim())push('student',s,'name'); if(s.grade==null)push('student',s,'grade'); });
-  (d.meetings||[]).forEach(m=>{ if(!m){push('meeting',null,'null');return;} if(!/^\d{4}-\d{2}-\d{2}$/.test(String(m.date||'')))push('meeting',m,'date'); });
+  (d.students||[]).forEach(s=>{ if(!s){push('student',null,'null');return;} if(KTText.badName(s))push('student',s,'name'); if(s.grade!=null&&typeof s.grade!=='string')push('student',s,'grade'); if(s.grade==null)push('student',s,'grade'); if(s.phone!=null&&typeof s.phone!=='string')push('student',s,'phone'); if(s.photo!=null&&typeof s.photo!=='string')push('student',s,'photo'); });
+  (d.servants||[]).forEach(s=>{ if(!s){push('servant',null,'null');return;} if(KTText.badName(s))push('servant',s,'name'); });
+  (d.meetings||[]).forEach(m=>{ if(!m){push('meeting',null,'null');return;} if(!/^\d{4}-\d{2}-\d{2}$/.test(String(m.date||'')))push('meeting',m,'date'); if(m.name!=null&&typeof m.name!=='string')push('meeting',m,'name'); });
   (d.attendance||[]).forEach(a=>{ if(!a){push('attendance',null,'null');return;} if(!a.meetingId||!a.studentId)push('attendance',a,'ids'); });
   return out.slice(0,20);
 }
@@ -422,7 +428,7 @@ function reportRenderError(screen,err){
   if(t)t.textContent='تعذّر عرض شاشة «'+screen+'». باقي التطبيق شغال، لكن الشاشة دي ناقصة. '+lastRenderError.message+(bad.length?' · سجلات مشكلة: '+bad.slice(0,3).join('، '):'');
 }
 function safeRender(screen,fn){ try{ fn(); }catch(e){ reportRenderError(screen,e); } }
-window.KTDiag={badRecords,reportRenderError,last:()=>lastRenderError};
+window.KTDiag={badRecords,reportRenderError,last:()=>lastRenderError,refresh:()=>refreshAll(),go:v=>go(v),views:()=>Array.from(VALID_VIEWS)};
 
 function refreshAll(){
   /* كل شاشة معزولة: فشل واحدة ما بيسقطش الباقي ولا بيسيب التطبيق فاضي من غير كلمة */

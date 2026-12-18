@@ -558,7 +558,7 @@
       const ms = rep.meetings.slice().reverse(), stCol = { present: C.green, absent: C.red, excused: '#9A6420' }, stFill = { present: LG, absent: LR, excused: LA };
       const mc = ms.map((m, i) => ({ key: 'm' + i, title: dmy(m.date), w: 7, align: 'center', bold: true, color: r => stCol[r['_m' + i]] || C.muted, fill: r => stFill[r['_m' + i]] || null }));
       const cols = [{ key: 'n', title: 'م', w: 5, align: 'center' }, { key: 'name', title: 'الاسم', w: Math.max(26, 100 - 5 - ms.length * 7 - 22) }, ...mc, { key: 'pct', title: 'النسبة', w: 10, align: 'center', bold: true, color: catCol }, { key: 'cat', title: 'التصنيف', w: 12, align: 'center', color: catCol }];
-      const sorted = rows.slice().sort((a, b) => (b.pct == null ? -1 : b.pct) - (a.pct == null ? -1 : a.pct) || b.present - a.present || a.student.name.localeCompare(b.student.name, 'ar'));
+      const sorted = rows.slice().sort((a, b) => (b.pct == null ? -1 : b.pct) - (a.pct == null ? -1 : a.pct) || b.present - a.present || KTText.name(a.student).localeCompare(KTText.name(b.student), 'ar'));
       doc.table(cols, sorted.map((r, i) => { const o = { n: i + 1, name: r.student.name + (r.incomplete ? ' *' : ''), pct: pc(r.pct), cat: M.CATEGORIES[r.category], _cat: r.category }; ms.forEach((m, j) => { const h = r.history.find(x => x.meetingId === m.id); o['_m' + j] = h ? h.status : ''; o['m' + j] = h ? ST_SHORT[h.status] : '—'; }); return o; }), { size: 9.5 });
       if (rows.some(r => r.incomplete)) doc.para('* لدى المخدوم اجتماع مُنهى بلا حالة حضور مسجّلة؛ استُبعد من حسابه ولم يُعتبر غيابًا.', { size: 9, color: C.muted });
     }

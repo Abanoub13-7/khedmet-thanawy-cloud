@@ -150,6 +150,30 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I31', 'the diagnostic names the suspect records', () =>
     truthy(appjs.includes('function badRecords(') && appjs.includes("push('student'") && appjs.includes("push('meeting'"), 'badRecords names students and meetings'));
 
+  /* ---- I32: one bad record cannot break a screen ---- */
+  const guardFile = read('db.js');
+  r.check('I32', 'the text guard exists at the data boundary', () =>
+    truthy(guardFile.includes('root.KTText =') && guardFile.includes('function ktName('), 'KTText guard in db.js'));
+  r.check('I32', 'no unguarded name.trim / name.localeCompare / name.split in app code', () => {
+    const files = SHELL.filter(f => f.endsWith('.js') && f !== 'supabase.min.js');
+    const hits = [];
+    for (const f of files) {
+      let src = '';
+      try { src = read(f); } catch { continue; }
+      for (const re of [/\.name\.trim\(/, /\.name\.localeCompare\(/, /\.name\.split\(/]) {
+        if (re.test(src)) hits.push(f + ' ' + re.source);
+      }
+    }
+    return truthy(hits.length === 0, hits.join(', '));
+  });
+  r.check('I32', 'every screen that sorts by name goes through the guard', () => {
+    const must = ['app.js', 'attendance.js', 'meeting-service.js', 'reports-pdf.js', 'plan.js', 'team-ui.js', 'regularity-ui.js', 'weekly-dashboard.js', 'qr-attendance.js', 'students-ui.js'];
+    const missing = must.filter(f => { try { return !read(f).includes('KTText.'); } catch { return false; } });
+    return truthy(missing.length === 0, 'no guard in: ' + missing.join(', '));
+  });
+  r.check('I32', 'navigation renders every view inside the guard', () =>
+    truthy(/if\(RENDER\[view\]\)safeRender\(/.test(read('app.js')), 'go() renders through safeRender'));
+
   /* ---- I29: the client's scope must stay the server's scope ---- */
   const roles = read('roles.js');
   r.check('I29', 'no all-grades shortcut for servants', () => falsy(/return me \? ALL_GRADES\.slice\(\) : \[\];/.test(roles), 'the 1.1.1 shortcut is back'));

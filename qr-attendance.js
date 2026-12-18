@@ -527,7 +527,7 @@
   }
   function renderRecent() {
     const el = $('qsRecent'); if (!el) return;
-    el.innerHTML = S.recent.map(r => `<span class="qs-chip ${r.dup ? 'dup' : ''}">${esc(r.name.split(/\s+/).slice(0, 2).join(' '))}</span>`).join('');
+    el.innerHTML = S.recent.map(r => `<span class="qs-chip ${r.dup ? 'dup' : ''}">${esc(KTText.name(r).split(/\s+/).slice(0, 2).join(' '))}</span>`).join('');
   }
 
   /* ---------- ملف المخدوم ---------- */
