@@ -203,7 +203,7 @@
       resetRestoreBox(); refreshAll(); render();
       toast(`تمت الاستعادة والتحقق: ${r.counts.students} مخدوم، ${r.counts.attendance} حضور`);
       /* بعد الاستعادة الكاملة: نسخة على جوجل درايف فورًا (لو الدرايف متظبط) */
-      try { if (root.KTDrive && root.KTDrive.configured()) { const u = await root.KTDrive.upload('restore'); toast(u.status === 'verified' ? 'اترفعت نسخة من البيانات المستعادة على الدرايف' : u.status === 'unconfirmed' ? 'النسخة اتبعتت للدرايف بس مقدرتش أتأكد إنها وصلت' : u.status === 'failed' ? 'الاستعادة تمت، بس رفع النسخة على الدرايف فشل. جرب «ارفع دلوقتي»' : ''); } } catch (_) { /* تجاهل */ }
+      try { if (root.KTDrive && !root.KTDrive.autoDisabled && root.KTDrive.configured()) { const u = await root.KTDrive.upload('restore'); toast(u.status === 'verified' ? 'اترفعت نسخة من البيانات المستعادة على الدرايف' : u.status === 'unconfirmed' ? 'النسخة اتبعتت للدرايف بس مقدرتش أتأكد إنها وصلت' : u.status === 'failed' ? 'الاستعادة تمت، بس رفع النسخة على الدرايف فشل. جرب «ارفع دلوقتي»' : ''); } } catch (_) { /* تجاهل */ }
     } catch (e) {
       console.error(e); try { refreshAll(); } catch (_) { /* تجاهل */ }
       /* السبب لازم يظهر: في الكارت، وفي التنبيه نفسه — مش «فشلت» وبس */

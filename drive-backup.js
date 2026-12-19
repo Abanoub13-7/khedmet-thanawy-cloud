@@ -1,12 +1,18 @@
 /* خدمة ثانوي — رفع النسخة الاحتياطية على Google Drive (drive-backup.js)
  * بدون خادم وبدون حساب Google Cloud: التطبيق بيبعت النسخة لسكربت Google Apps Script بتاعك (انت اللي ناشره بحسابك)
  * والسكربت بيحفظها في الفولدر. "وصلت" بتظهر بس لو السكربت رجّع نفس الحجم ونفس البصمة (SHA-256).
- * - الرفع التلقائي: بعد إنهاء أي اجتماع، ولما تفتح التطبيق لو آخر رفع متأكد منه أقدم من 7 أيام. التطبيق مبيرفعش وهو مقفول.
+ * - الرفع التلقائي متوقف (AUTO_UPLOAD_DISABLED): مفيش رفع بعد الاجتماع ولا عند الفتح ولا لما النت يرجع.
+ *   الرفع بيحصل بس من زر «ارفع دلوقتي» — النسخة المشفرة في الريبو الخاص هي المسار المعتمد دلوقتي.
  * - الرابط والكلمة السرية محفوظين على الجهاز بس (localStorage) ومش بيدخلوا في النسخة الاحتياطية.
  * - لو المتصفح منع قراءة الرد، الحالة بتبقى "اتبعتت ومش متأكد" ومبنقولش "وصلت". */
 (function (root) {
   'use strict';
   const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbxQwV4andWmsjxNZ7dwKfPRX63y9vQLiJ9To2aargGcJ6vWPbpX_y8qADFT4nJMxvOfHg/exec', KEY = 'kt-drive-v1', DAY = 86400000, CHUNK = 900000, STALE_DAYS = 7, $ = id => document.getElementById(id);
+  /* الرفع التلقائي متوقف في النسخة دي. النسخة المشفرة (age) في الريبو الخاص بقت المسار المعتمد،
+     والرفع القديم ده كان بيبعت البيانات كاملة نص صريح لسكربت Apps Script. الكود فاضل زي ما هو
+     والرفع اليدوي «ارفع دلوقتي» شغال، بس مفيش رفع بيحصل من غير ما المستخدم يدوس بنفسه.
+     المفتاح ده فوق أي إعداد محفوظ: toggle أو secret قديم على الجهاز مش بيقدر يشغّله تاني. */
+  const AUTO_UPLOAD_DISABLED = true;
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const toast = m => { try { root.toast && root.toast(m); } catch (_) { } };
   function cfg() { let c = {}; try { c = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (_) { } return c; }
@@ -65,11 +71,12 @@
     else if (r.status === 'failed') toast(r.queued ? 'مفيش نت. النسخة هتترفع لما النت يرجع.' : 'رفع النسخة فشل. هحاول تاني بعدين.');
   }
   async function auto(reason) {
+    if (AUTO_UPLOAD_DISABLED) return null; /* مفيش رفع تلقائي — اليدوي بس */
     if (!configured()) return null; const c = cfg(); if (c.auto === false) return null;
     const hasData = root.KTData && root.KTData.state && ((root.KTData.state.students || []).length || (root.KTData.state.meetings || []).length); if (!hasData) return null;
     const r = await upload(reason); if (r.status !== 'skipped') say(r, reason); return r;
   }
-  function dueOnOpen(now) { const c = cfg(); if (!configured() || c.auto === false) return false; now = now || Date.now(); if (c.lastTry && now - c.lastTry < 30 * 60000 && !c.pending) return false; if (c.lastTry && now - c.lastTry < 5 * 60000) return false; const last = c.last && c.last.verified ? Date.parse(c.last.at) : 0; return !last || now - last >= STALE_DAYS * DAY; }
+  function dueOnOpen(now) { if (AUTO_UPLOAD_DISABLED) return false; const c = cfg(); if (!configured() || c.auto === false) return false; now = now || Date.now(); if (c.lastTry && now - c.lastTry < 30 * 60000 && !c.pending) return false; if (c.lastTry && now - c.lastTry < 5 * 60000) return false; const last = c.last && c.last.verified ? Date.parse(c.last.at) : 0; return !last || now - last >= STALE_DAYS * DAY; }
 
   async function ping() {
     const c = cfg(); if (!c.url) return { ok: false, why: 'no-url' };
@@ -99,28 +106,28 @@
     if (on && c.pending && !busy) st += '<div class="dv-st warn">فيه نسخة مستنية تترفع' + (c.lastErr === 'offline' ? ' (مفيش نت)' : '') + '.</div>';
     const form = on ? '' : '<p class="dv-help">اكتب الكلمة السرية (نفس SECRET في السكربت) واضغط حفظ.</p><label class="stack-label" for="dvUrl">رابط السكربت<input id="dvUrl" type="url" dir="ltr" inputmode="url" value="' + esc(c.url || DEFAULT_URL) + '" autocomplete="off"></label><label class="stack-label" for="dvSec">الكلمة السرية<input id="dvSec" type="password" dir="ltr" autocomplete="off"></label><div class="lk-actions"><button class="primary-btn" id="dvSave">حفظ</button></div>';
     const acts = on ? '<div class="lk-actions"><button class="primary-btn" id="dvNow"' + (busy ? ' disabled' : '') + '>ارفع دلوقتي</button><button class="secondary-btn" id="dvShare">مشاركة</button></div>' : '<div class="lk-actions"><button class="secondary-btn" id="dvShare">مشاركة النسخة</button></div>';
-    const more = on ? '<details class="set-more"><summary>إعدادات الدرايف</summary><div class="lk-actions"><button class="secondary-btn" id="dvPing">اختبار الاتصال</button><button class="secondary-btn" id="dvOff">فصل الدرايف</button></div><label class="dv-auto"><input type="checkbox" id="dvAuto"' + (c.auto === false ? '' : ' checked') + '> رفع تلقائي بعد كل اجتماع، ولو آخر رفع أقدم من 7 أيام</label><p class="muted small dv-note">الرابط والكلمة السرية على الموبايل ده بس، ومش داخلين في النسخة الاحتياطية.</p></details>' : '';
+    const more = on ? '<details class="set-more"><summary>إعدادات الدرايف</summary><div class="lk-actions"><button class="secondary-btn" id="dvPing">اختبار الاتصال</button><button class="secondary-btn" id="dvOff">فصل الدرايف</button></div><p class="muted small dv-note">الرفع التلقائي متوقف في النسخة دي: مفيش نسخة بتترفع لوحدها. الرفع بيحصل بس لما تدوس «ارفع دلوقتي».</p><p class="muted small dv-note">الرابط والكلمة السرية على الموبايل ده بس، ومش داخلين في النسخة الاحتياطية.</p></details>' : '';
     card.innerHTML = '<div class="card-head"><div class="dv-ic">' + ICON + '</div><div><h3>نسخة على جوجل درايف</h3></div></div>' + st + form + acts + more;
     const g = i => $(i);
     if (g('dvSec') && root.KTPwEye) root.KTPwEye.attach(g('dvSec'));   /* إظهار/إخفاء الكلمة السرية */
-    if (g('dvSave')) g('dvSave').onclick = () => { const u = g('dvUrl').value.trim() || DEFAULT_URL, s = g('dvSec').value.trim(); if (!okUrl(u)) { toast('الرابط لازم يبدأ بـ https://script.google.com/'); return; } if (s.length < 4) { toast('الكلمة السرية قصيرة'); return; } const x = cfg(); x.url = u; x.secret = s; x.auto = true; put(x); toast('اتحفظ. دوس "اختبار الاتصال".'); render(); };
+    if (g('dvSave')) g('dvSave').onclick = () => { const u = g('dvUrl').value.trim() || DEFAULT_URL, s = g('dvSec').value.trim(); if (!okUrl(u)) { toast('الرابط لازم يبدأ بـ https://script.google.com/'); return; } if (s.length < 4) { toast('الكلمة السرية قصيرة'); return; } const x = cfg(); x.url = u; x.secret = s; x.auto = false; put(x); toast('اتحفظ. دوس "اختبار الاتصال".'); render(); };
     if (g('dvNow')) g('dvNow').onclick = async () => { const r = await upload('manual'); say(r, 'manual'); };
     if (g('dvPing')) g('dvPing').onclick = async () => { toast('بجرّب الاتصال...'); const r = await ping(); toast(r.ok ? 'الاتصال شغال. الفولدر: ' + (r.folder || '') : r.why === 'unreadable' ? 'مقدرتش أقرا رد السكربت. الرفع هيشتغل بس مش هقدر أأكد الوصول.' : r.why === 'offline' ? 'مفيش نت.' : 'السكربت رفض. اتأكد من الكلمة السرية والنشر.'); };
     if (g('dvOff')) g('dvOff').onclick = async () => { const ok = root.askDialog ? await root.askDialog({ title: 'فصل الدرايف', message: 'هيتمسح الرابط والكلمة السرية من الموبايل ده. النسخ اللي على الدرايف مش هتتأثر.', okText: 'فصل', cancelText: 'إلغاء', danger: true }) : true; if (ok) { localStorage.removeItem(KEY); render(); } };
-    if (g('dvAuto')) g('dvAuto').onchange = e => { const x = cfg(); x.auto = e.target.checked; put(x); toast('اتحفظ'); };
-    g('dvShare').onclick = async () => { const r = await share(); if (r.ok) toast(r.how === 'share' ? 'تمت المشاركة' : 'اتنزّلت النسخة كملف'); render(); };
+    if (g('dvShare')) g('dvShare').onclick = async () => { const r = await share(); if (r.ok) toast(r.how === 'share' ? 'تمت المشاركة' : 'اتنزّلت النسخة كملف'); render(); };
   }
 
   /* ---------- الربط بالتطبيق ---------- */
   function hookMeeting() {
+    if (AUTO_UPLOAD_DISABLED) return; /* مفيش رفع بعد إنهاء الاجتماع */
     const M = root.KTMeeting; if (!M || M.__ktDrive || typeof M.finalize !== 'function') return; const orig = M.finalize; M.__ktDrive = true;
     M.finalize = function () { const r = orig.apply(this, arguments); if (r && r.ok && configured()) { const x = cfg(); x.pending = true; put(x); setTimeout(() => auto('meeting'), 4000); } return r; };
   }
   hookMeeting(); window.addEventListener('kt:ready', hookMeeting);
   window.addEventListener('kt:ready', () => { render(); setTimeout(() => { if (dueOnOpen()) auto('open'); }, 7000); });
-  window.addEventListener('online', () => { const c = cfg(); if (configured() && c.pending && c.auto !== false) setTimeout(() => auto('online'), 3000); });
+  window.addEventListener('online', () => { if (AUTO_UPLOAD_DISABLED) return; const c = cfg(); if (configured() && c.pending && c.auto !== false) setTimeout(() => auto('online'), 3000); });
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-view="settings"]')) setTimeout(render, 90); });
 
-  root.KTDrive = { DEFAULT_URL, put, upload, auto, ping, share, render, cfg, configured, dueOnOpen, chunksOf, sha256, okUrl, CHUNK, STALE_DAYS };
+  root.KTDrive = { DEFAULT_URL, put, upload, auto, ping, share, render, cfg, configured, dueOnOpen, chunksOf, sha256, okUrl, CHUNK, STALE_DAYS, autoDisabled: AUTO_UPLOAD_DISABLED };
 })(window);
 
