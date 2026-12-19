@@ -575,9 +575,16 @@ export function runStatic({ updateManifest = false } = {}) {
     return truthy(
       sh.includes('supabase_privileged_role') &&
       sh.includes('supabase_functions.http_request') &&
-      sh.includes('storage/auth data blocks') &&
-      sh.includes('EXPECT_MIN_POLICIES:-11') &&
-      sh.includes('EXPECT_MIN_RLS_TABLES:-17') &&
+      sh.includes('storage/auth/supabase_functions data blocks') &&
+      sh.includes('GRANT\\s+SET\\s+ON\\s+PARAMETER') &&
+      sh.includes('OR\\s+REPLACE\\s+)?TRIGGER') &&
+      sh.includes('supabase_functions') &&
+      sh.includes('revoke references, trigger, truncate') &&
+      sh.includes('kt_push_cfg, public.kt_push_subs') &&
+      sh.includes('expected from dump') &&
+      sh.includes('aclexplode') &&
+      sh.includes('wider than production') &&
+      sh.includes('EXPECT_MIN_FUNCTION_GRANTS') &&
       sh.includes('Restore INCOMPLETE'),
       'managed roles tolerated, webhook trigger skipped when absent, storage/auth data dropped, structural check fails incomplete restores');
   });

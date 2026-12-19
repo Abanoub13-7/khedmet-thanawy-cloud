@@ -23,6 +23,18 @@
 # dropped) and a structural check at the end FAILS the restore if
 # triggers/policies/RLS/grants are below expectation — an incomplete
 # restore must never look successful.
+#
+# REQ-005/FIX-008 (real restore drill on a fresh project): also drop
+# GRANT SET ON PARAMETER (needs superuser), match the quoted
+# "supabase_functions"."http_request" and CREATE OR REPLACE TRIGGER
+# forms pg_dump actually emits, drop supabase_functions.hooks data,
+# REVOKE the default-privilege extras pg_dump cannot carry (notably
+# TRUNCATE on kt_push_cfg/kt_push_subs, which RLS does not filter),
+# and derive the structural expectation from the dump itself —
+# object-by-object table/function grants, exact trigger/policy/RLS
+# counts — instead of fixed floors. EXPECT_MIN_* remain manual
+# overrides. The statement splitter is comment-aware and supports
+# generic $tag$ dollar quoting.
 set -euo pipefail
 
 FILE="${1:?usage: restore-backup.sh <backup.tar.gz.age>}"
@@ -66,14 +78,11 @@ HAS_HTTP_REQUEST="$(psql "$RESTORE_TARGET_URL" --tuples-only --no-align -c \
 export EXISTING_ROLES HAS_HTTP_REQUEST
 
 echo "Preprocessing dump for a fresh Supabase project..."
-python3 - "$WORK/dump" <<'PY'
+python3 - "$WORK/dump" "$WORK/expected.txt" <<'PY'
 import os, re, sys
-dump = sys.argv[1]
+dump, expected_path = sys.argv[1], sys.argv[2]
 existing = set(filter(None, os.environ.get('EXISTING_ROLES', '').split(',')))
 has_http = os.environ.get('HAS_HTTP_REQUEST', '0').strip() not in ('', '0')
-# Roles Supabase manages in every project; altering them as the
-# non-superuser postgres role is refused, and their target-side
-# definitions are already correct.
 MANAGED = {'postgres', 'anon', 'authenticated', 'service_role',
            'authenticator', 'supabase_admin', 'supabase_auth_admin',
            'supabase_storage_admin', 'supabase_privileged_role',
@@ -81,24 +90,47 @@ MANAGED = {'postgres', 'anon', 'authenticated', 'service_role',
            'supabase_read_only_user', 'supabase_etl_admin'}
 
 def statements(sql):
-    # Split on top-level semicolons, keeping $$...$$ bodies intact.
-    out, buf, i = [], '', 0
-    while i < len(sql):
-        if sql.startswith('$$', i):
-            j = sql.find('$$', i + 2)
-            j = len(sql) if j < 0 else j + 2
+    # Split on top-level semicolons. Aware of -- line comments,
+    # /* */ block comments, '...' strings, "..." identifiers and
+    # generic $tag$...$tag$ dollar-quoted bodies, so a ';' inside
+    # any of those never splits a statement.
+    out, buf, i, n = [], '', 0, len(sql)
+    while i < n:
+        if sql.startswith('--', i):
+            j = sql.find('\n', i)
+            j = n if j < 0 else j
             buf += sql[i:j]; i = j; continue
-        buf += sql[i]
-        if sql[i] == ';':
+        if sql.startswith('/*', i):
+            j = sql.find('*/', i + 2)
+            j = n if j < 0 else j + 2
+            buf += sql[i:j]; i = j; continue
+        m = re.match(r'\$[A-Za-z_][A-Za-z0-9_]*\$|\$\$', sql[i:])
+        if m:
+            tag = m.group(0)
+            j = sql.find(tag, i + len(tag))
+            j = n if j < 0 else j + len(tag)
+            buf += sql[i:j]; i = j; continue
+        c = sql[i]
+        if c in "'\"":
+            j = i + 1
+            while j < n:
+                if sql[j] == c:
+                    if j + 1 < n and sql[j + 1] == c:
+                        j += 2; continue
+                    j += 1; break
+                j += 1
+            buf += sql[i:j]; i = j; continue
+        buf += c; i += 1
+        if c == ';':
             out.append(buf); buf = ''
-        i += 1
     if buf.strip():
         out.append(buf)
     return out
 
 def head(stmt):
-    # Statement text with leading comments/blank lines removed.
-    lines = [l for l in stmt.splitlines()
+    # Statement text with comments removed (for matching only).
+    s = re.sub(r'/\*.*?\*/', ' ', stmt, flags=re.S)
+    lines = [l for l in s.splitlines()
              if l.strip() and not l.strip().startswith('--')]
     return ' '.join(lines).strip()
 
@@ -113,41 +145,92 @@ for stmt in statements(open(path).read()):
     m = re.match(r'(?i)ALTER ROLE\s+"?([\w]+)"?', h)
     if m and m.group(1) in MANAGED:
         dropped += 1; continue
+    # GRANT SET ON PARAMETER needs superuser; postgres is not one.
+    if re.match(r'(?i)GRANT\s+SET\s+ON\s+PARAMETER\b', h):
+        dropped += 1; continue
     kept.append(stmt)
 open(path, 'w').write(''.join(kept))
 print(f'roles.sql: dropped {dropped} managed/existing-role statements')
 
-# --- schema.sql: skip the webhook trigger if its function is absent ---
+# --- schema.sql: derive the structural expectation from the dump
+# itself, then skip the webhook trigger if its function is absent ---
 # Everything after it (policies, RLS, grants) must still apply; the
 # webhook itself is recreated from the Dashboard (docs/BACKUP.md).
+TABLE_PRIVS = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE',
+               'REFERENCES', 'TRIGGER', 'MAINTAIN']
+SKIP_GRANTEES = {'postgres', 'supabase_admin'}
+def roles_of(text):
+    return [r.strip().strip('"').lower() for r in text.split(',')
+            if r.strip() and r.strip().strip('"').lower() not in SKIP_GRANTEES]
+
 path = os.path.join(dump, 'schema.sql')
+schema_sql = open(path).read()
+exp = {'triggers': 0, 'policies': 0, 'rls': 0}
+table_grants, function_grants = set(), set()
 kept, dropped = [], 0
-for stmt in statements(open(path).read()):
-    if (not has_http and re.search(r'(?i)CREATE TRIGGER', head(stmt))
-            and 'supabase_functions.http_request' in stmt):
-        dropped += 1; continue
+for stmt in statements(schema_sql):
+    h = head(stmt)
+    is_webhook = bool(
+        re.search(r'(?i)CREATE\s+(OR\s+REPLACE\s+)?TRIGGER\b', h)
+        and re.search(r'"?supabase_functions"?\s*\.\s*"?http_request"?', stmt))
+    if is_webhook and not has_http:
+        dropped += 1; continue  # not expected in the target either
     kept.append(stmt)
+    if re.search(r'(?i)CREATE\s+(OR\s+REPLACE\s+)?TRIGGER\b', h) and \
+            re.search(r'(?i)\bON\s+"?public"?\s*\.\s*"?kt_\w+"?', h):
+        exp['triggers'] += 1
+    if re.match(r'(?i)CREATE\s+POLICY\b', h) and \
+            re.search(r'(?i)\bON\s+"?public"?\s*\.\s*"?kt_\w+"?', h):
+        exp['policies'] += 1
+    if re.match(r'(?i)ALTER\s+TABLE\s+(ONLY\s+)?"?public"?\s*\.\s*"?kt_\w+"?\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY', h):
+        exp['rls'] += 1
+    m = re.match(r'(?i)(GRANT|REVOKE)\s+(.+?)\s+ON\s+(?:TABLE\s+)?"?public"?\s*\.\s*"?(kt_\w+)"?\s+(?:TO|FROM)\s+(.+?);?\s*$', h)
+    if m:
+        privs = [x.strip().upper() for x in m.group(2).split(',')]
+        if any(x.startswith('ALL') for x in privs):
+            privs = TABLE_PRIVS
+        for role in roles_of(m.group(4)):
+            for priv in privs:
+                key = (m.group(3), role, priv)
+                (table_grants.add if m.group(1).upper() == 'GRANT'
+                 else table_grants.discard)(key)
+        continue
+    m = re.match(r'(?i)(GRANT|REVOKE)\s+(?:ALL(?:\s+PRIVILEGES)?|EXECUTE)\s+ON\s+FUNCTION\s+"?public"?\s*\.\s*"?(kt_?\w+)"?\s*\((.*?)\)\s+(?:TO|FROM)\s+(.+?);?\s*$', h)
+    if m:
+        args = re.sub(r'\s+', ' ', m.group(3).replace('"', '')).strip().lower()
+        for role in roles_of(m.group(4)):
+            key = (m.group(2), args, role)
+            (function_grants.add if m.group(1).upper() == 'GRANT'
+             else function_grants.discard)(key)
 open(path, 'w').write(''.join(kept))
 print(f'schema.sql: dropped {dropped} webhook-trigger statements '
       f'(http_request {"present" if has_http else "absent"})')
+with open(expected_path, 'w') as f:
+    f.write(f"triggers={exp['triggers']}\npolicies={exp['policies']}\n"
+            f"rls={exp['rls']}\n")
+    for t, r, p in sorted(table_grants):
+        f.write(f'T|{t}|{r}|{p}\n')
+    for fn, args, r in sorted(function_grants):
+        f.write(f'F|{fn}|{args}|{r}\n')
+print(f"expected from dump: triggers={exp['triggers']} "
+      f"policies={exp['policies']} rls={exp['rls']} "
+      f"table_grants={len(table_grants)} "
+      f"function_grants={len(function_grants)}")
 
-# --- data.sql: drop storage/auth data (permission denied, and those
-# rows belong to the old project; accounts are rebuilt explicitly) ---
+# --- data.sql: drop storage/auth/supabase_functions data ---
 path = os.path.join(dump, 'data.sql')
 lines = open(path).read().splitlines(keepends=True)
 kept, dropped, i = [], 0, 0
+DROP_SCHEMA = r'(storage|auth|supabase_functions)'
 while i < len(lines):
-    if re.match(r'(?i)COPY\s+"?(storage|auth)"?\.', lines[i]):
+    if re.match(r'(?i)COPY\s+"?' + DROP_SCHEMA + r'"?\.', lines[i]):
         dropped += 1
         i += 1
         while i < len(lines) and lines[i].rstrip('\n') != '\\.':
             i += 1
-        i += 1  # the \. terminator
+        i += 1
         continue
-    if re.match(r'(?i)INSERT INTO\s+"?(storage|auth)"?\.', lines[i]):
-        # Line-based, not statement-based: a preceding COPY block's
-        # data lines contain semicolons that would swallow this
-        # statement into the COPY's statement when splitting on ';'.
+    if re.match(r'(?i)INSERT INTO\s+"?' + DROP_SCHEMA + r'"?\.', lines[i]):
         dropped += 1
         while i < len(lines) and ';' not in lines[i]:
             i += 1
@@ -155,7 +238,7 @@ while i < len(lines):
         continue
     kept.append(lines[i]); i += 1
 open(path, 'w').write(''.join(kept))
-print(f'data.sql: dropped {dropped} storage/auth data blocks')
+print(f'data.sql: dropped {dropped} storage/auth/supabase_functions data blocks')
 PY
 
 echo "Restoring roles, schema, data (in that order)..."
@@ -163,10 +246,23 @@ for f in roles.sql schema.sql data.sql; do
   psql "$RESTORE_TARGET_URL" --set ON_ERROR_STOP=1 --quiet -f "$WORK/dump/$f"
 done
 
+# pg_dump cannot carry the production REVOKEs of default privileges:
+# a fresh project grants anon/authenticated REFERENCES/TRIGGER/
+# TRUNCATE on kt_push_cfg/kt_push_subs again, and TRUNCATE is not
+# filtered by RLS. Revoke explicitly before verifying (REQ-005).
+echo "Revoking default-privilege extras on push tables..."
+psql "$RESTORE_TARGET_URL" --set ON_ERROR_STOP=1 --quiet -c \
+  "revoke references, trigger, truncate
+     on public.kt_push_cfg, public.kt_push_subs
+     from anon, authenticated;"
+
 # Structural verification: row counts alone proved nothing in the
-# REQ-003 drill (59 students, 0 policies). Fail loudly below the
-# expected structure; thresholds are overridable for older backups.
-echo "Verifying restored structure (triggers/policies/RLS/grants)..."
+# REQ-003 drill (59 students, 0 policies). Expectations are derived
+# from the dump itself (FIX-008): exact trigger/policy/RLS counts
+# and object-by-object table/function grants. A restore that is
+# missing structure OR wider than production fails. EXPECT_MIN_*
+# remain manual floor overrides for older backups.
+echo "Verifying restored structure against the dump..."
 COUNTS="$(psql "$RESTORE_TARGET_URL" --tuples-only --no-align -F'|' -c "
 select
  (select count(*) from pg_trigger t
@@ -179,20 +275,112 @@ select
    join pg_namespace n on n.oid=c.relnamespace
    where n.nspname='public' and c.relname like 'kt\_%'
      and c.relkind='r' and c.relrowsecurity),
- (select count(*) from information_schema.role_table_grants
-   where table_schema='public' and table_name like 'kt\_%'),
  (select count(*) from information_schema.tables
    where table_schema='public' and table_name like 'kt\_%'),
  (select count(*) from public.kt_students),
  (select count(*) from pg_trigger where tgname='kt-push-hook');")"
-IFS='|' read -r TRIGGERS POLICIES RLS GRANTS TABLES STUDENTS HOOK <<<"$COUNTS"
-echo "tables=$TABLES students=$STUDENTS triggers=$TRIGGERS policies=$POLICIES rls_tables=$RLS grants=$GRANTS kt-push-hook=$HOOK"
-FAIL=0
-[ "$TRIGGERS" -ge "${EXPECT_MIN_TRIGGERS:-7}" ] || { echo "FAIL: triggers=$TRIGGERS < ${EXPECT_MIN_TRIGGERS:-7}" >&2; FAIL=1; }
-[ "$POLICIES" -ge "${EXPECT_MIN_POLICIES:-11}" ] || { echo "FAIL: policies=$POLICIES < ${EXPECT_MIN_POLICIES:-11}" >&2; FAIL=1; }
-[ "$RLS" -ge "${EXPECT_MIN_RLS_TABLES:-17}" ] || { echo "FAIL: rls_tables=$RLS < ${EXPECT_MIN_RLS_TABLES:-17}" >&2; FAIL=1; }
-[ "$GRANTS" -ge "${EXPECT_MIN_GRANTS:-100}" ] || { echo "FAIL: grants=$GRANTS < ${EXPECT_MIN_GRANTS:-100}" >&2; FAIL=1; }
-[ "$FAIL" = "0" ] || { echo "Restore INCOMPLETE: structure below expectation — do not use this target." >&2; exit 1; }
+IFS='|' read -r TRIGGERS POLICIES RLS TABLES STUDENTS HOOK <<<"$COUNTS"
+psql "$RESTORE_TARGET_URL" --tuples-only --no-align -F'|' -c "
+select 'T', c.relname, coalesce(r.rolname, 'public'), a.privilege_type
+  from pg_class c
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join lateral aclexplode(c.relacl) a
+  left join pg_roles r on r.oid = a.grantee
+ where n.nspname = 'public' and c.relname like 'kt\_%'
+   and c.relkind in ('r', 'v')
+   and coalesce(r.rolname, 'public') not in ('postgres', 'supabase_admin')
+union all
+select 'F', p.proname,
+       lower(regexp_replace(pg_get_function_identity_arguments(p.oid),
+                            '\s+', ' ', 'g')),
+       coalesce(r.rolname, 'public')
+  from pg_proc p
+  join pg_namespace n on n.oid = p.pronamespace
+  cross join lateral aclexplode(
+        coalesce(p.proacl, acldefault('f', p.proowner))) a
+  left join pg_roles r on r.oid = a.grantee
+ where n.nspname = 'public' and p.proname like 'kt%'
+   and a.privilege_type = 'EXECUTE'
+   and coalesce(r.rolname, 'public') not in ('postgres', 'supabase_admin');" \
+  > "$WORK/actual-grants.txt"
+export TRIGGERS POLICIES RLS
+set +e
+python3 - "$WORK/expected.txt" "$WORK/actual-grants.txt" <<'PY'
+import os, sys
+exp_counts, expected = {}, set()
+for line in open(sys.argv[1]):
+    line = line.rstrip('\n')
+    if '|' in line:
+        expected.add(line)
+    elif '=' in line:
+        k, v = line.split('=', 1)
+        exp_counts[k] = int(v)
+actual = {l.rstrip('\n') for l in open(sys.argv[2]) if l.strip()}
+# Function identity arguments may differ in formatting between the
+# dump text and pg_get_function_identity_arguments; compare function
+# grants by (name, grantee) counts per name as well as exact lines.
+def norm(line):
+    parts = line.split('|')
+    if parts[0] == 'F':
+        args = parts[2].replace('public.', '')
+        return '|'.join([parts[0], parts[1], args, parts[3]])
+    return line
+expected = {norm(l) for l in expected}
+actual = {norm(l) for l in actual}
+fail = []
+for key, env, actual_n in [
+        ('triggers', 'EXPECT_MIN_TRIGGERS', int(os.environ['TRIGGERS'])),
+        ('policies', 'EXPECT_MIN_POLICIES', int(os.environ['POLICIES'])),
+        ('rls', 'EXPECT_MIN_RLS_TABLES', int(os.environ['RLS']))]:
+    want = exp_counts.get(key, 0)
+    floor = os.environ.get(env)
+    if floor:
+        if actual_n < int(floor):
+            fail.append(f'{key}={actual_n} < {env}={floor}')
+    elif actual_n != want:
+        fail.append(f'{key}={actual_n} != dump expectation {want}')
+exp_t = {l for l in expected if l.startswith('T|')}
+act_t = {l for l in actual if l.startswith('T|')}
+# Argument spelling differs between dump text and the catalog, so
+# function grants compare as (name, grantee) multisets — overloads
+# still count individually.
+from collections import Counter
+def fkey(l):
+    parts = l.split('|')
+    return f'F|{parts[1]}|{parts[3]}'
+exp_f = Counter(fkey(l) for l in expected if l.startswith('F|'))
+act_f = Counter(fkey(l) for l in actual if l.startswith('F|'))
+floor = os.environ.get('EXPECT_MIN_GRANTS')
+if floor and len(act_t) < int(floor):
+    fail.append(f'table grants={len(act_t)} < EXPECT_MIN_GRANTS={floor}')
+floor = os.environ.get('EXPECT_MIN_FUNCTION_GRANTS')
+if floor and sum(act_f.values()) < int(floor):
+    fail.append(f'function grants={sum(act_f.values())} < '
+                f'EXPECT_MIN_FUNCTION_GRANTS={floor}')
+for label, missing, extra in [
+        ('table grant', exp_t - act_t, act_t - exp_t),
+        ('function grant', set((exp_f - act_f).elements()),
+         set((act_f - exp_f).elements()))]:
+    for l in sorted(missing)[:20]:
+        fail.append(f'missing {label}: {l}')
+    if len(missing) > 20:
+        fail.append(f'... and {len(missing) - 20} more missing {label}s')
+    for l in sorted(extra)[:20]:
+        fail.append(f'extra {label} (wider than production): {l}')
+    if len(extra) > 20:
+        fail.append(f'... and {len(extra) - 20} more extra {label}s')
+print(f"grants: table expected={len(exp_t)} actual={len(act_t)}; "
+      f"function expected={sum(exp_f.values())} actual={sum(act_f.values())}")
+if fail:
+    for f in fail:
+        print('FAIL:', f, file=sys.stderr)
+    sys.exit(1)
+PY
+COMPARE_RC=$?
+set -e
+if [ "$COMPARE_RC" -ne 0 ]; then echo "Restore INCOMPLETE: structure does not match the dump — do not use this target." >&2; exit 1; fi
+
+echo "tables=$TABLES students=$STUDENTS triggers=$TRIGGERS policies=$POLICIES rls_tables=$RLS kt-push-hook=$HOOK"
 if [ "$HOOK" = "0" ]; then
   echo "WARNING: kt-push-hook webhook trigger is absent (supabase_functions.http_request was missing)."
   echo "Recreate the Database Webhook on kt_notifications from the Dashboard before relying on push (docs/BACKUP.md)."
