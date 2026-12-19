@@ -1,0 +1,59 @@
+name: Quality gate
+
+# The same gate a person runs before a deploy, run automatically:
+# L1 static, L2 unit, L3 contract, L4 real Chrome.
+# --strict makes a skipped layer fail, so a run can never look green while a
+# layer did not actually run.
+#
+# L4 needs playwright-core plus a Chrome binary. playwright-core is installed
+# outside the repo (a root package.json would change how Vercel builds the
+# site). GitHub's ubuntu runner already has Google Chrome; if it ever stops
+# shipping it, the step below installs Chromium through playwright instead of
+# skipping the layer.
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      KTGATE_DEPS: ${{ runner.temp }}/gate-deps
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install playwright-core (outside the repo)
+        run: npm i --no-audit --no-fund --prefix "$KTGATE_DEPS" playwright-core
+
+      - name: Provide a Chrome binary for L4
+        run: |
+          set -euo pipefail
+          if [ -x /usr/bin/google-chrome ]; then
+            /usr/bin/google-chrome --version
+            echo "KTGATE_CHROME=/usr/bin/google-chrome" >> "$GITHUB_ENV"
+          else
+            echo "No system Chrome on this runner; installing Chromium for the browser layer."
+            npm i --no-audit --no-fund --prefix "$KTGATE_DEPS" playwright
+            "$KTGATE_DEPS/node_modules/.bin/playwright" install --with-deps chromium
+            CHROME="$(find "$HOME/.cache/ms-playwright" -type f -name chrome -path '*chrome-linux*' | head -1)"
+            [ -n "$CHROME" ] || { echo "Chromium install produced no binary"; exit 1; }
+            "$CHROME" --version
+            echo "KTGATE_CHROME=$CHROME" >> "$GITHUB_ENV"
+          fi
+
+      - name: Gate L1+L2+L3+L4
+        run: node tools/gate/gate.mjs --strict
