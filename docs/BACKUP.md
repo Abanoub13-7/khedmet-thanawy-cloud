@@ -42,7 +42,14 @@ the same way.)
 - On any failure the workflow opens a GitHub issue (⚠️ فشل النسخة
   الاحتياطية) — test it any time with *Run workflow → simulate_failure*.
 - `scripts/restore-backup.sh` preprocesses the dump for a fresh
-  project (REQ-003 drill): managed/existing-role statements in
+  project (managed roles, `GRANT SET ON PARAMETER`, the quoted
+  webhook trigger, storage/auth/`supabase_functions` data), revokes
+  the default-privilege extras pg_dump cannot carry (TRUNCATE on the
+  push tables), and verifies structure against expectations derived
+  from the dump itself — exact trigger/policy/RLS counts and
+  object-by-object table/function grants, failing on anything
+  missing or wider than production. Details (REQ-003/REQ-005
+  drills): managed/existing-role statements in
   `roles.sql` are dropped (`supabase_privileged_role` cannot be
   altered by the non-superuser `postgres`), the `kt-push-hook`
   trigger is skipped when `supabase_functions.http_request` is absent
@@ -50,9 +57,9 @@ the same way.)
   step 4 below), and `storage`/`auth` data blocks are dropped
   (permission denied; accounts are rebuilt explicitly). After
   restoring it runs a **structural check** — triggers, policies,
-  RLS-enabled tables, grants — and exits non-zero below expectation
-  (defaults: ≥7 triggers, ≥11 policies, ≥17 RLS tables, ≥100 grants;
-  `EXPECT_MIN_*` overrides). Row counts alone are not success: the
+  RLS-enabled tables, table/function grants — against expectations
+  derived from the dump itself, exiting non-zero on any mismatch
+  (`EXPECT_MIN_*` remain manual floor overrides). Row counts alone are not success: the
   drill produced 59 students with 0 policies before this check.
 - `scripts/restore-backup.sh` first verifies the encrypted file against
   its `<name>.tar.gz.age.sha256` sidecar (download it next to the
@@ -85,7 +92,9 @@ the same way.)
 2. **Database connection:** Supabase Dashboard → Connect → **Session
    pooler** (port 5432 on the pooler host, user `postgres.<ref>`) —
    not the transaction pooler (6543, no stable session for a consistent
-   dump) and not the direct host (IPv6-only). Add as secret
+   dump) and not the direct host (IPv6-only). Copy the pooler host
+   exactly as the Dashboard shows it — it is **not** derivable from
+   the region name (`aws-0-…` and `aws-1-…` both exist). Add as secret
    `SUPABASE_DB_URL` in the **private backup repo**. Percent-encode
    special characters in the password. This is full database access;
    the private repo is its protection.
