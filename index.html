@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.6.23-cloud">
+  <meta name="kt-version" content="v1-2.6.24-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -594,10 +594,10 @@
             <p class="dh-line">أشخاص بس — الحضور والاجتماعات مش بتتأثر.</p>
             <h4 class="sub-h">تصدير</h4>
             <div class="btn-row"><button type="button" class="secondary-btn" id="exportStudentsBtn">تصدير المخدومين</button><button type="button" class="secondary-btn" id="exportServantsBtn">تصدير الخدام</button><button type="button" class="primary-btn" id="exportPeopleBothBtn">تصدير الاثنين معًا</button></div>
-            <h4 class="sub-h">استيراد</h4>
-            <label class="secondary-btn file-btn">اختيار ملف JSON للاستيراد<input type="file" id="peopleImportInput" hidden></label>
-            <label class="secondary-btn file-btn">استيراد المخدومين من Excel (.xlsx)<input type="file" id="peopleImportXlsxInput" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
-            <div id="peopleImportBox" class="import-box" hidden></div>
+            <h4 class="sub-h admin-only">استيراد</h4>
+            <label class="secondary-btn file-btn admin-only">اختيار ملف JSON للاستيراد<input type="file" id="peopleImportInput" hidden></label>
+            <label class="secondary-btn file-btn admin-only">استيراد المخدومين من Excel (.xlsx)<input type="file" id="peopleImportXlsxInput" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
+            <div id="peopleImportBox" class="import-box admin-only" hidden></div>
           </div>
         </div>
 
