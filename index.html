@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.6.22-cloud">
+  <meta name="kt-version" content="v1-2.6.23-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -356,7 +356,7 @@
       <div id="bdDashCard" class="bd-dash" hidden></div>
       <div class="quick-grid" aria-label="إجراءات سريعة">
         <button type="button" class="quick-btn" data-go="attendance"><span aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-clipboard"/></svg></span>تسجيل حضور</button>
-        <button type="button" class="quick-btn" id="quickAddStudent"><span aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg></span>إضافة مخدوم</button>
+        <button type="button" class="quick-btn admin-only" id="quickAddStudent"><span aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg></span>إضافة مخدوم</button>
         <button type="button" class="quick-btn" data-go="plans"><span aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-list"/></svg></span>توزيعة الاجتماع</button>
         <button type="button" class="quick-btn" data-go="outreach"><span aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chat"/></svg></span>التواصل والافتقاد</button>
         <button type="button" class="quick-btn" id="quickBackup" title="البيانات والنسخ الاحتياطي"><span aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-download"/></svg></span>النسخ الاحتياطي</button>
@@ -375,7 +375,7 @@
       <header class="sd-hero">
         <div class="sd-hero-txt"><span class="eyebrow">قاعدة بيانات الخدمة</span><h2>المخدومون</h2><p id="sdSub">إضافة وتعديل ومتابعة كل مخدوم في مكان واحد.</p></div>
         <div class="sd-hero-actions">
-          <button id="addStudentBtn" class="primary-btn sd-add"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>إضافة مخدوم</span></button>
+          <button id="addStudentBtn" class="primary-btn sd-add admin-only"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>إضافة مخدوم</span></button>
           <button type="button" id="examsBtn" class="secondary-btn sd-ghost admin-only" hidden><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-clipboard"/></svg><span>الامتحانات</span></button>
           <button type="button" id="qrCardsBtn" class="secondary-btn sd-ghost"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-qr"/></svg><span>كارنيهات QR</span></button>
           <button type="button" id="exportStudentsXlsxBtn" class="secondary-btn sd-ghost"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span>تصدير Excel</span></button>
@@ -431,7 +431,7 @@
     </section>
 
     <section class="view" id="servantsView">
-      <div class="page-heading"><div><span class="eyebrow">فريق الخدمة</span><h2>إدارة الخدام</h2><p>سجّل الخدام ليظهروا في قوائم اختيار المسؤول عن كل فقرة.</p></div><button id="addServantBtn" class="primary-btn"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>إضافة خادم</span></button></div>
+      <div class="page-heading"><div><span class="eyebrow">فريق الخدمة</span><h2>إدارة الخدام</h2><p>سجّل الخدام ليظهروا في قوائم اختيار المسؤول عن كل فقرة.</p></div><button id="addServantBtn" class="primary-btn admin-only"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>إضافة خادم</span></button></div>
       <div id="servantsStats"></div>
       <div class="toolbar">
         <label class="search-box"><span class="search-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></span><input id="servantSearch" type="search" placeholder="ابحث باسم الخادم"></label>
@@ -722,7 +722,7 @@
   <dialog id="studentDetailsDialog" class="modal">
     <div class="modal-head"><div><span class="eyebrow">ملف المخدوم</span><h2 id="detailsName">—</h2></div><button type="button" class="close-btn" id="closeDetailsDialog"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button></div>
     <div id="studentDetailsContent"></div>
-    <div class="modal-actions"><button type="button" class="secondary-btn" id="detailsCloseBtn">إغلاق</button><button type="button" class="primary-btn" id="detailsEditBtn">تعديل البيانات</button></div>
+    <div class="modal-actions"><button type="button" class="secondary-btn" id="detailsCloseBtn">إغلاق</button><button type="button" class="primary-btn admin-only" id="detailsEditBtn">تعديل البيانات</button></div>
   </dialog>
 
   <dialog id="extraMeetingDialog" class="modal">

@@ -102,7 +102,7 @@
   function actions(s, i) {
     return '<div class="sd-actions">'
       + '<button type="button" class="sd-btn main" data-act="profile" data-id="' + esc(s.id) + '">' + ico('i-qr') + '<span>الملف و QR</span></button>'
-      + '<button type="button" class="sd-btn" data-act="edit" data-id="' + esc(s.id) + '">' + ico('i-edit') + '<span>تعديل</span></button>'
+      + '<button type="button" class="sd-btn admin-only" data-act="edit" data-id="' + esc(s.id) + '">' + ico('i-edit') + '<span>تعديل</span></button>'
       + (i.waUrl ? '<a class="sd-btn icon wa" href="' + esc(i.waUrl) + '" target="_blank" rel="noopener" aria-label="فتح محادثة واتساب مع ' + esc(KTText.name(s)) + '">' + ico('i-wa') + '</a>' : '')
       + (i.tel ? '<a class="sd-btn icon" href="' + esc(i.tel) + '" aria-label="اتصال بـ ' + esc(KTText.name(s)) + '">' + ico('i-phone') + '</a>' : '')
       + '</div>';
@@ -130,7 +130,7 @@
       + '<td><span class="sd-badge">' + esc(catLabel(i.cat)) + '</span></td>'
       + '<td dir="ltr" class="sd-num">' + esc(i.phone || '—') + '</td>'
       + '<td class="' + (i.bd && i.bd.days <= BDAY_SOON ? 'hot' : '') + '">' + (i.bd ? esc(dm(i.bd.date)) + (i.bd.days <= BDAY_SOON ? '<small>' + esc(daysText(i.bd.days)) + '</small>' : '') : '—') + '</td>'
-      + '<td class="sd-acts">' + (i.waUrl ? '<a class="sd-btn icon wa" href="' + esc(i.waUrl) + '" target="_blank" rel="noopener" aria-label="واتساب ' + esc(KTText.name(s)) + '">' + ico('i-wa') + '</a>' : '') + '<button type="button" class="sd-btn icon" data-act="edit" data-id="' + esc(s.id) + '" aria-label="تعديل ' + esc(KTText.name(s)) + '">' + ico('i-edit') + '</button></td></tr>';
+      + '<td class="sd-acts">' + (i.waUrl ? '<a class="sd-btn icon wa" href="' + esc(i.waUrl) + '" target="_blank" rel="noopener" aria-label="واتساب ' + esc(KTText.name(s)) + '">' + ico('i-wa') + '</a>' : '') + '<button type="button" class="sd-btn icon admin-only" data-act="edit" data-id="' + esc(s.id) + '" aria-label="تعديل ' + esc(KTText.name(s)) + '">' + ico('i-edit') + '</button></td></tr>';
   }
   function groupsOf(arr) {
     const m = new Map(); arr.forEach(s => { const k = s.grade || 'بلا صف'; if (!m.has(k)) m.set(k, []); m.get(k).push(s); });
@@ -261,7 +261,7 @@
     if (!sorted.length) {
       list.innerHTML = all.length
         ? '<div class="sd-empty"><span class="sd-eico">' + ico('i-search', 'ico') + '</span><h3>لا توجد نتائج مطابقة</h3><p>جرّب كلمة بحث أخرى أو شيل بعض الفلاتر.</p><button type="button" class="secondary-btn" data-reset>مسح الفلاتر</button></div>'
-        : '<div class="sd-empty"><span class="sd-eico">' + ico('i-cap', 'ico') + '</span><h3>لسه مفيش مخدومين</h3><p>أضف أول مخدوم، أو استورد قائمة كاملة من ملف Excel من الإعدادات.</p><button type="button" class="primary-btn" data-add>إضافة مخدوم</button></div>';
+        : '<div class="sd-empty"><span class="sd-eico">' + ico('i-cap', 'ico') + '</span><h3>لسه مفيش مخدومين</h3><p>أضف أول مخدوم، أو استورد قائمة كاملة من ملف Excel من الإعدادات.</p><button type="button" class="primary-btn admin-only" data-add>إضافة مخدوم</button></div>';
       S.shown = new Set(); return;
     }
     let n = 0; const next = new Set();
