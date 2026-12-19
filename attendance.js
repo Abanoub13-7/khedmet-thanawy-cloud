@@ -36,13 +36,25 @@
   function statusOf(sid, saved) { return pending.has(sid) ? pending.get(sid) : (saved.get(sid) || ''); }
 
   /* طلاب «نطاق الكشف»: الصف + نوع التعليم (بدون البحث)، مع المخدومين غير النشطين الذين لهم سجل في هذا الاجتماع */
+  /* فلتر الصف حسب نطاق الخادم في الاجتماع الحالي:
+     فصل واحد ⇒ لا فلتر أصلًا والشاشة على فصله مباشرة؛ أكثر من فصل ⇒
+     الاختيارات هي فصوله المسندة فقط؛ أمين الخدمة ⇒ كل الصفوف كما هو. */
+  function renderGradeFilter(curM) {
+    const gs = $('attendanceGrade'), field = $('attendanceGradeField');
+    if (!gs) return;
+    const prev = gs.value;
+    let grades, showAll = false;
+    if (!root.KTRole || root.KTRole.isAdmin()) { grades = root.KTRole ? root.KTRole.ALL_GRADES : ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي']; showAll = true; }
+    else grades = root.KTRole.scopeGrades(curM);
+    if (field) field.hidden = grades.length <= 1 && !showAll;
+    gs.innerHTML = (showAll ? '<option value="">كل الصفوف</option>' : '')
+      + grades.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+    gs.value = grades.includes(prev) ? prev : (grades[0] || '');
+    if (showAll && prev === '') gs.value = '';
+  }
   function scopeStudents(saved) {
     const curM = meetingById(meetingId);
-    if (root.KTRole && !root.KTRole.isAdmin()) {
-      /* الخادم: فلتر الصف لازم يبقى على فصله هو (أو "كل الصفوف" لو متوزّع على أكتر من صف) */
-      const sg = root.KTRole.scopeGrades(curM), gs = $('attendanceGrade');
-      if (sg.length && gs.value && !sg.includes(gs.value)) gs.value = sg.length === 1 ? sg[0] : '';
-    }
+    renderGradeFilter(curM);
     const grade = $('attendanceGrade').value, edu = $('attendanceEducation').value;
     return db().students.filter(s => {
       if (root.KTRole && !root.KTRole.canSee(curM, s)) return false;   /* الخادم يشوف فصله هو بس في الاجتماع ده */

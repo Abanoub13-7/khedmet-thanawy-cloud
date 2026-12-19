@@ -67,12 +67,16 @@
       return true;
     });
   }
-  function attendanceStats(m, d) {
-    const st = d || D(); const rec = recordsOf(m, st); const exp = expectedStudents(m, st);
+  /* filterFn اختياري لحساب «مكتمل» على نطاق الخادم في العرض فقط؛
+     attendanceCompletedAt في syncLifecycle يبقى على كل المتوقعين حتى لا
+     يُقفل الاجتماع كليًا باكتمال فصل خادم واحد. */
+  function attendanceStats(m, d, filterFn) {
+    const st = d || D(); const rec = recordsOf(m, st);
+    const exp = expectedStudents(m, st).filter(s => !filterFn || filterFn(s));
     const o = { expected: exp.length, present: 0, absent: 0, excused: 0, unrecorded: 0, unrecordedIds: [] };
     exp.forEach(s => { const v = rec.get(s.id); if (STATUSES.includes(v)) o[v]++; else { o.unrecorded++; o.unrecordedIds.push(s.id); } });
     const ids = new Set(st.students.map(s => s.id));
-    o.orphans = [...rec.keys()].filter(id => !ids.has(id));
+    o.orphans = filterFn ? [] : [...rec.keys()].filter(id => !ids.has(id));
     o.recorded = o.present + o.absent + o.excused;
     o.complete = o.expected > 0 && o.unrecorded === 0 && o.orphans.length === 0;
     o.rate = o.recorded ? Math.round(o.present / o.recorded * 1000) / 10 : null;   /* الاعتذار في المقام لا في البسط */

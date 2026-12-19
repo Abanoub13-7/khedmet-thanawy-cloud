@@ -15,6 +15,11 @@
   const lifecycleChip = m => `<span class="chip ${LC_TONE[m.lifecycle] || ''}" data-lc="${esc(m.lifecycle || '')}">${esc(M().LC_LABEL[m.lifecycle] || '—')}</span>`;
   const meeting = id => st().meetings.find(m => m.id === id);
   const fmtDT = iso => root.KTReportsPDF ? root.KTReportsPDF.fmtDateTime(iso) : (iso || '—');
+  /* «الحضور مكتمل» للخادم على نطاقه هو في الاجتماع؛ أمين الخدمة على الكل.
+     ده عرض فقط: attendanceCompletedAt العام في syncLifecycle لا يتأثر. */
+  const scopedStats = m => (root.KTRole && !root.KTRole.isAdmin())
+    ? M().attendanceStats(m, st(), s => root.KTRole.canSee(m, s))
+    : M().attendanceStats(m, st());
 
   function refreshEverything() {
     try { refreshAll(); } catch (e) { console.warn(e); }
@@ -24,7 +29,7 @@
 
   /* ---------- بطاقة الاجتماع في القائمة ---------- */
   function cardHtml(m) {
-    const a = M().attendanceStats(m, st()), d = M().distributionInfo(m), [y, mo, dd] = m.date.split('-');
+    const a = scopedStats(m), d = M().distributionInfo(m), [y, mo, dd] = m.date.split('-');
     const locked = M().isLocked(m);
     const distChip = d.approved ? '<span class="chip green">التوزيعة: معتمدة</span>' : (d.stale ? '<span class="chip red">التوزيعة: عُدِّلت وتحتاج اعتمادًا</span>' : `<span class="chip orange">التوزيعة: غير معتمدة${d.unassigned ? ' (' + d.unassigned + ' بلا خادم)' : ''}</span>`);
     const attChip = `<span class="chip ${a.complete ? 'green' : 'orange'}">الحضور: ${a.recorded}/${a.expected}${a.complete ? ' مكتمل' : ''}</span>`;
@@ -88,7 +93,7 @@
 
   /* ---------- تبويب بيانات الاجتماع ---------- */
   function renderInfo(el, m) {
-    const locked = M().isLocked(m); const d = M().distributionInfo(m); const a = M().attendanceStats(m, st());
+    const locked = M().isLocked(m); const d = M().distributionInfo(m); const a = scopedStats(m);
     const row = (k, v) => `<tr><th>${k}</th><td>${v}</td></tr>`;
     const time = m.startTime && m.endTime ? `${PlanPDF.time12(m.startTime)} — ${PlanPDF.time12(m.endTime)}` : m.startTime ? PlanPDF.time12(m.startTime) : '—';
     el.innerHTML = `<div class="panel"><table class="kv-table"><tbody>
@@ -117,7 +122,7 @@
 
   /* ---------- تبويب التقرير النهائي ---------- */
   function renderReport(el, m) {
-    const a = M().attendanceStats(m, st()), d = M().distributionInfo(m); const final = m.lifecycle === 'completed' || m.lifecycle === 'legacy_approved';
+    const a = scopedStats(m), d = M().distributionInfo(m); const final = m.lifecycle === 'completed' || m.lifecycle === 'legacy_approved';
     const card = (l, v, c) => `<div class="att-stat ${c || ''}"><strong>${v}</strong><span>${l}</span></div>`;
     let note = '';
     if (!final) note = `<div class="plan-banner err"><b>مسودة:</b> هذا الاجتماع لم يُنهَ بعد، فأي تقرير يُصدَّر الآن يُعلَّم «مسودة — غير معتمد».</div>`;

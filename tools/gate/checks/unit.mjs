@@ -622,6 +622,28 @@ export async function runUnit() {
         });
       }
 
+      /* ================================================== scoped complete (I49) */
+      {
+        const state = baseState({
+          attendance: [{ id: 'A1', meetingId: 'W-2020-01-03', studentId: 'S1', status: 'present' }],
+        });
+        const sb = makeSandbox({ KTData: { state } });
+        load(sb, 'meeting-service.js');
+        const M = sb.KTMeeting;
+        const m = meeting({ classAssignments: [{ servantId: 'V1', grade: 'أولى ثانوي' }, { servantId: 'V2', grade: 'تانية ثانوي' }] });
+        await run('I49', 'servant complete counts only his class while others unrecorded', () => {
+          const scoped = M.attendanceStats(m, state, s => s.grade === 'أولى ثانوي');
+          const global = M.attendanceStats(m, state);
+          return { ok: scoped.complete === true && scoped.expected === 1 && global.complete === false && global.expected === 2,
+            detail: JSON.stringify({ scoped, global }) };
+        });
+        await run('I49', 'syncLifecycle does not stamp global completion from one servant scope', () => {
+          const mm = meeting({ classAssignments: m.classAssignments });
+          M.syncLifecycle(mm, state);
+          return { ok: !mm.attendanceCompletedAt, detail: 'attendanceCompletedAt=' + mm.attendanceCompletedAt };
+        });
+      }
+
       /* ================================================== finish scan scope (I29)
          «إنهاء المسح» يكتب غياب طلبة نطاق الخادم بس: دفعة فيها طالب بره النطاق
          بتترفض كلها على السيرفر، فالغياب بره النطاق لازم ميتبعتش أصلًا. */

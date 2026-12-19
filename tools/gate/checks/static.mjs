@@ -471,5 +471,32 @@ export function runStatic({ updateManifest = false } = {}) {
     };
   });
 
+  
+  /* ---- I48: one version everywhere (meta, service worker, about, APP_VERSION) ---- */
+  r.check('I48', 'app version is unified across meta/SW/about/APP_VERSION', () => {
+    const meta = (/meta name="kt-version" content="v1-([0-9.]+)-cloud"/.exec(html) || [])[1];
+    const swV = (/const VERSION = 'v1-([0-9.]+)-cloud'/.exec(sw) || [])[1];
+    const about = (/النسخة السحابية ([0-9.]+)/.exec(html) || [])[1];
+    const appV = (/const APP_VERSION = '([0-9.]+)'/.exec(read('backup-service.js')) || [])[1];
+    const all = [meta, swV, about, appV];
+    return { ok: !!meta && all.every(v => v === meta), detail: 'meta=' + meta + ' sw=' + swV + ' about=' + about + ' APP_VERSION=' + appV };
+  });
+
+  /* ---- I49: attendance grade filter follows servant scope; complete is scoped ---- */
+  r.check('I49', 'attendance grade filter is built from scopeGrades and hidden for one class', () => {
+    const att = read('attendance.js');
+    return truthy(att.includes('renderGradeFilter')
+      && att.includes('root.KTRole.scopeGrades(curM)')
+      && att.includes('field.hidden = grades.length <= 1 && !showAll')
+      && html.includes('id="attendanceGradeField"'),
+      'renderGradeFilter/scopeGrades/hide-single-class wiring');
+  });
+  r.check('I49', 'meetings UI complete chip uses scoped stats for servants', () => {
+    const ui = read('meetings-ui.js');
+    return truthy(ui.includes('scopedStats')
+      && ui.includes('root.KTRole.canSee(m, s)'),
+      'scopedStats with canSee filter');
+  });
+
   return r;
 }
