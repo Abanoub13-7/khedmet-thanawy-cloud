@@ -440,7 +440,11 @@ export async function runUnit() {
       let err = null;
       try { await env.B.restore(parsed); } catch (e) { err = e; }
       const cause = err && err.cause ? String(err.cause.message) : '';
-      return { ok: !!err && /أقسام مختلفة|فرق/.test(cause), detail: err ? String(err.message).slice(0, 140) : 'restore passed a corrupted write' };
+      const latin = /auditLog|outreach|students|attendance|servants|meetings|settings/.test(cause);
+      return {
+        ok: !!err && /فرق/.test(cause) && /المخدومون|الاجتماعات|سجلات الحضور|سجل التدقيق|سجل التواصل|الإعدادات|الخدام/.test(cause) && !latin,
+        detail: (err ? String(err.message).slice(0, 100) : 'restore passed a corrupted write') + ' | cause: ' + cause.slice(0, 80),
+      };
     });
 
     await run('I45', 'the server stamp is ignored, the rest of the record is not', async () => {

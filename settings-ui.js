@@ -189,9 +189,13 @@
       busy = false; setBusy(btn, false);
       const items = [`تم حفظ نسخة أمان من بياناتك الحالية (${fmtDateTime(safety.createdAt)}).`, `سيتم استبدال كل البيانات الحالية بمحتوى النسخة: ${restoreParsed.counts.students} مخدوم، ${restoreParsed.counts.meetings} اجتماع، ${restoreParsed.counts.attendance} سجل حضور.`];
       if (KTAttendance.hasPending()) items.push('سيتم تجاهل تغييرات الحضور غير المحفوظة.');
-      if (!await askDialog({ title: '⚠ تأكيد استعادة النسخة', message: 'هل تريد استعادة هذه النسخة الاحتياطية؟', items, okText: 'نعم، استعد', cancelText: 'إلغاء', danger: true })) return;
+      if (!await askDialog({ title: '⚠ تأكيد استعادة النسخة', message: 'هل تريد استعادة هذه النسخة الاحتياطية؟', items, okText: 'نعم، استعد', cancelText: 'إلغاء', danger: true })) {
+        toast('اتلغت الاستعادة — مفيش أي تغيير في بياناتك'); return;
+      }
       busy = true; setBusy(btn, true, 'جارٍ الاستعادة…');
-      if (!await requireManagerIfSet('استعادة نسخة احتياطية', 'الاستعادة تستبدل كل بيانات الاجتماعات المُنهاة وسجل التدقيق.')) return;
+      if (!await requireManagerIfSet('استعادة نسخة احتياطية', 'الاستعادة تستبدل كل بيانات الاجتماعات المُنهاة وسجل التدقيق.')) {
+        toast('الاستعادة محتاجة تأكيد الرمز أو الكلمة — اتلغت، ومفيش أي تغيير'); return;
+      }
       const r = await KTBackup.restore(restoreParsed, { safety });
       KTAttendance.discardPending();
       resetRestoreBox(); refreshAll(); render();
@@ -200,8 +204,11 @@
       try { if (root.KTDrive && root.KTDrive.configured()) { const u = await root.KTDrive.upload('restore'); toast(u.status === 'verified' ? 'اترفعت نسخة من البيانات المستعادة على الدرايف' : u.status === 'unconfirmed' ? 'النسخة اتبعتت للدرايف بس مقدرتش أتأكد إنها وصلت' : u.status === 'failed' ? 'الاستعادة تمت، بس رفع النسخة على الدرايف فشل. جرب «ارفع دلوقتي»' : ''); } } catch (_) { /* تجاهل */ }
     } catch (e) {
       console.error(e); try { refreshAll(); } catch (_) { /* تجاهل */ }
-      const b = $('restoreBox'); if (b) b.insertAdjacentHTML('afterbegin', `<div class="pi-error"><b>فشلت الاستعادة.</b> ${esc(errText(e))}</div>`);
-      toast('فشلت الاستعادة');
+      /* السبب لازم يظهر: في الكارت، وفي التنبيه نفسه — مش «فشلت» وبس */
+      const reason = String(errText(e) || '').replace(/\s+/g, ' ').trim();
+      const b = $('restoreBox');
+      if (b) { b.hidden = false; b.insertAdjacentHTML('afterbegin', `<div class="pi-error"><b>فشلت الاستعادة.</b> ${esc(reason)}</div>`); }
+      toast('فشلت الاستعادة — ' + (reason.length > 90 ? reason.slice(0, 90) + '…' : reason));
     } finally { busy = false; const b2 = $('rsApply'); if (b2) setBusy(b2, false); }
   }
 

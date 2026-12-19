@@ -44,6 +44,12 @@
   /* حقول بيكتبها السيرفر نفسه (اسم اللي سجّل ووقته) — مش من الملف، وبتتغيّر مع كل كتابة.
      أي مقارنة بين «اللي اتخزن» و«اللي في الملف» لازم تتجاهلها، وإلا كل استعادة تبان فاشلة. */
   const SERVER_FIELDS = ['recordedBy', 'recordedByUid', 'recordedAt'];
+  /* أسماء الأقسام بالعربي اللي المستخدم يعرفها — ما ينفعش نقول له «auditLog» */
+  const SECTION_AR = {
+    servants: 'الخدام', students: 'المخدومون', meetings: 'الاجتماعات', attendance: 'سجلات الحضور',
+    auditLog: 'سجل التدقيق', outreach: 'سجل التواصل', settings: 'الإعدادات'
+  };
+  const sectionsAr = list => (list || []).map(k => SECTION_AR[k] || 'قسم غير معروف').join('، ');
   function clientOwned(rec) {
     if (!rec || typeof rec !== 'object' || isArr(rec)) return rec;
     const o = {};
@@ -230,7 +236,7 @@
       const counts = await D().replaceAll(state, { lastRestore: { at: stamp(), kind: parsed.kind, from: parsed.info.createdAt || '' } });
       const cur = await D().readAll();
       const diff = __failAfterWrite ? ['simulated'] : diffParts(cur, state, { server: true });
-      if (diff.length) throw new Error('فشل التحقق من المحتوى بعد الكتابة (أقسام مختلفة: ' + diff.join('، ') + ').');
+      if (diff.length) throw new Error('التحقق بعد الحفظ لقى فرق في: ' + sectionsAr(diff) + '.');
       return { counts, safetyAt: safetyRec.createdAt, verified: true, contentVerified: STORES.concat(['settings']) };
     } catch (e) {
       let recovered = false, verified = false;

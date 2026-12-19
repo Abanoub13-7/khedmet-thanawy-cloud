@@ -299,6 +299,21 @@ export function runStatic({ updateManifest = false } = {}) {
     });
   }
 
+  /* ---- I45: a failed restore says why, in Arabic, and an abort is never silent ---- */
+  {
+    const su = read('settings-ui.js');
+    const bs = read('backup-service.js');
+    r.check('I45', 'a failed restore carries its reason into the toast', () =>
+      truthy(/const reason = String\(errText\(e\)/.test(su) && /toast\('فشلت الاستعادة — ' \+/.test(su), 'reason in the toast'));
+    r.check('I45', 'cancelling a restore says so instead of doing nothing', () =>
+      truthy(/اتلغت الاستعادة/.test(su) && /محتاجة تأكيد الرمز/.test(su), 'both aborts toast'));
+    r.check('I45', 'a verification failure names the section in Arabic, never the store', () => {
+      const m = /throw new Error\('التحقق بعد الحفظ لقى فرق في: ' \+ sectionsAr\(diff\)/.test(bs);
+      const map = /const SECTION_AR = \{[^}]*auditLog: 'سجل التدقيق'/.test(bs);
+      return truthy(m && map, 'plain section names');
+    });
+  }
+
   /* ---- I41: the reopen audit row comes from the server ---- */
   const patch120 = read('supabase-patch-1.2.0-reopen-audit.sql');
   r.check('I41', 'the server refuses a reopen without a written reason', () =>
