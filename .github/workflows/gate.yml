@@ -27,8 +27,6 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env:
-      KTGATE_DEPS: ${{ runner.temp }}/gate-deps
     steps:
       - uses: actions/checkout@v4
 
@@ -37,7 +35,9 @@ jobs:
           node-version: "22"
 
       - name: Install playwright-core (outside the repo)
-        run: npm i --no-audit --no-fund --prefix "$KTGATE_DEPS" playwright-core
+        run: |
+          npm i --no-audit --no-fund --prefix "$RUNNER_TEMP/gate-deps" playwright-core
+          echo "KTGATE_DEPS=$RUNNER_TEMP/gate-deps" >> "$GITHUB_ENV"
 
       - name: Provide a Chrome binary for L4
         run: |
@@ -47,8 +47,8 @@ jobs:
             echo "KTGATE_CHROME=/usr/bin/google-chrome" >> "$GITHUB_ENV"
           else
             echo "No system Chrome on this runner; installing Chromium for the browser layer."
-            npm i --no-audit --no-fund --prefix "$KTGATE_DEPS" playwright
-            "$KTGATE_DEPS/node_modules/.bin/playwright" install --with-deps chromium
+            npm i --no-audit --no-fund --prefix "$RUNNER_TEMP/gate-deps" playwright
+            "$RUNNER_TEMP/gate-deps/node_modules/.bin/playwright" install --with-deps chromium
             CHROME="$(find "$HOME/.cache/ms-playwright" -type f -name chrome -path '*chrome-linux*' | head -1)"
             [ -n "$CHROME" ] || { echo "Chromium install produced no binary"; exit 1; }
             "$CHROME" --version
