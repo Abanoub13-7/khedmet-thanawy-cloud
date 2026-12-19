@@ -5,3 +5,9 @@
 /tools
 /test
 /supabase
+
+# Database patches and internal notes: repo-only, never served.
+/*.sql
+/*.md
+/*.txt
+/.vercel

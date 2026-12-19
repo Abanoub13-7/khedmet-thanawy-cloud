@@ -1,0 +1,15 @@
+# Dependencies and local tooling
+node_modules/
+
+# Vercel project link and local deployment state
+.vercel/
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Operating system and editor files
+.DS_Store
+Thumbs.db
+*.log
