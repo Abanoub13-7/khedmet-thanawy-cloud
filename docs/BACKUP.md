@@ -10,16 +10,28 @@ in Drive first — that order was deliberately not followed.
 
 Workflow files live in `docs/workflows/` as source copies: the Muse
 GitHub App has no `workflows` permission, so it cannot push
-`.github/workflows/*`. Installing them is a one-time owner step (copy
-the file into `.github/workflows/` in the private backup repo, and
-`gate.yml`/`schema-drift.yml` into this repo) — or grant the app the
-workflows permission and Muse will push them.
+`.github/workflows/*`. Installing them is a one-time owner step — or
+grant the app the workflows permission and Muse will push them.
+Installing the backup in the private repo means copying **all three**
+files, because the workflow checks out the private repo and runs
+`bash scripts/backup-db.sh` from it:
+
+- `docs/workflows/backup.yml` → `.github/workflows/backup.yml`
+  (this copy carries the daily `schedule: cron "17 1 * * *"` —
+  01:17 UTC — for the private repo only; never install the scheduled
+  copy in this public repo)
+- `scripts/backup-db.sh` → `scripts/backup-db.sh`
+- `scripts/restore-backup.sh` → `scripts/restore-backup.sh`
+
+(`gate.yml`/`schema-drift.yml` go into this repo's `.github/workflows/`
+the same way.)
 
 - The workflow lives in a **private** repo (`khedmet-thanawy-backup`),
   not this public one: scheduled workflows in public repos are disabled
   after 60 days without activity, and run logs/issues would be public.
   Secrets are safe either way; privacy and schedule reliability are not.
-- `docs/workflows/backup.yml` runs daily (01:17 UTC) and on demand.
+- `docs/workflows/backup.yml` runs daily (01:17 UTC,
+  `schedule: cron "17 1 * * *"`) and on demand, in the private repo.
 - `scripts/backup-db.sh`: `supabase db dump` (roles + schema + data, the
   documented restore format) → tar.gz → `age` encrypt to the owner's
   public key → `rclone` upload to `gdrive:khedmet-thanawy-backups/` with
@@ -27,17 +39,32 @@ workflows permission and Muse will push them.
   trash bypassed so quota is actually freed).
 - On any failure the workflow opens a GitHub issue (⚠️ فشل النسخة
   الاحتياطية) — test it any time with *Run workflow → simulate_failure*.
-- `scripts/restore-backup.sh` decrypts with the owner's private key and
-  restores into a throwaway target; it refuses the production project
-  unless `ALLOW_PRODUCTION_RESTORE=1` (disaster recovery,
-  recorded in INVARIANTS §5 first).
+- `scripts/restore-backup.sh` first verifies the encrypted file against
+  its `<name>.tar.gz.age.sha256` sidecar (download it next to the
+  backup; a missing or mismatching sidecar is refused before any
+  decryption), then decrypts with the owner's private key, verifies the
+  inner `SHA256SUMS`, and restores into a throwaway target; it refuses
+  the production project unless `ALLOW_PRODUCTION_RESTORE=1` (disaster
+  recovery, recorded in INVARIANTS §5 first).
+- **Losing the age private key means no restore, ever.** There is no
+  recovery path, no escrow, and no way to re-derive it from the public
+  key or the backups. Keep at least two offline copies (e.g. password
+  manager + printed copy in a safe place).
+- **Plaintext exists only on the runner, only during the run.** The
+  unencrypted dump is written to a `mktemp -d` directory on the GitHub
+  Actions runner, encrypted there, and wiped by the script's
+  `trap 'rm -rf "$WORK"' EXIT` on success and failure alike; the runner
+  itself is ephemeral. Nothing unencrypted is uploaded, cached, or
+  attached as an artifact. The same trap wipes the decrypted copy in
+  `restore-backup.sh`.
 
 ## One-time owner setup (the only manual steps)
 
 1. **Encryption key (once, offline):** install `age`, run
    `age-keygen -o kt-backup-key.txt`. Keep `kt-backup-key.txt` somewhere
-   safe **outside** the repo and chat (password manager / printed copy).
-   Losing it means backups cannot be restored. Put only the public key
+   safe **outside** the repo and chat (password manager / printed copy;
+   keep two offline copies). Losing it means backups can never be
+   restored — there is no recovery. Put only the public key
    (`age1...`) in GitHub: repo Settings → Secrets and variables →
    Actions → Variables → `BACKUP_AGE_RECIPIENT`.
 2. **Database connection:** Supabase Dashboard → Connect → **Session
@@ -64,6 +91,50 @@ workflows permission and Muse will push them.
 
 No secret is ever pasted in chat or committed; GitHub Actions secrets
 are write-only from the UI.
+
+## Restoring for real: `auth.users` is NOT in the dump
+
+`supabase db dump` covers roles + the `public` schema + its data. It does
+**not** include `auth.users` (Supabase-managed), so a restore into a
+fresh project brings back every `kt_*` table — students, attendance,
+tokens, settings — but **no login accounts**, and `kt_profiles.user_id`
+still points at the old project's user UUIDs (its foreign key references
+`auth.users(id)`). Rebuilding the accounts is an explicit step:
+
+1. Restore roles/schema/data into the new project
+   (`scripts/restore-backup.sh`, or by hand in that order). If the data
+   step fails on the `kt_profiles` foreign key, restore `kt_profiles`
+   last, after step 2.
+2. Recreate each login in the new project: Supabase Dashboard →
+   Authentication → Users → Add user, with the **same email** as before
+   (the emails are in the restored `kt_profiles.email`). New accounts get
+   new UUIDs and new passwords — everyone sets a fresh password
+   (invite/reset email); old passwords are not in the backup.
+3. Relink profiles to the new accounts by email, preserving each
+   profile's role and `servant_id`:
+
+   ```sql
+   update public.kt_profiles p
+      set user_id = u.id
+     from auth.users u
+    where lower(u.email) = lower(p.email)
+      and p.user_id <> u.id;
+   -- then verify none is left pointing at a missing account:
+   select p.email, p.role from public.kt_profiles p
+    where not exists (select 1 from auth.users u where u.id = p.user_id);
+   ```
+
+   (If step 1 skipped `kt_profiles`, insert the rows from the dump with
+   the new `user_id` values instead of updating.)
+4. Recreate what the dump never carried: the `kt-push-hook` database
+   webhook on `kt_notifications`, the `kt-push` Edge Function and its
+   secrets, and check `kt_push_cfg`; push subscriptions in
+   `kt_push_subs` belong to the old origin/devices and will simply
+   re-register. Student QR cards keep working: tokens are in
+   `kt_student_tokens` (public data, restored).
+5. Log in as admin and as one servant, pull, and confirm counts before
+   pointing the app at the new project; record the restore in
+   INVARIANTS §5.
 
 ## Acceptance checklist
 

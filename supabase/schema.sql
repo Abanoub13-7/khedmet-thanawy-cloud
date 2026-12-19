@@ -1,7 +1,9 @@
 -- ============================================================================
 -- khedmet-thanawy-cloud — production schema snapshot (reference only)
--- Re-exported from Supabase production on 2026-12-19 (after migration 0002
--- test-lab isolation, and the servant-scope
+-- Re-exported from Supabase production on 2026-12-19 (after migration 0004
+-- pulse skip for test writes, migration 0003
+-- test-marker trigger + read-function audit, migration 0002 test-lab
+-- isolation, and the servant-scope
 -- and outreach fix, supabase-patch-2.5.7-servant-scope.sql, the
 -- silent-partial-write fix, supabase-patch-2.5.7-protect-student-reject.sql,
 -- the reopened-attendance / visitor-QR fix,
@@ -275,7 +277,10 @@ CREATE OR REPLACE FUNCTION public.kt__actor_name()
  STABLE SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-  select coalesce(nullif((select s.data->>'name' from public.kt_servants s where s.id = p.servant_id), ''), nullif(p.display_name,''), p.email)
+  select coalesce(nullif((select s.data->>'name' from public.kt_servants s
+                            where s.id = p.servant_id
+                              and public.kt__is_test(s.id, s.data) = (p.role = 'test_admin')), ''),
+                  nullif(p.display_name,''), p.email)
   from public.kt_profiles p where p.user_id = auth.uid() and p.active
 $function$;
 revoke execute on function public.kt__actor_name() from public;
@@ -568,7 +573,9 @@ begin
     touched := true;
   end loop;
 
-  if touched then update public.kt_pulse set at = now() where id = 1; end if;
+  -- FIX-007: كتابات test-lab المعلّمة ما ترفعش kt_pulse، عشان ما توقّظش
+  -- عملاء الإنتاج يسحبوا على الفاضي (العزل بيخلي السحب بلا تغيير عندهم).
+  if touched and not is_test_role then update public.kt_pulse set at = now() where id = 1; end if;
 end $function$;
 revoke execute on function public.kt__apply(ops jsonb, p_stamp boolean) from public;
 grant execute on function public.kt__apply(ops jsonb, p_stamp boolean) to service_role;
@@ -1067,6 +1074,50 @@ revoke execute on function public.kt__student_by_token(p_token text) from public
 grant execute on function public.kt__student_by_token(p_token text) to authenticated;
 grant execute on function public.kt__student_by_token(p_token text) to service_role;
 
+-- kt__test_marker_guard()
+CREATE OR REPLACE FUNCTION public.kt__test_marker_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  r text;
+begin
+  -- internal/server writes (service_role, postgres, dashboard SQL):
+  -- no session, no restriction — same bypass as kt__protect_student_fields.
+  -- Server audit rows (srv-*/test-srv-*) are written inside kt__apply under
+  -- the caller's session and already carry the caller's side marker.
+  if auth.uid() is null then
+    return case when tg_op = 'DELETE' then old else new end;
+  end if;
+  r := public.kt__role();
+  if r = 'test_admin' then
+    if tg_op in ('UPDATE', 'DELETE')
+       and not (starts_with(old.id, 'test-')
+                and coalesce(old.data -> '_test' = 'true'::jsonb, false)) then
+      raise exception 'حساب الاختبار ما يقدرش يلمس سجل حقيقي';
+    end if;
+    if tg_op in ('INSERT', 'UPDATE')
+       and not (starts_with(new.id, 'test-')
+                and coalesce(new.data -> '_test' = 'true'::jsonb, false)) then
+      raise exception 'سجلات الاختبار لازم id يبدأ بـ test- وdata._test=true';
+    end if;
+  elsif r in ('admin', 'servant') then
+    if tg_op in ('UPDATE', 'DELETE') and public.kt__is_test(old.id, old.data) then
+      raise exception 'سجلات الاختبار مش متاحة للحساب ده';
+    end if;
+    if tg_op in ('INSERT', 'UPDATE') and public.kt__is_test(new.id, new.data) then
+      raise exception 'سجلات الاختبار مش متاحة للحساب ده';
+    end if;
+  else
+    raise exception 'دور غير معروف';
+  end if;
+  return case when tg_op = 'DELETE' then old else new end;
+end $function$;
+revoke execute on function public.kt__test_marker_guard() from public;
+grant execute on function public.kt__test_marker_guard() to service_role;
+
 -- kt_admin_link(p_email text, p_servant_id text)
 CREATE OR REPLACE FUNCTION public.kt_admin_link(p_email text, p_servant_id text)
  RETURNS void
@@ -1108,7 +1159,7 @@ begin
   if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
   return jsonb_build_object(
     'profiles', (select coalesce(jsonb_agg(jsonb_build_object('userId', p.user_id, 'email', p.email, 'role', p.role,
-                   'servantId', p.servant_id, 'name', coalesce(nullif((select s.data->>'name' from kt_servants s where s.id = p.servant_id),''), p.display_name),
+                   'servantId', p.servant_id, 'name', coalesce(nullif((select s.data->>'name' from kt_servants s where s.id = p.servant_id and not public.kt__is_test(s.id, s.data)),''), p.display_name),
                    'active', p.active) order by p.role, p.email), '[]'::jsonb) from kt_profiles p),
     'unlinked', (select coalesce(jsonb_agg(jsonb_build_object('userId', u.id, 'email', u.email) order by u.email), '[]'::jsonb)
                    from auth.users u where not exists (select 1 from kt_profiles p where p.user_id = u.id))
@@ -1170,6 +1221,7 @@ begin
     from public.kt_exam_attempts a
     join lateral (select e as x from jsonb_array_elements(v_exams) e where e->>'id' = a.exam_id limit 1) j on true
     where a.student_id = v_sid and a.submitted_at is null
+      and not public.kt__is_test(a.exam_id, null)
       and now() <= a.started_at + make_interval(mins => greatest(1, coalesce((x->>'durationMin')::int, 10)))
   ), '[]'::jsonb));
 end $function$;
@@ -1190,7 +1242,12 @@ declare
 begin
   if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
   select * into v_att from public.kt_exam_attempts a where a.id = p_attempt_id;
-  if v_att is null then raise exception 'not_found'; end if;
+  if v_att is null or public.kt__is_test(v_att.student_id, null)
+     or public.kt__is_test(v_att.exam_id, null)
+     or exists (select 1 from public.kt_students s where s.id = v_att.student_id
+                 and public.kt__is_test(s.id, s.data)) then
+    raise exception 'not_found';
+  end if;
   perform public.kt__finalize_expired(v_att.exam_id, v_att.student_id);
   select * into v_att from public.kt_exam_attempts a where a.id = p_attempt_id;
   select coalesce(value, '[]'::jsonb) into v_exams from public.kt_settings where key = 'exams';
@@ -1255,7 +1312,11 @@ CREATE OR REPLACE FUNCTION public.kt_exam_reset(p_attempt_id uuid)
 AS $function$
 begin
   if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
-  delete from public.kt_exam_attempts a where a.id = p_attempt_id;
+  delete from public.kt_exam_attempts a where a.id = p_attempt_id
+    and not public.kt__is_test(a.student_id, null)
+    and not public.kt__is_test(a.exam_id, null)
+    and not exists (select 1 from public.kt_students s where s.id = a.student_id
+                     and public.kt__is_test(s.id, s.data));
 end $function$;
 revoke execute on function public.kt_exam_reset(p_attempt_id uuid) from public;
 grant execute on function public.kt_exam_reset(p_attempt_id uuid) to authenticated;
@@ -1291,6 +1352,9 @@ begin
       from public.kt_exam_attempts a
       left join public.kt_students s on s.id = a.student_id
       where a.exam_id = p_exam_id
+        and not public.kt__is_test(a.student_id, null)
+        and not public.kt__is_test(a.exam_id, null)
+        and (s.id is null or not public.kt__is_test(s.id, s.data))
     ), '[]'::jsonb)
   );
 end $function$;
@@ -1324,6 +1388,7 @@ begin
   if v_released then
     v_dur := greatest(1, coalesce((v_e->>'durationMin')::int, 10));
     if exists (select 1 from public.kt_exam_attempts a2 where a2.exam_id = p_exam_id and a2.submitted_at is null
+                 and not public.kt__is_test(a2.student_id, null)
                  and now() <= a2.started_at + make_interval(mins => v_dur) + interval '90 seconds') then
       v_released := false; v_pending := true;
     end if;
@@ -1752,12 +1817,15 @@ begin
             from public.kt_attendance a2
             join public.kt_meetings m on m.id = a2.data->>'meetingId'
             where a2.data->>'studentId' = sid
+              and not public.kt__is_test(a2.id, a2.data)
+              and not public.kt__is_test(m.id, m.data)
             order by m.data->>'date' desc, m.data->>'name' desc
             limit 8
           ) r
         ), '[]'::jsonb)
       )
       from public.kt_attendance a where a.data->>'studentId' = sid
+        and not public.kt__is_test(a.id, a.data)
     ),
     'exams', coalesce((
       select jsonb_agg(jsonb_build_object(
@@ -1766,7 +1834,8 @@ begin
         'durationMin', coalesce((e->>'durationMin')::int, 10),
         'status', 'open') order by e->>'opensOn')
       from jsonb_array_elements(exams) e
-      where coalesce(e->>'grade', '') in ('', s->>'grade')
+      where not public.kt__is_test(e->>'id', null)
+        and coalesce(e->>'grade', '') in ('', s->>'grade')
         and coalesce(e->>'opensOn', '') <> '' and e->>'opensOn' <= to_char(now() at time zone 'Africa/Cairo', 'YYYY-MM-DD')
         and coalesce(e->>'closesOn', '') <> '' and e->>'closesOn' >= to_char(now() at time zone 'Africa/Cairo', 'YYYY-MM-DD')
         and not exists (select 1 from public.kt_exam_attempts att where att.exam_id = e->>'id' and att.student_id = sid)
@@ -1778,6 +1847,7 @@ begin
       ) order by att.submitted_at desc)
       from public.kt_exam_attempts att
       where att.student_id = sid and att.submitted_at is not null
+        and not public.kt__is_test(att.exam_id, null)
     ), '[]'::jsonb)
   );
 end $function$;
@@ -1793,6 +1863,21 @@ grant execute on function public.kt_student_home(p_token text) to service_role;
 -- (examToken, address, photo, ...) can never be wiped by a servant save.
 drop trigger if exists kt_students_protect on public.kt_students;
 CREATE TRIGGER kt_students_protect BEFORE INSERT OR UPDATE ON public.kt_students FOR EACH ROW EXECUTE FUNCTION kt__protect_student_fields();
+
+-- kt_test_marker_guard (migration 0003): session-role _test marker
+-- enforcement on the six data tables (KV excluded).
+drop trigger if exists kt_test_marker_guard on public.kt_servants;
+CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.kt_servants FOR EACH ROW EXECUTE FUNCTION kt__test_marker_guard();
+drop trigger if exists kt_test_marker_guard on public.kt_students;
+CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.kt_students FOR EACH ROW EXECUTE FUNCTION kt__test_marker_guard();
+drop trigger if exists kt_test_marker_guard on public.kt_meetings;
+CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.kt_meetings FOR EACH ROW EXECUTE FUNCTION kt__test_marker_guard();
+drop trigger if exists kt_test_marker_guard on public.kt_attendance;
+CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.kt_attendance FOR EACH ROW EXECUTE FUNCTION kt__test_marker_guard();
+drop trigger if exists kt_test_marker_guard on public.kt_auditlog;
+CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.kt_auditlog FOR EACH ROW EXECUTE FUNCTION kt__test_marker_guard();
+drop trigger if exists kt_test_marker_guard on public.kt_outreach;
+CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.kt_outreach FOR EACH ROW EXECUTE FUNCTION kt__test_marker_guard();
 
 -- kt-push-hook: AFTER INSERT trigger on public.kt_notifications calling the
 -- kt-push Edge Function via supabase_functions.http_request (Database Webhook,
