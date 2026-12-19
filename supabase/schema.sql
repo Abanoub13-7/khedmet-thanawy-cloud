@@ -1,7 +1,8 @@
 -- ============================================================================
 -- khedmet-thanawy-cloud — production schema snapshot (reference only)
 -- Re-exported from Supabase production on 2026-12-19 (after the servant-scope
--- and outreach fix, supabase-patch-2.5.7-servant-scope.sql).
+-- and outreach fix, supabase-patch-2.5.7-servant-scope.sql, and the
+-- silent-partial-write fix, supabase-patch-2.5.7-protect-student-reject.sql).
 -- Schema only: no row data, no secrets. See supabase/README.md.
 -- This is NOT a migration history. Do not apply it blindly to production;
 -- the next step is converting it into numbered Supabase CLI migrations.
@@ -558,14 +559,44 @@ declare
     'whatsappNumber','contactNumber','sameWhatsappContact','noWhatsapp',
     'phone','phoneOwner','contactSchema','phoneNeedsReview'
   ];
+  -- أسماء عربية للحقول المحمية المعروفة لرسالة الرفض؛ أي حقل آخر غير
+  -- مسموح يُرفض باسمه كما هو (allowlist تغطي المستقبل تلقائيًا)
+  labels jsonb := jsonb_build_object(
+    'name','الاسم','grade','الصف الدراسي','gender','النوع',
+    'education','نوع التعليم','birthDate','تاريخ الميلاد',
+    'birthDateLegacy','تاريخ الميلاد القديم','address','العنوان',
+    'notes','الملاحظات','active','حالة النشاط','photo','الصورة',
+    'examToken','رمز المخدوم','additionalPhones','الأرقام الإضافية',
+    'legacyPhone','الرقم القديم','legacyPhoneOwner','صاحب الرقم القديم',
+    'createdAt','تاريخ الإضافة','id','كود المخدوم'
+  );
+  k text; v jsonb; changed text[] := array[]::text[];
 begin
+  -- أمين الخدمة والعمليات الداخلية بلا قيود
   if auth.uid() is null or public.kt__role() = 'admin' then return new; end if;
-  -- ملحوظة: kt__apply يكتب بـ INSERT .. ON CONFLICT DO UPDATE، فـ trigger
-  -- الـ INSERT يعمل حتى عند التحديث. منع الإنشاء الفعلي مسؤولية
-  -- kt__servant_check (يرفض id غير موجود) وRLS على الجدول، لا هذا الـ trigger.
+  -- upsert: فحص الإنشاء على kt__servant_check وRLS، والدمج في UPDATE
   if tg_op = 'INSERT' then return new; end if;
+
+  -- كشف محاولة تغيير حقل محمي: قيمة غير فارغة مختلفة عن المحفوظة
+  for k, v in select e.k, e.v from jsonb_each(new.data) as e(k, v) loop
+    if k = any(editable) then continue; end if;
+    if v is null or v = 'null'::jsonb or v = '""'::jsonb
+       or v = '[]'::jsonb or v = '{}'::jsonb then
+      continue;  -- غائب فعليًا من رؤية الخادم: لا تغيير ولا مسح
+    end if;
+    if (old.data -> k) is distinct from v then
+      changed := changed || coalesce(labels ->> k, k);
+    end if;
+  end loop;
+
+  if array_length(changed, 1) is not null then
+    raise exception 'مش مسموح لك تعدّل % — دي بيانات بيعدّلها أمين الخدمة بس. تقدر تصحح أرقام التواصل بس.',
+      array_to_string(changed, ' و');
+  end if;
+
+  -- الدمج كما كان: المحفوظ أساس، وحقول التواصل المسموحة من العميل
   new.data := old.data || coalesce(
-    (select jsonb_object_agg(k, v) from jsonb_each(new.data) as e(k, v) where k = any(editable)),
+    (select jsonb_object_agg(e.k, e.v) from jsonb_each(new.data) as e(k, v) where e.k = any(editable)),
     '{}'::jsonb);
   new.id := old.id;
   return new;

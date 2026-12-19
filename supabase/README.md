@@ -2,7 +2,9 @@
 
 Reference snapshot of the production database schema, first exported on
 **2026-12-19** and re-exported the same day after the servant-scope and
-outreach fix (`supabase-patch-2.5.7-servant-scope.sql` in the repo root), so
+outreach fix (`supabase-patch-2.5.7-servant-scope.sql` in the repo root) and
+the silent-partial-write fix
+(`supabase-patch-2.5.7-protect-student-reject.sql`), so
 the database can be rebuilt and reviewed from the repo instead of living only
 in the Supabase dashboard.
 
