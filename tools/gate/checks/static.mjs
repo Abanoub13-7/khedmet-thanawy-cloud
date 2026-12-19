@@ -7,6 +7,7 @@ import { read, exists, sha256, createRun, eq, truthy, falsy, contains, ROOT } fr
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 
 const RPC_DRIFT_ALLOWLIST = [
   /* Present in the deployed database, absent from this repo. See docs/PROJECT-MAP.md §13. */
@@ -397,6 +398,49 @@ export function runStatic({ updateManifest = false } = {}) {
 
   /* ---- manifest validity ---- */
   r.check('I8', 'manifest.webmanifest parses', () => { JSON.parse(read('manifest.webmanifest')); return true; });
+
+  /* ---- I46: CSP inline-script hashes must match the HTML, or the app breaks silently ----
+   * vercel.json allows the inline scripts in index.html by SHA-256 hash instead of
+   * 'unsafe-inline'. Editing one of those scripts without updating its hash makes the
+   * browser refuse to run it in production while everything looks fine locally, so the
+   * gate recomputes every inline hash and compares it with the CSP in vercel.json. */
+  r.check('I46', 'CSP sha256 hashes match every inline script in the HTML pages', () => {
+    const vercel = JSON.parse(read('vercel.json'));
+    const csp = (vercel.headers || [])
+      .flatMap(h => h.headers || [])
+      .find(h => h.key === 'Content-Security-Policy');
+    if (!csp) return { ok: false, detail: 'no Content-Security-Policy header in vercel.json' };
+    const scriptSrc = (csp.value.split(';').map(s => s.trim()).find(s => s.startsWith('script-src')) || '');
+    const declared = new Set([...scriptSrc.matchAll(/'sha256-([A-Za-z0-9+/=]+)'/g)].map(m => m[1]));
+
+    const actual = new Map();
+    for (const page of ['index.html', 'student.html']) {
+      if (!exists(page)) continue;
+      for (const m of read(page).matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {
+        const attrs = m[1] || '';
+        if (/\bsrc\s*=/.test(attrs)) continue;
+        const type = (/\btype\s*=\s*"([^"]*)"/.exec(attrs) || [])[1];
+        if (type && !/^(text\/javascript|application\/javascript|module)$/.test(type)) continue;
+        const hash = createHash('sha256').update(m[2], 'utf8').digest('base64');
+        actual.set(hash, page);
+      }
+    }
+
+    const missing = [...actual.keys()].filter(h => !declared.has(h));
+    const stale = [...declared].filter(h => !actual.has(h));
+    if (!missing.length && !stale.length) return true;
+    const parts = [];
+    if (missing.length) parts.push('inline script(s) in ' + [...new Set(missing.map(h => actual.get(h)))].join(', ')
+      + ' not allowed by the CSP — add to script-src in vercel.json: '
+      + missing.map(h => `'sha256-${h}'`).join(' '));
+    if (stale.length) parts.push('stale hash(es) in vercel.json with no matching inline script: '
+      + stale.map(h => `'sha256-${h}'`).join(' '));
+    return {
+      ok: false,
+      detail: parts.join(' | ')
+        + ' — editing an inline script requires updating its sha256 hash in vercel.json, otherwise the browser silently refuses to run it in production',
+    };
+  });
 
   return r;
 }
