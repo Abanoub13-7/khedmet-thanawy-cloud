@@ -10,17 +10,20 @@ separate Vercel project on branch `staging`, and the test area
   project, so staging must be a **separate project** from the same repo
   (precedent in the same account: `juice-menu` + `juice-menu-staging`).
 - Production previews are SSO-protected (`all_except_custom_domains`);
-  the staging project must use SSO protection `all` so even its
+  the staging project uses SSO protection `all` so even its
   `*.vercel.app` domain requires team login.
-- No tool sets a project's Production Branch (re-verified 20 Dec 2026
-  via the Vercel connector: `update_project`'s schema has no
-  `link`/`productionBranch` field, and project
-  `khedmet-thanawy-staging` currently has no Git link at all —
-  `link: null` — so there is no production branch to set until the
-  repo is connected). The owner connects the repo and sets Production
-  Branch = `staging` once in the Vercel Dashboard
-  (Project → Settings → Git), or we accept preview URLs
-  for the `staging` branch with SSO `all`.
+- ✅ Done and verified 20 Dec 2026 (FIX-009): project
+  `khedmet-thanawy-staging` is Git-connected to this repo
+  (Settings → Git shows the connected repository, and its deployments
+  carry GitHub commit metadata), Production Branch = `staging` is
+  saved and verified (Settings → Environments → Production), and
+  Deployment Protection is Vercel Authentication on **All
+  Deployments** (`ssoProtection.deploymentType = all`, password
+  protection off). No connector tool could set this
+  (`update_project` has no `link`/`productionBranch` field), so it
+  was configured once in the Vercel Dashboard. A push to the
+  `staging` branch now produces the staging project's production
+  deployment, behind SSO.
 - The client is static with the Supabase URL/anon key hardcoded in
   `cloud-config.js` and CSP pinned in `vercel.json`, so Vercel env vars
   cannot switch backends. Staging detection is by hostname in code, on
@@ -67,13 +70,15 @@ Then, in order (night deploys allowed since the owner cancelled that rule on 19 
    `supabase/schema.sql` mirrored, drift gate SCHEMA OK (40 functions).
    Client 2.6.27: `test_admin` admin UI + staging banner, staging
    hostname blocks non-`test_admin` writes, generated ids `test-`-prefixed.
-3. Create the Vercel staging project (SSO `all`), owner sets Production
-   Branch = `staging` in the Dashboard once.
-4. Owner creates the test Auth user in the Supabase dashboard (agent
-   creates no user/password) and its `kt_profiles` row with role
-   `test_admin`; then marked seed data via the staging client; push a trivial change to
-   `staging`, verify it on the staging URL, then merge to `main` —
-   that is the acceptance test: a change is tried on staging before main.
+3. ✅ Vercel staging project created, Git-connected to this repo,
+   Production Branch = `staging`, Deployment Protection = Vercel
+   Authentication on All Deployments — configured in the Dashboard
+   and verified 20 Dec 2026 (FIX-009).
+4. ✅ Test Auth user + `test_admin` profile created (19–20 Dec 2026;
+   `test_admin` sees zero real rows). Remaining acceptance step:
+   push an update to `staging` and verify the live deployment comes
+   from the `staging` branch behind SSO — a change is tried on
+   staging before main.
 
 ## Acceptance
 
