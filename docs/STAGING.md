@@ -12,9 +12,14 @@ separate Vercel project on branch `staging`, and the test area
 - Production previews are SSO-protected (`all_except_custom_domains`);
   the staging project must use SSO protection `all` so even its
   `*.vercel.app` domain requires team login.
-- No tool sets a project's Production Branch. A new project defaults to
-  `main`; the owner sets Production Branch = `staging` once in the
-  Vercel Dashboard (Project → Settings → Git), or we accept preview URLs
+- No tool sets a project's Production Branch (re-verified 20 Dec 2026
+  via the Vercel connector: `update_project`'s schema has no
+  `link`/`productionBranch` field, and project
+  `khedmet-thanawy-staging` currently has no Git link at all —
+  `link: null` — so there is no production branch to set until the
+  repo is connected). The owner connects the repo and sets Production
+  Branch = `staging` once in the Vercel Dashboard
+  (Project → Settings → Git), or we accept preview URLs
   for the `staging` branch with SSO `all`.
 - The client is static with the Supabase URL/anon key hardcoded in
   `cloud-config.js` and CSP pinned in `vercel.json`, so Vercel env vars

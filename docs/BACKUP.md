@@ -35,7 +35,9 @@ the same way.)
 - `scripts/backup-db.sh`: `supabase db dump` (roles + schema + data, the
   documented restore format) → tar.gz → `age` encrypt to the owner's
   public key → `rclone` upload to `gdrive:khedmet-thanawy-backups/` with
-  a `.sha256` sidecar → retention keeps the newest **30** (count-based,
+  a `.sha256` sidecar in standard `sha256sum` format
+  (`<hash>  <filename>`, so `sha256sum -c <name>.tar.gz.age.sha256`
+  works next to the downloaded backup) → retention keeps the newest **30** (count-based,
   trash bypassed so quota is actually freed).
 - On any failure the workflow opens a GitHub issue (⚠️ فشل النسخة
   الاحتياطية) — test it any time with *Run workflow → simulate_failure*.
@@ -92,6 +94,18 @@ the same way.)
 No secret is ever pasted in chat or committed; GitHub Actions secrets
 are write-only from the UI.
 
+## Restore target: a Supabase project on Postgres 17
+
+The dump is a **Supabase** restore, not a vanilla-Postgres one. Restore
+it into a Supabase project running **Postgres 17** (the production
+project's major version) — a fresh Supabase project for a real
+disaster, or a throwaway Supabase project for a drill. Do **not**
+expect it to load into a bare/empty Postgres: the roles, extensions,
+`auth` schema objects and grants the dump references are provided by
+Supabase, and a plain Postgres will fail on them (or, worse, appear to
+load while missing pieces). Match the major version too: restoring a
+Postgres 17 dump into an older major is unsupported.
+
 ## Restoring for real: `auth.users` is NOT in the dump
 
 `supabase db dump` covers roles + the `public` schema + its data. It does
@@ -138,9 +152,14 @@ still points at the old project's user UUIDs (its foreign key references
 
 ## Acceptance checklist
 
-- [ ] First run produces `kt-backup-<today>.tar.gz.age` in Drive.
-- [ ] Restore drill: restore that file into test-lab/local with
+- [x] First run produces `kt-backup-<today>.tar.gz.age` in Drive.
+      Done 19 Dec 2026: private repo `khedmet-thanawy-backup`, first
+      encrypted backup dated 2026-12-19 in Drive, daily schedule
+      03:17 Africa/Cairo (01:17 UTC), failure opens a GitHub issue.
+- [x] Restore drill: restore that file into a throwaway Supabase
+      project (Postgres 17, see above) with
       `scripts/restore-backup.sh`, table/student counts verified.
+      Done 19 Dec 2026: real restore verified, 17 tables, 59 students.
 - [ ] Failure drill: `simulate_failure` run opens the ⚠️ issue.
 - [ ] After 31 days, only the newest 30 remain (retention in script).
 
