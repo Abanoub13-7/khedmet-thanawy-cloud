@@ -257,6 +257,12 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Checked by:* two browser checks that fail on the pre-2.6.18 worker and pass on it: a stalled network paints the cached shell (290 ms, was 4,727 ms) and one stylesheet missing from the cache still paints (6,089 ms, was never).
 - *Known cost:* a new version is seen one launch later, because the navigation no longer waits for the network. The update-on-resume path and the «نسخة جديدة» banner move it.
 
+**I45 — A restore is verified against what the client wrote, not against what the server stamps.**
+- *Why:* on 19 Dec a restore wrote to the server and then reported «فشلت الاستعادة». `kt__apply` stamps `recordedBy`, `recordedByUid` and `recordedAt` into every `kt_auditlog` and `kt_outreach` row it writes (and into `kt_attendance` when the status changes). The restore's post-write verification deep-compared stored rows with the file's rows, so any backup carrying audit or outreach rows differed by exactly those fields, every time. The database showed the truth: all 23 audit rows and 14 outreach rows carried `recordedAt = 2026-12-19T11:33:53Z`, stamped during the restore that was reported as failed.
+- *Enforced by:* `backup-service.js` — `diffParts(a, b, { server: true })` strips the three server-owned fields before comparing, and both the post-write check and the recovery check use it. The strict comparison stays for the file's own digests, so an edited file is still refused.
+- *Breaks if:* the server starts owning another field and the list is not updated, the strict comparison is used again for the post-write check, or the strip is applied to the digest computation (old exports would stop validating).
+- *Checked by:* unit checks — a restore of a backup with audit and outreach rows succeeds against a server that stamps them; a genuine content difference after the write is still refused; a record that differs only in the stamp compares equal while a real field difference does not.
+
 ---
 
 ## 3. Change protocol (binding)

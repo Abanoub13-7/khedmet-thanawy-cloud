@@ -369,6 +369,92 @@ export async function runUnit() {
         return eq(fake.tables.students.length, first, 'row count after a repeated commit');
       });
 
+  /* ============================================================ backup / restore
+     السيرفر (kt__apply) بيختم صفوف kt_auditlog و kt_outreach (وكذلك الحضور لما الحالة تتغيّر)
+     بحقول recordedBy / recordedByUid / recordedAt. النسخة الاحتياطية مش فيها الختم الجديد،
+     فمقارنة المحتوى بعد الكتابة كانت بترفض كل استعادة فيها سجلات تدقيق أو تواصل. */
+  {
+    function backupEnv() {
+      const store = {
+        version: 7,
+        servants: [{ id: 'V1', name: 'خادم أول', active: true }],
+        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+        meetings: [{
+          id: 'W-1', date: '2026-12-01', slot: '2026-12-01', name: 'اجتماع الخدمة', grade: '', type: 'weekly',
+          status: 'completed', lifecycle: 'completed', finalizedAt: '2026-12-01T10:00:00Z',
+          distributionApprovedAt: '2026-12-01T09:00:00Z', segments: [], classAssignments: [],
+        }],
+        attendance: [],
+        auditLog: [{ id: 'AU-1', eventType: 'finalized', actor: 'أمين الخدمة', meetingId: 'W-1', timestamp: '2026-12-01T10:00:00Z' }],
+        outreach: [{ id: 'OU-1', studentId: 'S1', status: 'sent', at: '2026-12-01T10:00:00Z' }],
+        settings: { groupSent: true },
+      };
+      const meta = {};
+      const flags = { stamp: true, corrupt: false };
+      const clone = v => JSON.parse(JSON.stringify(v));
+      const stamped = rows => rows.map(r => flags.stamp
+        ? { ...r, recordedBy: 'ا.ابانوب اسحق', recordedByUid: 'u-1', recordedAt: '2026-12-19T11:33:53Z' }
+        : { ...r });
+      const D = {
+        state: store,
+        async snapshotPersisted() { return { data: clone(store), meta: { migration: { status: 'complete', at: '2026-12-01T00:00:00Z' } } }; },
+        async readAll() { return clone(store); },
+        async replaceAll(d) {
+          store.servants = clone(d.servants || []);
+          store.students = clone(d.students || []);
+          if (flags.corrupt && store.students[0]) store.students[0].name = 'اسم غلط';
+          store.meetings = clone(d.meetings || []);
+          store.attendance = stamped(clone(d.attendance || []));
+          store.auditLog = stamped(clone(d.auditLog || []));
+          store.outreach = stamped(clone(d.outreach || []));
+          store.settings = clone(d.settings || {});
+          return { students: store.students.length, auditLog: store.auditLog.length };
+        },
+      };
+      const DB = { DB_NAME: 'fake', DB_VERSION: 3, setMeta: async (k, v) => { meta[k] = clone(v); }, getMeta: async k => clone(meta[k]) };
+      const sb = makeSandbox({ KTData: D, KTDB: DB, migrate: d => d, KTManager: null, KTMeeting: null });
+      load(sb, 'backup-service.js');
+      return { sb, B: sb.KTBackup, D, DB, store, meta, flags };
+    }
+
+    await run('I45', 'a restore of a backup with audit rows survives a server that stamps them', async () => {
+      const env = backupEnv();
+      const backup = await env.B.createBackup();
+      const parsed = env.B.parseText(JSON.stringify(backup));
+      if (!parsed.ok) return { ok: false, detail: 'parse: ' + parsed.error };
+      let res = null, err = null;
+      try { res = await env.B.restore(parsed); } catch (e) { err = e; }
+      const stored = env.store.auditLog[0] || {};
+      return {
+        ok: !err && !!res && res.verified === true && env.store.auditLog.length === 1 && stored.recordedBy === 'ا.ابانوب اسحق',
+        detail: JSON.stringify({ err: err && err.message, verified: res && res.verified, stamped: stored.recordedBy || null }),
+      };
+    });
+
+    await run('I45', 'a real content difference after the write is still refused', async () => {
+      const env = backupEnv();
+      const backup = await env.B.createBackup();
+      const parsed = env.B.parseText(JSON.stringify(backup));
+      if (!parsed.ok) return { ok: false, detail: 'parse: ' + parsed.error };
+      env.flags.corrupt = true;
+      let err = null;
+      try { await env.B.restore(parsed); } catch (e) { err = e; }
+      const cause = err && err.cause ? String(err.cause.message) : '';
+      return { ok: !!err && /أقسام مختلفة|فرق/.test(cause), detail: err ? String(err.message).slice(0, 140) : 'restore passed a corrupted write' };
+    });
+
+    await run('I45', 'the server stamp is ignored, the rest of the record is not', async () => {
+      const env = backupEnv();
+      const a = { auditLog: [{ id: 'A', eventType: 'x', actor: 'y', timestamp: 't', recordedBy: 'one' }] };
+      const b = { auditLog: [{ id: 'A', eventType: 'x', actor: 'y', timestamp: 't', recordedBy: 'two' }] };
+      const c = { auditLog: [{ id: 'A', eventType: 'z', actor: 'y', timestamp: 't', recordedBy: 'one' }] };
+      const same = env.B.diffParts(a, b, { server: true }).length === 0;
+      const differs = env.B.diffParts(a, c, { server: true }).length === 1;
+      const strict = env.B.diffParts(a, b).length === 1;
+      return { ok: same && differs && strict, detail: JSON.stringify({ same, differs, strict }) };
+    });
+  }
+
       /* ========================================================== qr payload */
       {
         const qsb = makeSandbox({ KTData: { state: { students: [], meetings: [], attendance: [] } } });

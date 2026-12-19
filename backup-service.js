@@ -41,9 +41,25 @@
   }
   const STORES = ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach'];
   const byId = a => [...(a || [])].sort((x, y) => (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
-  function canonParts(d) { const o = {}; STORES.forEach(k => { o[k] = canon(byId(d[k])); }); o.settings = canon(d.settings || {}); return o; }
-  /* يُرجع أسماء الأقسام المختلفة (فارغة = متطابقة تمامًا من ناحية المحتوى) */
-  function diffParts(a, b) { const x = canonParts(a), y = canonParts(b); return Object.keys(x).filter(k => x[k] !== y[k]); }
+  /* حقول بيكتبها السيرفر نفسه (اسم اللي سجّل ووقته) — مش من الملف، وبتتغيّر مع كل كتابة.
+     أي مقارنة بين «اللي اتخزن» و«اللي في الملف» لازم تتجاهلها، وإلا كل استعادة تبان فاشلة. */
+  const SERVER_FIELDS = ['recordedBy', 'recordedByUid', 'recordedAt'];
+  function clientOwned(rec) {
+    if (!rec || typeof rec !== 'object' || isArr(rec)) return rec;
+    const o = {};
+    Object.keys(rec).forEach(k => { if (SERVER_FIELDS.indexOf(k) < 0) o[k] = rec[k]; });
+    return o;
+  }
+  function canonParts(d, opts) {
+    const strip = !!(opts && opts.server);
+    const o = {};
+    STORES.forEach(k => { o[k] = canon(byId(strip ? (d[k] || []).map(clientOwned) : d[k])); });
+    o.settings = canon(d.settings || {});
+    return o;
+  }
+  /* يُرجع أسماء الأقسام المختلفة (فارغة = متطابقة تمامًا من ناحية المحتوى)
+     opts.server = تجاهل الحقول اللي بيكتبها السيرفر (تُستخدم بعد الكتابة فقط) */
+  function diffParts(a, b, opts) { const x = canonParts(a, opts), y = canonParts(b, opts); return Object.keys(x).filter(k => x[k] !== y[k]); }
   async function sha256(text) {
     const c = root.crypto; if (!c || !c.subtle) return null;
     const buf = await c.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -213,7 +229,7 @@
     try {
       const counts = await D().replaceAll(state, { lastRestore: { at: stamp(), kind: parsed.kind, from: parsed.info.createdAt || '' } });
       const cur = await D().readAll();
-      const diff = __failAfterWrite ? ['simulated'] : diffParts(cur, state);
+      const diff = __failAfterWrite ? ['simulated'] : diffParts(cur, state, { server: true });
       if (diff.length) throw new Error('فشل التحقق من المحتوى بعد الكتابة (أقسام مختلفة: ' + diff.join('، ') + ').');
       return { counts, safetyAt: safetyRec.createdAt, verified: true, contentVerified: STORES.concat(['settings']) };
     } catch (e) {
@@ -221,8 +237,8 @@
       try {
         const exp = safetyRec.backup.data; const target = { ...exp, auditLog: exp.auditLog || [], outreach: exp.outreach || [], version: exp.version || safetyRec.backup.dataVersion };
         let cur = await D().readAll();
-        if (diffParts(cur, target).length) { await D().replaceAll(JSON.parse(JSON.stringify(target)), {}); cur = await D().readAll(); }
-        recovered = true; verified = diffParts(cur, target).length === 0;
+        if (diffParts(cur, target, { server: true }).length) { await D().replaceAll(JSON.parse(JSON.stringify(target)), {}); cur = await D().readAll(); }
+        recovered = true; verified = diffParts(cur, target, { server: true }).length === 0;
       } catch (_) { /* سنبلغ المستخدم بالحقيقة */ }
       const ok = recovered && verified;
       const err = new Error('فشلت الاستعادة. ' + (ok ? 'أُعيدت بياناتك السابقة وتم التحقق من محتواها بالكامل.' : recovered ? 'أُعيدت نسخة الأمان لكن تعذر التحقق الكامل من محتواها؛ استخدم «استرجاع نسخة الأمان» وراجع بياناتك.' : 'تعذر التأكد من حالة البيانات؛ استخدم «استرجاع نسخة الأمان» من الإعدادات.') + ' السبب: ' + (e && e.message || ''));
