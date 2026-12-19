@@ -1,0 +1,77 @@
+name: Daily encrypted database backup
+
+# Roadmap step 1 (+4): full daily backup to the owner's Google Drive,
+# encrypted with age BEFORE upload, keep newest 30, open an issue on
+# failure so a silent backup failure is impossible.
+#
+# One-time owner setup (GitHub repo Settings -> Secrets and variables):
+#   secret SUPABASE_DB_URL       session-pooler connection string
+#   secret RCLONE_CONFIG         rclone config with Drive remote "gdrive"
+#   var    BACKUP_AGE_RECIPIENT  age public key (age1...); private key offline
+# Until those exist the job fails loudly (and opens the failure issue),
+# which is the intended behaviour: no silent "backup" that is not one.
+
+# NOTE: this file is the source copy. The ACTIVE scheduled copy lives in
+# the private repo khedmet-thanawy-backup (owner creates it; the Muse
+# GitHub App cannot create repositories). Public-repo schedules are
+# disabled after 60 days without activity and logs/issues are public,
+# so no cron here — manual dispatch only, for drills.
+on:
+  workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: "Deliberately fail (test the failure notification)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: daily-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install supabase CLI, age, rclone
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq age rclone
+          curl -fsSL -o /tmp/supabase.tar.gz \
+            https://github.com/supabase/cli/releases/download/v2.67.1/supabase_linux_amd64.tar.gz
+          tar -xzf /tmp/supabase.tar.gz -C /tmp supabase
+          sudo install -m 755 /tmp/supabase /usr/local/bin/supabase
+
+      - name: Simulate failure (notification drill)
+        if: ${{ inputs.simulate_failure }}
+        run: |
+          echo "Deliberate failure requested to test the notification path."
+          exit 1
+
+      - name: Dump, encrypt, upload, retain 30
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }}
+          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG }}
+        run: |
+          mkdir -p ~/.config/rclone
+          printf '%s' "$RCLONE_CONFIG_CONTENT" > ~/.config/rclone/rclone.conf
+          chmod 600 ~/.config/rclone/rclone.conf
+          bash scripts/backup-db.sh
+
+      - name: Open an issue if the backup failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "⚠️ فشل النسخة الاحتياطية اليومية $(date -u +%Y-%m-%d)" \
+            --body "فشل workflow النسخة الاحتياطية المشفرة. راجع التشغيل: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          لا توجد نسخة مؤكدة لليوم حتى ينجح تشغيل جديد. لا تتجاهل هذا الإشعار."

@@ -1,0 +1,1658 @@
+-- ============================================================================
+-- Migration 0001 — baseline (already applied; do NOT re-apply to production)
+-- Date: 2026-12-19 (exported from production after PRs #2-#10)
+-- Statement: snapshot of the production public schema as of 2026-12-19:
+--   17 kt_* tables, 11 RLS policies, 39 functions, kt_students_protect
+--   trigger. This is the starting point of the numbered migration history;
+--   every later database change is 0002, 0003, ... forward-only.
+-- Verification: tools/gate/check-schema-drift.mjs against a read-only
+--   production export (tools/gate/schema-export.sql) must report SCHEMA OK.
+-- Revert: none — baseline. Disaster recovery restores from the encrypted
+--   daily backup (scripts/restore-backup.sh), not by undoing this file.
+-- ============================================================================
+
+-- ============================================================================
+-- khedmet-thanawy-cloud — production schema snapshot (reference only)
+-- Re-exported from Supabase production on 2026-12-19 (after the servant-scope
+-- and outreach fix, supabase-patch-2.5.7-servant-scope.sql, the
+-- silent-partial-write fix, supabase-patch-2.5.7-protect-student-reject.sql,
+-- the reopened-attendance / visitor-QR fix,
+-- supabase-patch-2.6.22-reopen-attendance-visitor-qr.sql, and the
+-- protect-trigger / client-normalization fix,
+-- supabase-patch-2.6.24-protect-student-normalize.sql).
+-- Schema only: no row data, no secrets. See supabase/README.md.
+-- This is NOT a migration history. Do not apply it blindly to production;
+-- the next step is converting it into numbered Supabase CLI migrations.
+-- ============================================================================
+
+-- Extensions present in production (Supabase-managed ones included for reference)
+create extension if not exists "pg_net" with schema extensions; -- version 0.20.4
+create extension if not exists "pg_stat_statements" with schema extensions; -- version 1.11
+create extension if not exists "pgcrypto" with schema extensions; -- version 1.3
+create extension if not exists "supabase_vault" with schema vault; -- version 0.3.2
+create extension if not exists "uuid-ossp" with schema extensions; -- version 1.1
+
+-- ============================== Tables ==============================
+
+create table public.kt_attendance (
+  id text not null,
+  data jsonb not null,
+  updated_at timestamp with time zone default now() not null
+);
+
+create table public.kt_auditlog (
+  id text not null,
+  data jsonb not null,
+  updated_at timestamp with time zone default now() not null
+);
+
+create table public.kt_exam_attempts (
+  id uuid default gen_random_uuid() not null,
+  student_id text not null,
+  exam_id text not null,
+  started_at timestamp with time zone default now() not null,
+  submitted_at timestamp with time zone,
+  answers jsonb,
+  score numeric,
+  max_score numeric,
+  auto_submitted boolean default false not null,
+  tracked boolean default false not null
+);
+
+create table public.kt_meetings (
+  id text not null,
+  data jsonb not null,
+  updated_at timestamp with time zone default now() not null
+);
+
+create table public.kt_metadata (
+  key text not null,
+  value jsonb,
+  updated_at timestamp with time zone default now() not null
+);
+
+create table public.kt_notifications (
+  id uuid default gen_random_uuid() not null,
+  user_id uuid not null,
+  kind text not null,
+  title text not null,
+  body text default ''::text not null,
+  meeting_id text default ''::text not null,
+  created_at timestamp with time zone default now() not null,
+  read_at timestamp with time zone
+);
+
+create table public.kt_outreach (
+  id text not null,
+  data jsonb not null,
+  updated_at timestamp with time zone default now() not null
+);
+
+create table public.kt_profiles (
+  user_id uuid not null,
+  email text not null,
+  role text not null,
+  servant_id text,
+  display_name text default ''::text not null,
+  active boolean default true not null,
+  created_at timestamp with time zone default now() not null
+);
+
+create table public.kt_pulse (
+  id integer not null,
+  at timestamp with time zone default now() not null
+);
+
+create table public.kt_push_cfg (
+  key text not null,
+  value text not null
+);
+
+create table public.kt_push_subs (
+  endpoint text not null,
+  user_id uuid not null,
+  p256dh text not null,
+  auth text not null,
+  ua text,
+  created_at timestamp with time zone default now() not null
+);
+
+create table public.kt_servants (
+  id text not null,
+  data jsonb not null,
+  updated_at timestamp with time zone default now() not null
+);
+
+create table public.kt_settings (
+  key text not null,
+  value jsonb,
+  updated_at timestamp with time zone default now() not null
+);
+
+create table public.kt_staging (
+  batch uuid not null,
+  seq integer not null,
+  ops jsonb not null,
+  created_at timestamp with time zone default now() not null
+);
+
+create table public.kt_student_tokens (
+  student_id text not null,
+  token text not null,
+  disabled boolean default false not null,
+  created_at timestamp with time zone default now() not null,
+  last_used_at timestamp with time zone
+);
+
+create table public.kt_students (
+  id text not null,
+  data jsonb not null,
+  updated_at timestamp with time zone default now() not null
+);
+
+create table public.kt_token_failures (
+  at timestamp with time zone default now() not null
+);
+
+-- ============================ Constraints ============================
+alter table public.kt_attendance add constraint kt_attendance_pkey PRIMARY KEY (id);
+alter table public.kt_auditlog add constraint kt_auditlog_pkey PRIMARY KEY (id);
+alter table public.kt_exam_attempts add constraint kt_exam_attempts_pkey PRIMARY KEY (id);
+alter table public.kt_meetings add constraint kt_meetings_pkey PRIMARY KEY (id);
+alter table public.kt_metadata add constraint kt_metadata_pkey PRIMARY KEY (key);
+alter table public.kt_notifications add constraint kt_notifications_pkey PRIMARY KEY (id);
+alter table public.kt_outreach add constraint kt_outreach_pkey PRIMARY KEY (id);
+alter table public.kt_profiles add constraint kt_profiles_pkey PRIMARY KEY (user_id);
+alter table public.kt_profiles add constraint kt_profiles_role_check CHECK ((role = ANY (ARRAY['admin'::text, 'servant'::text])));
+alter table public.kt_profiles add constraint kt_profiles_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+alter table public.kt_pulse add constraint kt_pulse_pkey PRIMARY KEY (id);
+alter table public.kt_push_cfg add constraint kt_push_cfg_pkey PRIMARY KEY (key);
+alter table public.kt_push_subs add constraint kt_push_subs_pkey PRIMARY KEY (endpoint);
+alter table public.kt_servants add constraint kt_servants_pkey PRIMARY KEY (id);
+alter table public.kt_settings add constraint kt_settings_pkey PRIMARY KEY (key);
+alter table public.kt_staging add constraint kt_staging_pkey PRIMARY KEY (batch, seq);
+alter table public.kt_student_tokens add constraint kt_student_tokens_pkey PRIMARY KEY (student_id);
+alter table public.kt_student_tokens add constraint kt_student_tokens_token_key UNIQUE (token);
+alter table public.kt_students add constraint kt_students_pkey PRIMARY KEY (id);
+
+-- ============================== Indexes ==============================
+-- (indexes backing PK/UNIQUE constraints are created by the constraints above)
+CREATE UNIQUE INDEX kt_attendance_meeting_student ON public.kt_attendance USING btree (((data ->> 'meetingId'::text)), ((data ->> 'studentId'::text)));
+CREATE INDEX kt_exam_attempts_exam_idx ON public.kt_exam_attempts USING btree (exam_id);
+CREATE UNIQUE INDEX kt_exam_attempts_student_exam ON public.kt_exam_attempts USING btree (student_id, exam_id);
+CREATE UNIQUE INDEX kt_notif_unread_uni ON public.kt_notifications USING btree (user_id, kind, meeting_id) WHERE (read_at IS NULL);
+CREATE INDEX kt_notif_user_idx ON public.kt_notifications USING btree (user_id, created_at DESC);
+CREATE UNIQUE INDEX kt_profiles_servant_uni ON public.kt_profiles USING btree (servant_id) WHERE (servant_id IS NOT NULL);
+CREATE INDEX kt_push_subs_user ON public.kt_push_subs USING btree (user_id);
+
+-- ========================= Row Level Security =========================
+alter table public.kt_attendance enable row level security;
+alter table public.kt_auditlog enable row level security;
+alter table public.kt_exam_attempts enable row level security;
+alter table public.kt_meetings enable row level security;
+alter table public.kt_metadata enable row level security;
+alter table public.kt_notifications enable row level security;
+alter table public.kt_outreach enable row level security;
+alter table public.kt_profiles enable row level security;
+alter table public.kt_pulse enable row level security;
+alter table public.kt_push_cfg enable row level security;
+alter table public.kt_push_subs enable row level security;
+alter table public.kt_servants enable row level security;
+alter table public.kt_settings enable row level security;
+alter table public.kt_staging enable row level security;
+alter table public.kt_student_tokens enable row level security;
+alter table public.kt_students enable row level security;
+alter table public.kt_token_failures enable row level security;
+
+create policy "kt_read_admin" on public.kt_attendance for select to authenticated
+  using ((kt__role() = 'admin'::text));
+create policy "kt_read_admin" on public.kt_auditlog for select to authenticated
+  using ((kt__role() = 'admin'::text));
+create policy "kt_read_admin" on public.kt_meetings for select to authenticated
+  using ((kt__role() = 'admin'::text));
+create policy "kt_read_admin" on public.kt_metadata for select to authenticated
+  using ((kt__role() = 'admin'::text));
+create policy "kt_notif_read_own" on public.kt_notifications for select to authenticated
+  using ((user_id = auth.uid()));
+create policy "kt_read_admin" on public.kt_outreach for select to authenticated
+  using ((kt__role() = 'admin'::text));
+create policy "kt_profiles_read" on public.kt_profiles for select to authenticated
+  using (((user_id = auth.uid()) OR (kt__role() = 'admin'::text)));
+create policy "kt_pulse_read" on public.kt_pulse for select to authenticated
+  using ((kt__role() IS NOT NULL));
+create policy "kt_read_admin" on public.kt_servants for select to authenticated
+  using ((kt__role() = 'admin'::text));
+create policy "kt_read_admin" on public.kt_settings for select to authenticated
+  using ((kt__role() = 'admin'::text));
+create policy "kt_read_admin" on public.kt_students for select to authenticated
+  using ((kt__role() = 'admin'::text));
+
+-- RLS enabled with no policies (direct access denied; security-definer RPCs only): kt_exam_attempts, kt_push_cfg, kt_push_subs, kt_staging, kt_student_tokens, kt_token_failures
+
+-- ============================ Table grants ============================
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_auditlog to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_auditlog to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_auditlog to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_exam_attempts to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_exam_attempts to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_exam_attempts to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_meetings to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_meetings to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_meetings to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_metadata to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_metadata to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_metadata to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_notifications to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_notifications to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_notifications to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_outreach to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_outreach to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_outreach to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_profiles to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_profiles to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_profiles to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_pulse to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_pulse to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_pulse to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_push_cfg to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_push_subs to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_servants to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_servants to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_servants to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_settings to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_settings to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_settings to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_staging to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_staging to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_staging to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_student_tokens to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_student_tokens to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_student_tokens to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_students to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_students to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_students to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_token_failures to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_token_failures to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_token_failures to service_role;
+
+-- ============================== Functions ==============================
+
+-- kt__actor_name()
+CREATE OR REPLACE FUNCTION public.kt__actor_name()
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(nullif((select s.data->>'name' from public.kt_servants s where s.id = p.servant_id), ''), nullif(p.display_name,''), p.email)
+  from public.kt_profiles p where p.user_id = auth.uid() and p.active
+$function$;
+revoke execute on function public.kt__actor_name() from public;
+grant execute on function public.kt__actor_name() to service_role;
+
+-- kt__apply(ops jsonb, p_stamp boolean)
+CREATE OR REPLACE FUNCTION public.kt__apply(ops jsonb, p_stamp boolean)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  op jsonb; tbl text; me_role text; me_sid text; me_name text;
+  d jsonb; old jsonb; conflict_row record; stamp jsonb; ts text;
+  oldp text[]; newp text[]; psid text; target uuid; mname text; touched boolean := false;
+  reopen_now boolean := false; client_audited boolean := false;
+  -- FIX-001: تغييرات حضور اجتماع معاد فتحه، تُجمع من العمليات الفعلية
+  -- ليكتب السيرفر سطر change_attendance بنفسه (meetingId -> {name,date,changes})
+  reopen_changes jsonb := '{}'::jsonb; am jsonb; chg jsonb; mk text; mv jsonb;
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  me_role := public.kt__role();
+  if me_role is null then raise exception 'حسابك مش متربط بخادم. كلّم أمين الخدمة.'; end if;
+  me_sid := public.kt__sid();
+  me_name := public.kt__actor_name();
+  ts := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');
+
+  for op in select * from jsonb_array_elements(ops) loop
+    tbl := case op->>'s'
+      when 'servants' then 'kt_servants' when 'students' then 'kt_students'
+      when 'meetings' then 'kt_meetings' when 'attendance' then 'kt_attendance'
+      when 'auditLog' then 'kt_auditlog' when 'outreach' then 'kt_outreach'
+      when 'settings' then 'kt_settings' when 'metadata' then 'kt_metadata'
+      else null end;
+    if tbl is null then raise exception 'unknown store: %', op->>'s'; end if;
+
+    /* FIX-001: العميل يكتب سطر change_attendance عند حفظ حضور اجتماع معاد
+       فتحه، وكتابة auditLog ممنوعة على الخادم فكان الطلب كله يُرفض. لا نفتح
+       auditLog للخادم: نتجاهل سطر العميل بشروط صارمة (حدث change_attendance
+       لاجتماع موجود معاد فتحه وغير مقفل والخادم موزع عليه) والسيرفر يكتب
+       سطرًا مكافئًا من تغييرات الحضور الفعلية في نفس الطلب (آخر الدالة).
+       أي سطر تدقيق آخر من خادم يمر على kt__servant_check فيُرفض كالمعتاد. */
+    if me_role <> 'admin' and op->>'s' = 'auditLog' and op->>'o' = 'put'
+       and coalesce(op->'d'->>'eventType','') = 'change_attendance' then
+      select data into am from public.kt_meetings where id = op->'d'->>'meetingId';
+      if am is not null and coalesce((am->>'reopenActive')::boolean, false)
+         and not public.kt__locked(am) and me_sid = any(public.kt__placed(am)) then
+        continue;
+      end if;
+    end if;
+
+    if me_role <> 'admin' then
+      perform public.kt__servant_check(op, me_sid);
+      if op->>'s' = 'metadata' then continue; end if;   -- lastSave/dataVersion: نتجاهلها للخادم
+    end if;
+
+    if op->>'o' = 'clear' then
+      execute format('delete from public.%I where true', tbl);
+      touched := true;
+
+    elsif op->>'o' = 'del' then
+      if tbl = 'kt_attendance' and p_stamp then
+        select a2.data into old from public.kt_attendance a2 where a2.id = op->>'id';
+        if old is not null then
+          select data into am from public.kt_meetings where id = old->>'meetingId';
+          if am is not null and coalesce((am->>'reopenActive')::boolean, false) then
+            mk := old->>'meetingId';
+            chg := jsonb_build_object('studentId', old->>'studentId',
+                                      'from', old->'status', 'to', null);
+            reopen_changes := reopen_changes || jsonb_build_object(mk, jsonb_build_object(
+              'name', coalesce(am->>'name',''), 'date', coalesce(am->>'date',''),
+              'changes', coalesce(reopen_changes->mk->'changes','[]'::jsonb) || chg));
+          end if;
+        end if;
+      end if;
+      if tbl in ('kt_settings','kt_metadata') then
+        execute format('delete from public.%I where key = $1', tbl) using (op->>'id');
+      else
+        execute format('delete from public.%I where id = $1', tbl) using (op->>'id');
+      end if;
+      touched := true;
+
+    elsif op->>'o' = 'put' then
+      if tbl in ('kt_settings','kt_metadata') then
+        execute format('insert into public.%I (key, value, updated_at) values ($1, $2, now())
+                        on conflict (key) do update set value = excluded.value, updated_at = now()', tbl)
+          using (op->>'id'), (op->'v');
+
+      elsif tbl = 'kt_attendance' then
+        d := op->'d';
+        -- السجل الموجود حاليًا لنفس (الاجتماع، المخدوم) سواء بنفس الـid أو بـid تاني
+        select a.id, a.data into conflict_row from public.kt_attendance a
+          where a.data->>'meetingId' = d->>'meetingId' and a.data->>'studentId' = d->>'studentId' limit 1;
+        old := conflict_row.data;
+        if p_stamp and coalesce(old->>'status','') <> coalesce(d->>'status','') then
+          select data into am from public.kt_meetings where id = d->>'meetingId';
+          if am is not null and coalesce((am->>'reopenActive')::boolean, false) then
+            mk := d->>'meetingId';
+            chg := jsonb_build_object('studentId', d->>'studentId',
+                                      'from', old->'status', 'to', d->'status');
+            reopen_changes := reopen_changes || jsonb_build_object(mk, jsonb_build_object(
+              'name', coalesce(am->>'name',''), 'date', coalesce(am->>'date',''),
+              'changes', coalesce(reopen_changes->mk->'changes','[]'::jsonb) || chg));
+          end if;
+        end if;
+        if p_stamp then
+          if old is null or coalesce(old->>'status','') <> coalesce(d->>'status','') then
+            d := d || jsonb_build_object('recordedBy', me_name, 'recordedByUid', auth.uid()::text, 'recordedAt', ts);
+          else
+            d := d || jsonb_strip_nulls(jsonb_build_object('recordedBy', old->'recordedBy', 'recordedByUid', old->'recordedByUid', 'recordedAt', old->'recordedAt'));
+          end if;
+        end if;
+        if conflict_row.id is not null then
+          -- نحافظ على id الصف الموجود (التطبيق بيقرأ id من جوه data)
+          update public.kt_attendance set data = d || jsonb_build_object('id', conflict_row.id), updated_at = now() where id = conflict_row.id;
+          if conflict_row.id <> op->>'id' then
+            delete from public.kt_attendance where id = op->>'id';
+          end if;
+        else
+          insert into public.kt_attendance (id, data, updated_at) values (op->>'id', d, now())
+            on conflict (id) do update set data = excluded.data, updated_at = now();
+        end if;
+
+      elsif tbl = 'kt_meetings' then
+        d := op->'d';
+        select m.data into old from public.kt_meetings m where m.id = op->>'id';
+        /* إعادة فتح اجتماع مُنهى: صلاحية أمين الخدمة (الخادم بيمنع غير كده فوق)،
+           وسبب مكتوب إجباري، وسجل تدقيق من السيرفر نفسه مش من العميل. */
+        reopen_now := old is not null
+          and coalesce(old->>'lifecycle','') in ('completed','legacy_approved')
+          and coalesce(d->>'lifecycle','') = 'in_progress';
+        if reopen_now then
+          if length(btrim(coalesce(d->>'reopeningReason',''))) < 3 then
+            raise exception 'إعادة فتح اجتماع مُنهى لازم يكون معاها سبب مكتوب (3 أحرف على الأقل)';
+          end if;
+          select exists (
+            select 1 from jsonb_array_elements(ops) x
+            where coalesce(x->>'s','') = 'auditLog' and coalesce(x->>'o','') = 'put'
+              and coalesce(x->'d'->>'eventType','') = 'reopened'
+              and coalesce(x->'d'->>'meetingId','') = (op->>'id')
+          ) into client_audited;
+        end if;
+        insert into public.kt_meetings (id, data, updated_at) values (op->>'id', d, now())
+          on conflict (id) do update set data = excluded.data, updated_at = now();
+        if reopen_now and not client_audited then
+          insert into public.kt_auditlog (id, data, updated_at)
+            values ('srv-reopen-' || (op->>'id') || '-' || extract(epoch from clock_timestamp())::bigint,
+                    jsonb_build_object(
+                      'eventType','reopened',
+                      'meetingId', op->>'id',
+                      'meetingName', coalesce(d->>'name',''),
+                      'meetingDate', coalesce(d->>'date',''),
+                      'previousValues', old,
+                      'newValues', d,
+                      'reason', btrim(coalesce(d->>'reopeningReason','')),
+                      'timestamp', ts,
+                      'actor', coalesce(me_name, 'أمين الخدمة'),
+                      'source', 'server'
+                    ), now());
+        end if;
+        -- إشعار لكل خادم اتحط في التوزيعة لأول مرة (أمين الخدمة بس هو اللي يعدّل التوزيعة)
+        if me_role = 'admin' and not public.kt__locked(d) then
+          oldp := public.kt__placed(coalesce(old, '{}'::jsonb));
+          newp := public.kt__placed(d);
+          mname := coalesce(nullif(d->>'name',''), 'اجتماع') || coalesce(' · ' || nullif(d->>'date',''), '');
+          foreach psid in array newp loop
+            if not (psid = any(oldp)) then
+              select p.user_id into target from public.kt_profiles p where p.servant_id = psid and p.active limit 1;
+              if target is not null and target <> auth.uid() then
+                insert into public.kt_notifications (user_id, kind, title, body, meeting_id)
+                  values (target, 'placed', 'اتحطيت في توزيعة اجتماع', mname || coalesce(E'\n' || nullif(public.kt__placement_text(d, psid),''), ''), op->>'id')
+                  on conflict (user_id, kind, meeting_id) where read_at is null
+                  do update set body = excluded.body, created_at = now();
+              end if;
+              target := null;
+            end if;
+          end loop;
+        end if;
+
+      else
+        d := op->'d';
+        if p_stamp and tbl in ('kt_outreach','kt_auditlog') then
+          -- نختم السجل باسم اللي سجّله (ونحافظ على الختم القديم لو موجود)
+          execute format('select data from public.%I where id = $1', tbl) into old using (op->>'id');
+          if old is not null and old->>'recordedBy' is not null then
+            d := d || jsonb_build_object('recordedBy', old->'recordedBy', 'recordedByUid', old->'recordedByUid', 'recordedAt', old->'recordedAt');
+          else
+            d := d || jsonb_build_object('recordedBy', me_name, 'recordedByUid', auth.uid()::text, 'recordedAt', ts);
+          end if;
+        end if;
+        execute format('insert into public.%I (id, data, updated_at) values ($1, $2, now())
+                        on conflict (id) do update set data = excluded.data, updated_at = now()', tbl)
+          using (op->>'id'), d;
+      end if;
+      touched := true;
+    else
+      raise exception 'unknown op: %', op->>'o';
+    end if;
+  end loop;
+
+  /* FIX-001: سطر change_attendance من السيرفر لكل اجتماع معاد فتحه تغيّر
+     حضوره فعلًا في هذا الطلب، بالفاعل من الجلسة والوقت من السيرفر. لو
+     الطلب نفسه حمل سطر عميل مكافئًا (مسار أمين الخدمة) لا نكرر. الحارس
+     p_stamp يستثني الاستعادة/الاستيراد المرحلي (أمين خدمة فقط أصلًا). */
+  for mk, mv in select key, value from jsonb_each(reopen_changes) loop
+    select exists (
+      select 1 from jsonb_array_elements(ops) x
+      where coalesce(x->>'s','') = 'auditLog' and coalesce(x->>'o','') = 'put'
+        and coalesce(x->'d'->>'eventType','') = 'change_attendance'
+        and coalesce(x->'d'->>'meetingId','') = mk
+    ) into client_audited;
+    if me_role = 'admin' and client_audited then continue; end if;
+    insert into public.kt_auditlog (id, data, updated_at)
+      values ('srv-change-' || substr(md5(random()::text || clock_timestamp()::text), 1, 16),
+              jsonb_build_object(
+                'eventType', 'change_attendance',
+                'meetingId', mk,
+                'meetingName', mv->>'name',
+                'meetingDate', mv->>'date',
+                'previousValues', null,
+                'newValues', jsonb_build_object('changes', mv->'changes'),
+                'reason', '',
+                'timestamp', ts,
+                'actor', coalesce(me_name, 'أمين الخدمة'),
+                'source', 'server',
+                'recordedBy', me_name,
+                'recordedByUid', auth.uid()::text,
+                'recordedAt', ts
+              ), now());
+    touched := true;
+  end loop;
+
+  if touched then update public.kt_pulse set at = now() where id = 1; end if;
+end $function$;
+revoke execute on function public.kt__apply(ops jsonb, p_stamp boolean) from public;
+grant execute on function public.kt__apply(ops jsonb, p_stamp boolean) to service_role;
+
+-- kt__dist_norm(m jsonb)
+CREATE OR REPLACE FUNCTION public.kt__dist_norm(m jsonb)
+ RETURNS jsonb
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+  select jsonb_build_object(
+    'segments', coalesce((select jsonb_agg(e - 'servantName' order by o) from jsonb_array_elements(coalesce(m->'segments','[]'::jsonb)) with ordinality t(e,o)), '[]'::jsonb),
+    'classAssignments', coalesce((select jsonb_agg(e - 'servantName' order by o) from jsonb_array_elements(coalesce(m->'classAssignments','[]'::jsonb)) with ordinality t(e,o)), '[]'::jsonb),
+    'ap', coalesce(m->'distributionApprovedAt','null'::jsonb),
+    'apBy', coalesce(m->'distributionApprovedBy','null'::jsonb),
+    'apHash', coalesce(m->'distributionApprovedHash','null'::jsonb))
+$function$;
+revoke execute on function public.kt__dist_norm(m jsonb) from public;
+grant execute on function public.kt__dist_norm(m jsonb) to service_role;
+
+-- kt__finalize_expired(p_exam_id text, p_student_id text)
+CREATE OR REPLACE FUNCTION public.kt__finalize_expired(p_exam_id text DEFAULT NULL::text, p_student_id text DEFAULT NULL::text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_att record; v_exams jsonb; v_e jsonb; v_dur int; v_qs jsonb; v_n int := 0; v_ans jsonb;
+begin
+  select coalesce(value, '[]'::jsonb) into v_exams from public.kt_settings where key = 'exams';
+  for v_att in
+    select * from public.kt_exam_attempts a
+     where a.submitted_at is null and a.tracked
+       and (p_exam_id is null or a.exam_id = p_exam_id)
+       and (p_student_id is null or a.student_id = p_student_id)
+     for update
+  loop
+    select x into v_e from jsonb_array_elements(v_exams) x where x->>'id' = v_att.exam_id;
+    if v_e is null then continue; end if;
+    v_dur := greatest(1, coalesce((v_e->>'durationMin')::int, 10));
+    if now() <= v_att.started_at + make_interval(mins => v_dur) + interval '90 seconds' then continue; end if;
+    v_qs := coalesce(v_e->'questions', '[]'::jsonb);
+    v_ans := coalesce(v_att.answers, '{}'::jsonb);
+    update public.kt_exam_attempts a
+       set submitted_at = v_att.started_at + make_interval(mins => v_dur),
+           score = public.kt__score(v_qs, v_ans), max_score = jsonb_array_length(v_qs),
+           answers = v_ans, auto_submitted = true
+     where a.id = v_att.id;
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end $function$;
+revoke execute on function public.kt__finalize_expired(p_exam_id text, p_student_id text) from public;
+grant execute on function public.kt__finalize_expired(p_exam_id text, p_student_id text) to service_role;
+
+-- kt__locked(m jsonb)
+CREATE OR REPLACE FUNCTION public.kt__locked(m jsonb)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+  select coalesce(m->>'lifecycle','') in ('completed','legacy_approved') or coalesce(m->>'status','') = 'cancelled'
+$function$;
+revoke execute on function public.kt__locked(m jsonb) from public;
+grant execute on function public.kt__locked(m jsonb) to anon;
+grant execute on function public.kt__locked(m jsonb) to authenticated;
+grant execute on function public.kt__locked(m jsonb) to service_role;
+
+-- kt__my_grades(p_sid text)
+CREATE OR REPLACE FUNCTION public.kt__my_grades(p_sid text)
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(array_agg(distinct g), array[]::text[])
+    from (select unnest(public.kt__scope(m.data, p_sid)) as g from public.kt_meetings m) t
+$function$;
+revoke execute on function public.kt__my_grades(p_sid text) from public;
+grant execute on function public.kt__my_grades(p_sid text) to service_role;
+
+-- kt__placed(m jsonb)
+CREATE OR REPLACE FUNCTION public.kt__placed(m jsonb)
+ RETURNS text[]
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+  select coalesce(array_agg(distinct x), array[]::text[]) from (
+    select g->>'servantId' as x from jsonb_array_elements(coalesce(m->'segments','[]'::jsonb)) g
+    union all
+    select c->>'servantId' from jsonb_array_elements(coalesce(m->'classAssignments','[]'::jsonb)) c
+  ) t where x is not null and x <> ''
+$function$;
+revoke execute on function public.kt__placed(m jsonb) from public;
+grant execute on function public.kt__placed(m jsonb) to anon;
+grant execute on function public.kt__placed(m jsonb) to authenticated;
+grant execute on function public.kt__placed(m jsonb) to service_role;
+
+-- kt__placement_text(m jsonb, sid text)
+CREATE OR REPLACE FUNCTION public.kt__placement_text(m jsonb, sid text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+  select trim(both ' ' from concat_ws(' · ',
+    (select 'فقرة: ' || string_agg(coalesce(nullif(g->>'title',''),'بدون اسم'), '، ')
+       from jsonb_array_elements(coalesce(m->'segments','[]'::jsonb)) g where g->>'servantId' = sid),
+    (select 'فصل: ' || string_agg(distinct c->>'grade', '، ')
+       from jsonb_array_elements(coalesce(m->'classAssignments','[]'::jsonb)) c where c->>'servantId' = sid)
+  ))
+$function$;
+revoke execute on function public.kt__placement_text(m jsonb, sid text) from public;
+grant execute on function public.kt__placement_text(m jsonb, sid text) to anon;
+grant execute on function public.kt__placement_text(m jsonb, sid text) to authenticated;
+grant execute on function public.kt__placement_text(m jsonb, sid text) to service_role;
+
+-- kt__protect_student_fields()
+CREATE OR REPLACE FUNCTION public.kt__protect_student_fields()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  editable text[] := array[
+    'whatsappNumber','contactNumber','sameWhatsappContact','noWhatsapp',
+    'phone','phoneOwner','contactSchema','phoneNeedsReview'
+  ];
+  -- حقول يحجبها kt_pull عن الخادم ويعيد تطبيع العميل بناءها عند التحميل
+  -- (legacyPhone/legacyPhoneOwner من الرقم القديم، وadditionalPhones منه
+  -- إن كان صاحبه قريبًا): الوارد منها ليس نية تعديل فلا يُرفض، ولا يُحفظ
+  -- أبدًا لأن الدمج يأخذ حقول التواصل المسموحة فقط فوق المخزّن.
+  rebuilt text[] := array['additionalPhones','legacyPhone','legacyPhoneOwner'];
+  -- أسماء عربية للحقول المحمية المعروفة لرسالة الرفض؛ أي حقل آخر غير
+  -- مسموح يُرفض باسمه كما هو (allowlist تغطي المستقبل تلقائيًا)
+  labels jsonb := jsonb_build_object(
+    'name','الاسم','grade','الصف الدراسي','gender','النوع',
+    'education','نوع التعليم','birthDate','تاريخ الميلاد',
+    'birthDateLegacy','تاريخ الميلاد القديم','address','العنوان',
+    'notes','الملاحظات','active','حالة النشاط','photo','الصورة',
+    'examToken','رمز المخدوم','additionalPhones','الأرقام الإضافية',
+    'legacyPhone','الرقم القديم','legacyPhoneOwner','صاحب الرقم القديم',
+    'createdAt','تاريخ الإضافة','id','كود المخدوم'
+  );
+  k text; v jsonb; changed text[] := array[]::text[];
+begin
+  -- أمين الخدمة والعمليات الداخلية بلا قيود
+  if auth.uid() is null or public.kt__role() = 'admin' then return new; end if;
+  -- upsert: فحص الإنشاء على kt__servant_check وRLS، والدمج في UPDATE
+  if tg_op = 'INSERT' then return new; end if;
+
+  -- كشف محاولة تغيير حقل محمي: قيمة غير فارغة مختلفة عن المحفوظة،
+  -- مع استثناء ما يصنعه تطبيع العميل حتمًا على سجل قديم ناقص الحقول
+  for k, v in select e.k, e.v from jsonb_each(new.data) as e(k, v) loop
+    if k = any(editable) then continue; end if;
+    if k = any(rebuilt) then continue; end if;
+    if v is null or v = 'null'::jsonb or v = '""'::jsonb
+       or v = '[]'::jsonb or v = '{}'::jsonb then
+      continue;  -- غائب فعليًا من رؤية الخادم: لا تغيير ولا مسح
+    end if;
+    -- gender الغائب/غير الصالح يطبّعه العميل إلى «غير محدد» عند التحميل؛
+    -- الحماية على القيمة الصالحة المخزّنة فعلًا فقط
+    if k = 'gender' and coalesce(old.data ->> 'gender', '')
+         not in ('ولد','بنت','غير محدد') then
+      continue;
+    end if;
+    -- active الغائب يطبّعه العميل إلى true عند التحميل؛ قلب قيمة boolean
+    -- مخزّنة فعلًا (false إلى true مثلًا) يبقى محاولة تغيير مرفوضة
+    if k = 'active' and jsonb_typeof(old.data -> 'active')
+         is distinct from 'boolean' then
+      continue;
+    end if;
+    -- id الغائب من المخزّن يولّده العميل عند التحميل، وnew.id يُفرض من
+    -- old.id أدناه؛ تغيير id مخزّن فعلًا يبقى مرفوضًا
+    if k = 'id' and not (old.data ? 'id') then
+      continue;
+    end if;
+    if (old.data -> k) is distinct from v then
+      changed := changed || coalesce(labels ->> k, k);
+    end if;
+  end loop;
+
+  if array_length(changed, 1) is not null then
+    raise exception 'مش مسموح لك تعدّل % — دي بيانات بيعدّلها أمين الخدمة بس. تقدر تصحح أرقام التواصل بس.',
+      array_to_string(changed, ' و');
+  end if;
+
+  -- الدمج كما كان: المحفوظ أساس، وحقول التواصل المسموحة من العميل
+  new.data := old.data || coalesce(
+    (select jsonb_object_agg(e.k, e.v) from jsonb_each(new.data) as e(k, v) where e.k = any(editable)),
+    '{}'::jsonb);
+  new.id := old.id;
+  return new;
+end $function$;
+revoke execute on function public.kt__protect_student_fields() from public;
+grant execute on function public.kt__protect_student_fields() to service_role;
+
+-- kt__role()
+CREATE OR REPLACE FUNCTION public.kt__role()
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select p.role from public.kt_profiles p where p.user_id = auth.uid() and p.active
+$function$;
+revoke execute on function public.kt__role() from public;
+grant execute on function public.kt__role() to authenticated;
+grant execute on function public.kt__role() to service_role;
+
+-- kt__scope(m jsonb, sid text)
+CREATE OR REPLACE FUNCTION public.kt__scope(m jsonb, sid text)
+ RETURNS text[]
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+  select case
+    when sid is null or sid = '' then array[]::text[]
+    when exists (select 1 from jsonb_array_elements(coalesce(m->'classAssignments','[]'::jsonb)) c where c->>'servantId' = sid)
+      then array(select distinct c->>'grade' from jsonb_array_elements(coalesce(m->'classAssignments','[]'::jsonb)) c where c->>'servantId' = sid)
+    when jsonb_array_length(coalesce(m->'classAssignments','[]'::jsonb)) = 0
+         and exists (select 1 from jsonb_array_elements(coalesce(m->'segments','[]'::jsonb)) g where g->>'servantId' = sid)
+      then array['أولى ثانوي','تانية ثانوي','تالتة ثانوي']
+    else array[]::text[] end
+$function$;
+revoke execute on function public.kt__scope(m jsonb, sid text) from public;
+grant execute on function public.kt__scope(m jsonb, sid text) to anon;
+grant execute on function public.kt__scope(m jsonb, sid text) to authenticated;
+grant execute on function public.kt__scope(m jsonb, sid text) to service_role;
+
+-- kt__score(p_qs jsonb, p_ans jsonb)
+CREATE OR REPLACE FUNCTION public.kt__score(p_qs jsonb, p_ans jsonb)
+ RETURNS integer
+ LANGUAGE plpgsql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_i int; v_q jsonb; v_score int := 0; v_n int;
+begin
+  v_n := jsonb_array_length(coalesce(p_qs, '[]'::jsonb));
+  for v_i in 0 .. greatest(v_n - 1, 0) loop
+    v_q := p_qs -> v_i;
+    if v_q is null then continue; end if;
+    if (p_ans ->> v_i::text) is not null and (p_ans ->> v_i::text) ~ '^[0-9]+$'
+       and (p_ans ->> v_i::text)::int = coalesce((v_q->>'correct')::int, -1) then
+      v_score := v_score + 1;
+    end if;
+  end loop;
+  return v_score;
+end $function$;
+revoke execute on function public.kt__score(p_qs jsonb, p_ans jsonb) from public;
+grant execute on function public.kt__score(p_qs jsonb, p_ans jsonb) to authenticated;
+grant execute on function public.kt__score(p_qs jsonb, p_ans jsonb) to service_role;
+
+-- kt__servant_check(op jsonb, sid text)
+CREATE OR REPLACE FUNCTION public.kt__servant_check(op jsonb, sid text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  s text := op->>'s'; o text := op->>'o';
+  m jsonb; d jsonb; old jsonb; grade text; grades text[]; stu jsonb;
+  -- إعدادات تشغيلية يسمح للخادم بكتابتها (قوالب وطابور ورسائل جروب)
+  settings_write text[] := array[
+    'followupTemplate','outreachQueue','outreachLastTemplate','outreachServantId',
+    'birthdayTemplates','birthdayDefaultTemplateId',
+    'groupMsgs','groupSent','customOccasions','showSaints'
+  ];
+begin
+  if o not in ('put','del') then raise exception 'الاستعادة والمسح لأمين الخدمة بس'; end if;
+  if sid is null or sid = '' then raise exception 'حسابك مش متربط بخادم. كلّم أمين الخدمة.'; end if;
+  grades := public.kt__my_grades(sid);
+
+  if s = 'metadata' then
+    if o = 'put' and (op->>'id') in ('lastSave','dataVersion') then return; end if;
+    raise exception 'مفيش صلاحية للعملية دي (أمين الخدمة بس)';
+  end if;
+
+  if s = 'settings' then
+    -- قبل كده كان مسموحًا بأي إعداد عدا managerPin، بما فيه exams وcontests
+    if (op->>'id') = any(settings_write) then return; end if;
+    raise exception 'الإعداد ده لأمين الخدمة بس';
+  end if;
+
+  if s = 'attendance' then
+    if o = 'put' then
+      d := op->'d';
+      if d is null or (d->>'meetingId') is null or (d->>'studentId') is null then raise exception 'سجل حضور ناقص'; end if;
+      if coalesce(d->>'status','') not in ('present','absent','excused') then raise exception 'حالة حضور غير صالحة'; end if;
+      select data into m from public.kt_meetings where id = d->>'meetingId';
+      select data into stu from public.kt_students where id = d->>'studentId';
+      grade := stu->>'grade';
+    else
+      select data into old from public.kt_attendance where id = op->>'id';
+      if old is null then return; end if;
+      select data into m from public.kt_meetings where id = old->>'meetingId';
+      select data->>'grade' into grade from public.kt_students where id = old->>'studentId';
+    end if;
+    if m is null then raise exception 'الاجتماع غير موجود'; end if;
+    if public.kt__locked(m) then raise exception 'الاجتماع مُنهى أو ملغي ولا يقبل تعديل الحضور'; end if;
+    -- الحضور لطالب من صفوف الخادم في هذا الاجتماع تحديدًا
+    if grade is not null and grade = any(public.kt__scope(m, sid)) then return; end if;
+    /* FIX-002 (حضور زائر بالـ QR): سجل الحضور لا يحمل علامة مصدر، فالمسح
+       والحفظ اليدوي متماثلان على السيرفر. أضيق قبول ممكن: «حاضر» فقط،
+       لطالب موجود ونشط، صفّه من فصول هذا الاجتماع (أو صف الاجتماع نفسه،
+       أو الاجتماع غير مقسم بفصول)، والخادم موزع على الاجتماع والاجتماع
+       مفتوح (القفل مفحوص فوق). الغياب/الاعتذار/الحذف خارج النطاق يبقى
+       مرفوضًا، وواجهة الحفظ اليدوي أصلًا لا تعرض إلا طلاب النطاق. */
+    if o = 'put' and coalesce(d->>'status','') = 'present'
+       and stu is not null and coalesce((stu->>'active')::boolean, true)
+       and sid = any(public.kt__placed(m))
+       and (jsonb_array_length(coalesce(m->'classAssignments','[]'::jsonb)) = 0
+            or grade = any(array(select distinct ca->>'grade'
+                                  from jsonb_array_elements(coalesce(m->'classAssignments','[]'::jsonb)) ca))
+            or (coalesce(m->>'grade','') <> '' and grade = m->>'grade')) then
+      return;
+    end if;
+    raise exception 'مش مسموح لك تسجل حضور المخدوم ده (مش من فصلك في الاجتماع ده)';
+  end if;
+
+  if s = 'meetings' then
+    if o <> 'put' then raise exception 'حذف الاجتماعات لأمين الخدمة بس'; end if;
+    d := op->'d';
+    select data into old from public.kt_meetings where id = op->>'id';
+    if old is null or d is null then raise exception 'إنشاء الاجتماعات لأمين الخدمة بس'; end if;
+    if not (sid = any(public.kt__placed(old))) then raise exception 'مش مسموح لك تعدّل الاجتماع ده'; end if;
+    if public.kt__locked(old) then raise exception 'الاجتماع مُنهى ولا يقبل تعديل'; end if;
+    -- الجديد: لا يتغير إلا lifecycle وattendanceCompletedAt (نتيجة تسجيل الحضور)
+    if (old - 'lifecycle' - 'attendanceCompletedAt') <> (d - 'lifecycle' - 'attendanceCompletedAt') then
+      raise exception 'بيانات الاجتماع والتوزيعة بيعدّلها أمين الخدمة بس';
+    end if;
+    if coalesce(d->>'lifecycle','') not in ('preparing','distribution_ready','in_progress') then
+      raise exception 'إنهاء الاجتماع واعتماده لأمين الخدمة بس';
+    end if;
+    return;
+  end if;
+
+  if s = 'students' then
+    -- لا إنشاء ولا حذف؛ تعديل سجل موجود داخل النطاق فقط.
+    -- الحقول المسموح تغييرها فعليًا يفرضها trigger الحماية في القسم 2.
+    if o <> 'put' then raise exception 'حذف المخدومين لأمين الخدمة بس'; end if;
+    select data into old from public.kt_students where id = op->>'id';
+    if old is null then raise exception 'إضافة المخدومين لأمين الخدمة بس'; end if;
+    if not (coalesce(old->>'grade','') = any(grades)) then
+      raise exception 'المخدوم ده مش من نطاقك';
+    end if;
+    return;
+  end if;
+
+  if s = 'outreach' then
+    if o = 'put' then
+      d := op->'d';
+      if d is null or (d->>'studentId') is null then raise exception 'سجل افتقاد ناقص'; end if;
+      select data->>'grade' into grade from public.kt_students where id = d->>'studentId';
+      if grade is null or not (grade = any(grades)) then
+        raise exception 'المخدوم ده مش من نطاقك';
+      end if;
+      -- تحديث سجل موجود: لازم يكون لنفس المخدوم (لا نقل سجل لمخدوم آخر)
+      select data into old from public.kt_outreach where id = op->>'id';
+      if old is not null and coalesce(old->>'studentId','') <> (d->>'studentId') then
+        raise exception 'مش مسموح تنقل سجل افتقاد لمخدوم تاني';
+      end if;
+      return;
+    else
+      -- الحذف لسجلات الخادم نفسه فقط (تراجع عن تسجيله)، لا مسح تاريخ غيره
+      select data into old from public.kt_outreach where id = op->>'id';
+      if old is null then return; end if;
+      if coalesce(old->>'recordedByUid','') = auth.uid()::text
+         or coalesce(old->>'by','') = sid then return; end if;
+      raise exception 'مش مسموح تحذف سجل افتقاد سجّله غيرك';
+    end if;
+  end if;
+
+  -- servants وauditLog وأي مخزن آخر: ممنوع تمامًا على الخادم
+  raise exception 'مفيش صلاحية للعملية دي (أمين الخدمة بس)';
+end $function$;
+revoke execute on function public.kt__servant_check(op jsonb, sid text) from public;
+grant execute on function public.kt__servant_check(op jsonb, sid text) to service_role;
+
+-- kt__sid()
+CREATE OR REPLACE FUNCTION public.kt__sid()
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select p.servant_id from public.kt_profiles p where p.user_id = auth.uid() and p.active
+$function$;
+revoke execute on function public.kt__sid() from public;
+grant execute on function public.kt__sid() to authenticated;
+grant execute on function public.kt__sid() to service_role;
+
+-- kt__student_by_token(p_token text)
+CREATE OR REPLACE FUNCTION public.kt__student_by_token(p_token text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  sid text; fails int;
+begin
+  if p_token is null or p_token !~ '^[A-Za-z0-9_\-]{16,80}$' then
+    insert into public.kt_token_failures (at) values (now());
+    return null;
+  end if;
+  select count(*) into fails from public.kt_token_failures f where f.at > now() - interval '1 minute';
+  if fails > 40 then raise exception 'busy'; end if;
+  select t.student_id into sid from public.kt_student_tokens t where t.token = p_token and not t.disabled;
+  if sid is null then
+    insert into public.kt_token_failures (at) values (now());
+    delete from public.kt_token_failures where at < now() - interval '1 day';
+    perform pg_sleep(0.4);
+    return null;
+  end if;
+  update public.kt_student_tokens t set last_used_at = now() where t.student_id = sid;
+  return sid;
+end $function$;
+revoke execute on function public.kt__student_by_token(p_token text) from public;
+grant execute on function public.kt__student_by_token(p_token text) to authenticated;
+grant execute on function public.kt__student_by_token(p_token text) to service_role;
+
+-- kt_admin_link(p_email text, p_servant_id text)
+CREATE OR REPLACE FUNCTION public.kt_admin_link(p_email text, p_servant_id text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare uid uuid; sname text; other uuid;
+begin
+  if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
+  select u.id into uid from auth.users u where lower(u.email) = lower(trim(p_email)) limit 1;
+  if uid is null then raise exception 'مفيش حساب بالإيميل ده في Supabase. اعمله من Authentication > Users الأول.'; end if;
+  select s.data->>'name' into sname from public.kt_servants s where s.id = p_servant_id;
+  if sname is null then raise exception 'الخادم ده مش موجود في قائمة الخدام.'; end if;
+  select p.user_id into other from public.kt_profiles p where p.servant_id = p_servant_id and p.user_id <> uid limit 1;
+  if other is not null then raise exception 'الخادم ده مربوط بحساب تاني. افصله الأول.'; end if;
+  insert into public.kt_profiles (user_id, email, role, servant_id, display_name, active)
+    values (uid, (select u.email from auth.users u where u.id = uid), 'servant', p_servant_id, sname, true)
+    on conflict (user_id) do update set servant_id = excluded.servant_id, display_name = excluded.display_name, active = true;
+  update public.kt_pulse set at = now() where id = 1;
+end $function$;
+revoke execute on function public.kt_admin_link(p_email text, p_servant_id text) from public;
+grant execute on function public.kt_admin_link(p_email text, p_servant_id text) to authenticated;
+grant execute on function public.kt_admin_link(p_email text, p_servant_id text) to service_role;
+
+-- kt_admin_list()
+CREATE OR REPLACE FUNCTION public.kt_admin_list()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
+  return jsonb_build_object(
+    'profiles', (select coalesce(jsonb_agg(jsonb_build_object('userId', p.user_id, 'email', p.email, 'role', p.role,
+                   'servantId', p.servant_id, 'name', coalesce(nullif((select s.data->>'name' from kt_servants s where s.id = p.servant_id),''), p.display_name),
+                   'active', p.active) order by p.role, p.email), '[]'::jsonb) from kt_profiles p),
+    'unlinked', (select coalesce(jsonb_agg(jsonb_build_object('userId', u.id, 'email', u.email) order by u.email), '[]'::jsonb)
+                   from auth.users u where not exists (select 1 from kt_profiles p where p.user_id = u.id))
+  );
+end $function$;
+revoke execute on function public.kt_admin_list() from public;
+grant execute on function public.kt_admin_list() to authenticated;
+grant execute on function public.kt_admin_list() to service_role;
+
+-- kt_admin_unlink(p_user_id uuid)
+CREATE OR REPLACE FUNCTION public.kt_admin_unlink(p_user_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
+  if p_user_id = auth.uid() then raise exception 'مينفعش تفصل حسابك إنت.'; end if;
+  delete from public.kt_profiles where user_id = p_user_id and role <> 'admin';
+  update public.kt_pulse set at = now() where id = 1;
+end $function$;
+revoke execute on function public.kt_admin_unlink(p_user_id uuid) from public;
+grant execute on function public.kt_admin_unlink(p_user_id uuid) to authenticated;
+grant execute on function public.kt_admin_unlink(p_user_id uuid) to service_role;
+
+-- kt_apply(ops jsonb)
+CREATE OR REPLACE FUNCTION public.kt_apply(ops jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  perform public.kt__apply(ops, true);
+end $function$;
+revoke execute on function public.kt_apply(ops jsonb) from public;
+grant execute on function public.kt_apply(ops jsonb) to authenticated;
+grant execute on function public.kt_apply(ops jsonb) to service_role;
+
+-- kt_exam_active(p_token text)
+CREATE OR REPLACE FUNCTION public.kt_exam_active(p_token text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_sid text; v_exams jsonb;
+begin
+  v_sid := public.kt__student_by_token(p_token);
+  if v_sid is null then return jsonb_build_object('error', 'bad_token'); end if;
+  perform public.kt__finalize_expired(null, v_sid);
+  select coalesce(value, '[]'::jsonb) into v_exams from public.kt_settings where key = 'exams';
+  return jsonb_build_object('active', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'examId', a.exam_id, 'title', coalesce(x->>'title', 'امتحان'),
+      'secondsLeft', greatest(0, floor(extract(epoch from (a.started_at + make_interval(mins => greatest(1, coalesce((x->>'durationMin')::int, 10))) - now())))::int)))
+    from public.kt_exam_attempts a
+    join lateral (select e as x from jsonb_array_elements(v_exams) e where e->>'id' = a.exam_id limit 1) j on true
+    where a.student_id = v_sid and a.submitted_at is null
+      and now() <= a.started_at + make_interval(mins => greatest(1, coalesce((x->>'durationMin')::int, 10)))
+  ), '[]'::jsonb));
+end $function$;
+revoke execute on function public.kt_exam_active(p_token text) from public;
+grant execute on function public.kt_exam_active(p_token text) to anon;
+grant execute on function public.kt_exam_active(p_token text) to authenticated;
+grant execute on function public.kt_exam_active(p_token text) to service_role;
+
+-- kt_exam_answers(p_attempt_id uuid)
+CREATE OR REPLACE FUNCTION public.kt_exam_answers(p_attempt_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_att record; v_exams jsonb; v_e jsonb;
+begin
+  if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
+  select * into v_att from public.kt_exam_attempts a where a.id = p_attempt_id;
+  if v_att is null then raise exception 'not_found'; end if;
+  perform public.kt__finalize_expired(v_att.exam_id, v_att.student_id);
+  select * into v_att from public.kt_exam_attempts a where a.id = p_attempt_id;
+  select coalesce(value, '[]'::jsonb) into v_exams from public.kt_settings where key = 'exams';
+  select x into v_e from jsonb_array_elements(v_exams) x where x->>'id' = v_att.exam_id;
+  return jsonb_build_object(
+    'studentName', coalesce((select s.data->>'name' from public.kt_students s where s.id = v_att.student_id), 'محذوف'),
+    'examTitle', coalesce(v_e->>'title', 'امتحان'),
+    'score', v_att.score, 'max', v_att.max_score, 'auto', v_att.auto_submitted,
+    'startedAt', v_att.started_at, 'submittedAt', v_att.submitted_at,
+    'answers', coalesce(v_att.answers, '{}'::jsonb),
+    'questions', coalesce(v_e->'questions', '[]'::jsonb)
+  );
+end $function$;
+revoke execute on function public.kt_exam_answers(p_attempt_id uuid) from public;
+grant execute on function public.kt_exam_answers(p_attempt_id uuid) to authenticated;
+grant execute on function public.kt_exam_answers(p_attempt_id uuid) to service_role;
+
+-- kt_exam_rank(p_token text, p_exam_id text)
+CREATE OR REPLACE FUNCTION public.kt_exam_rank(p_token text, p_exam_id text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_sid text; v_cs jsonb; v_c jsonb; v_pub jsonb; v_me jsonb; v_t jsonb;
+begin
+  v_sid := public.kt__student_by_token(p_token);
+  if v_sid is null then return jsonb_build_object('error', 'bad_token'); end if;
+  if not exists (select 1 from public.kt_exam_attempts a where a.student_id = v_sid and a.exam_id = p_exam_id and a.submitted_at is not null) then
+    return jsonb_build_object('ranked', false);
+  end if;
+  select coalesce(value, '[]'::jsonb) into v_cs from public.kt_settings where key = 'contests';
+  if jsonb_typeof(v_cs) <> 'array' then return jsonb_build_object('ranked', false); end if;
+  select c into v_c from jsonb_array_elements(v_cs) c
+   where exists (select 1 from jsonb_array_elements(coalesce(c->'exams', '[]'::jsonb)) e
+                  where coalesce((e->>'online')::boolean, false) and e->>'examId' = p_exam_id)
+   limit 1;
+  if v_c is null then return jsonb_build_object('ranked', false); end if;
+  v_pub := v_c->'pub';
+  if v_pub is null or jsonb_typeof(v_pub->'r') <> 'object' then
+    return jsonb_build_object('ranked', false, 'contest', v_c->>'name');
+  end if;
+  v_me := v_pub->'r'->v_sid;
+  if v_me is null then return jsonb_build_object('ranked', false, 'contest', v_c->>'name', 'at', v_pub->>'at'); end if;
+  v_t := v_pub->'t'->v_sid;
+  return jsonb_build_object('ranked', true, 'contest', v_c->>'name', 'at', v_pub->>'at',
+    'rank', (v_me->>0)::int, 'points', (v_me->>1)::numeric, 'ahead', (v_me->>2)::int, 'of', (v_pub->>'n')::int,
+    'team', case when v_t is null then null else jsonb_build_object('rank', (v_t->>0)::int, 'of', (v_t->>1)::int, 'name', v_t->>2) end);
+end $function$;
+revoke execute on function public.kt_exam_rank(p_token text, p_exam_id text) from public;
+grant execute on function public.kt_exam_rank(p_token text, p_exam_id text) to anon;
+grant execute on function public.kt_exam_rank(p_token text, p_exam_id text) to authenticated;
+grant execute on function public.kt_exam_rank(p_token text, p_exam_id text) to service_role;
+
+-- kt_exam_reset(p_attempt_id uuid)
+CREATE OR REPLACE FUNCTION public.kt_exam_reset(p_attempt_id uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
+  delete from public.kt_exam_attempts a where a.id = p_attempt_id;
+end $function$;
+revoke execute on function public.kt_exam_reset(p_attempt_id uuid) from public;
+grant execute on function public.kt_exam_reset(p_attempt_id uuid) to authenticated;
+grant execute on function public.kt_exam_reset(p_attempt_id uuid) to service_role;
+
+-- kt_exam_results(p_exam_id text)
+CREATE OR REPLACE FUNCTION public.kt_exam_results(p_exam_id text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_dur int;
+begin
+  if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
+  select greatest(1, coalesce((x->>'durationMin')::int, 10)) into v_dur
+    from public.kt_settings s, jsonb_array_elements(coalesce(s.value, '[]'::jsonb)) x
+   where s.key = 'exams' and x->>'id' = p_exam_id;
+  v_dur := coalesce(v_dur, 10);
+  perform public.kt__finalize_expired(p_exam_id, null);
+  return jsonb_build_object(
+    'attempts', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', a.id, 'studentId', a.student_id,
+        'name', coalesce(s.data->>'name', 'محذوف'),
+        'grade', coalesce(s.data->>'grade', ''),
+        'startedAt', a.started_at, 'submittedAt', a.submitted_at,
+        'score', a.score, 'max', a.max_score, 'auto', a.auto_submitted,
+        'legacy', (a.submitted_at is null and not a.tracked and now() > a.started_at + make_interval(mins => v_dur) + interval '90 seconds'),
+        'leaves', case when jsonb_typeof(a.answers->'_meta'->'leaves') = 'array' then jsonb_array_length(a.answers->'_meta'->'leaves') else null end
+      ) order by a.submitted_at desc nulls last, a.started_at desc)
+      from public.kt_exam_attempts a
+      left join public.kt_students s on s.id = a.student_id
+      where a.exam_id = p_exam_id
+    ), '[]'::jsonb)
+  );
+end $function$;
+revoke execute on function public.kt_exam_results(p_exam_id text) from public;
+grant execute on function public.kt_exam_results(p_exam_id text) to authenticated;
+grant execute on function public.kt_exam_results(p_exam_id text) to service_role;
+
+-- kt_exam_review(p_token text, p_exam_id text)
+CREATE OR REPLACE FUNCTION public.kt_exam_review(p_token text, p_exam_id text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_sid text; v_att record; v_exams jsonb; v_e jsonb; v_today text; v_released boolean; v_close text; v_dur int; v_pending boolean := false;
+begin
+  v_sid := public.kt__student_by_token(p_token);
+  if v_sid is null then return jsonb_build_object('error', 'bad_token'); end if;
+  perform public.kt__finalize_expired(p_exam_id, v_sid);
+  select * into v_att from public.kt_exam_attempts a where a.student_id = v_sid and a.exam_id = p_exam_id and a.submitted_at is not null;
+  if not found then raise exception 'not_found'; end if;
+  select coalesce(value, '[]'::jsonb) into v_exams from public.kt_settings where key = 'exams';
+  select x into v_e from jsonb_array_elements(v_exams) x where x->>'id' = p_exam_id;
+  if v_e is null then raise exception 'not_found'; end if;
+  v_today := to_char(now() at time zone 'Africa/Cairo', 'YYYY-MM-DD');
+  v_close := coalesce(v_e->>'closesOn', '');
+  v_released := v_close <> '' and v_close < v_today;
+  -- مفتاح الإجابات ما يتفتحش طول ما أي طالب لسه ممكن يحل: محاولة شغّالة (ما اتسلّمتش) ووقتها + 90 ثانية السماحية لسه ما خلصش،
+  -- حتى لو اليوم عدّى يوم القفل (اللي بدأ آخر يوم وبيكمل بعد منتصف الليل).
+  if v_released then
+    v_dur := greatest(1, coalesce((v_e->>'durationMin')::int, 10));
+    if exists (select 1 from public.kt_exam_attempts a2 where a2.exam_id = p_exam_id and a2.submitted_at is null
+                 and now() <= a2.started_at + make_interval(mins => v_dur) + interval '90 seconds') then
+      v_released := false; v_pending := true;
+    end if;
+  end if;
+  if not v_released then
+    return jsonb_build_object('released', false, 'releaseOn', v_close, 'stillRunning', coalesce(v_pending, false), 'title', v_e->>'title',
+      'score', v_att.score, 'max', v_att.max_score, 'auto', v_att.auto_submitted);
+  end if;
+  return jsonb_build_object('released', true, 'title', v_e->>'title',
+    'score', v_att.score, 'max', v_att.max_score, 'auto', v_att.auto_submitted,
+    'answers', coalesce((select jsonb_object_agg(k, v) from jsonb_each(coalesce(v_att.answers, '{}'::jsonb)) t(k, v) where k ~ '^[0-9]{1,3}$'), '{}'::jsonb),
+    'questions', (
+      select coalesce(jsonb_agg(jsonb_build_object('text', q->>'text', 'type', coalesce(q->>'type','mcq'),
+               'options', coalesce(q->'options','[]'::jsonb), 'correct', (q->>'correct')::int)), '[]'::jsonb)
+      from jsonb_array_elements(coalesce(v_e->'questions','[]'::jsonb)) q));
+end $function$;
+revoke execute on function public.kt_exam_review(p_token text, p_exam_id text) from public;
+grant execute on function public.kt_exam_review(p_token text, p_exam_id text) to anon;
+grant execute on function public.kt_exam_review(p_token text, p_exam_id text) to authenticated;
+grant execute on function public.kt_exam_review(p_token text, p_exam_id text) to service_role;
+
+-- kt_exam_save(p_token text, p_attempt_id uuid, p_answers jsonb)
+CREATE OR REPLACE FUNCTION public.kt_exam_save(p_token text, p_attempt_id uuid, p_answers jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_sid text; v_att record; v_exams jsonb; v_e jsonb; v_dur int; v_clean jsonb; v_merged jsonb; v_left int;
+begin
+  v_sid := public.kt__student_by_token(p_token);
+  if v_sid is null then return jsonb_build_object('error', 'bad_token'); end if;
+  select * into v_att from public.kt_exam_attempts a where a.id = p_attempt_id and a.student_id = v_sid;
+  if v_att is null then raise exception 'not_found'; end if;
+  if v_att.submitted_at is not null then raise exception 'attempt_used'; end if;
+  select coalesce(value, '[]'::jsonb) into v_exams from public.kt_settings where key = 'exams';
+  select x into v_e from jsonb_array_elements(v_exams) x where x->>'id' = v_att.exam_id;
+  if v_e is null then raise exception 'not_found'; end if;
+  v_dur := greatest(1, coalesce((v_e->>'durationMin')::int, 10));
+  if now() > v_att.started_at + make_interval(mins => v_dur) + interval '90 seconds' then raise exception 'late'; end if;
+  if p_answers is null or jsonb_typeof(p_answers) <> 'object' or length(p_answers::text) > 20000 then raise exception 'bad_input'; end if;
+  -- نخلّي بس المفاتيح الرقمية (إجابات) و_meta
+  select coalesce(jsonb_object_agg(k, v), '{}'::jsonb) into v_clean
+    from jsonb_each(p_answers) as t(k, v)
+   where (k ~ '^[0-9]{1,3}$' and jsonb_typeof(v) = 'number') or k = '_meta';
+  v_merged := coalesce(v_att.answers, '{}'::jsonb) || v_clean;
+  update public.kt_exam_attempts a set answers = v_merged, tracked = true where a.id = v_att.id;
+  v_left := greatest(0, floor(extract(epoch from (v_att.started_at + make_interval(mins => v_dur) - now())))::int);
+  return jsonb_build_object('ok', true, 'secondsLeft', v_left);
+end $function$;
+revoke execute on function public.kt_exam_save(p_token text, p_attempt_id uuid, p_answers jsonb) from public;
+grant execute on function public.kt_exam_save(p_token text, p_attempt_id uuid, p_answers jsonb) to anon;
+grant execute on function public.kt_exam_save(p_token text, p_attempt_id uuid, p_answers jsonb) to authenticated;
+grant execute on function public.kt_exam_save(p_token text, p_attempt_id uuid, p_answers jsonb) to service_role;
+
+-- kt_exam_start(p_token text, p_exam_id text)
+CREATE OR REPLACE FUNCTION public.kt_exam_start(p_token text, p_exam_id text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_sid text; v_s jsonb; v_exams jsonb; v_e jsonb; v_att_id uuid; v_dur int; v_today text;
+  v_att record; v_left int; v_resumed boolean := false; v_answers jsonb := '{}'::jsonb;
+begin
+  v_sid := public.kt__student_by_token(p_token);
+  if v_sid is null then return jsonb_build_object('error', 'bad_token'); end if;
+  select data into v_s from public.kt_students where id = v_sid;
+  select coalesce(value, '[]'::jsonb) into v_exams from public.kt_settings where key = 'exams';
+  select x into v_e from jsonb_array_elements(v_exams) x where x->>'id' = p_exam_id;
+  if v_e is null then raise exception 'not_found'; end if;
+  v_dur := greatest(1, coalesce((v_e->>'durationMin')::int, 10));
+  perform public.kt__finalize_expired(p_exam_id, v_sid);
+  select * into v_att from public.kt_exam_attempts a where a.student_id = v_sid and a.exam_id = p_exam_id;
+  if found then
+    -- محاولة موجودة: لو اتسلّمت ممنوع، لو لسه شغّالة (والوقت ما خلصش) نكمّلها
+    if v_att.submitted_at is not null then raise exception 'attempt_used'; end if;
+    v_left := floor(extract(epoch from (v_att.started_at + make_interval(mins => v_dur) - now())))::int;
+    if v_left <= 0 then raise exception 'attempt_used'; end if;
+    v_att_id := v_att.id; v_resumed := true; v_answers := coalesce(v_att.answers, '{}'::jsonb);
+  else
+    v_today := to_char(now() at time zone 'Africa/Cairo', 'YYYY-MM-DD');
+    if coalesce(v_e->>'grade','') not in ('', coalesce(v_s->>'grade',''))
+       or coalesce(v_e->>'opensOn','') = '' or v_e->>'opensOn' > v_today
+       or coalesce(v_e->>'closesOn','') = '' or v_e->>'closesOn' < v_today then
+      raise exception 'exam_closed';
+    end if;
+    insert into public.kt_exam_attempts (student_id, exam_id, tracked) values (v_sid, p_exam_id, true)
+      on conflict (student_id, exam_id) do nothing
+      returning id into v_att_id;
+    if v_att_id is null then raise exception 'attempt_used'; end if;
+    v_left := v_dur * 60;
+  end if;
+  return jsonb_build_object(
+    'attemptId', v_att_id,
+    'title', v_e->>'title',
+    'durationMin', v_dur,
+    'secondsLeft', v_left,
+    'resumed', v_resumed,
+    'answers', v_answers,
+    'questions', (
+      select jsonb_agg(jsonb_build_object('text', q->>'text', 'type', coalesce(q->>'type','mcq'), 'options', coalesce(q->'options','[]'::jsonb)))
+      from jsonb_array_elements(coalesce(v_e->'questions','[]'::jsonb)) q
+    )
+  );
+end $function$;
+revoke execute on function public.kt_exam_start(p_token text, p_exam_id text) from public;
+grant execute on function public.kt_exam_start(p_token text, p_exam_id text) to anon;
+grant execute on function public.kt_exam_start(p_token text, p_exam_id text) to authenticated;
+grant execute on function public.kt_exam_start(p_token text, p_exam_id text) to service_role;
+
+-- kt_exam_submit(p_token text, p_attempt_id uuid, p_answers jsonb)
+CREATE OR REPLACE FUNCTION public.kt_exam_submit(p_token text, p_attempt_id uuid, p_answers jsonb)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_sid text; v_att record; v_exams jsonb; v_e jsonb; v_dur int; v_qs jsonb; v_score int; v_mx int; v_final jsonb;
+begin
+  v_sid := public.kt__student_by_token(p_token);
+  if v_sid is null then return jsonb_build_object('error', 'bad_token'); end if;
+  select * into v_att from public.kt_exam_attempts a where a.id = p_attempt_id and a.student_id = v_sid;
+  if v_att is null then raise exception 'not_found'; end if;
+  if v_att.submitted_at is not null then raise exception 'attempt_used'; end if;
+  select coalesce(value, '[]'::jsonb) into v_exams from public.kt_settings where key = 'exams';
+  select x into v_e from jsonb_array_elements(v_exams) x where x->>'id' = v_att.exam_id;
+  if v_e is null then raise exception 'not_found'; end if;
+  v_dur := greatest(1, coalesce((v_e->>'durationMin')::int, 10));
+  if now() > v_att.started_at + make_interval(mins => v_dur) + interval '90 seconds' then
+    raise exception 'late';
+  end if;
+  v_qs := coalesce(v_e->'questions', '[]'::jsonb);
+  v_mx := jsonb_array_length(v_qs);
+  v_final := coalesce(v_att.answers, '{}'::jsonb) || coalesce(p_answers, '{}'::jsonb);
+  v_score := public.kt__score(v_qs, v_final);
+  update public.kt_exam_attempts a
+     set submitted_at = now(), answers = v_final, score = v_score, max_score = v_mx, auto_submitted = false
+   where a.id = v_att.id;
+  return jsonb_build_object('score', v_score, 'max', v_mx);
+end $function$;
+revoke execute on function public.kt_exam_submit(p_token text, p_attempt_id uuid, p_answers jsonb) from public;
+grant execute on function public.kt_exam_submit(p_token text, p_attempt_id uuid, p_answers jsonb) to anon;
+grant execute on function public.kt_exam_submit(p_token text, p_attempt_id uuid, p_answers jsonb) to authenticated;
+grant execute on function public.kt_exam_submit(p_token text, p_attempt_id uuid, p_answers jsonb) to service_role;
+
+-- kt_me()
+CREATE OR REPLACE FUNCTION public.kt_me()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  return (select jsonb_build_object('userId', p.user_id, 'role', p.role, 'servantId', p.servant_id,
+                                    'name', public.kt__actor_name(), 'email', p.email)
+          from public.kt_profiles p where p.user_id = auth.uid() and p.active);
+end $function$;
+revoke execute on function public.kt_me() from public;
+grant execute on function public.kt_me() to authenticated;
+grant execute on function public.kt_me() to service_role;
+
+-- kt_notif_read(p_ids uuid[])
+CREATE OR REPLACE FUNCTION public.kt_notif_read(p_ids uuid[] DEFAULT NULL::uuid[])
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  update public.kt_notifications set read_at = now()
+    where user_id = auth.uid() and read_at is null and (p_ids is null or id = any(p_ids));
+end $function$;
+revoke execute on function public.kt_notif_read(p_ids uuid[]) from public;
+grant execute on function public.kt_notif_read(p_ids uuid[]) to authenticated;
+grant execute on function public.kt_notif_read(p_ids uuid[]) to service_role;
+
+-- kt_pull()
+CREATE OR REPLACE FUNCTION public.kt_pull()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  r text; sid text; grades text[];
+  strip_student text[] := array[
+    'examToken','photo','address','notes',
+    'additionalPhones','legacyPhone','legacyPhoneOwner','birthDateLegacy'
+  ];
+  settings_read text[] := array[
+    'followupTemplate','outreachQueue','outreachLastTemplate','outreachServantId',
+    'birthdayTemplates','birthdayDefaultTemplateId',
+    'groupMsgs','groupSent','customOccasions','showSaints',
+    'weeklyStart','regularitySettings','segmentTemplate'
+  ];
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  r := public.kt__role();
+  if r is null then raise exception 'no_profile'; end if;
+
+  if r = 'admin' then
+    return jsonb_build_object(
+      'servants',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_servants x),
+      'students',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_students x),
+      'meetings',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_meetings x),
+      'attendance', (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_attendance x),
+      'auditLog',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_auditlog x),
+      'outreach',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_outreach x),
+      'settings',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb) from public.kt_settings x),
+      'metadata',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb) from public.kt_metadata x)
+    );
+  end if;
+
+  sid := public.kt__sid();
+  grades := public.kt__my_grades(sid);
+
+  return jsonb_build_object(
+    'servants',   (select coalesce(jsonb_agg((x.data - 'phone' - 'notes' - 'photo') order by x.id), '[]'::jsonb) from public.kt_servants x),
+    'students',   (select coalesce(jsonb_agg((x.data - strip_student) order by x.id), '[]'::jsonb)
+                     from public.kt_students x
+                    where (x.data->>'grade') = any(grades)),
+    'meetings',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_meetings x),
+    'attendance', (select coalesce(jsonb_agg(a.data order by a.id), '[]'::jsonb)
+                     from public.kt_attendance a
+                    where exists (select 1 from public.kt_students s
+                                   where s.id = a.data->>'studentId'
+                                     and (s.data->>'grade') = any(grades))),
+    'auditLog',   '[]'::jsonb,
+    'outreach',   (select coalesce(jsonb_agg(o.data order by o.id), '[]'::jsonb)
+                     from public.kt_outreach o
+                    where exists (select 1 from public.kt_students s
+                                   where s.id = o.data->>'studentId'
+                                     and (s.data->>'grade') = any(grades))),
+    'settings',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb)
+                     from public.kt_settings x
+                    where x.key = any(settings_read)),
+    'metadata',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb)
+                     from public.kt_metadata x
+                    where x.key in ('dataVersion','migration'))
+  );
+end $function$;
+revoke execute on function public.kt_pull() from public;
+grant execute on function public.kt_pull() to authenticated;
+grant execute on function public.kt_pull() to service_role;
+
+-- kt_push_remove(p_endpoint text)
+CREATE OR REPLACE FUNCTION public.kt_push_remove(p_endpoint text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  delete from public.kt_push_subs where endpoint = p_endpoint and user_id = auth.uid();
+end $function$;
+revoke execute on function public.kt_push_remove(p_endpoint text) from public;
+grant execute on function public.kt_push_remove(p_endpoint text) to authenticated;
+grant execute on function public.kt_push_remove(p_endpoint text) to service_role;
+
+-- kt_push_save(p_endpoint text, p_p256dh text, p_auth text, p_ua text)
+CREATE OR REPLACE FUNCTION public.kt_push_save(p_endpoint text, p_p256dh text, p_auth text, p_ua text DEFAULT NULL::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null or public.kt__role() is null then raise exception 'not authenticated'; end if;
+  if coalesce(p_endpoint,'') = '' or coalesce(p_p256dh,'') = '' or coalesce(p_auth,'') = '' then raise exception 'اشتراك ناقص'; end if;
+  insert into public.kt_push_subs (endpoint, user_id, p256dh, auth, ua)
+    values (p_endpoint, auth.uid(), p_p256dh, p_auth, left(p_ua, 300))
+    on conflict (endpoint) do update set user_id = auth.uid(), p256dh = excluded.p256dh, auth = excluded.auth, ua = excluded.ua;
+end $function$;
+revoke execute on function public.kt_push_save(p_endpoint text, p_p256dh text, p_auth text, p_ua text) from public;
+grant execute on function public.kt_push_save(p_endpoint text, p_p256dh text, p_auth text, p_ua text) to authenticated;
+grant execute on function public.kt_push_save(p_endpoint text, p_p256dh text, p_auth text, p_ua text) to service_role;
+
+-- kt_register_tokens(p_items jsonb)
+CREATE OR REPLACE FUNCTION public.kt_register_tokens(p_items jsonb)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  it jsonb; n int := 0;
+begin
+  if auth.uid() is null or public.kt__role() is null then raise exception 'مش مسموح'; end if;
+  for it in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) loop
+    if (it->>'id') is null or (it->>'t') is null or (it->>'t') !~ '^[A-Za-z0-9_\-]{16,80}$' then continue; end if;
+    if not exists (select 1 from public.kt_students s where s.id = it->>'id') then continue; end if;
+    insert into public.kt_student_tokens (student_id, token) values (it->>'id', it->>'t')
+      on conflict (student_id) do update set token = excluded.token, disabled = false;
+    n := n + 1;
+  end loop;
+  return n;
+end $function$;
+revoke execute on function public.kt_register_tokens(p_items jsonb) from public;
+grant execute on function public.kt_register_tokens(p_items jsonb) to authenticated;
+grant execute on function public.kt_register_tokens(p_items jsonb) to service_role;
+
+-- kt_stage_abort(batch uuid)
+CREATE OR REPLACE FUNCTION public.kt_stage_abort(batch uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  if public.kt__role() is distinct from 'admin' then raise exception 'الاستيراد والاستعادة لأمين الخدمة بس'; end if;
+  delete from public.kt_staging s where s.batch = kt_stage_abort.batch;
+end $function$;
+revoke execute on function public.kt_stage_abort(batch uuid) from public;
+grant execute on function public.kt_stage_abort(batch uuid) to authenticated;
+grant execute on function public.kt_stage_abort(batch uuid) to service_role;
+
+-- kt_stage_begin()
+CREATE OR REPLACE FUNCTION public.kt_stage_begin()
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  if public.kt__role() is distinct from 'admin' then raise exception 'الاستيراد والاستعادة لأمين الخدمة بس'; end if;
+  return gen_random_uuid();
+end $function$;
+revoke execute on function public.kt_stage_begin() from public;
+grant execute on function public.kt_stage_begin() to authenticated;
+grant execute on function public.kt_stage_begin() to service_role;
+
+-- kt_stage_chunk(batch uuid, seq integer, ops jsonb)
+CREATE OR REPLACE FUNCTION public.kt_stage_chunk(batch uuid, seq integer, ops jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  if public.kt__role() is distinct from 'admin' then raise exception 'الاستيراد والاستعادة لأمين الخدمة بس'; end if;
+  insert into public.kt_staging (batch, seq, ops) values (batch, seq, ops);
+end $function$;
+revoke execute on function public.kt_stage_chunk(batch uuid, seq integer, ops jsonb) from public;
+grant execute on function public.kt_stage_chunk(batch uuid, seq integer, ops jsonb) to authenticated;
+grant execute on function public.kt_stage_chunk(batch uuid, seq integer, ops jsonb) to service_role;
+
+-- kt_stage_commit(batch uuid)
+CREATE OR REPLACE FUNCTION public.kt_stage_commit(batch uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare chunk record;
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  if public.kt__role() is distinct from 'admin' then raise exception 'الاستيراد والاستعادة لأمين الخدمة بس'; end if;
+  for chunk in select s.ops from public.kt_staging s where s.batch = kt_stage_commit.batch order by s.seq loop
+    perform public.kt__apply(chunk.ops, false);
+  end loop;
+  delete from public.kt_staging s where s.batch = kt_stage_commit.batch;
+end $function$;
+revoke execute on function public.kt_stage_commit(batch uuid) from public;
+grant execute on function public.kt_stage_commit(batch uuid) to authenticated;
+grant execute on function public.kt_stage_commit(batch uuid) to service_role;
+
+-- kt_student_home(p_token text)
+CREATE OR REPLACE FUNCTION public.kt_student_home(p_token text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  sid text; s jsonb; exams jsonb;
+begin
+  sid := public.kt__student_by_token(p_token);
+  if sid is null then return jsonb_build_object('error', 'bad_token'); end if;
+  select data into s from public.kt_students where id = sid;
+  if s is null then return jsonb_build_object('error', 'bad_token'); end if;
+  select coalesce(value, '[]'::jsonb) into exams from public.kt_settings where key = 'exams';
+  return jsonb_build_object(
+    'name', s->>'name',
+    'grade', s->>'grade',
+    'education', s->>'education',
+    'gender', s->>'gender',
+    'photo', case when coalesce(s->>'photo','') like 'data:image/%' then s->>'photo' else '' end,
+    'attendance', (
+      select jsonb_build_object(
+        'present', coalesce(sum(case when a.data->>'status' = 'present' then 1 else 0 end), 0),
+        'absent',  coalesce(sum(case when a.data->>'status' = 'absent'  then 1 else 0 end), 0),
+        'excused', coalesce(sum(case when a.data->>'status' = 'excused' then 1 else 0 end), 0),
+        'recent', coalesce((
+          select jsonb_agg(jsonb_build_object('date', r.date, 'meeting', r.name, 'status', r.status) order by r.date desc)
+          from (
+            select m.data->>'date' as date, m.data->>'name' as name, a2.data->>'status' as status
+            from public.kt_attendance a2
+            join public.kt_meetings m on m.id = a2.data->>'meetingId'
+            where a2.data->>'studentId' = sid
+            order by m.data->>'date' desc, m.data->>'name' desc
+            limit 8
+          ) r
+        ), '[]'::jsonb)
+      )
+      from public.kt_attendance a where a.data->>'studentId' = sid
+    ),
+    'exams', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', e->>'id', 'title', e->>'title',
+        'count', jsonb_array_length(coalesce(e->'questions', '[]'::jsonb)),
+        'durationMin', coalesce((e->>'durationMin')::int, 10),
+        'status', 'open') order by e->>'opensOn')
+      from jsonb_array_elements(exams) e
+      where coalesce(e->>'grade', '') in ('', s->>'grade')
+        and coalesce(e->>'opensOn', '') <> '' and e->>'opensOn' <= to_char(now() at time zone 'Africa/Cairo', 'YYYY-MM-DD')
+        and coalesce(e->>'closesOn', '') <> '' and e->>'closesOn' >= to_char(now() at time zone 'Africa/Cairo', 'YYYY-MM-DD')
+        and not exists (select 1 from public.kt_exam_attempts att where att.exam_id = e->>'id' and att.student_id = sid)
+    ), '[]'::jsonb),
+    'results', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'examId', att.exam_id, 'title', coalesce((select x->>'title' from jsonb_array_elements(exams) x where x->>'id' = att.exam_id), 'امتحان'),
+        'score', att.score, 'max', att.max_score, 'at', to_char(att.submitted_at at time zone 'Africa/Cairo', 'YYYY-MM-DD')
+      ) order by att.submitted_at desc)
+      from public.kt_exam_attempts att
+      where att.student_id = sid and att.submitted_at is not null
+    ), '[]'::jsonb)
+  );
+end $function$;
+revoke execute on function public.kt_student_home(p_token text) from public;
+grant execute on function public.kt_student_home(p_token text) to anon;
+grant execute on function public.kt_student_home(p_token text) to authenticated;
+grant execute on function public.kt_student_home(p_token text) to service_role;
+
+-- ============================== Triggers ==============================
+
+-- kt_students_protect: servant writes to a student record are merged onto the
+-- stored record (contact fields only), so fields a servant cannot see
+-- (examToken, address, photo, ...) can never be wiped by a servant save.
+drop trigger if exists kt_students_protect on public.kt_students;
+CREATE TRIGGER kt_students_protect BEFORE INSERT OR UPDATE ON public.kt_students FOR EACH ROW EXECUTE FUNCTION kt__protect_student_fields();
+
+-- kt-push-hook: AFTER INSERT trigger on public.kt_notifications calling the
+-- kt-push Edge Function via supabase_functions.http_request (Database Webhook,
+-- configured in the dashboard). Its Authorization header is a secret and is
+-- deliberately NOT reproduced here; recreate it from the dashboard if needed.
+
