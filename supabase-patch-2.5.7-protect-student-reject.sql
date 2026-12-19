@@ -2,10 +2,14 @@
 -- supabase-patch-2.5.7-protect-student-reject.sql
 -- khedmet-thanawy-cloud — توثيق تنفيذ إصلاح الكتابة الجزئية الصامتة 2026-12-19
 --
--- الترقيم: على إصدار التطبيق المنشور وقت التطبيق (2.5.7 في index.html و
--- backup-service.js)، وهو نفس ترقيم supabase-patch-2.5.7-servant-scope.sql
--- لأن التغيير سيرفر فقط ولم يرفع إصدار التطبيق؛ اللاحقة
--- protect-student-reject تميّزه عن باتش نطاق الخادم في نفس اليوم.
+-- الترقيم (تصحيح FIX-004): الرقم 2.5.7 رقم باتش لا إصدار التطبيق المنشور
+-- (وقت التطبيق v1-2.6.22-cloud في meta kt-version بـ index.html وVERSION
+-- بـ service-worker.js)؛ مأخوذ من سلسلتين قديمتين لم تُحدَّثا
+-- (APP_VERSION في backup-service.js وسطر «about» في index.html)، وهو نفس
+-- رقم supabase-patch-2.5.7-servant-scope.sql في نفس اليوم. الاسم يبقى كما
+-- هو حتى لا تنكسر المراجع، واللاحقة protect-student-reject تميّزه عن باتش
+-- نطاق الخادم؛ الاصطلاح الموثق في supabase/README.md (Patch numbering).
+-- التغيير سيرفر فقط ولم يرفع إصدار التطبيق.
 --
 -- الحالة: طُبِّق على الإنتاج في 2026-12-19 بموافقة صريحة من المستخدم، وهذا
 -- الملف يوثّقه بالتعريف الفعلي المسحوب من الإنتاج بـ pg_get_functiondef في
