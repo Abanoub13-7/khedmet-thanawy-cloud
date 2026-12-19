@@ -1,14 +1,18 @@
 # Supabase — production schema snapshot
 
-Reference snapshot of the production database schema, exported on **2026-12-19**
-(after the `kt_pull` security fix), so the database can finally be rebuilt and
-reviewed from the repo instead of living only in the Supabase dashboard.
+Reference snapshot of the production database schema, first exported on
+**2026-12-19** and re-exported the same day after the servant-scope and
+outreach fix (`supabase-patch-2.5.7-servant-scope.sql` in the repo root), so
+the database can be rebuilt and reviewed from the repo instead of living only
+in the Supabase dashboard.
 
 ## Contents
 
 - `schema.sql` — full `public` schema: 17 tables, 19 constraints,
-  indexes, row level security (11 policies), table grants, and
-  37 functions with their execute grants. No triggers existed at export time.
+  indexes, row level security (11 policies), table grants, 39 functions with
+  their execute grants, and the `kt_students_protect` trigger. The
+  `kt-push-hook` database webhook trigger is documented in the file without
+  its Authorization secret.
 - `functions/kt-push/index.ts` — the deployed `kt-push` Edge Function source
   (v1, `verify_jwt=true`), previously missing from the repo.
 
@@ -20,9 +24,9 @@ reviewed from the repo instead of living only in the Supabase dashboard.
   function reads `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and
   `VAPID_SUBJECT` from environment variables, and the VAPID key pair lives in
   the protected `kt_push_cfg` table (RLS on, no policies, no anon/authenticated grants).
-- Not exported: `auth`/`storage` schemas (Supabase-managed), database webhooks
-  (the `kt_notifications` INSERT webhook that calls `kt-push` is configured in
-  the dashboard), cron jobs, and project settings.
+- Not exported: `auth`/`storage` schemas (Supabase-managed), the
+  `kt-push-hook` webhook's Authorization header (a secret, configured in the
+  dashboard), cron jobs, and project settings.
 
 ## Next step
 
