@@ -360,14 +360,24 @@
   function setMsg(html, kind) { const m = $('qsMsg'); if (!html) { m.hidden = true; return; } m.hidden = false; m.className = 'qs-msg ' + (kind || ''); m.innerHTML = html; }
 
   /* ---------- إنهاء المسح: الممسوحون حاضرون والباقي غائب تلقائيًا (بعد تأكيد) ----------
-     لا نغيّر من سُجِّل حاضرًا أو معتذرًا من قبل: المعتذر يبقى معتذرًا، والغائب المسجَّل يبقى غائبًا. */
+     لا نغيّر من سُجِّل حاضرًا أو معتذرًا من قبل: المعتذر يبقى معتذرًا، والغائب المسجَّل يبقى غائبًا.
+     الغياب الجديد لطلبة نطاق الخادم في الاجتماع ده بس (KTRole.canSee، مكافئ kt__scope على
+     السيرفر — I29): في اجتماع مقسّم بالفصول، كتابة غياب طلبة فصول تانية بتترفض الدفعة كلها
+     على السيرفر فمبيتسجلش أي غياب. الحاضر والمعتذر والغائب المسجَّل بره النطاق (زائر اتمسح
+     بالـ QR مثلًا) يفضلوا في قوائم العرض والعدّ زي ما هم ومبيتمسّوش، واللي ملوش سجل بره
+     النطاق مبيتسجلوش غياب هنا — غيابه مسؤولية خادم فصله أو أمين الخدمة.
+     لو KTRole مش محمّل أو الهوية لسه مش معروفة، النطاق مش معروف فمبنبعتش غياب لحد
+     (fail-closed) بدل ما نبعت دفعة السيرفر هيرفضها كلها. */
+  const inFinishScope = (m, s) => !!(root.KTRole && typeof root.KTRole.canSee === 'function' && root.KTRole.canSee(m, s));
+  const hasFinishScope = m => !!(root.KTRole && typeof root.KTRole.scopeGrades === 'function' && root.KTRole.scopeGrades(m).length);
   function finishPlan(m) {
-    const out = { present: [], excused: [], absentAlready: [], absent: [] };
+    const out = { present: [], excused: [], absentAlready: [], absent: [], unrecordedOutOfScope: [] };
     if (!m) return out;
     const st = D(); const rec = KTMeeting.recordsOf(m, st);
     KTMeeting.expectedStudents(m, st).forEach(s => {
       const v = rec.get(s.id);
-      if (v === 'present') out.present.push(s); else if (v === 'excused') out.excused.push(s); else if (v === 'absent') out.absentAlready.push(s); else out.absent.push(s);
+      if (v === 'present') out.present.push(s); else if (v === 'excused') out.excused.push(s); else if (v === 'absent') out.absentAlready.push(s);
+      else if (inFinishScope(m, s)) out.absent.push(s); else out.unrecordedOutOfScope.push(s);
     });
     return out;
   }
@@ -381,8 +391,13 @@
       return { ok: false, reason: 'pending' };
     }
     const plan = finishPlan(m);
+    if (!plan.absent.length && !hasFinishScope(m)) {
+      /* نطاق فاضي: مش «الكل متسجل»، الخادم أصلًا ملوش طلبة يسجّلهم في الاجتماع ده */
+      if (root.toast) root.toast('مش متوزّع على فصل في الاجتماع ده، فمفيش مخدومين تسجّلهم فيه. التوزيعة بيحددها أمين الخدمة.');
+      return { ok: false, reason: 'noscope', absent: 0, present: plan.present.length };
+    }
     if (!plan.absent.length && !opts.skipConfirm) {
-      if (root.toast) root.toast('كل المخدومين متسجلين، مفيش غياب يتسجل');
+      if (root.toast) root.toast(plan.unrecordedOutOfScope.length ? 'مفيش غياب يتسجل في نطاقك' : 'كل المخدومين متسجلين، مفيش غياب يتسجل');
       return { ok: true, absent: 0, present: plan.present.length };
     }
     if (!opts.skipConfirm && root.askDialog) {

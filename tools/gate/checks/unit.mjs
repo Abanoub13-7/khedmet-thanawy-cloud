@@ -622,6 +622,143 @@ export async function runUnit() {
         });
       }
 
+      /* ================================================== finish scan scope (I29)
+         «إنهاء المسح» يكتب غياب طلبة نطاق الخادم بس: دفعة فيها طالب بره النطاق
+         بتترفض كلها على السيرفر، فالغياب بره النطاق لازم ميتبعتش أصلًا. */
+      {
+        const toasts = [];
+        const fstate = baseState({
+          students: [
+            { id: 'S1', name: 'حاضر أولى', grade: 'أولى ثانوي', active: true },
+            { id: 'S2', name: 'غائب أولى', grade: 'أولى ثانوي', active: true },
+            { id: 'S3', name: 'غائب تانية', grade: 'تانية ثانوي', active: true },
+            { id: 'S4', name: 'غائب تالتة', grade: 'تالتة ثانوي', active: true },
+            { id: 'S5', name: 'زائر تانية', grade: 'تانية ثانوي', active: true },
+            { id: 'S6', name: 'معتذر أولى', grade: 'أولى ثانوي', active: true },
+          ],
+          meetings: [],
+          attendance: [],
+        });
+        let curMeetingId = null;
+        const fsb = makeSandbox({
+          MutationObserver: class { observe() {} disconnect() {} },
+          KTDB: { setRole() {} },
+          KTData: { state: fstate },
+          KTAttendance: { currentMeetingId: () => curMeetingId, hasPending: () => false },
+          uid: p => p + '-gate-' + Math.random().toString(36).slice(2, 8),
+          trySave: async () => true,
+          refreshAll: () => {},
+          cancelAnimationFrame: () => {},
+          toast: m => toasts.push(String(m)),
+        });
+        load(fsb, 'meeting-service.js');
+        load(fsb, 'roles.js');
+        load(fsb, 'qr-attendance.js');
+        const Q = fsb.KTQR, R = fsb.KTRole;
+        const divided = () => meeting({
+          segments: [{ id: 'G1', title: 'الدرس', servantId: 'V1' }],
+          classAssignments: [{ servantId: 'V1', grade: 'أولى ثانوي' }, { servantId: 'V2', grade: 'تانية ثانوي' }],
+        });
+        const seedAttendance = () => {
+          fstate.attendance = [
+            { id: 'A1', meetingId: 'W-2020-01-03', studentId: 'S1', status: 'present' },
+            { id: 'A5', meetingId: 'W-2020-01-03', studentId: 'S5', status: 'present' },
+            { id: 'A6', meetingId: 'W-2020-01-03', studentId: 'S6', status: 'excused' },
+          ];
+        };
+        const setup = (m, role) => {
+          fstate.meetings = [m]; curMeetingId = m.id; seedAttendance(); toasts.length = 0;
+          R.set(role);
+          return m;
+        };
+        const ids = list => list.map(s => s.id).join(',');
+        const recOf = sid => { const a = fstate.attendance.find(x => x.meetingId === 'W-2020-01-03' && x.studentId === sid); return a ? a.status : null; };
+
+        await run('I29', 'finish scan in a class-divided meeting absents only the servant class', async () => {
+          const m = setup(divided(), { role: 'servant', servantId: 'V1' });
+          const plan = Q.finishPlan(m);
+          const res = await Q.finishScan({ skipConfirm: true });
+          return {
+            ok: ids(plan.absent) === 'S2' && ids(plan.unrecordedOutOfScope) === 'S3,S4'
+              && res.ok && res.absent === 1 && recOf('S2') === 'absent' && recOf('S3') === null && recOf('S4') === null,
+            detail: JSON.stringify({ absent: ids(plan.absent), out: ids(plan.unrecordedOutOfScope), res }),
+          };
+        });
+
+        await run('I29', 'a visitor present by QR outside the scope is counted present and untouched', async () => {
+          const m = setup(divided(), { role: 'servant', servantId: 'V1' });
+          const plan = Q.finishPlan(m);
+          const res = await Q.finishScan({ skipConfirm: true });
+          return {
+            ok: ids(plan.present) === 'S1,S5' && res.present === 2 && recOf('S5') === 'present' && recOf('S6') === 'excused',
+            detail: JSON.stringify({ present: ids(plan.present), res, s5: recOf('S5'), s6: recOf('S6') }),
+          };
+        });
+
+        await run('I29', 'the admin finish scan absents every unrecorded student', async () => {
+          const m = setup(divided(), { role: 'admin', servantId: '' });
+          const plan = Q.finishPlan(m);
+          const res = await Q.finishScan({ skipConfirm: true });
+          return {
+            ok: ids(plan.absent) === 'S2,S3,S4' && plan.unrecordedOutOfScope.length === 0
+              && res.ok && res.absent === 3 && recOf('S3') === 'absent' && recOf('S5') === 'present',
+            detail: JSON.stringify({ absent: ids(plan.absent), res }),
+          };
+        });
+
+        await run('I29', 'a segment servant in an undivided meeting absents every grade', async () => {
+          const m = setup(meeting({ segments: [{ id: 'G1', title: 'الدرس', servantId: 'V1' }], classAssignments: [] }),
+            { role: 'servant', servantId: 'V1' });
+          const plan = Q.finishPlan(m);
+          const res = await Q.finishScan({ skipConfirm: true });
+          return {
+            ok: ids(plan.absent) === 'S2,S3,S4' && res.ok && res.absent === 3,
+            detail: JSON.stringify({ absent: ids(plan.absent), res }),
+          };
+        });
+
+        await run('I29', 'an unassigned servant absents nobody and is told why', async () => {
+          const m = setup(divided(), { role: 'servant', servantId: 'V9' });
+          const plan = Q.finishPlan(m);
+          const res = await Q.finishScan({ skipConfirm: true });
+          return {
+            ok: plan.absent.length === 0 && !res.ok && res.reason === 'noscope'
+              && recOf('S2') === null && toasts.some(t => t.includes('مش متوزّع على فصل')),
+            detail: JSON.stringify({ absent: ids(plan.absent), res, toasts }),
+          };
+        });
+
+        await run('I29', 'a locked meeting still blocks finish scan before any write', async () => {
+          const m = setup(meeting({ lifecycle: 'completed', classAssignments: [{ servantId: 'V1', grade: 'أولى ثانوي' }] }),
+            { role: 'servant', servantId: 'V1' });
+          const res = await Q.finishScan({ skipConfirm: true });
+          return {
+            ok: !res.ok && res.reason === 'blocked' && recOf('S2') === null,
+            detail: JSON.stringify(res),
+          };
+        });
+
+        await run('I29', 'without KTRole loaded finish scan fails closed and absents nobody', async () => {
+          const nstate = baseState({ meetings: [divided()], attendance: [] });
+          const nsb = makeSandbox({
+            KTData: { state: nstate },
+            KTAttendance: { currentMeetingId: () => 'W-2020-01-03', hasPending: () => false },
+            uid: p => p + '-gate',
+            trySave: async () => true,
+            refreshAll: () => {},
+            toast: () => {},
+          });
+          load(nsb, 'meeting-service.js');
+          load(nsb, 'qr-attendance.js');
+          const plan = nsb.KTQR.finishPlan(nstate.meetings[0]);
+          const res = await nsb.KTQR.finishScan({ skipConfirm: true });
+          return {
+            ok: plan.absent.length === 0 && !res.ok && res.reason === 'noscope' && nstate.attendance.length === 0,
+            detail: JSON.stringify({ absent: ids(plan.absent), res }),
+          };
+        });
+      }
+
       /* ========================================================== card geometry */
       {
         const MM = 2.834645669, CARD_W = 85.6 * MM, CARD_H = 53.98 * MM;
