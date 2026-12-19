@@ -3,8 +3,10 @@
 -- Re-exported from Supabase production on 2026-12-19 (after the servant-scope
 -- and outreach fix, supabase-patch-2.5.7-servant-scope.sql, the
 -- silent-partial-write fix, supabase-patch-2.5.7-protect-student-reject.sql,
--- and the reopened-attendance / visitor-QR fix,
--- supabase-patch-2.6.22-reopen-attendance-visitor-qr.sql).
+-- the reopened-attendance / visitor-QR fix,
+-- supabase-patch-2.6.22-reopen-attendance-visitor-qr.sql, and the
+-- protect-trigger / client-normalization fix,
+-- supabase-patch-2.6.24-protect-student-normalize.sql).
 -- Schema only: no row data, no secrets. See supabase/README.md.
 -- This is NOT a migration history. Do not apply it blindly to production;
 -- the next step is converting it into numbered Supabase CLI migrations.
@@ -636,6 +638,11 @@ declare
     'whatsappNumber','contactNumber','sameWhatsappContact','noWhatsapp',
     'phone','phoneOwner','contactSchema','phoneNeedsReview'
   ];
+  -- حقول يحجبها kt_pull عن الخادم ويعيد تطبيع العميل بناءها عند التحميل
+  -- (legacyPhone/legacyPhoneOwner من الرقم القديم، وadditionalPhones منه
+  -- إن كان صاحبه قريبًا): الوارد منها ليس نية تعديل فلا يُرفض، ولا يُحفظ
+  -- أبدًا لأن الدمج يأخذ حقول التواصل المسموحة فقط فوق المخزّن.
+  rebuilt text[] := array['additionalPhones','legacyPhone','legacyPhoneOwner'];
   -- أسماء عربية للحقول المحمية المعروفة لرسالة الرفض؛ أي حقل آخر غير
   -- مسموح يُرفض باسمه كما هو (allowlist تغطي المستقبل تلقائيًا)
   labels jsonb := jsonb_build_object(
@@ -654,12 +661,31 @@ begin
   -- upsert: فحص الإنشاء على kt__servant_check وRLS، والدمج في UPDATE
   if tg_op = 'INSERT' then return new; end if;
 
-  -- كشف محاولة تغيير حقل محمي: قيمة غير فارغة مختلفة عن المحفوظة
+  -- كشف محاولة تغيير حقل محمي: قيمة غير فارغة مختلفة عن المحفوظة،
+  -- مع استثناء ما يصنعه تطبيع العميل حتمًا على سجل قديم ناقص الحقول
   for k, v in select e.k, e.v from jsonb_each(new.data) as e(k, v) loop
     if k = any(editable) then continue; end if;
+    if k = any(rebuilt) then continue; end if;
     if v is null or v = 'null'::jsonb or v = '""'::jsonb
        or v = '[]'::jsonb or v = '{}'::jsonb then
       continue;  -- غائب فعليًا من رؤية الخادم: لا تغيير ولا مسح
+    end if;
+    -- gender الغائب/غير الصالح يطبّعه العميل إلى «غير محدد» عند التحميل؛
+    -- الحماية على القيمة الصالحة المخزّنة فعلًا فقط
+    if k = 'gender' and coalesce(old.data ->> 'gender', '')
+         not in ('ولد','بنت','غير محدد') then
+      continue;
+    end if;
+    -- active الغائب يطبّعه العميل إلى true عند التحميل؛ قلب قيمة boolean
+    -- مخزّنة فعلًا (false إلى true مثلًا) يبقى محاولة تغيير مرفوضة
+    if k = 'active' and jsonb_typeof(old.data -> 'active')
+         is distinct from 'boolean' then
+      continue;
+    end if;
+    -- id الغائب من المخزّن يولّده العميل عند التحميل، وnew.id يُفرض من
+    -- old.id أدناه؛ تغيير id مخزّن فعلًا يبقى مرفوضًا
+    if k = 'id' and not (old.data ? 'id') then
+      continue;
     end if;
     if (old.data -> k) is distinct from v then
       changed := changed || coalesce(labels ->> k, k);
