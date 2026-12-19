@@ -217,9 +217,19 @@
     const b = await createBackup();
     const rec = { createdAt: b.createdAt, reason: reason || 'before-restore', backup: b };
     await DB().setMeta('safetyBackup', rec);
+    /* نتأكد إنها اتكتبت فعلًا: نسخة أمان «اتعملت» وهي مش موجودة أسوأ من عدم عملها،
+       لأن المستخدم بيطمن لاسمها وبعدين ما يلاقيهاش. */
+    const back = await DB().getMeta('safetyBackup');
+    if (!back || back.createdAt !== rec.createdAt) throw new Error('تعذر حفظ نسخة الأمان على الجهاز، فلم تبدأ الاستعادة.');
     return rec;
   }
-  async function getSafetyBackup() { return DB().getMeta('safetyBackup'); }
+  /* نسخة الأمان بتتكتب على الجهاز (مش على السحابة). بنقراها من نفس المكان اللي بتتكتب فيه،
+     وبنسقط للسحابة بس لو الجهاز مفيهوش حاجة — أجهزة قديمة كانت بتخزنها هناك. */
+  async function getSafetyBackup() {
+    const db = DB();
+    if (typeof db.getMetaAnywhere === 'function') return db.getMetaAnywhere('safetyBackup');
+    return db.getMeta('safetyBackup');
+  }
 
   /* ---------- الاستعادة ---------- */
   /* الخطوات: (1) فحص بصمات الملف إن وُجدت (2) تطبيع وفحص (3) نسخة أمان (4) كتابة ذرية (5) قراءة ما كُتب فعلًا ومقارنة محتواه سجلًا سجلًا.

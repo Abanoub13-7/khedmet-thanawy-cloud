@@ -344,6 +344,14 @@
     if (LOCAL_META[key]) return localSet(key, value);
     return put('metadata', { key, value });
   }
+  /* مفتاح بيتكتب محليًا: نقراه من المحلي، ولو مفيش (جهاز جديد أو نسخة قديمة كانت بتكتبه على السحابة)
+     نروح للسحابة بدل ما نقول «مفيش نسخة أمان» وفيه واحدة. */
+  async function getMetaAnywhere(key) {
+    if (!LOCAL_META[key]) return getMeta(key);
+    const local = await getMeta(key);
+    if (local !== undefined && local !== null) return local;
+    try { const r = await get('metadata', key); return r ? r.value : undefined; } catch (_) { return undefined; }
+  }
 
   async function countsAll() {
     const out = {};
@@ -400,7 +408,7 @@
   root.KTDB = {
     DB_NAME, DB_VERSION, STORES, STORE_NAMES, KTDBError,
     open, close, transaction, reqP, destroy, estimate, countsAll,
-    getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta, startWarmPull,
+    getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta, getMetaAnywhere, startWarmPull,
     /* تنفيذ دفعة عمليات جاهزة (بنستخدمها لعزل عملية مرفوضة عن الطابور) */
     applyOps: (buffer) => flush(buffer),
     isOpen: () => !!client,

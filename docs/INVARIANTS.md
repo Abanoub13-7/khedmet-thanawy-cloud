@@ -262,6 +262,7 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Enforced by:* `backup-service.js` — `diffParts(a, b, { server: true })` strips the three server-owned fields before comparing, and both the post-write check and the recovery check use it. The strict comparison stays for the file's own digests, so an edited file is still refused.
 - *Breaks if:* the server starts owning another field and the list is not updated, the strict comparison is used again for the post-write check, or the strip is applied to the digest computation (old exports would stop validating).
 - *Checked by:* unit checks — a restore of a backup with audit and outreach rows succeeds against a server that stamps them; a genuine content difference after the write is still refused; a record that differs only in the stamp compares equal while a real field difference does not.
+- *Safety copy:* it is written to the device (not the cloud), so it is read from the device — `getMetaAnywhere` falls back to the old cloud row only when the device has none, which is what a device written by a pre-local version needs. The write is read back, and a safety copy that did not land stops the restore with «تعذر حفظ نسخة الأمان على الجهاز، فلم تبدأ الاستعادة» instead of leaving the user trusting a date that was never written.
 
 ---
 

@@ -411,7 +411,12 @@ export async function runUnit() {
           return { students: store.students.length, auditLog: store.auditLog.length };
         },
       };
-      const DB = { DB_NAME: 'fake', DB_VERSION: 3, setMeta: async (k, v) => { meta[k] = clone(v); }, getMeta: async k => clone(meta[k]) };
+      const DB = {
+        DB_NAME: 'fake', DB_VERSION: 3,
+        setMeta: async (k, v) => { meta[k] = clone(v); },
+        getMeta: async k => (Object.prototype.hasOwnProperty.call(meta, k) ? clone(meta[k]) : undefined),
+        getMetaAnywhere: async k => (Object.prototype.hasOwnProperty.call(meta, k) ? clone(meta[k]) : undefined),
+      };
       const sb = makeSandbox({ KTData: D, KTDB: DB, migrate: d => d, KTManager: null, KTMeeting: null });
       load(sb, 'backup-service.js');
       return { sb, B: sb.KTBackup, D, DB, store, meta, flags };
@@ -445,6 +450,27 @@ export async function runUnit() {
         ok: !!err && /فرق/.test(cause) && /المخدومون|الاجتماعات|سجلات الحضور|سجل التدقيق|سجل التواصل|الإعدادات|الخدام/.test(cause) && !latin,
         detail: (err ? String(err.message).slice(0, 100) : 'restore passed a corrupted write') + ' | cause: ' + cause.slice(0, 80),
       };
+    });
+
+    await run('I45', 'a safety backup that did not land stops the restore instead of lying', async () => {
+      const env = backupEnv();
+      env.DB.setMeta = async () => { };                       /* كتابة بتضيع في صمت */
+      let err = null;
+      try { await env.B.createSafetyBackup('before-restore'); } catch (e) { err = e; }
+      return { ok: !!err && /تعذر حفظ نسخة الأمان/.test(String(err.message)), detail: err ? String(err.message).slice(0, 80) : 'silent failure passed' };
+    });
+
+    await run('I45', 'the safety backup is read from where it is written, cloud only as a fallback', async () => {
+      const env = backupEnv();
+      const local = { createdAt: '2026-12-19T11:33:00Z', reason: 'before-restore', backup: { data: {} } };
+      const cloud = { createdAt: '2026-11-29T01:10:00Z', reason: 'before-restore', backup: { data: {} } };
+      const store = { local: local, cloud: cloud };
+      env.DB.getMeta = async () => store.local;
+      env.DB.getMetaAnywhere = async () => (store.local !== undefined ? store.local : store.cloud);
+      const a = await env.B.getSafetyBackup();
+      store.local = undefined;
+      const b = await env.B.getSafetyBackup();
+      return { ok: !!a && a.createdAt === local.createdAt && !!b && b.createdAt === cloud.createdAt, detail: JSON.stringify({ a: a && a.createdAt, b: b && b.createdAt }) };
     });
 
     await run('I45', 'the server stamp is ignored, the rest of the record is not', async () => {

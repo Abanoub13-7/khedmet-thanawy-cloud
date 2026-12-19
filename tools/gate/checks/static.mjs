@@ -307,6 +307,10 @@ export function runStatic({ updateManifest = false } = {}) {
       truthy(/const reason = String\(errText\(e\)/.test(su) && /toast\('فشلت الاستعادة — ' \+/.test(su), 'reason in the toast'));
     r.check('I45', 'cancelling a restore says so instead of doing nothing', () =>
       truthy(/اتلغت الاستعادة/.test(su) && /محتاجة تأكيد الرمز/.test(su), 'both aborts toast'));
+    r.check('I45', 'the safety backup is read from where it is written', () =>
+      truthy(/getMetaAnywhere/.test(bs) && /getMetaAnywhere/.test(read('db.js')), 'local first, cloud as fallback'));
+    r.check('I45', 'a safety backup that did not land is reported, not assumed', () =>
+      truthy(/back\.createdAt !== rec\.createdAt/.test(bs), 'write is read back'));
     r.check('I45', 'a verification failure names the section in Arabic, never the store', () => {
       const m = /throw new Error\('التحقق بعد الحفظ لقى فرق في: ' \+ sectionsAr\(diff\)/.test(bs);
       const map = /const SECTION_AR = \{[^}]*auditLog: 'سجل التدقيق'/.test(bs);
