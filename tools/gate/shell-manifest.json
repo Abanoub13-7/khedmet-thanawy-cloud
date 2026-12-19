@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.6.21-cloud",
+  "version": "v1-2.6.22-cloud",
   "files": {
-    "index.html": "313dcdac31e3f2c03781eb37c05405286a6c531cb0b183ee75597abcdaa04965",
+    "index.html": "41a2558249ba7d0cb1a54add2ea469a456444ce56485010050fdc0449fc30fc9",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
     "cloud-auth.js": "565831c2caa5b2f9cd4a6538b581981d1fb7fc038331679e8e83a31a2542c5d3",
@@ -64,7 +64,7 @@
     "qr-attendance.js": "92384997a902b854dbe91be4e808ec64f062b6f16ba60ab39da508022c2e3011",
     "students-ui.js": "d0e01a9329c046f0f9325eda949e2a18a78fc8676afbc0c9c88221b6d3737bb4",
     "plan.js": "50a846028e7aca6fad167cbdd0489df27ffa14b4f840cec7617c075e2fec90fb",
-    "settings-ui.js": "b9237f3869f8e913ee223f17a0256cc9ae397202ed2edf8c8869339489c8a993",
+    "settings-ui.js": "aa123c470ab716a910e51357fb51aee96ba6300a17f1d16b74d97c8fd99682aa",
     "pw-eye.js": "42ec390f6f71950a7bcf2f6a32104b31b3796ddb00c464101711e7e8956ee9d5",
     "pw-eye.css": "b29253947f1c545edc95285d1d456e6922b61d1237d6004d6782101b04ed3333",
     "data-hub.js": "585dac2c3f8e234c7ce6e524b755cdc0a01b11ebd59ae32413bccb5599b33dcb",
@@ -87,6 +87,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "fb2ff6a8cd51f090655affdf55cc7ac869cb5c5139129dbf12a5eeb5d6508abd"
+    "service-worker.js": "ee3d02c46a0a644116fd52aa21752cfad8b993552ac53dbe6e66e1db103dccaf"
   }
 }

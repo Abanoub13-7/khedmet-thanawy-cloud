@@ -183,11 +183,9 @@
 
   async function applyRestore() {
     if (busy || !restoreParsed) return;
-    busy = true; const btn = $('rsApply'); setBusy(btn, true, 'جارٍ إنشاء نسخة الأمان…');
+    busy = true; const btn = $('rsApply'); setBusy(btn, true, 'جارٍ التنفيذ…');
     try {
-      const safety = await KTBackup.createSafetyBackup('before-restore');   // 7) نسخة أمان قبل أي تغيير
-      busy = false; setBusy(btn, false);
-      const items = [`تم حفظ نسخة أمان من بياناتك الحالية (${fmtDateTime(safety.createdAt)}).`, `سيتم استبدال كل البيانات الحالية بمحتوى النسخة: ${restoreParsed.counts.students} مخدوم، ${restoreParsed.counts.meetings} اجتماع، ${restoreParsed.counts.attendance} سجل حضور.`];
+      const items = [`سيتم أخذ نسخة أمان من بياناتك الحالية على هذا الجهاز قبل التغيير.`, `سيتم استبدال كل البيانات الحالية بمحتوى النسخة: ${restoreParsed.counts.students} مخدوم، ${restoreParsed.counts.meetings} اجتماع، ${restoreParsed.counts.attendance} سجل حضور.`];
       if (KTAttendance.hasPending()) items.push('سيتم تجاهل تغييرات الحضور غير المحفوظة.');
       if (!await askDialog({ title: '⚠ تأكيد استعادة النسخة', message: 'هل تريد استعادة هذه النسخة الاحتياطية؟', items, okText: 'نعم، استعد', cancelText: 'إلغاء', danger: true })) {
         toast('اتلغت الاستعادة — مفيش أي تغيير في بياناتك'); return;
@@ -196,6 +194,10 @@
       if (!await requireManagerIfSet('استعادة نسخة احتياطية', 'الاستعادة تستبدل كل بيانات الاجتماعات المُنهاة وسجل التدقيق.')) {
         toast('الاستعادة محتاجة تأكيد الرمز أو الكلمة — اتلغت، ومفيش أي تغيير'); return;
       }
+      /* نسخة الأمان بعد التأكيد، مش قبله: محاولة يلغها المستخدم ما ينفعش تمسح النسخة اللي قبلها */
+      setBusy(btn, true, 'جارٍ إنشاء نسخة الأمان…');
+      const safety = await KTBackup.createSafetyBackup('before-restore');
+      setBusy(btn, true, 'جارٍ الاستعادة…');
       const r = await KTBackup.restore(restoreParsed, { safety });
       KTAttendance.discardPending();
       resetRestoreBox(); refreshAll(); render();

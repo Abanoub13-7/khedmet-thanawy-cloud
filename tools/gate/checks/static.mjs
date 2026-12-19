@@ -307,6 +307,19 @@ export function runStatic({ updateManifest = false } = {}) {
       truthy(/const reason = String\(errText\(e\)/.test(su) && /toast\('فشلت الاستعادة — ' \+/.test(su), 'reason in the toast'));
     r.check('I45', 'cancelling a restore says so instead of doing nothing', () =>
       truthy(/اتلغت الاستعادة/.test(su) && /محتاجة تأكيد الرمز/.test(su), 'both aborts toast'));
+    r.check('I45', 'a cancelled restore cannot overwrite the safety copy', () => {
+      const i = su.indexOf('async function applyRestore()');
+      const j = su.indexOf('async function restoreSafety()', i);
+      const body = i >= 0 && j > i ? su.slice(i, j) : '';
+      const ask = body.indexOf('askDialog');
+      const pin = body.indexOf('requireManagerIfSet');
+      const safety = body.indexOf('createSafetyBackup');
+      const restore = body.indexOf('KTBackup.restore(');
+      return {
+        ok: !!body && ask > 0 && pin > ask && safety > pin && restore > safety,
+        detail: JSON.stringify({ ask, pin, safety, restore }),
+      };
+    });
     r.check('I45', 'the safety backup is read from where it is written', () =>
       truthy(/getMetaAnywhere/.test(bs) && /getMetaAnywhere/.test(read('db.js')), 'local first, cloud as fallback'));
     r.check('I45', 'a safety backup that did not land is reported, not assumed', () =>
