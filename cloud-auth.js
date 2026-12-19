@@ -45,7 +45,7 @@
       '<p class="sub">البيانات مشتركة بين كل الخدام. سجّل دخولك بحسابك.</p>' +
       (mode === 'config'
         ? '<p class="cg-err">' + message + '</p><button class="cg-go" id="cgRetry" type="button" style="background:rgba(255,255,255,.15);color:#fff">حاول تاني</button>'
-        : mode === 'noprofile'
+        : (mode === 'noprofile' || mode === 'staging')
         ? '<p class="cg-err" style="font-size:15px;color:#FFE9B0">' + message + '</p><button class="cg-go" id="cgOut" type="button">تسجيل الخروج</button><button class="cg-go" id="cgRetry" type="button" style="background:rgba(255,255,255,.15);color:#fff">حاول تاني</button>'
         : '<form id="cgForm" novalidate>' +
           '<label>الإيميل<input id="cgEmail" type="email" inputmode="email" autocomplete="username" placeholder="name@example.com" required></label>' +
@@ -62,11 +62,11 @@
     /* شاشة الدخول شاشة صالحة: بنوقف شبكات الأمان (الووتش دوج وشاشة الاسترجاع) عشان ما تغطّيهاش */
     try { window.__ktGateOpen = true; window.__ktAppReady = true; if (window.__ktRecoverHide) window.__ktRecoverHide(); } catch (_) { }
     if (mode === 'config') { const r = $('cgRetry'); if (r) r.onclick = () => location.reload(); }
-    if (mode === 'noprofile') {
+    if (mode === 'noprofile' || mode === 'staging') {
       $('cgOut').onclick = async () => { try { await root.KTDB.signOut(); } catch (_) { /* تجاهل */ } location.reload(); };
       $('cgRetry').onclick = () => location.reload();
     }
-    if (mode !== 'config' && mode !== 'noprofile') {
+    if (mode !== 'config' && mode !== 'noprofile' && mode !== 'staging') {
       const form = $('cgForm'), err = $('cgErr'), go = $('cgGo');
       form.addEventListener('submit', async e => {
         e.preventDefault();
@@ -114,6 +114,12 @@
   const dropScope = () => { try { localStorage.removeItem(SCOPE_KEY); } catch (_) { } };
   const isNetErr = e => !!e && (e.name === 'KTTimeout' || /network|fetch|Failed|timeout|اتصال|offline/i.test(String(e.message || '')));
 
+  /* عميل staging (FIX-007): التحميل نفسه مقفول لغير حساب الاختبار، مش
+     الكتابة بس — نسخة التجربة ما تعرضش بيانات حقيقية لأي حساب حقيقي. */
+  const isStagingHost = () => (root.KTRole && root.KTRole.isStagingHost)
+    ? root.KTRole.isStagingHost()
+    : /(^|[.-])staging([.-]|$)/.test(String((root.location && root.location.hostname) || ''));
+
   root.KTData.init = async function (hooks) {
     const prob = root.KTDB.configProblem ? root.KTDB.configProblem() : null;
     if (prob) { showGate('config', prob); throw new Error(prob); }
@@ -126,7 +132,8 @@
     }
     /* نبدأ سحب البيانات في نفس لحظة فحص الحساب: الطلبين بيتنفذوا مع بعض بدل ورا بعض.
        لو الحساب اتقفل أو اتلغى، الرد بيتلغى معاه ومش بيتستخدم. */
-    if (!offlineMode && root.KTDB.startWarmPull) { try { root.KTDB.startWarmPull(); } catch (_) { /* تجاهل */ } }
+    /* على staging مفيش سحب مبكر: الدور لازم يثبت test_admin قبل أي قراءة بيانات */
+    if (!offlineMode && !isStagingHost() && root.KTDB.startWarmPull) { try { root.KTDB.startWarmPull(); } catch (_) { /* تجاهل */ } }
     /* الدور: أمين الخدمة أو خادم. الحساب اللي مالوش ملف متربط مبيدخلش (القفل الافتراضي) */
     let me = null;
     if (offlineMode) me = readMe();
@@ -141,6 +148,10 @@
           : 'تعذر التأكد من صلاحية حسابك. اتأكد من النت وافتح التطبيق تاني.');
         throw e;
       }
+    }
+    if (isStagingHost() && (me === 'legacy' || !me || me.role !== 'test_admin')) {
+      showGate('staging', '🧪 دي نسخة staging (test-lab) — التحميل مقفول لغير حساب الاختبار (test_admin)، وبيانات الخدمة الحقيقية مش بتتعرض هنا. سجّل خروجك وادخل بحساب الاختبار، أو ارجع للنسخة الحقيقية.');
+      throw new Error('staging_test_admin_only');
     }
     if (!me) {
       showGate('noprofile', 'حسابك لسه مش متربط بخادم. كلّم أمين الخدمة يربطه من الإعدادات ← حسابات الخدام، وبعدها اضغط «حاول تاني».');

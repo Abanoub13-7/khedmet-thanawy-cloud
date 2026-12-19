@@ -50,7 +50,9 @@ SIZE="$(stat -c%s "$WORK/$NAME")"
 if head -c 200 "$WORK/$NAME" | grep -qi 'create table\|insert into'; then
   echo "Refusing: output looks like plaintext SQL" >&2; exit 1
 fi
-sha256sum "$WORK/$NAME" | awk '{print $1}' > "$WORK/$NAME.sha256"
+# Sidecar in standard sha256sum format ("<hash>  <filename>") so that
+# `sha256sum -c <name>.sha256` works next to the downloaded backup.
+(cd "$WORK" && sha256sum "$NAME" > "$NAME.sha256")
 echo "Encrypted backup ready: $NAME ($SIZE bytes)"
 
 if [ "${DRY_RUN:-0}" = "1" ]; then

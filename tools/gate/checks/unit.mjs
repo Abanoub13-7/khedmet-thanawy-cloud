@@ -35,6 +35,24 @@ function meeting(over = {}) {
 export async function runUnit() {
   const r = createRun('L2 unit');
 
+  /* ============================================================ I50 drift checker (FIX-006) */
+  {
+    const drift = await import('../check-schema-drift.mjs');
+    const def = lit => "CREATE OR REPLACE FUNCTION public.f() RETURNS text LANGUAGE sql AS $function$ select '" + lit + "' $function$";
+    r.check('I50', "drift norm catches a literal case change ('admin' -> 'Admin')", () =>
+      truthy(drift.norm(def('admin')) !== drift.norm(def('Admin')), 'literal case preserved'));
+    r.check('I50', 'drift norm ignores keyword case and whitespace noise', () =>
+      truthy(drift.norm(def('admin')) === drift.norm(def('admin').replace('CREATE OR REPLACE', 'create  or\n replace').replace('RETURNS', 'returns')),
+        'code normalised, literal untouched'));
+    r.check('I50', 'drift identity keys keep overloads and multi-word types apart', () => {
+      const a = drift.identityKey('f', 'x timestamp with time zone, y double precision');
+      const b = drift.identityKey('f', 'x text, y double precision');
+      const c = drift.normaliseKey('f(x timestamp with time zone, y double precision)');
+      return truthy(a !== b && a === c && a.includes('timestamp with time zone'),
+        a + ' vs ' + b);
+    });
+  }
+
   /* ============================================================ meeting-service */
   {
     const state = baseState();

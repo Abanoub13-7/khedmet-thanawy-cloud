@@ -3,6 +3,9 @@
 --   psql "$SUPABASE_DB_URL_READONLY" -At -f tools/gate/schema-export.sql > /tmp/prod-schema.json
 --   node tools/gate/check-schema-drift.mjs /tmp/prod-schema.json
 -- Contains function/trigger definitions only — no row data, no secrets.
+-- Function keys are the FULL identity: proname || '(' ||
+-- pg_get_function_identity_arguments(oid) || ')' — overloads never
+-- collapse into one name+arity key (FIX-006).
 -- The kt-push-hook webhook trigger is excluded because its definition
 -- carries an Authorization header secret; it is documented in schema.sql
 -- without the secret and checked by name in the baseline instead.

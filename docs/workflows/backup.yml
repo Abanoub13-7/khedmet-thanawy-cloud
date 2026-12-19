@@ -11,12 +11,18 @@ name: Daily encrypted database backup
 # Until those exist the job fails loudly (and opens the failure issue),
 # which is the intended behaviour: no silent "backup" that is not one.
 
-# NOTE: this file is the source copy. The ACTIVE scheduled copy lives in
-# the private repo khedmet-thanawy-backup (owner creates it; the Muse
-# GitHub App cannot create repositories). Public-repo schedules are
-# disabled after 60 days without activity and logs/issues are public,
-# so no cron here — manual dispatch only, for drills.
+# NOTE: this file is the source copy for the PRIVATE repo
+# khedmet-thanawy-backup (owner creates it; the Muse GitHub App cannot
+# create repositories). Install it there as .github/workflows/backup.yml
+# TOGETHER WITH scripts/backup-db.sh and scripts/restore-backup.sh copied
+# into that repo's scripts/ — the job checks out the private repo and runs
+# bash scripts/backup-db.sh, so without the scripts it cannot run.
+# The schedule below (daily 01:17 UTC) is for that private copy only:
+# do NOT install this scheduled copy in the public repo (public schedules
+# are disabled after 60 days without activity and logs/issues are public).
 on:
+  schedule:
+    - cron: "17 1 * * *"
   workflow_dispatch:
     inputs:
       simulate_failure:
