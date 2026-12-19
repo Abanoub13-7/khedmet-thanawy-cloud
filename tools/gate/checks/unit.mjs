@@ -436,6 +436,27 @@ export async function runUnit() {
       };
     });
 
+    await run('I45', 'the sentence he saw cannot come out of a stamp-only difference', async () => {
+      const env = backupEnv();
+      const backup = await env.B.createBackup();
+      const parsed = env.B.parseText(JSON.stringify(backup));
+      if (!parsed.ok) return { ok: false, detail: 'parse: ' + parsed.error };
+      const messages = [];
+      let res = null;
+      try { res = await env.B.restore(parsed); } catch (e) { messages.push(String(e.message)); if (e.cause) messages.push(String(e.cause.message)); }
+      /* الفرق الوحيد المسموح: ختم السيرفر. المقارنة الصارمة لازم تلاقيه (وإلا الاختبار مش حاسس)،
+         ومقارنة السيرفر لازم تتجاهله، والرسالة اللي شافها المستخدم ما ينفعش تطلع. */
+      const strictDiff = env.B.diffParts(env.store, parsed.data);
+      const serverDiff = env.B.diffParts(env.store, parsed.data, { server: true });
+      const seen = messages.join(' | ');
+      const forbidden = /فشلت الاستعادة|تعذر التحقق|أُعيدت نسخة الأمان|أقسام مختلفة/.test(seen);
+      return {
+        ok: !messages.length && !!res && res.verified === true
+          && strictDiff.join(',') === 'auditLog,outreach' && serverDiff.length === 0 && !forbidden,
+        detail: JSON.stringify({ threw: seen.slice(0, 80), strictDiff, serverDiff, verified: res && res.verified }),
+      };
+    });
+
     await run('I45', 'a real content difference after the write is still refused', async () => {
       const env = backupEnv();
       const backup = await env.B.createBackup();
