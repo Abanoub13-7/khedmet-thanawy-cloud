@@ -275,6 +275,110 @@ export async function runBrowser() {
       return res;
     });
 
+    /* I49 in a real DOM: the attendance grade filter follows the servant's scope
+       in the current meeting (REQ-001). Runs the real renderGradeFilter through
+       the real screen: role via KTRole.set, meeting switches via the select. */
+    const reqSetup = async p => p.evaluate(() => {
+      const st = window.KTData.state, A = window.KTAttendance;
+      A.discardPending();
+      const add = (id, grade) => { if (!st.students.some(s => s.id === id)) st.students.push({ id, name: 'طالب ' + id, grade, active: true, education: '' }); };
+      add('S-REQ-1A', 'أولى ثانوي'); add('S-REQ-2A', 'تانية ثانوي'); add('S-REQ-2B', 'تانية ثانوي'); add('S-REQ-3A', 'تالتة ثانوي');
+      const meet = (id, type, grade, mine) => {
+        if (st.meetings.some(m => m.id === id)) return;
+        const others = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'].filter(g => !mine.includes(g))
+          .map(g => ({ grade: g, servantId: 'SV-OTHER' }));
+        st.meetings.push({
+          id, date: '2026-12-18', type, grade, status: 'open', lifecycle: 'in_progress',
+          name: 'اجتماع ' + id, segments: [],
+          classAssignments: mine.map(g => ({ grade: g, servantId: 'SV-REQ' })).concat(others),
+        });
+      };
+      meet('M-REQ-1', 'weekly', '', ['تانية ثانوي']);
+      meet('M-REQ-2', 'weekly', '', ['أولى ثانوي', 'تالتة ثانوي']);
+      meet('M-REQ-3', 'manual', 'تانية ثانوي', ['أولى ثانوي']);
+      window.KTRole.set({ role: 'servant', name: 'خادم اختبار', servantId: 'SV-REQ' });
+      window.KTDiag.go('attendance');
+    });
+    const reqSwitch = async (p, id) => p.evaluate(async mid => {
+      const sel = document.getElementById('meetingSelect');
+      window.KTAttendance.render();
+      sel.value = mid;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 50));
+      const gs = document.getElementById('attendanceGrade');
+      const field = document.getElementById('attendanceGradeField');
+      return {
+        meeting: window.KTAttendance.currentMeetingId(),
+        value: gs.value,
+        options: [...gs.options].map(o => o.value),
+        fieldHidden: !!(field && field.hidden),
+        fieldVisible: !!(field && field.getBoundingClientRect().height > 0),
+        title: (document.getElementById('attendanceListTitle') || {}).textContent || '',
+        roster: [...document.querySelectorAll('#attendanceRoster [data-sid]')].map(el => el.dataset.sid),
+      };
+    }, id);
+
+    await step('I49', 'servant with one class: no grade filter, screen opens on his class', async p => {
+      await reqSetup(p);
+      const r = await reqSwitch(p, 'M-REQ-1');
+      return {
+        ok: r.meeting === 'M-REQ-1' && r.fieldHidden && !r.fieldVisible
+          && JSON.stringify(r.options) === JSON.stringify(['تانية ثانوي']) && r.value === 'تانية ثانوي'
+          && r.title.includes('تانية ثانوي')
+          && r.roster.includes('S-REQ-2A') && !r.roster.includes('S-REQ-1A') && !r.roster.includes('S-REQ-3A'),
+        detail: JSON.stringify(r),
+      };
+    });
+
+    await step('I49', 'servant with two classes: only his classes, no all-grades option', async p => {
+      const r = await reqSwitch(p, 'M-REQ-2');
+      return {
+        ok: r.meeting === 'M-REQ-2' && !r.fieldHidden && r.fieldVisible
+          && JSON.stringify(r.options) === JSON.stringify(['أولى ثانوي', 'تالتة ثانوي'])
+          && !r.options.includes('') && !r.options.includes('تانية ثانوي')
+          && r.value === 'أولى ثانوي' && r.roster.includes('S-REQ-1A') && !r.roster.includes('S-REQ-2A'),
+        detail: JSON.stringify(r),
+      };
+    });
+
+    await step('I49', 'filter never stands on an unassigned class after switching meetings', async p => {
+      /* M-REQ-3 is a manual meeting whose own grade is تانية, which is NOT
+         assigned to this servant; switchMeeting presets the select to the
+         meeting grade, and renderGradeFilter must pull it back to his class. */
+      const r = await reqSwitch(p, 'M-REQ-3');
+      return {
+        ok: r.meeting === 'M-REQ-3' && r.value === 'أولى ثانوي'
+          && JSON.stringify(r.options) === JSON.stringify(['أولى ثانوي']) && r.fieldHidden
+          && r.roster.includes('S-REQ-1A') && !r.roster.includes('S-REQ-2A'),
+        detail: JSON.stringify(r),
+      };
+    });
+
+    await step('I49', 'attendance complete is counted on the servant scope on screen', async p => {
+      const r = await p.evaluate(async () => {
+        const st = window.KTData.state, A = window.KTAttendance;
+        const sel = document.getElementById('meetingSelect');
+        A.render(); sel.value = 'M-REQ-1';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise(res => setTimeout(res, 50));
+        const m = st.meetings.find(x => x.id === 'M-REQ-1');
+        st.students.filter(s => s.grade === 'تانية ثانوي' && s.active !== false).forEach(s => {
+          if (!st.attendance.some(a => a.meetingId === m.id && a.studentId === s.id))
+            st.attendance.push({ id: 'A-REQ-' + s.id, meetingId: m.id, studentId: s.id, status: 'present' });
+        });
+        A.refresh();
+        const card = window.KTMeetingsUI.cardHtml(m);
+        const global = window.KTMeeting.attendanceStats(m, st);
+        const summary = (document.getElementById('attSummary') || {}).textContent || '';
+        window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        return { card, globalComplete: global.complete, globalExpected: global.expected, summary };
+      });
+      return {
+        ok: /الحضور: \d+\/\d+ مكتمل/.test(r.card) && r.globalComplete === false,
+        detail: JSON.stringify({ chip: (r.card.match(/الحضور: [^<]*/) || [])[0], globalComplete: r.globalComplete, globalExpected: r.globalExpected }),
+      };
+    });
+
     /* I11-hang: when a dependency hangs instead of failing, the user must still get a message.
        Nothing in the boot path is allowed to leave an indefinite blank screen. */
     await step('I11', 'a hanging dependency still ends in a visible error, never a blank screen', async () => {
