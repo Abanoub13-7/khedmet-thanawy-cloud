@@ -273,7 +273,7 @@ function renderStudents(){
   const arr=filteredStudents();
   if(window.KTStudentsUI&&KTStudentsUI.render){KTStudentsUI.render(arr);return;}   /* واجهة المخدومين الجديدة (students-ui.js)؛ ما بعد هذا السطر هو العرض القديم الاحتياطي */
   $('studentsCount').textContent=`${arr.length} مخدوم مطابق من أصل ${db.students.length}`;
-  $('studentsList').innerHTML=arr.length?arr.map(s=>`<article class="student-card ${s.active===false?'inactive':''}"><div class="avatar ${s.gender==='ولد'?'boy':s.gender==='بنت'?'girl':''}">${s.photo&&String(s.photo).startsWith('data:image/')?`<img alt="" src="${esc(s.photo)}">`:esc(KTText.name(s).split(/\s+/)[0]?.slice(0,1)||'؟')}</div><div class="student-main"><strong>${esc(KTText.name(s))}</strong>${KTText.badName(s)?'<span class="chip orange">اسم غير صالح</span>':''}<div class="student-meta">${genderChip(s.gender)}<span class="chip">${esc(s.grade)}</span><span class="chip">${s.education?'تعليم '+esc(s.education):'نوع التعليم غير محدد'}</span>${s.active===false?'<span class="chip orange">غير نشط</span>':''}</div><div class="student-meta">${s.whatsappNumber?`<span class="chip green" title="رقم واتساب المخدوم">واتساب: ${esc(s.whatsappNumber)}</span>`:'<span class="chip orange">لا يوجد رقم واتساب</span>'}${s.contactNumber&&!s.sameWhatsappContact?`<span class="chip" title="رقم التواصل">تواصل: ${esc(s.contactNumber)}</span>`:''}${(s.additionalPhones||[]).length?`<span class="chip navy">+${(s.additionalPhones||[]).length} رقم إضافي</span>`:''}</div></div><div class="student-actions"><button class="mini-btn" data-details="${s.id}">الملف</button><button class="mini-btn" data-edit="${s.id}">تعديل</button></div></article>`).join(''):'<div class="panel empty-hint">لا توجد نتائج مطابقة لهذه الفلاتر. جرّب تغيير البحث أو اضغط «مسح الفلاتر».</div>';
+  $('studentsList').innerHTML=arr.length?arr.map(s=>`<article class="student-card ${s.active===false?'inactive':''}"><div class="avatar ${s.gender==='ولد'?'boy':s.gender==='بنت'?'girl':''}">${s.photo&&String(s.photo).startsWith('data:image/')?`<img alt="" src="${esc(s.photo)}">`:esc(KTText.name(s).split(/\s+/)[0]?.slice(0,1)||'؟')}</div><div class="student-main"><strong>${esc(KTText.name(s))}</strong>${KTText.badName(s)?'<span class="chip orange">اسم غير صالح</span>':''}<div class="student-meta">${genderChip(s.gender)}<span class="chip">${esc(s.grade)}</span><span class="chip">${s.education?'تعليم '+esc(s.education):'نوع التعليم غير محدد'}</span>${s.active===false?'<span class="chip orange">غير نشط</span>':''}</div><div class="student-meta">${s.whatsappNumber?`<span class="chip green" title="رقم واتساب المخدوم">واتساب: ${esc(s.whatsappNumber)}</span>`:'<span class="chip orange">لا يوجد رقم واتساب</span>'}${s.contactNumber&&!s.sameWhatsappContact?`<span class="chip" title="رقم التواصل">تواصل: ${esc(s.contactNumber)}</span>`:''}${(s.additionalPhones||[]).length?`<span class="chip navy">+${(s.additionalPhones||[]).length} رقم إضافي</span>`:''}</div></div><div class="student-actions"><button class="mini-btn" data-details="${s.id}">الملف</button><button class="mini-btn admin-only" data-edit="${s.id}">تعديل</button></div></article>`).join(''):'<div class="panel empty-hint">لا توجد نتائج مطابقة لهذه الفلاتر. جرّب تغيير البحث أو اضغط «مسح الفلاتر».</div>';
   $('studentsList').querySelectorAll('[data-details]').forEach(b=>b.addEventListener('click',()=>window.KTQR?KTQR.openProfile(b.dataset.details):openDetails(b.dataset.details)));
   $('studentsList').querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>openStudentForm(b.dataset.edit)));
 }
@@ -327,14 +327,21 @@ function birthDetailValue(s){
   return 'غير مسجل';
 }
 
+/* حقول بيانات المخدوم الأساسية: أمين الخدمة بس. الخادم يفتح النموذج لتصحيح
+   أرقام التواصل فقط (افتقاد)، والحقول دي مقفولة عنده عشان ميعدّلش حاجة
+   السيرفر هيرفضها أو يتجاهلها بصمت (I47). الحماية الحقيقية على السيرفر. */
+const STUDENT_PROTECTED_INPUTS=['studentName','studentGender','studentEducation','studentGrade','studentBirth','studentAddress','studentNotes','studentActive'];
 function openStudentForm(id=null){
   const s=id?studentById(id):null;
+  const servant=!!(window.KTRole&&KTRole.isServant());
+  if(servant&&!s){toast('إضافة المخدومين لأمين الخدمة بس');return;}
   $('studentForm').reset();$('studentId').value=s?.id||'';
-  $('studentDialogTitle').textContent=s?'تعديل بيانات المخدوم':'إضافة مخدوم';
+  $('studentDialogTitle').textContent=servant?'تصحيح أرقام التواصل':(s?'تعديل بيانات المخدوم':'إضافة مخدوم');
   $('studentName').value=s?.name||'';KTContactsUI.initForm(s);
   $('studentGender').value=GENDERS.includes(s?.gender)?s.gender:'غير محدد';
   $('studentEducation').value=s?.education||'';$('studentGrade').value=s?.grade||'أولى ثانوي';initBirthField(s);
   $('studentAddress').value=s?.address||'';$('studentNotes').value=s?.notes||'';$('studentActive').checked=s?s.active!==false:true;
+  STUDENT_PROTECTED_INPUTS.forEach(fid=>{$(fid).disabled=servant;});
   $('studentDialog').showModal();
 }
 function closeStudentForm(){$('studentDialog').close();}
@@ -344,13 +351,24 @@ $('studentForm').addEventListener('submit',async e=>{
   if(!name){toast('اكتب اسم المخدوم');return;}
   if(id&&!studentById(id)){toast('هذا المخدوم لم يعد موجودًا');closeStudentForm();renderStudents();return;}
   if(!KTContactsUI.validate()){toast('راجع أرقام الهاتف');return;}
-  const bv=readBirthField(id?studentById(id):null);if(!bv.ok){$('studentBirthError').textContent=bv.error;try{$('studentBirth').focus();}catch(_){}toast('راجع تاريخ الميلاد');return;}
+  const servant=!!(window.KTRole&&KTRole.isServant());
+  if(servant&&!id){toast('إضافة المخدومين لأمين الخدمة بس');return;}
   const ct=KTContactsUI.collect();
-  const data={name,gender:$('studentGender').value,...ct,phone:ct.contactNumber,phoneOwner:ct.contactNumber?'المخدوم':'',contactSchema:KTContacts.CONTACT_SCHEMA,phoneNeedsReview:false,education:$('studentEducation').value,grade:$('studentGrade').value,...bv.fields,address:$('studentAddress').value.trim(),notes:$('studentNotes').value.trim(),active:$('studentActive').checked};
+  let data;
+  if(servant){
+    /* الخادم يبعت حقول التواصل بس، من غير إعادة بناء السجل: الحقول المحمية
+       تفضل زي ما وصلته من السيرفر بالحرف، فمفيش تعديل صامت ولا رفض مفاجئ.
+       additionalPhones مش من صلاحيته (أرقام أقارب) فمتتبعتش أصلًا. */
+    const {additionalPhones:_omit,...contact}=ct;
+    data={...contact,phone:ct.contactNumber,phoneOwner:ct.contactNumber?'المخدوم':'',contactSchema:KTContacts.CONTACT_SCHEMA,phoneNeedsReview:false};
+  }else{
+    const bv=readBirthField(id?studentById(id):null);if(!bv.ok){$('studentBirthError').textContent=bv.error;try{$('studentBirth').focus();}catch(_){}toast('راجع تاريخ الميلاد');return;}
+    data={name,gender:$('studentGender').value,...ct,phone:ct.contactNumber,phoneOwner:ct.contactNumber?'المخدوم':'',contactSchema:KTContacts.CONTACT_SCHEMA,phoneNeedsReview:false,education:$('studentEducation').value,grade:$('studentGrade').value,...bv.fields,address:$('studentAddress').value.trim(),notes:$('studentNotes').value.trim(),active:$('studentActive').checked};
+  }
   if(id)Object.assign(studentById(id),data);
   else{data.id=uid('S');data.createdAt=today();db.students.push(data);}
   if(!await trySave())return;   // عند الفشل تُعاد الذاكرة للمحفوظ وتبقى النافذة مفتوحة لإعادة المحاولة
-  toast(id?'تم تعديل بيانات المخدوم':'تمت إضافة المخدوم');
+  toast(servant?'تم تصحيح أرقام التواصل':(id?'تم تعديل بيانات المخدوم':'تمت إضافة المخدوم'));
   closeStudentForm();refreshAll();
 });
 function openDetails(id){

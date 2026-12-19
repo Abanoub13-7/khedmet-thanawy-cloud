@@ -1,6 +1,8 @@
 -- ============================================================================
 -- khedmet-thanawy-cloud — production schema snapshot (reference only)
--- Exported from Supabase production on 2026-12-19 (after the kt_pull fix).
+-- Re-exported from Supabase production on 2026-12-19 (after the servant-scope
+-- and outreach fix, supabase-patch-2.5.7-servant-scope.sql, and the
+-- silent-partial-write fix, supabase-patch-2.5.7-protect-student-reject.sql).
 -- Schema only: no row data, no secrets. See supabase/README.md.
 -- This is NOT a migration history. Do not apply it blindly to production;
 -- the next step is converting it into numbered Supabase CLI migrations.
@@ -497,6 +499,19 @@ grant execute on function public.kt__locked(m jsonb) to anon;
 grant execute on function public.kt__locked(m jsonb) to authenticated;
 grant execute on function public.kt__locked(m jsonb) to service_role;
 
+-- kt__my_grades(p_sid text)
+CREATE OR REPLACE FUNCTION public.kt__my_grades(p_sid text)
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(array_agg(distinct g), array[]::text[])
+    from (select unnest(public.kt__scope(m.data, p_sid)) as g from public.kt_meetings m) t
+$function$;
+revoke execute on function public.kt__my_grades(p_sid text) from public;
+grant execute on function public.kt__my_grades(p_sid text) to service_role;
+
 -- kt__placed(m jsonb)
 CREATE OR REPLACE FUNCTION public.kt__placed(m jsonb)
  RETURNS text[]
@@ -531,6 +546,63 @@ revoke execute on function public.kt__placement_text(m jsonb, sid text) from pub
 grant execute on function public.kt__placement_text(m jsonb, sid text) to anon;
 grant execute on function public.kt__placement_text(m jsonb, sid text) to authenticated;
 grant execute on function public.kt__placement_text(m jsonb, sid text) to service_role;
+
+-- kt__protect_student_fields()
+CREATE OR REPLACE FUNCTION public.kt__protect_student_fields()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  editable text[] := array[
+    'whatsappNumber','contactNumber','sameWhatsappContact','noWhatsapp',
+    'phone','phoneOwner','contactSchema','phoneNeedsReview'
+  ];
+  -- أسماء عربية للحقول المحمية المعروفة لرسالة الرفض؛ أي حقل آخر غير
+  -- مسموح يُرفض باسمه كما هو (allowlist تغطي المستقبل تلقائيًا)
+  labels jsonb := jsonb_build_object(
+    'name','الاسم','grade','الصف الدراسي','gender','النوع',
+    'education','نوع التعليم','birthDate','تاريخ الميلاد',
+    'birthDateLegacy','تاريخ الميلاد القديم','address','العنوان',
+    'notes','الملاحظات','active','حالة النشاط','photo','الصورة',
+    'examToken','رمز المخدوم','additionalPhones','الأرقام الإضافية',
+    'legacyPhone','الرقم القديم','legacyPhoneOwner','صاحب الرقم القديم',
+    'createdAt','تاريخ الإضافة','id','كود المخدوم'
+  );
+  k text; v jsonb; changed text[] := array[]::text[];
+begin
+  -- أمين الخدمة والعمليات الداخلية بلا قيود
+  if auth.uid() is null or public.kt__role() = 'admin' then return new; end if;
+  -- upsert: فحص الإنشاء على kt__servant_check وRLS، والدمج في UPDATE
+  if tg_op = 'INSERT' then return new; end if;
+
+  -- كشف محاولة تغيير حقل محمي: قيمة غير فارغة مختلفة عن المحفوظة
+  for k, v in select e.k, e.v from jsonb_each(new.data) as e(k, v) loop
+    if k = any(editable) then continue; end if;
+    if v is null or v = 'null'::jsonb or v = '""'::jsonb
+       or v = '[]'::jsonb or v = '{}'::jsonb then
+      continue;  -- غائب فعليًا من رؤية الخادم: لا تغيير ولا مسح
+    end if;
+    if (old.data -> k) is distinct from v then
+      changed := changed || coalesce(labels ->> k, k);
+    end if;
+  end loop;
+
+  if array_length(changed, 1) is not null then
+    raise exception 'مش مسموح لك تعدّل % — دي بيانات بيعدّلها أمين الخدمة بس. تقدر تصحح أرقام التواصل بس.',
+      array_to_string(changed, ' و');
+  end if;
+
+  -- الدمج كما كان: المحفوظ أساس، وحقول التواصل المسموحة من العميل
+  new.data := old.data || coalesce(
+    (select jsonb_object_agg(e.k, e.v) from jsonb_each(new.data) as e(k, v) where e.k = any(editable)),
+    '{}'::jsonb);
+  new.id := old.id;
+  return new;
+end $function$;
+revoke execute on function public.kt__protect_student_fields() from public;
+grant execute on function public.kt__protect_student_fields() to service_role;
 
 -- kt__role()
 CREATE OR REPLACE FUNCTION public.kt__role()
@@ -599,18 +671,27 @@ CREATE OR REPLACE FUNCTION public.kt__servant_check(op jsonb, sid text)
 AS $function$
 declare
   s text := op->>'s'; o text := op->>'o';
-  m jsonb; d jsonb; old jsonb;
+  m jsonb; d jsonb; old jsonb; grade text; grades text[];
+  -- إعدادات تشغيلية يسمح للخادم بكتابتها (قوالب وطابور ورسائل جروب)
+  settings_write text[] := array[
+    'followupTemplate','outreachQueue','outreachLastTemplate','outreachServantId',
+    'birthdayTemplates','birthdayDefaultTemplateId',
+    'groupMsgs','groupSent','customOccasions','showSaints'
+  ];
 begin
   if o not in ('put','del') then raise exception 'الاستعادة والمسح لأمين الخدمة بس'; end if;
+  if sid is null or sid = '' then raise exception 'حسابك مش متربط بخادم. كلّم أمين الخدمة.'; end if;
+  grades := public.kt__my_grades(sid);
 
   if s = 'metadata' then
-    if o = 'put' and (op->>'id') in ('lastSave','dataVersion') then return; end if;   -- بيتجاهلوا في kt__apply
+    if o = 'put' and (op->>'id') in ('lastSave','dataVersion') then return; end if;
     raise exception 'مفيش صلاحية للعملية دي (أمين الخدمة بس)';
   end if;
 
   if s = 'settings' then
-    if (op->>'id') = 'managerPin' then raise exception 'رمز المدير لأمين الخدمة بس'; end if;
-    return;
+    -- قبل كده كان مسموحًا بأي إعداد عدا managerPin، بما فيه exams وcontests
+    if (op->>'id') = any(settings_write) then return; end if;
+    raise exception 'الإعداد ده لأمين الخدمة بس';
   end if;
 
   if s = 'attendance' then
@@ -619,13 +700,19 @@ begin
       if d is null or (d->>'meetingId') is null or (d->>'studentId') is null then raise exception 'سجل حضور ناقص'; end if;
       if coalesce(d->>'status','') not in ('present','absent','excused') then raise exception 'حالة حضور غير صالحة'; end if;
       select data into m from public.kt_meetings where id = d->>'meetingId';
+      select data->>'grade' into grade from public.kt_students where id = d->>'studentId';
     else
       select data into old from public.kt_attendance where id = op->>'id';
       if old is null then return; end if;
       select data into m from public.kt_meetings where id = old->>'meetingId';
+      select data->>'grade' into grade from public.kt_students where id = old->>'studentId';
     end if;
     if m is null then raise exception 'الاجتماع غير موجود'; end if;
     if public.kt__locked(m) then raise exception 'الاجتماع مُنهى أو ملغي ولا يقبل تعديل الحضور'; end if;
+    -- الجديد: الحضور فقط لطالب من صفوف الخادم في هذا الاجتماع تحديدًا
+    if grade is null or not (grade = any(public.kt__scope(m, sid))) then
+      raise exception 'مش مسموح لك تسجل حضور المخدوم ده (مش من فصلك في الاجتماع ده)';
+    end if;
     return;
   end if;
 
@@ -634,19 +721,55 @@ begin
     d := op->'d';
     select data into old from public.kt_meetings where id = op->>'id';
     if old is null or d is null then raise exception 'إنشاء الاجتماعات لأمين الخدمة بس'; end if;
+    if not (sid = any(public.kt__placed(old))) then raise exception 'مش مسموح لك تعدّل الاجتماع ده'; end if;
     if public.kt__locked(old) then raise exception 'الاجتماع مُنهى ولا يقبل تعديل'; end if;
-    if public.kt__dist_norm(old) <> public.kt__dist_norm(d) then
-      raise exception 'التوزيعة بيعدّلها أمين الخدمة بس';
+    -- الجديد: لا يتغير إلا lifecycle وattendanceCompletedAt (نتيجة تسجيل الحضور)
+    if (old - 'lifecycle' - 'attendanceCompletedAt') <> (d - 'lifecycle' - 'attendanceCompletedAt') then
+      raise exception 'بيانات الاجتماع والتوزيعة بيعدّلها أمين الخدمة بس';
     end if;
-    if coalesce(old->>'status','') <> coalesce(d->>'status','') then raise exception 'تغيير حالة الاجتماع لأمين الخدمة بس'; end if;
     if coalesce(d->>'lifecycle','') not in ('preparing','distribution_ready','in_progress') then
       raise exception 'إنهاء الاجتماع واعتماده لأمين الخدمة بس';
     end if;
     return;
   end if;
 
-  -- المخدومين والخدام والافتقاد وسجل التدقيق: مسموح
-  if s in ('students','servants','outreach','auditLog') then return; end if;
+  if s = 'students' then
+    -- لا إنشاء ولا حذف؛ تعديل سجل موجود داخل النطاق فقط.
+    -- الحقول المسموح تغييرها فعليًا يفرضها trigger الحماية في القسم 2.
+    if o <> 'put' then raise exception 'حذف المخدومين لأمين الخدمة بس'; end if;
+    select data into old from public.kt_students where id = op->>'id';
+    if old is null then raise exception 'إضافة المخدومين لأمين الخدمة بس'; end if;
+    if not (coalesce(old->>'grade','') = any(grades)) then
+      raise exception 'المخدوم ده مش من نطاقك';
+    end if;
+    return;
+  end if;
+
+  if s = 'outreach' then
+    if o = 'put' then
+      d := op->'d';
+      if d is null or (d->>'studentId') is null then raise exception 'سجل افتقاد ناقص'; end if;
+      select data->>'grade' into grade from public.kt_students where id = d->>'studentId';
+      if grade is null or not (grade = any(grades)) then
+        raise exception 'المخدوم ده مش من نطاقك';
+      end if;
+      -- تحديث سجل موجود: لازم يكون لنفس المخدوم (لا نقل سجل لمخدوم آخر)
+      select data into old from public.kt_outreach where id = op->>'id';
+      if old is not null and coalesce(old->>'studentId','') <> (d->>'studentId') then
+        raise exception 'مش مسموح تنقل سجل افتقاد لمخدوم تاني';
+      end if;
+      return;
+    else
+      -- الحذف لسجلات الخادم نفسه فقط (تراجع عن تسجيله)، لا مسح تاريخ غيره
+      select data into old from public.kt_outreach where id = op->>'id';
+      if old is null then return; end if;
+      if coalesce(old->>'recordedByUid','') = auth.uid()::text
+         or coalesce(old->>'by','') = sid then return; end if;
+      raise exception 'مش مسموح تحذف سجل افتقاد سجّله غيرك';
+    end if;
+  end if;
+
+  -- servants وauditLog وأي مخزن آخر: ممنوع تمامًا على الخادم
   raise exception 'مفيش صلاحية للعملية دي (أمين الخدمة بس)';
 end $function$;
 revoke execute on function public.kt__servant_check(op jsonb, sid text) from public;
@@ -1139,11 +1262,14 @@ AS $function$
 declare
   r text; sid text; grades text[];
   strip_student text[] := array[
-    'examToken','photo',
-    'phone','phoneOwner','whatsappNumber','contactNumber','sameWhatsappContact',
-    'noWhatsapp','additionalPhones','legacyPhone','legacyPhoneOwner',
-    'phoneNeedsReview','contactSchema',
-    'birthDate','birthDateLegacy','address','notes'
+    'examToken','photo','address','notes',
+    'additionalPhones','legacyPhone','legacyPhoneOwner','birthDateLegacy'
+  ];
+  settings_read text[] := array[
+    'followupTemplate','outreachQueue','outreachLastTemplate','outreachServantId',
+    'birthdayTemplates','birthdayDefaultTemplateId',
+    'groupMsgs','groupSent','customOccasions','showSaints',
+    'weeklyStart','regularitySettings','segmentTemplate'
   ];
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
@@ -1164,8 +1290,7 @@ begin
   end if;
 
   sid := public.kt__sid();
-  select coalesce(array_agg(distinct g), array[]::text[]) into grades
-    from (select unnest(public.kt__scope(m.data, sid)) as g from public.kt_meetings m) t;
+  grades := public.kt__my_grades(sid);
 
   return jsonb_build_object(
     'servants',   (select coalesce(jsonb_agg((x.data - 'phone' - 'notes' - 'photo') order by x.id), '[]'::jsonb) from public.kt_servants x),
@@ -1179,8 +1304,14 @@ begin
                                    where s.id = a.data->>'studentId'
                                      and (s.data->>'grade') = any(grades))),
     'auditLog',   '[]'::jsonb,
-    'outreach',   '[]'::jsonb,
-    'settings',   '{}'::jsonb,
+    'outreach',   (select coalesce(jsonb_agg(o.data order by o.id), '[]'::jsonb)
+                     from public.kt_outreach o
+                    where exists (select 1 from public.kt_students s
+                                   where s.id = o.data->>'studentId'
+                                     and (s.data->>'grade') = any(grades))),
+    'settings',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb)
+                     from public.kt_settings x
+                    where x.key = any(settings_read)),
     'metadata',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb)
                      from public.kt_metadata x
                     where x.key in ('dataVersion','migration'))
@@ -1382,5 +1513,16 @@ grant execute on function public.kt_student_home(p_token text) to anon;
 grant execute on function public.kt_student_home(p_token text) to authenticated;
 grant execute on function public.kt_student_home(p_token text) to service_role;
 
--- Triggers: none in public schema at export time.
+-- ============================== Triggers ==============================
+
+-- kt_students_protect: servant writes to a student record are merged onto the
+-- stored record (contact fields only), so fields a servant cannot see
+-- (examToken, address, photo, ...) can never be wiped by a servant save.
+drop trigger if exists kt_students_protect on public.kt_students;
+CREATE TRIGGER kt_students_protect BEFORE INSERT OR UPDATE ON public.kt_students FOR EACH ROW EXECUTE FUNCTION kt__protect_student_fields();
+
+-- kt-push-hook: AFTER INSERT trigger on public.kt_notifications calling the
+-- kt-push Edge Function via supabase_functions.http_request (Database Webhook,
+-- configured in the dashboard). Its Authorization header is a secret and is
+-- deliberately NOT reproduced here; recreate it from the dashboard if needed.
 
