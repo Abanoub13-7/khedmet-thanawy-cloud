@@ -570,6 +570,18 @@ export function runStatic({ updateManifest = false } = {}) {
       'sidecar is "<hash>  <filename>", not a bare hash');
   });
 
+  r.check('I51', 'restore is hardened for a fresh project + structural check (REQ-003)', () => {
+    const sh = read('scripts/restore-backup.sh');
+    return truthy(
+      sh.includes('supabase_privileged_role') &&
+      sh.includes('supabase_functions.http_request') &&
+      sh.includes('storage/auth data blocks') &&
+      sh.includes('EXPECT_MIN_POLICIES:-11') &&
+      sh.includes('EXPECT_MIN_RLS_TABLES:-17') &&
+      sh.includes('Restore INCOMPLETE'),
+      'managed roles tolerated, webhook trigger skipped when absent, storage/auth data dropped, structural check fails incomplete restores');
+  });
+
   /* ---- I52: test-lab isolation (migration 0002) ---- */
   r.check('I52', 'migration 0002 isolates test_admin both ways in SQL', () => {
     const mig = read('supabase/migrations/0002_test_lab_isolation.sql');

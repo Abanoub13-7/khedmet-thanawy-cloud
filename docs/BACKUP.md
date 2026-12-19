@@ -41,6 +41,19 @@ the same way.)
   trash bypassed so quota is actually freed).
 - On any failure the workflow opens a GitHub issue (⚠️ فشل النسخة
   الاحتياطية) — test it any time with *Run workflow → simulate_failure*.
+- `scripts/restore-backup.sh` preprocesses the dump for a fresh
+  project (REQ-003 drill): managed/existing-role statements in
+  `roles.sql` are dropped (`supabase_privileged_role` cannot be
+  altered by the non-superuser `postgres`), the `kt-push-hook`
+  trigger is skipped when `supabase_functions.http_request` is absent
+  (recreate the Database Webhook from the Dashboard afterwards —
+  step 4 below), and `storage`/`auth` data blocks are dropped
+  (permission denied; accounts are rebuilt explicitly). After
+  restoring it runs a **structural check** — triggers, policies,
+  RLS-enabled tables, grants — and exits non-zero below expectation
+  (defaults: ≥7 triggers, ≥11 policies, ≥17 RLS tables, ≥100 grants;
+  `EXPECT_MIN_*` overrides). Row counts alone are not success: the
+  drill produced 59 students with 0 policies before this check.
 - `scripts/restore-backup.sh` first verifies the encrypted file against
   its `<name>.tar.gz.age.sha256` sidecar (download it next to the
   backup; a missing or mismatching sidecar is refused before any
@@ -161,6 +174,11 @@ still points at the old project's user UUIDs (its foreign key references
       `scripts/restore-backup.sh`, table/student counts verified.
       Done 19 Dec 2026: real restore verified, 17 tables, 59 students.
 - [ ] Failure drill: `simulate_failure` run opens the ⚠️ issue.
+- [ ] Restore acceptance on a fresh Supabase project with the
+      hardened script: structural check passes (8 triggers incl.
+      recreated `kt-push-hook`, 11 policies, RLS on 17 tables,
+      ~139 grants). Script fixes are in; the real-data re-drill
+      waits for the owner's decision on the target project.
 - [ ] After 31 days, only the newest 30 remain (retention in script).
 
 Until the secrets exist the workflow fails loudly and opens the issue —
