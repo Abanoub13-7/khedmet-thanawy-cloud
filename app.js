@@ -53,7 +53,8 @@ function ensureWeekly(d){
   const end=addDays(thisFri,7*WEEKS_AHEAD);
   let changed=false;
   for(let day=d.settings.weeklyStart;day<=end;day=addDays(day,7)){
-    if(!have.has(day)&&!haveIds.has('W-'+day)){d.meetings.push({id:'W-'+day,date:day,slot:day,name:WEEKLY_NAME,grade:'',type:'weekly',status:day<t?'completed':'upcoming',lifecycle:'preparing',startTime:'',endTime:'',notes:'',segments:defaultSegments(d),createdAt:new Date().toISOString()});have.add(day);changed=true;}
+    const wp=(window.KTRole&&KTRole.isTestAdmin&&KTRole.isTestAdmin())?'test-':'';
+    if(!have.has(day)&&!haveIds.has(wp+'W-'+day)){d.meetings.push({id:wp+'W-'+day,date:day,slot:day,name:WEEKLY_NAME,grade:'',type:'weekly',status:day<t?'completed':'upcoming',lifecycle:'preparing',startTime:'',endTime:'',notes:'',segments:defaultSegments(d),createdAt:new Date().toISOString()});have.add(day);changed=true;}
   }
   /* الاجتماع القادم الذي مضى تاريخه يصبح «مكتمل» تلقائيًا (يمكن تعديله يدويًا) */
   d.meetings.forEach(m=>{if(m.status==='upcoming'&&validYmd(m.date)&&m.date<t){m.status='completed';changed=true;}});
@@ -117,7 +118,7 @@ function migrate(d,ctx){
 /* الحالة الحية (نسخة عاملة في الذاكرة). مصدرها الدائم IndexedDB، وتُحفظ عبر trySave() */
 const db=KTData.state;
 let activeView='dashboard', selectedStudentId=null, selectedMeetingId=null;
-function uid(prefix){return prefix+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);}
+function uid(prefix){const t=(window.KTRole&&KTRole.isTestAdmin&&KTRole.isTestAdmin())?'test-':'';return t+prefix+'-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7);}
 
 function toast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');clearTimeout(toast.timer);toast.timer=setTimeout(()=>el.classList.remove('show'),2600);}
 function activeStudents(){return db.students.filter(s=>s.active!==false);}

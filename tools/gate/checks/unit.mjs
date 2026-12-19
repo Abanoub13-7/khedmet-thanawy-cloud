@@ -616,6 +616,19 @@ export async function runUnit() {
           return { ok: R.scopeGrades(m).length === 0 && R.canSee(m, { grade: 'تانية ثانوي' }) === false && R.placedIn(m) === false, detail: 'scope leaked' };
         });
 
+        await run('I52', 'test_admin gets admin UI scope, servant does not', () => {
+          R.set({ role: 'test_admin' });
+          const okAdmin = R.isAdmin() === true && R.isTestAdmin() === true && R.isServant() === false
+            && R.scopeGrades({ classAssignments: [] }).length === 3;
+          R.set({ role: 'servant', servantId: 'V1' });
+          return { ok: okAdmin && R.isTestAdmin() === false, detail: 'test_admin scope/label wiring' };
+        });
+
+        await run('I52', 'staging hostname detection', () =>
+          eq([R.isStagingHost('khedmet-staging.vercel.app'), R.isStagingHost('staging.example.com'),
+              R.isStagingHost('khedmet-thanawy-cloud.vercel.app'), R.isStagingHost('example.com')].join(','),
+             'true,true,false,false', 'isStagingHost'));
+
         await run('I29', 'placedIn still counts a segment assignment', () => {
           const m = { segments: [{ servantId: 'V1' }], classAssignments: [{ servantId: 'V2', grade: 'تانية ثانوي' }] };
           return { ok: R.placedIn(m) === true && R.scopeGrades(m).length === 0, detail: 'placedIn=' + R.placedIn(m) + ' scope=' + R.scopeGrades(m).length };

@@ -122,7 +122,9 @@
     return r.data;
   }
 
-  /* الخادم (مش أمين الخدمة) مبيقراش الجداول مباشرة (محمية): كل القراءة بتعدّي من kt_pull المفلترة على السيرفر */
+  /* الخادم وأمين الاختبار مبيقراوش الجداول مباشرة (محمية): كل القراءة بتعدّي من kt_pull
+     المفلترة على السيرفر (لأمين الاختبار: المعلّم بس). أمين الخدمة بس بيقرأ مباشرة،
+     وRLS بيخفي عنه المعلّم ومفاتيح test: (migration 0002). */
   let myRole = null;
   let pullCache = null;
   async function pulledStore(store) {
@@ -197,7 +199,13 @@
   const ownWriteAt = {};   /* جدول → وقت آخر كتابة منا (لتجاهل صدى المزامنة) */
   function markOwn(buffer) { buffer.forEach(op => { ownWriteAt[STORE_TABLE[op.s]] = Date.now(); }); ownWriteAt.kt_pulse = Date.now(); pullCache = null; warmData = null; warmPromise = null; }
 
+  /* عميل staging (نطاق فيه staging): الكتابة لحساب الاختبار بس، عشان محدش
+     يجرّب على بيانات حقيقية من نسخة التجربة. العزل نفسه على السيرفر. */
+  const isStagingHost = () => /(^|[.-])staging([.-]|$)/.test(String((root.location && root.location.hostname) || ''));
   async function flush(buffer) {
+    if (isStagingHost() && myRole !== 'test_admin') {
+      throw new KTDBError('نسخة staging: الكتابة مقفولة لغير حساب الاختبار (test_admin). سجّل دخولك بحساب الاختبار أو ارجع للنسخة الحقيقية.', null, 'server');
+    }
     markOwn(buffer);
     const text = JSON.stringify(buffer);
     if (text.length <= CHUNK_BYTES) { await rpc('kt_apply', { ops: buffer }); return; }
@@ -459,10 +467,11 @@
       if (r.error || !r.data || !r.data.publicKey) throw wrap(r.error || {}, 'دالة التنبيهات (kt-push) مش شغالة. اتأكد إنها اتنشرت في Supabase.', 'server');
       return r.data.publicKey;
     },
-    pushSave: async (endpoint, p256dh, auth) => rpc('kt_push_save', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_ua: (navigator.userAgent || '').slice(0, 280) }),
+    /* حساب الاختبار مالوش تنبيهات ولا رموز مخدومين (السيرفر بيرفض كمان) */
+    pushSave: async (endpoint, p256dh, auth) => { if (myRole === 'test_admin') return; return rpc('kt_push_save', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_ua: (navigator.userAgent || '').slice(0, 280) }); },
     pushRemove: async (endpoint) => rpc('kt_push_remove', { p_endpoint: endpoint }),
     notifRead: async (ids) => rpc('kt_notif_read', { p_ids: ids && ids.length ? ids : null }),
-    registerTokens: async (items) => rpc('kt_register_tokens', { p_items: items }),
+    registerTokens: async (items) => { if (myRole === 'test_admin') return 0; return rpc('kt_register_tokens', { p_items: items }); },
     examResults: async (examId) => rpc('kt_exam_results', { p_exam_id: examId }),
     examAnswers: async (attemptId) => rpc('kt_exam_answers', { p_attempt_id: attemptId }),
     examReset: async (attemptId) => rpc('kt_exam_reset', { p_attempt_id: attemptId }),
