@@ -1,8 +1,10 @@
 -- ============================================================================
 -- khedmet-thanawy-cloud — production schema snapshot (reference only)
 -- Re-exported from Supabase production on 2026-12-19 (after the servant-scope
--- and outreach fix, supabase-patch-2.5.7-servant-scope.sql, and the
--- silent-partial-write fix, supabase-patch-2.5.7-protect-student-reject.sql).
+-- and outreach fix, supabase-patch-2.5.7-servant-scope.sql, the
+-- silent-partial-write fix, supabase-patch-2.5.7-protect-student-reject.sql,
+-- and the reopened-attendance / visitor-QR fix,
+-- supabase-patch-2.6.22-reopen-attendance-visitor-qr.sql).
 -- Schema only: no row data, no secrets. See supabase/README.md.
 -- This is NOT a migration history. Do not apply it blindly to production;
 -- the next step is converting it into numbered Supabase CLI migrations.
@@ -288,6 +290,9 @@ declare
   d jsonb; old jsonb; conflict_row record; stamp jsonb; ts text;
   oldp text[]; newp text[]; psid text; target uuid; mname text; touched boolean := false;
   reopen_now boolean := false; client_audited boolean := false;
+  -- FIX-001: تغييرات حضور اجتماع معاد فتحه، تُجمع من العمليات الفعلية
+  -- ليكتب السيرفر سطر change_attendance بنفسه (meetingId -> {name,date,changes})
+  reopen_changes jsonb := '{}'::jsonb; am jsonb; chg jsonb; mk text; mv jsonb;
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
   me_role := public.kt__role();
@@ -305,6 +310,21 @@ begin
       else null end;
     if tbl is null then raise exception 'unknown store: %', op->>'s'; end if;
 
+    /* FIX-001: العميل يكتب سطر change_attendance عند حفظ حضور اجتماع معاد
+       فتحه، وكتابة auditLog ممنوعة على الخادم فكان الطلب كله يُرفض. لا نفتح
+       auditLog للخادم: نتجاهل سطر العميل بشروط صارمة (حدث change_attendance
+       لاجتماع موجود معاد فتحه وغير مقفل والخادم موزع عليه) والسيرفر يكتب
+       سطرًا مكافئًا من تغييرات الحضور الفعلية في نفس الطلب (آخر الدالة).
+       أي سطر تدقيق آخر من خادم يمر على kt__servant_check فيُرفض كالمعتاد. */
+    if me_role <> 'admin' and op->>'s' = 'auditLog' and op->>'o' = 'put'
+       and coalesce(op->'d'->>'eventType','') = 'change_attendance' then
+      select data into am from public.kt_meetings where id = op->'d'->>'meetingId';
+      if am is not null and coalesce((am->>'reopenActive')::boolean, false)
+         and not public.kt__locked(am) and me_sid = any(public.kt__placed(am)) then
+        continue;
+      end if;
+    end if;
+
     if me_role <> 'admin' then
       perform public.kt__servant_check(op, me_sid);
       if op->>'s' = 'metadata' then continue; end if;   -- lastSave/dataVersion: نتجاهلها للخادم
@@ -315,6 +335,20 @@ begin
       touched := true;
 
     elsif op->>'o' = 'del' then
+      if tbl = 'kt_attendance' and p_stamp then
+        select a2.data into old from public.kt_attendance a2 where a2.id = op->>'id';
+        if old is not null then
+          select data into am from public.kt_meetings where id = old->>'meetingId';
+          if am is not null and coalesce((am->>'reopenActive')::boolean, false) then
+            mk := old->>'meetingId';
+            chg := jsonb_build_object('studentId', old->>'studentId',
+                                      'from', old->'status', 'to', null);
+            reopen_changes := reopen_changes || jsonb_build_object(mk, jsonb_build_object(
+              'name', coalesce(am->>'name',''), 'date', coalesce(am->>'date',''),
+              'changes', coalesce(reopen_changes->mk->'changes','[]'::jsonb) || chg));
+          end if;
+        end if;
+      end if;
       if tbl in ('kt_settings','kt_metadata') then
         execute format('delete from public.%I where key = $1', tbl) using (op->>'id');
       else
@@ -334,6 +368,17 @@ begin
         select a.id, a.data into conflict_row from public.kt_attendance a
           where a.data->>'meetingId' = d->>'meetingId' and a.data->>'studentId' = d->>'studentId' limit 1;
         old := conflict_row.data;
+        if p_stamp and coalesce(old->>'status','') <> coalesce(d->>'status','') then
+          select data into am from public.kt_meetings where id = d->>'meetingId';
+          if am is not null and coalesce((am->>'reopenActive')::boolean, false) then
+            mk := d->>'meetingId';
+            chg := jsonb_build_object('studentId', d->>'studentId',
+                                      'from', old->'status', 'to', d->'status');
+            reopen_changes := reopen_changes || jsonb_build_object(mk, jsonb_build_object(
+              'name', coalesce(am->>'name',''), 'date', coalesce(am->>'date',''),
+              'changes', coalesce(reopen_changes->mk->'changes','[]'::jsonb) || chg));
+          end if;
+        end if;
         if p_stamp then
           if old is null or coalesce(old->>'status','') <> coalesce(d->>'status','') then
             d := d || jsonb_build_object('recordedBy', me_name, 'recordedByUid', auth.uid()::text, 'recordedAt', ts);
@@ -427,6 +472,38 @@ begin
     else
       raise exception 'unknown op: %', op->>'o';
     end if;
+  end loop;
+
+  /* FIX-001: سطر change_attendance من السيرفر لكل اجتماع معاد فتحه تغيّر
+     حضوره فعلًا في هذا الطلب، بالفاعل من الجلسة والوقت من السيرفر. لو
+     الطلب نفسه حمل سطر عميل مكافئًا (مسار أمين الخدمة) لا نكرر. الحارس
+     p_stamp يستثني الاستعادة/الاستيراد المرحلي (أمين خدمة فقط أصلًا). */
+  for mk, mv in select key, value from jsonb_each(reopen_changes) loop
+    select exists (
+      select 1 from jsonb_array_elements(ops) x
+      where coalesce(x->>'s','') = 'auditLog' and coalesce(x->>'o','') = 'put'
+        and coalesce(x->'d'->>'eventType','') = 'change_attendance'
+        and coalesce(x->'d'->>'meetingId','') = mk
+    ) into client_audited;
+    if me_role = 'admin' and client_audited then continue; end if;
+    insert into public.kt_auditlog (id, data, updated_at)
+      values ('srv-change-' || substr(md5(random()::text || clock_timestamp()::text), 1, 16),
+              jsonb_build_object(
+                'eventType', 'change_attendance',
+                'meetingId', mk,
+                'meetingName', mv->>'name',
+                'meetingDate', mv->>'date',
+                'previousValues', null,
+                'newValues', jsonb_build_object('changes', mv->'changes'),
+                'reason', '',
+                'timestamp', ts,
+                'actor', coalesce(me_name, 'أمين الخدمة'),
+                'source', 'server',
+                'recordedBy', me_name,
+                'recordedByUid', auth.uid()::text,
+                'recordedAt', ts
+              ), now());
+    touched := true;
   end loop;
 
   if touched then update public.kt_pulse set at = now() where id = 1; end if;
@@ -671,7 +748,7 @@ CREATE OR REPLACE FUNCTION public.kt__servant_check(op jsonb, sid text)
 AS $function$
 declare
   s text := op->>'s'; o text := op->>'o';
-  m jsonb; d jsonb; old jsonb; grade text; grades text[];
+  m jsonb; d jsonb; old jsonb; grade text; grades text[]; stu jsonb;
   -- إعدادات تشغيلية يسمح للخادم بكتابتها (قوالب وطابور ورسائل جروب)
   settings_write text[] := array[
     'followupTemplate','outreachQueue','outreachLastTemplate','outreachServantId',
@@ -700,7 +777,8 @@ begin
       if d is null or (d->>'meetingId') is null or (d->>'studentId') is null then raise exception 'سجل حضور ناقص'; end if;
       if coalesce(d->>'status','') not in ('present','absent','excused') then raise exception 'حالة حضور غير صالحة'; end if;
       select data into m from public.kt_meetings where id = d->>'meetingId';
-      select data->>'grade' into grade from public.kt_students where id = d->>'studentId';
+      select data into stu from public.kt_students where id = d->>'studentId';
+      grade := stu->>'grade';
     else
       select data into old from public.kt_attendance where id = op->>'id';
       if old is null then return; end if;
@@ -709,11 +787,24 @@ begin
     end if;
     if m is null then raise exception 'الاجتماع غير موجود'; end if;
     if public.kt__locked(m) then raise exception 'الاجتماع مُنهى أو ملغي ولا يقبل تعديل الحضور'; end if;
-    -- الجديد: الحضور فقط لطالب من صفوف الخادم في هذا الاجتماع تحديدًا
-    if grade is null or not (grade = any(public.kt__scope(m, sid))) then
-      raise exception 'مش مسموح لك تسجل حضور المخدوم ده (مش من فصلك في الاجتماع ده)';
+    -- الحضور لطالب من صفوف الخادم في هذا الاجتماع تحديدًا
+    if grade is not null and grade = any(public.kt__scope(m, sid)) then return; end if;
+    /* FIX-002 (حضور زائر بالـ QR): سجل الحضور لا يحمل علامة مصدر، فالمسح
+       والحفظ اليدوي متماثلان على السيرفر. أضيق قبول ممكن: «حاضر» فقط،
+       لطالب موجود ونشط، صفّه من فصول هذا الاجتماع (أو صف الاجتماع نفسه،
+       أو الاجتماع غير مقسم بفصول)، والخادم موزع على الاجتماع والاجتماع
+       مفتوح (القفل مفحوص فوق). الغياب/الاعتذار/الحذف خارج النطاق يبقى
+       مرفوضًا، وواجهة الحفظ اليدوي أصلًا لا تعرض إلا طلاب النطاق. */
+    if o = 'put' and coalesce(d->>'status','') = 'present'
+       and stu is not null and coalesce((stu->>'active')::boolean, true)
+       and sid = any(public.kt__placed(m))
+       and (jsonb_array_length(coalesce(m->'classAssignments','[]'::jsonb)) = 0
+            or grade = any(array(select distinct ca->>'grade'
+                                  from jsonb_array_elements(coalesce(m->'classAssignments','[]'::jsonb)) ca))
+            or (coalesce(m->>'grade','') <> '' and grade = m->>'grade')) then
+      return;
     end if;
-    return;
+    raise exception 'مش مسموح لك تسجل حضور المخدوم ده (مش من فصلك في الاجتماع ده)';
   end if;
 
   if s = 'meetings' then
