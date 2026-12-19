@@ -6,7 +6,7 @@
 import { read, exists, sha256, createRun, eq, truthy, falsy, contains, ROOT } from '../lib/harness.mjs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 const RPC_DRIFT_ALLOWLIST = [
@@ -496,6 +496,69 @@ export function runStatic({ updateManifest = false } = {}) {
     return truthy(ui.includes('scopedStats')
       && ui.includes('root.KTRole.canSee(m, s)'),
       'scopedStats with canSee filter');
+  });
+
+  /* ---- I50: numbered forward-only migrations, recorded before applying ---- */
+  r.check('I50', 'supabase/migrations are sequentially numbered with §5 headers', () => {
+    const files = readdirSync(path.join(ROOT, 'supabase/migrations'))
+      .filter(f => f.endsWith('.sql')).sort();
+    if (!files.length) return { ok: false, detail: 'no migrations found' };
+    const problems = [];
+    files.forEach((f, i) => {
+      const expected = String(i + 1).padStart(4, '0') + '_';
+      if (!f.startsWith(expected)) problems.push(f + ' should start with ' + expected);
+      const head = read('supabase/migrations/' + f).slice(0, 2000);
+      for (const field of ['-- Date:', '-- Statement:', '-- Verification:', '-- Revert:']) {
+        if (!head.includes(field) && !f.startsWith('0001_')) {
+          problems.push(f + ' missing header field ' + field);
+        }
+      }
+    });
+    return { ok: !problems.length, detail: problems.join(' | ') || files.length + ' migration(s) sequential' };
+  });
+  r.check('I50', 'schema drift checker and read-only export exist', () =>
+    truthy(exists('tools/gate/check-schema-drift.mjs') && exists('tools/gate/schema-export.sql'),
+      'check-schema-drift.mjs + schema-export.sql'));
+
+  /* ---- I51: backups are encrypted before upload, no plaintext path ---- */
+  r.check('I51', 'backup script refuses unencrypted backup and uploads only .age', () => {
+    const sh = read('scripts/backup-db.sh');
+    return truthy(
+      sh.includes('BACKUP_AGE_RECIPIENT:?') &&
+      sh.includes('age --recipient') &&
+      sh.includes('.tar.gz.age') &&
+      !/rclone copy(to)?[^\n]*\.sql(?!\.gz\.age)/.test(sh),
+      'age recipient required, upload target is the .age file only');
+  });
+  r.check('I51', 'backup workflow keeps 30 and opens an issue on failure', () => {
+    const wf = exists('docs/workflows/backup.yml') ? read('docs/workflows/backup.yml') : '';
+    return truthy(wf.includes('workflow_dispatch:') && wf.includes('if: failure()') &&
+      wf.includes('gh issue create') && read('scripts/backup-db.sh').includes('BACKUP_KEEP:-30'),
+      'dispatch + failure issue + retention 30');
+  });
+
+  /* ---- I52: test-lab isolation (migration 0002) ---- */
+  r.check('I52', 'migration 0002 isolates test_admin both ways in SQL', () => {
+    const mig = read('supabase/migrations/0002_test_lab_isolation.sql');
+    const need = [
+      "'test_admin'", 'kt__is_test', "r = 'test_admin'", 'unknown_role',
+      "starts_with(key, 'test:')", "'test:' || (op->>'id')",
+      'test-srv-reopen-', 'test-srv-change-',
+      "not in ('admin', 'servant')", "not in ('admin', 'test_admin')",
+      'kt_read_admin',
+    ];
+    const missing = need.filter(n => !mig.includes(n));
+    return { ok: !missing.length && !mig.includes('where true'),
+      detail: missing.length ? 'missing: ' + missing.join(' | ') : 'guards present, no unscoped clear' };
+  });
+  r.check('I52', 'client treats test_admin as admin UI with staging banner and write block', () => {
+    const roles = read('roles.js'), db = read('db.js'), app = read('app.js');
+    return truthy(
+      roles.includes("me.role === 'test_admin'") && roles.includes('ktStagingBanner')
+        && roles.includes('isStagingHost')
+        && db.includes("myRole !== 'test_admin'") && db.includes('isStagingHost')
+        && app.includes("KTRole.isTestAdmin"),
+      'roles/db/app staging wiring');
   });
 
   return r;

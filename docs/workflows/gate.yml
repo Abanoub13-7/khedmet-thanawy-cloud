@@ -1,0 +1,24 @@
+name: Quality gate
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Gate L1+L2+L3 (fast layers)
+        run: node tools/gate/gate.mjs --fast
+      # L4 needs Chrome + playwright-core; enable once the repo carries a
+      # package.json. Until then L4 runs locally / by the reviewers and a
+      # skipped L4 is reported, never silently green (see INVARIANTS §4).

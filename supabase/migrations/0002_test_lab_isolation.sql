@@ -1,0 +1,936 @@
+-- ============================================================================
+-- Migration 0002 — test-lab isolation in the same database (no second project)
+-- Date: 2026-12-19 (recorded in INVARIANTS §5 BEFORE applying)
+-- Statement: role test_admin + logical isolation of marked rows (id test-*
+--   AND data._test=true; kt__is_test = either) in existing kt_* tables.
+--   kt_pull: test_admin only marked rows + test: settings/metadata keys
+--   (prefix stripped); admin/servant exclude marked + test: keys; unknown
+--   role fail-closed in kt_pull/kt__apply. kt__apply: clear/del/put bound
+--   to caller's side both ways, cross refs (meetingId/studentId/servantId,
+--   distribution) and side conversion rejected, test_admin KV keys become
+--   test:<key>, srv-reopen/srv-change audit rows of test meetings marked,
+--   no placement notifications for test meetings. kt__my_grades excludes
+--   marked meetings; protect trigger exempts test_admin on marked only;
+--   register_tokens/push_save refuse test_admin, no token for marked
+--   student, student_by_token refuses marked, stage_* allow test_admin
+--   (isolation enforced even p_stamp=false), finalize_expired excludes
+--   marked; kt_read_admin RLS (8 tables) unmarked/non-test: only.
+-- Verification: BEGIN...ROLLBACK simulation on production, synthetic
+--   marked/unmarked rows + 3 role profiles via request.jwt.claims:
+--   two-way pull isolation, cross writes rejected, my_grades, no
+--   notifications, student edit sides, clear sides, test: settings;
+--   then apply, re-simulate, re-export schema.sql, drift SCHEMA OK (40).
+-- Revert: forward corrective migration restoring 0001 definitions of the
+--   14 replaced functions, dropping kt__is_test, restoring role check
+--   (after deleting test_admin profiles) and original kt_read_admin;
+--   owner then deletes marked rows/test: keys. Not recommended.
+-- ============================================================================
+
+alter table public.kt_profiles drop constraint if exists kt_profiles_role_check;
+alter table public.kt_profiles add constraint kt_profiles_role_check
+  CHECK ((role = ANY (ARRAY['admin'::text, 'servant'::text, 'test_admin'::text])));
+
+-- kt__is_test(p_id text, p_data jsonb)
+CREATE OR REPLACE FUNCTION public.kt__is_test(p_id text, p_data jsonb)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(starts_with(p_id, 'test-'), false)
+      or coalesce(p_data -> '_test' = 'true'::jsonb, false)
+$function$;
+revoke execute on function public.kt__is_test(p_id text, p_data jsonb) from public;
+grant execute on function public.kt__is_test(p_id text, p_data jsonb) to authenticated;
+grant execute on function public.kt__is_test(p_id text, p_data jsonb) to service_role;
+
+-- kt__apply(ops jsonb, p_stamp boolean)
+CREATE OR REPLACE FUNCTION public.kt__apply(ops jsonb, p_stamp boolean)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  op jsonb; tbl text; me_role text; me_sid text; me_name text;
+  d jsonb; old jsonb; conflict_row record; stamp jsonb; ts text;
+  oldp text[]; newp text[]; psid text; target uuid; mname text; touched boolean := false;
+  reopen_now boolean := false; client_audited boolean := false;
+  -- FIX-001: تغييرات حضور اجتماع معاد فتحه، تُجمع من العمليات الفعلية
+  -- ليكتب السيرفر سطر change_attendance بنفسه (meetingId -> {name,date,changes})
+  reopen_changes jsonb := '{}'::jsonb; am jsonb; chg jsonb; mk text; mv jsonb;
+  is_test_role boolean; kv_key text; ref text;
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  me_role := public.kt__role();
+  if me_role is null then raise exception 'حسابك مش متربط بخادم. كلّم أمين الخدمة.'; end if;
+  if me_role not in ('admin', 'servant', 'test_admin') then raise exception 'دور غير معروف'; end if;
+  is_test_role := me_role = 'test_admin';
+  me_sid := public.kt__sid();
+  me_name := public.kt__actor_name();
+  ts := to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"');
+
+  for op in select * from jsonb_array_elements(ops) loop
+    tbl := case op->>'s'
+      when 'servants' then 'kt_servants' when 'students' then 'kt_students'
+      when 'meetings' then 'kt_meetings' when 'attendance' then 'kt_attendance'
+      when 'auditLog' then 'kt_auditlog' when 'outreach' then 'kt_outreach'
+      when 'settings' then 'kt_settings' when 'metadata' then 'kt_metadata'
+      else null end;
+    if tbl is null then raise exception 'unknown store: %', op->>'s'; end if;
+
+    /* FIX-001: العميل يكتب سطر change_attendance عند حفظ حضور اجتماع معاد
+       فتحه، وكتابة auditLog ممنوعة على الخادم فكان الطلب كله يُرفض. لا نفتح
+       auditLog للخادم: نتجاهل سطر العميل بشروط صارمة (حدث change_attendance
+       لاجتماع موجود معاد فتحه وغير مقفل والخادم موزع عليه) والسيرفر يكتب
+       سطرًا مكافئًا من تغييرات الحضور الفعلية في نفس الطلب (آخر الدالة).
+       أي سطر تدقيق آخر من خادم يمر على kt__servant_check فيُرفض كالمعتاد. */
+    if me_role = 'servant' and op->>'s' = 'auditLog' and op->>'o' = 'put'
+       and coalesce(op->'d'->>'eventType','') = 'change_attendance' then
+      select data into am from public.kt_meetings where id = op->'d'->>'meetingId';
+      if am is not null and coalesce((am->>'reopenActive')::boolean, false)
+         and not public.kt__locked(am) and me_sid = any(public.kt__placed(am)) then
+        continue;
+      end if;
+    end if;
+
+    if me_role = 'servant' then
+      perform public.kt__servant_check(op, me_sid);
+      if op->>'s' = 'metadata' then continue; end if;   -- lastSave/dataVersion: نتجاهلها للخادم
+    end if;
+
+    /* عزل test-lab (migration 0002): كل طرف يكتب صفوفه بس. test_admin
+       صفوفه id يبدأ test- وdata._test=true (السيرفر يفرض الاثنين، ويرفض
+       id غير مبدوء بدل إعادة تسميته) وإعداداته بمفتاح test:<key>؛ الأمين
+       والخادم ممنوعان من أي صف/مرجع/مفتاح معلّم، وممنوع تحويل صف بين
+       الطرفين أو مرجع متقاطع (meetingId/studentId/servantId/توزيعة). */
+    if tbl in ('kt_settings', 'kt_metadata') then
+      if op->>'o' in ('put', 'del') and starts_with(coalesce(op->>'id', ''), 'test:') then
+        raise exception 'مفتاح إعدادات الاختبار بيتبعت من غير بادئة test: والسيرفر بيضيفها';
+      end if;
+    elsif op->>'o' in ('put', 'del') then
+      execute format('select data from public.%I where id = $1', tbl) into old using (op->>'id');
+      if is_test_role then
+        if not starts_with(coalesce(op->>'id', ''), 'test-') then
+          raise exception 'سجلات الاختبار لازم الـ id بتاعها يبدأ بـ test-';
+        end if;
+        if old is not null and not public.kt__is_test(op->>'id', old) then
+          raise exception 'حساب الاختبار ما يقدرش يلمس سجل حقيقي';
+        end if;
+      else
+        if starts_with(coalesce(op->>'id', ''), 'test-')
+           or (old is not null and public.kt__is_test(op->>'id', old))
+           or coalesce(op->'d'->'_test' = 'true'::jsonb, false) then
+          raise exception 'سجلات الاختبار مش متاحة للحساب ده';
+        end if;
+      end if;
+      if op->>'o' = 'put' and op->'d' is not null then
+        foreach ref in array array['id', 'meetingId', 'studentId', 'servantId'] loop
+          if coalesce(op->'d'->>ref, '') <> ''
+             and starts_with(op->'d'->>ref, 'test-') <> is_test_role then
+            raise exception 'مرجع % بره نطاق الحساب ده', ref;
+          end if;
+        end loop;
+        if exists (select 1 from jsonb_array_elements(coalesce(op->'d'->'segments', '[]'::jsonb)) g
+                    where coalesce(g->>'servantId', '') <> ''
+                      and starts_with(g->>'servantId', 'test-') <> is_test_role)
+           or exists (select 1 from jsonb_array_elements(coalesce(op->'d'->'classAssignments', '[]'::jsonb)) c
+                       where coalesce(c->>'servantId', '') <> ''
+                         and starts_with(c->>'servantId', 'test-') <> is_test_role) then
+          raise exception 'التوزيعة فيها خادم من الطرف التاني';
+        end if;
+      end if;
+    end if;
+
+    if op->>'o' = 'clear' then
+      if tbl in ('kt_settings', 'kt_metadata') then
+        execute format('delete from public.%I where starts_with(key, ''test:'') = $1', tbl) using is_test_role;
+      else
+        execute format('delete from public.%I where public.kt__is_test(id, data) = $1', tbl) using is_test_role;
+      end if;
+      touched := true;
+
+    elsif op->>'o' = 'del' then
+      if tbl = 'kt_attendance' and p_stamp then
+        select a2.data into old from public.kt_attendance a2 where a2.id = op->>'id';
+        if old is not null then
+          select data into am from public.kt_meetings where id = old->>'meetingId';
+          if am is not null and coalesce((am->>'reopenActive')::boolean, false) then
+            mk := old->>'meetingId';
+            chg := jsonb_build_object('studentId', old->>'studentId',
+                                      'from', old->'status', 'to', null);
+            reopen_changes := reopen_changes || jsonb_build_object(mk, jsonb_build_object(
+              'name', coalesce(am->>'name',''), 'date', coalesce(am->>'date',''),
+              'changes', coalesce(reopen_changes->mk->'changes','[]'::jsonb) || chg));
+          end if;
+        end if;
+      end if;
+      if tbl in ('kt_settings','kt_metadata') then
+        kv_key := case when is_test_role then 'test:' || (op->>'id') else op->>'id' end;
+        execute format('delete from public.%I where key = $1', tbl) using kv_key;
+      else
+        execute format('delete from public.%I where id = $1', tbl) using (op->>'id');
+      end if;
+      touched := true;
+
+    elsif op->>'o' = 'put' then
+      if tbl in ('kt_settings','kt_metadata') then
+        kv_key := case when is_test_role then 'test:' || (op->>'id') else op->>'id' end;
+        execute format('insert into public.%I (key, value, updated_at) values ($1, $2, now())
+                        on conflict (key) do update set value = excluded.value, updated_at = now()', tbl)
+          using kv_key, (op->'v');
+
+      elsif tbl = 'kt_attendance' then
+        d := op->'d';
+        if is_test_role then d := d || jsonb_build_object('_test', true, 'id', op->>'id'); end if;
+        -- السجل الموجود حاليًا لنفس (الاجتماع، المخدوم) سواء بنفس الـid أو بـid تاني
+        select a.id, a.data into conflict_row from public.kt_attendance a
+          where a.data->>'meetingId' = d->>'meetingId' and a.data->>'studentId' = d->>'studentId' limit 1;
+        old := conflict_row.data;
+        if conflict_row.id is not null
+           and public.kt__is_test(conflict_row.id, conflict_row.data) <> is_test_role then
+          raise exception 'سجل الحضور الموجود من الطرف التاني';
+        end if;
+        if p_stamp and coalesce(old->>'status','') <> coalesce(d->>'status','') then
+          select data into am from public.kt_meetings where id = d->>'meetingId';
+          if am is not null and coalesce((am->>'reopenActive')::boolean, false) then
+            mk := d->>'meetingId';
+            chg := jsonb_build_object('studentId', d->>'studentId',
+                                      'from', old->'status', 'to', d->'status');
+            reopen_changes := reopen_changes || jsonb_build_object(mk, jsonb_build_object(
+              'name', coalesce(am->>'name',''), 'date', coalesce(am->>'date',''),
+              'changes', coalesce(reopen_changes->mk->'changes','[]'::jsonb) || chg));
+          end if;
+        end if;
+        if p_stamp then
+          if old is null or coalesce(old->>'status','') <> coalesce(d->>'status','') then
+            d := d || jsonb_build_object('recordedBy', me_name, 'recordedByUid', auth.uid()::text, 'recordedAt', ts);
+          else
+            d := d || jsonb_strip_nulls(jsonb_build_object('recordedBy', old->'recordedBy', 'recordedByUid', old->'recordedByUid', 'recordedAt', old->'recordedAt'));
+          end if;
+        end if;
+        if conflict_row.id is not null then
+          -- نحافظ على id الصف الموجود (التطبيق بيقرأ id من جوه data)
+          update public.kt_attendance set data = d || jsonb_build_object('id', conflict_row.id), updated_at = now() where id = conflict_row.id;
+          if conflict_row.id <> op->>'id' then
+            delete from public.kt_attendance where id = op->>'id';
+          end if;
+        else
+          insert into public.kt_attendance (id, data, updated_at) values (op->>'id', d, now())
+            on conflict (id) do update set data = excluded.data, updated_at = now();
+        end if;
+
+      elsif tbl = 'kt_meetings' then
+        d := op->'d';
+        if is_test_role then d := d || jsonb_build_object('_test', true, 'id', op->>'id'); end if;
+        select m.data into old from public.kt_meetings m where m.id = op->>'id';
+        /* إعادة فتح اجتماع مُنهى: صلاحية أمين الخدمة (الخادم بيمنع غير كده فوق)،
+           وسبب مكتوب إجباري، وسجل تدقيق من السيرفر نفسه مش من العميل. */
+        reopen_now := old is not null
+          and coalesce(old->>'lifecycle','') in ('completed','legacy_approved')
+          and coalesce(d->>'lifecycle','') = 'in_progress';
+        if reopen_now then
+          if length(btrim(coalesce(d->>'reopeningReason',''))) < 3 then
+            raise exception 'إعادة فتح اجتماع مُنهى لازم يكون معاها سبب مكتوب (3 أحرف على الأقل)';
+          end if;
+          select exists (
+            select 1 from jsonb_array_elements(ops) x
+            where coalesce(x->>'s','') = 'auditLog' and coalesce(x->>'o','') = 'put'
+              and coalesce(x->'d'->>'eventType','') = 'reopened'
+              and coalesce(x->'d'->>'meetingId','') = (op->>'id')
+          ) into client_audited;
+        end if;
+        insert into public.kt_meetings (id, data, updated_at) values (op->>'id', d, now())
+          on conflict (id) do update set data = excluded.data, updated_at = now();
+        if reopen_now and not client_audited then
+          insert into public.kt_auditlog (id, data, updated_at)
+            values ((case when is_test_role then 'test-srv-reopen-' else 'srv-reopen-' end) || (op->>'id') || '-' || extract(epoch from clock_timestamp())::bigint,
+                    jsonb_build_object(
+                      'eventType','reopened',
+                      'meetingId', op->>'id',
+                      'meetingName', coalesce(d->>'name',''),
+                      'meetingDate', coalesce(d->>'date',''),
+                      'previousValues', old,
+                      'newValues', d,
+                      'reason', btrim(coalesce(d->>'reopeningReason','')),
+                      'timestamp', ts,
+                      'actor', coalesce(me_name, 'أمين الخدمة'),
+                      'source', 'server'
+                    ) || case when is_test_role then '{"_test": true}'::jsonb else '{}'::jsonb end, now());
+        end if;
+        -- إشعار لكل خادم اتحط في التوزيعة لأول مرة (أمين الخدمة بس هو اللي يعدّل التوزيعة)
+        if me_role = 'admin' and not public.kt__locked(d) and not public.kt__is_test(op->>'id', d) then
+          oldp := public.kt__placed(coalesce(old, '{}'::jsonb));
+          newp := public.kt__placed(d);
+          mname := coalesce(nullif(d->>'name',''), 'اجتماع') || coalesce(' · ' || nullif(d->>'date',''), '');
+          foreach psid in array newp loop
+            if not (psid = any(oldp)) then
+              select p.user_id into target from public.kt_profiles p where p.servant_id = psid and p.active and p.role <> 'test_admin' limit 1;
+              if target is not null and target <> auth.uid() then
+                insert into public.kt_notifications (user_id, kind, title, body, meeting_id)
+                  values (target, 'placed', 'اتحطيت في توزيعة اجتماع', mname || coalesce(E'\n' || nullif(public.kt__placement_text(d, psid),''), ''), op->>'id')
+                  on conflict (user_id, kind, meeting_id) where read_at is null
+                  do update set body = excluded.body, created_at = now();
+              end if;
+              target := null;
+            end if;
+          end loop;
+        end if;
+
+      else
+        d := op->'d';
+        if is_test_role then d := d || jsonb_build_object('_test', true, 'id', op->>'id'); end if;
+        if p_stamp and tbl in ('kt_outreach','kt_auditlog') then
+          -- نختم السجل باسم اللي سجّله (ونحافظ على الختم القديم لو موجود)
+          execute format('select data from public.%I where id = $1', tbl) into old using (op->>'id');
+          if old is not null and old->>'recordedBy' is not null then
+            d := d || jsonb_build_object('recordedBy', old->'recordedBy', 'recordedByUid', old->'recordedByUid', 'recordedAt', old->'recordedAt');
+          else
+            d := d || jsonb_build_object('recordedBy', me_name, 'recordedByUid', auth.uid()::text, 'recordedAt', ts);
+          end if;
+        end if;
+        execute format('insert into public.%I (id, data, updated_at) values ($1, $2, now())
+                        on conflict (id) do update set data = excluded.data, updated_at = now()', tbl)
+          using (op->>'id'), d;
+      end if;
+      touched := true;
+    else
+      raise exception 'unknown op: %', op->>'o';
+    end if;
+  end loop;
+
+  /* FIX-001: سطر change_attendance من السيرفر لكل اجتماع معاد فتحه تغيّر
+     حضوره فعلًا في هذا الطلب، بالفاعل من الجلسة والوقت من السيرفر. لو
+     الطلب نفسه حمل سطر عميل مكافئًا (مسار أمين الخدمة) لا نكرر. الحارس
+     p_stamp يستثني الاستعادة/الاستيراد المرحلي (أمين خدمة فقط أصلًا). */
+  for mk, mv in select key, value from jsonb_each(reopen_changes) loop
+    select exists (
+      select 1 from jsonb_array_elements(ops) x
+      where coalesce(x->>'s','') = 'auditLog' and coalesce(x->>'o','') = 'put'
+        and coalesce(x->'d'->>'eventType','') = 'change_attendance'
+        and coalesce(x->'d'->>'meetingId','') = mk
+    ) into client_audited;
+    if me_role in ('admin', 'test_admin') and client_audited then continue; end if;
+    insert into public.kt_auditlog (id, data, updated_at)
+      values ((case when starts_with(mk, 'test-') then 'test-srv-change-' else 'srv-change-' end) || substr(md5(random()::text || clock_timestamp()::text), 1, 16),
+              jsonb_build_object(
+                'eventType', 'change_attendance',
+                'meetingId', mk,
+                'meetingName', mv->>'name',
+                'meetingDate', mv->>'date',
+                'previousValues', null,
+                'newValues', jsonb_build_object('changes', mv->'changes'),
+                'reason', '',
+                'timestamp', ts,
+                'actor', coalesce(me_name, 'أمين الخدمة'),
+                'source', 'server',
+                'recordedBy', me_name,
+                'recordedByUid', auth.uid()::text,
+                'recordedAt', ts
+              ) || case when starts_with(mk, 'test-') then '{"_test": true}'::jsonb else '{}'::jsonb end, now());
+    touched := true;
+  end loop;
+
+  if touched then update public.kt_pulse set at = now() where id = 1; end if;
+end $function$;
+revoke execute on function public.kt__apply(ops jsonb, p_stamp boolean) from public;
+grant execute on function public.kt__apply(ops jsonb, p_stamp boolean) to service_role;
+
+-- kt__finalize_expired(p_exam_id text, p_student_id text)
+CREATE OR REPLACE FUNCTION public.kt__finalize_expired(p_exam_id text DEFAULT NULL::text, p_student_id text DEFAULT NULL::text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v_att record; v_exams jsonb; v_e jsonb; v_dur int; v_qs jsonb; v_n int := 0; v_ans jsonb;
+begin
+  select coalesce(value, '[]'::jsonb) into v_exams from public.kt_settings where key = 'exams';
+  for v_att in
+    select * from public.kt_exam_attempts a
+     where a.submitted_at is null and a.tracked
+       and (p_exam_id is null or a.exam_id = p_exam_id)
+       and (p_student_id is null or a.student_id = p_student_id)
+       and not public.kt__is_test(a.student_id, null)
+       and not public.kt__is_test(a.exam_id, null)
+       and not exists (select 1 from public.kt_students s where s.id = a.student_id
+                        and public.kt__is_test(s.id, s.data))
+     for update
+  loop
+    select x into v_e from jsonb_array_elements(v_exams) x where x->>'id' = v_att.exam_id;
+    if v_e is null then continue; end if;
+    v_dur := greatest(1, coalesce((v_e->>'durationMin')::int, 10));
+    if now() <= v_att.started_at + make_interval(mins => v_dur) + interval '90 seconds' then continue; end if;
+    v_qs := coalesce(v_e->'questions', '[]'::jsonb);
+    v_ans := coalesce(v_att.answers, '{}'::jsonb);
+    update public.kt_exam_attempts a
+       set submitted_at = v_att.started_at + make_interval(mins => v_dur),
+           score = public.kt__score(v_qs, v_ans), max_score = jsonb_array_length(v_qs),
+           answers = v_ans, auto_submitted = true
+     where a.id = v_att.id;
+    v_n := v_n + 1;
+  end loop;
+  return v_n;
+end $function$;
+revoke execute on function public.kt__finalize_expired(p_exam_id text, p_student_id text) from public;
+grant execute on function public.kt__finalize_expired(p_exam_id text, p_student_id text) to service_role;
+
+-- kt__my_grades(p_sid text)
+CREATE OR REPLACE FUNCTION public.kt__my_grades(p_sid text)
+ RETURNS text[]
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(array_agg(distinct g), array[]::text[])
+    from (select unnest(public.kt__scope(m.data, p_sid)) as g from public.kt_meetings m where not public.kt__is_test(m.id, m.data)) t
+$function$;
+revoke execute on function public.kt__my_grades(p_sid text) from public;
+grant execute on function public.kt__my_grades(p_sid text) to service_role;
+
+-- kt__protect_student_fields()
+CREATE OR REPLACE FUNCTION public.kt__protect_student_fields()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  editable text[] := array[
+    'whatsappNumber','contactNumber','sameWhatsappContact','noWhatsapp',
+    'phone','phoneOwner','contactSchema','phoneNeedsReview'
+  ];
+  -- حقول يحجبها kt_pull عن الخادم ويعيد تطبيع العميل بناءها عند التحميل
+  -- (legacyPhone/legacyPhoneOwner من الرقم القديم، وadditionalPhones منه
+  -- إن كان صاحبه قريبًا): الوارد منها ليس نية تعديل فلا يُرفض، ولا يُحفظ
+  -- أبدًا لأن الدمج يأخذ حقول التواصل المسموحة فقط فوق المخزّن.
+  rebuilt text[] := array['additionalPhones','legacyPhone','legacyPhoneOwner'];
+  -- أسماء عربية للحقول المحمية المعروفة لرسالة الرفض؛ أي حقل آخر غير
+  -- مسموح يُرفض باسمه كما هو (allowlist تغطي المستقبل تلقائيًا)
+  labels jsonb := jsonb_build_object(
+    'name','الاسم','grade','الصف الدراسي','gender','النوع',
+    'education','نوع التعليم','birthDate','تاريخ الميلاد',
+    'birthDateLegacy','تاريخ الميلاد القديم','address','العنوان',
+    'notes','الملاحظات','active','حالة النشاط','photo','الصورة',
+    'examToken','رمز المخدوم','additionalPhones','الأرقام الإضافية',
+    'legacyPhone','الرقم القديم','legacyPhoneOwner','صاحب الرقم القديم',
+    'createdAt','تاريخ الإضافة','id','كود المخدوم'
+  );
+  k text; v jsonb; changed text[] := array[]::text[];
+begin
+  -- العمليات الداخلية بلا جلسة بلا قيود
+  if auth.uid() is null then return new; end if;
+  -- أمين الخدمة: غير المعلّم بس، ممنوع يلمس طالب اختبار
+  if public.kt__role() = 'admin' then
+    if public.kt__is_test(new.id, new.data)
+       or (tg_op = 'UPDATE' and public.kt__is_test(old.id, old.data)) then
+      raise exception 'طالب الاختبار مش متاح لحساب أمين الخدمة';
+    end if;
+    return new;
+  end if;
+  -- أمين الاختبار: المعلّم بس، إعفاء كامل عليه ومنع كامل عن غيره
+  if public.kt__role() = 'test_admin' then
+    if tg_op = 'INSERT' then
+      if not public.kt__is_test(new.id, new.data) then
+        raise exception 'حساب الاختبار يقدر يضيف مخدومي اختبار بس (id يبدأ بـ test-)';
+      end if;
+      return new;
+    end if;
+    if public.kt__is_test(old.id, old.data) and public.kt__is_test(new.id, new.data) then
+      return new;
+    end if;
+    raise exception 'حساب الاختبار يقدر يعدّل مخدومي الاختبار بس';
+  end if;
+  if public.kt__role() is distinct from 'servant' then
+    raise exception 'دور غير معروف';
+  end if;
+  if tg_op = 'UPDATE' and public.kt__is_test(old.id, old.data) then
+    raise exception 'طالب الاختبار مش متاح لحساب الخادم';
+  end if;
+  -- upsert: فحص الإنشاء على kt__servant_check وRLS، والدمج في UPDATE
+  if tg_op = 'INSERT' then return new; end if;
+
+  -- كشف محاولة تغيير حقل محمي: قيمة غير فارغة مختلفة عن المحفوظة،
+  -- مع استثناء ما يصنعه تطبيع العميل حتمًا على سجل قديم ناقص الحقول
+  for k, v in select e.k, e.v from jsonb_each(new.data) as e(k, v) loop
+    if k = any(editable) then continue; end if;
+    if k = any(rebuilt) then continue; end if;
+    if v is null or v = 'null'::jsonb or v = '""'::jsonb
+       or v = '[]'::jsonb or v = '{}'::jsonb then
+      continue;  -- غائب فعليًا من رؤية الخادم: لا تغيير ولا مسح
+    end if;
+    -- gender الغائب/غير الصالح يطبّعه العميل إلى «غير محدد» عند التحميل؛
+    -- الحماية على القيمة الصالحة المخزّنة فعلًا فقط
+    if k = 'gender' and coalesce(old.data ->> 'gender', '')
+         not in ('ولد','بنت','غير محدد') then
+      continue;
+    end if;
+    -- active الغائب يطبّعه العميل إلى true عند التحميل؛ قلب قيمة boolean
+    -- مخزّنة فعلًا (false إلى true مثلًا) يبقى محاولة تغيير مرفوضة
+    if k = 'active' and jsonb_typeof(old.data -> 'active')
+         is distinct from 'boolean' then
+      continue;
+    end if;
+    -- id الغائب من المخزّن يولّده العميل عند التحميل، وnew.id يُفرض من
+    -- old.id أدناه؛ تغيير id مخزّن فعلًا يبقى مرفوضًا
+    if k = 'id' and not (old.data ? 'id') then
+      continue;
+    end if;
+    if (old.data -> k) is distinct from v then
+      changed := changed || coalesce(labels ->> k, k);
+    end if;
+  end loop;
+
+  if array_length(changed, 1) is not null then
+    raise exception 'مش مسموح لك تعدّل % — دي بيانات بيعدّلها أمين الخدمة بس. تقدر تصحح أرقام التواصل بس.',
+      array_to_string(changed, ' و');
+  end if;
+
+  -- الدمج كما كان: المحفوظ أساس، وحقول التواصل المسموحة من العميل
+  new.data := old.data || coalesce(
+    (select jsonb_object_agg(e.k, e.v) from jsonb_each(new.data) as e(k, v) where e.k = any(editable)),
+    '{}'::jsonb);
+  new.id := old.id;
+  return new;
+end $function$;
+revoke execute on function public.kt__protect_student_fields() from public;
+grant execute on function public.kt__protect_student_fields() to service_role;
+
+-- kt__servant_check(op jsonb, sid text)
+CREATE OR REPLACE FUNCTION public.kt__servant_check(op jsonb, sid text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  s text := op->>'s'; o text := op->>'o';
+  m jsonb; d jsonb; old jsonb; grade text; grades text[]; stu jsonb;
+  -- إعدادات تشغيلية يسمح للخادم بكتابتها (قوالب وطابور ورسائل جروب)
+  settings_write text[] := array[
+    'followupTemplate','outreachQueue','outreachLastTemplate','outreachServantId',
+    'birthdayTemplates','birthdayDefaultTemplateId',
+    'groupMsgs','groupSent','customOccasions','showSaints'
+  ];
+begin
+  if o not in ('put','del') then raise exception 'الاستعادة والمسح لأمين الخدمة بس'; end if;
+  if sid is null or sid = '' then raise exception 'حسابك مش متربط بخادم. كلّم أمين الخدمة.'; end if;
+  grades := public.kt__my_grades(sid);
+
+  -- عزل test-lab: الخادم لا يلمس سجل اختبار ولا مرجع اختبار أبدًا
+  if starts_with(coalesce(op->>'id', ''), 'test-')
+     or starts_with(coalesce(op->>'id', ''), 'test:')
+     or coalesce(op->'d'->'_test' = 'true'::jsonb, false)
+     or starts_with(coalesce(op->'d'->>'meetingId', ''), 'test-')
+     or starts_with(coalesce(op->'d'->>'studentId', ''), 'test-')
+     or starts_with(coalesce(op->'d'->>'servantId', ''), 'test-') then
+    raise exception 'بيانات الاختبار مش متاحة لحساب الخادم';
+  end if;
+
+  if s = 'metadata' then
+    if o = 'put' and (op->>'id') in ('lastSave','dataVersion') then return; end if;
+    raise exception 'مفيش صلاحية للعملية دي (أمين الخدمة بس)';
+  end if;
+
+  if s = 'settings' then
+    -- قبل كده كان مسموحًا بأي إعداد عدا managerPin، بما فيه exams وcontests
+    if (op->>'id') = any(settings_write) then return; end if;
+    raise exception 'الإعداد ده لأمين الخدمة بس';
+  end if;
+
+  if s = 'attendance' then
+    if o = 'put' then
+      d := op->'d';
+      if d is null or (d->>'meetingId') is null or (d->>'studentId') is null then raise exception 'سجل حضور ناقص'; end if;
+      if coalesce(d->>'status','') not in ('present','absent','excused') then raise exception 'حالة حضور غير صالحة'; end if;
+      select data into m from public.kt_meetings where id = d->>'meetingId';
+      select data into stu from public.kt_students where id = d->>'studentId';
+      if public.kt__is_test(d->>'meetingId', m) or public.kt__is_test(d->>'studentId', stu) then
+        raise exception 'بيانات الاختبار مش متاحة لحساب الخادم';
+      end if;
+      grade := stu->>'grade';
+    else
+      select data into old from public.kt_attendance where id = op->>'id';
+      if old is null then return; end if;
+      if public.kt__is_test(op->>'id', old) then raise exception 'بيانات الاختبار مش متاحة لحساب الخادم'; end if;
+      select data into m from public.kt_meetings where id = old->>'meetingId';
+      select data->>'grade' into grade from public.kt_students where id = old->>'studentId';
+    end if;
+    if m is null then raise exception 'الاجتماع غير موجود'; end if;
+    if public.kt__locked(m) then raise exception 'الاجتماع مُنهى أو ملغي ولا يقبل تعديل الحضور'; end if;
+    -- الحضور لطالب من صفوف الخادم في هذا الاجتماع تحديدًا
+    if grade is not null and grade = any(public.kt__scope(m, sid)) then return; end if;
+    /* FIX-002 (حضور زائر بالـ QR): سجل الحضور لا يحمل علامة مصدر، فالمسح
+       والحفظ اليدوي متماثلان على السيرفر. أضيق قبول ممكن: «حاضر» فقط،
+       لطالب موجود ونشط، صفّه من فصول هذا الاجتماع (أو صف الاجتماع نفسه،
+       أو الاجتماع غير مقسم بفصول)، والخادم موزع على الاجتماع والاجتماع
+       مفتوح (القفل مفحوص فوق). الغياب/الاعتذار/الحذف خارج النطاق يبقى
+       مرفوضًا، وواجهة الحفظ اليدوي أصلًا لا تعرض إلا طلاب النطاق. */
+    if o = 'put' and coalesce(d->>'status','') = 'present'
+       and stu is not null and coalesce((stu->>'active')::boolean, true)
+       and sid = any(public.kt__placed(m))
+       and (jsonb_array_length(coalesce(m->'classAssignments','[]'::jsonb)) = 0
+            or grade = any(array(select distinct ca->>'grade'
+                                  from jsonb_array_elements(coalesce(m->'classAssignments','[]'::jsonb)) ca))
+            or (coalesce(m->>'grade','') <> '' and grade = m->>'grade')) then
+      return;
+    end if;
+    raise exception 'مش مسموح لك تسجل حضور المخدوم ده (مش من فصلك في الاجتماع ده)';
+  end if;
+
+  if s = 'meetings' then
+    if o <> 'put' then raise exception 'حذف الاجتماعات لأمين الخدمة بس'; end if;
+    d := op->'d';
+    select data into old from public.kt_meetings where id = op->>'id';
+    if old is null or d is null then raise exception 'إنشاء الاجتماعات لأمين الخدمة بس'; end if;
+    if public.kt__is_test(op->>'id', old) then raise exception 'بيانات الاختبار مش متاحة لحساب الخادم'; end if;
+    if not (sid = any(public.kt__placed(old))) then raise exception 'مش مسموح لك تعدّل الاجتماع ده'; end if;
+    if public.kt__locked(old) then raise exception 'الاجتماع مُنهى ولا يقبل تعديل'; end if;
+    -- الجديد: لا يتغير إلا lifecycle وattendanceCompletedAt (نتيجة تسجيل الحضور)
+    if (old - 'lifecycle' - 'attendanceCompletedAt') <> (d - 'lifecycle' - 'attendanceCompletedAt') then
+      raise exception 'بيانات الاجتماع والتوزيعة بيعدّلها أمين الخدمة بس';
+    end if;
+    if coalesce(d->>'lifecycle','') not in ('preparing','distribution_ready','in_progress') then
+      raise exception 'إنهاء الاجتماع واعتماده لأمين الخدمة بس';
+    end if;
+    return;
+  end if;
+
+  if s = 'students' then
+    -- لا إنشاء ولا حذف؛ تعديل سجل موجود داخل النطاق فقط.
+    -- الحقول المسموح تغييرها فعليًا يفرضها trigger الحماية في القسم 2.
+    if o <> 'put' then raise exception 'حذف المخدومين لأمين الخدمة بس'; end if;
+    select data into old from public.kt_students where id = op->>'id';
+    if old is null then raise exception 'إضافة المخدومين لأمين الخدمة بس'; end if;
+    if public.kt__is_test(op->>'id', old) then raise exception 'بيانات الاختبار مش متاحة لحساب الخادم'; end if;
+    if not (coalesce(old->>'grade','') = any(grades)) then
+      raise exception 'المخدوم ده مش من نطاقك';
+    end if;
+    return;
+  end if;
+
+  if s = 'outreach' then
+    if o = 'put' then
+      d := op->'d';
+      if d is null or (d->>'studentId') is null then raise exception 'سجل افتقاد ناقص'; end if;
+      if exists (select 1 from public.kt_students s where s.id = d->>'studentId'
+                  and public.kt__is_test(s.id, s.data)) then
+        raise exception 'بيانات الاختبار مش متاحة لحساب الخادم';
+      end if;
+      select data->>'grade' into grade from public.kt_students where id = d->>'studentId';
+      if grade is null or not (grade = any(grades)) then
+        raise exception 'المخدوم ده مش من نطاقك';
+      end if;
+      -- تحديث سجل موجود: لازم يكون لنفس المخدوم (لا نقل سجل لمخدوم آخر)
+      select data into old from public.kt_outreach where id = op->>'id';
+      if old is not null and coalesce(old->>'studentId','') <> (d->>'studentId') then
+        raise exception 'مش مسموح تنقل سجل افتقاد لمخدوم تاني';
+      end if;
+      return;
+    else
+      -- الحذف لسجلات الخادم نفسه فقط (تراجع عن تسجيله)، لا مسح تاريخ غيره
+      select data into old from public.kt_outreach where id = op->>'id';
+      if old is null then return; end if;
+      if public.kt__is_test(op->>'id', old) then raise exception 'بيانات الاختبار مش متاحة لحساب الخادم'; end if;
+      if coalesce(old->>'recordedByUid','') = auth.uid()::text
+         or coalesce(old->>'by','') = sid then return; end if;
+      raise exception 'مش مسموح تحذف سجل افتقاد سجّله غيرك';
+    end if;
+  end if;
+
+  -- servants وauditLog وأي مخزن آخر: ممنوع تمامًا على الخادم
+  raise exception 'مفيش صلاحية للعملية دي (أمين الخدمة بس)';
+end $function$;
+revoke execute on function public.kt__servant_check(op jsonb, sid text) from public;
+grant execute on function public.kt__servant_check(op jsonb, sid text) to service_role;
+
+-- kt__student_by_token(p_token text)
+CREATE OR REPLACE FUNCTION public.kt__student_by_token(p_token text)
+ RETURNS text
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  sid text; fails int;
+begin
+  if p_token is null or p_token !~ '^[A-Za-z0-9_\-]{16,80}$' then
+    insert into public.kt_token_failures (at) values (now());
+    return null;
+  end if;
+  select count(*) into fails from public.kt_token_failures f where f.at > now() - interval '1 minute';
+  if fails > 40 then raise exception 'busy'; end if;
+  select t.student_id into sid from public.kt_student_tokens t where t.token = p_token and not t.disabled;
+  -- طالب الاختبار مالوش صفحة مخدوم ولا امتحان: التوكن يتعامل كأنه غلط
+  if sid is not null and (public.kt__is_test(sid, null)
+       or exists (select 1 from public.kt_students s where s.id = sid
+                   and public.kt__is_test(s.id, s.data))) then
+    sid := null;
+  end if;
+  if sid is null then
+    insert into public.kt_token_failures (at) values (now());
+    delete from public.kt_token_failures where at < now() - interval '1 day';
+    perform pg_sleep(0.4);
+    return null;
+  end if;
+  update public.kt_student_tokens t set last_used_at = now() where t.student_id = sid;
+  return sid;
+end $function$;
+revoke execute on function public.kt__student_by_token(p_token text) from public;
+grant execute on function public.kt__student_by_token(p_token text) to authenticated;
+grant execute on function public.kt__student_by_token(p_token text) to service_role;
+
+-- kt_admin_link(p_email text, p_servant_id text)
+CREATE OR REPLACE FUNCTION public.kt_admin_link(p_email text, p_servant_id text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare uid uuid; sname text; other uuid;
+begin
+  if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
+  if starts_with(coalesce(p_servant_id, ''), 'test-')
+     or exists (select 1 from public.kt_servants s where s.id = p_servant_id
+                 and public.kt__is_test(s.id, s.data)) then
+    raise exception 'خادم الاختبار ما يتربطش بحساب حقيقي';
+  end if;
+  select u.id into uid from auth.users u where lower(u.email) = lower(trim(p_email)) limit 1;
+  if uid is null then raise exception 'مفيش حساب بالإيميل ده في Supabase. اعمله من Authentication > Users الأول.'; end if;
+  select s.data->>'name' into sname from public.kt_servants s where s.id = p_servant_id;
+  if sname is null then raise exception 'الخادم ده مش موجود في قائمة الخدام.'; end if;
+  select p.user_id into other from public.kt_profiles p where p.servant_id = p_servant_id and p.user_id <> uid limit 1;
+  if other is not null then raise exception 'الخادم ده مربوط بحساب تاني. افصله الأول.'; end if;
+  insert into public.kt_profiles (user_id, email, role, servant_id, display_name, active)
+    values (uid, (select u.email from auth.users u where u.id = uid), 'servant', p_servant_id, sname, true)
+    on conflict (user_id) do update set servant_id = excluded.servant_id, display_name = excluded.display_name, active = true;
+  update public.kt_pulse set at = now() where id = 1;
+end $function$;
+revoke execute on function public.kt_admin_link(p_email text, p_servant_id text) from public;
+grant execute on function public.kt_admin_link(p_email text, p_servant_id text) to authenticated;
+grant execute on function public.kt_admin_link(p_email text, p_servant_id text) to service_role;
+
+-- kt_pull()
+CREATE OR REPLACE FUNCTION public.kt_pull()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  r text; sid text; grades text[];
+  strip_student text[] := array[
+    'examToken','photo','address','notes',
+    'additionalPhones','legacyPhone','legacyPhoneOwner','birthDateLegacy'
+  ];
+  settings_read text[] := array[
+    'followupTemplate','outreachQueue','outreachLastTemplate','outreachServantId',
+    'birthdayTemplates','birthdayDefaultTemplateId',
+    'groupMsgs','groupSent','customOccasions','showSaints',
+    'weeklyStart','regularitySettings','segmentTemplate'
+  ];
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  r := public.kt__role();
+  if r is null then raise exception 'no_profile'; end if;
+  if r not in ('admin', 'servant', 'test_admin') then raise exception 'unknown_role'; end if;
+
+  if r = 'admin' then
+    return jsonb_build_object(
+      'servants',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_servants x where not public.kt__is_test(x.id, x.data)),
+      'students',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_students x where not public.kt__is_test(x.id, x.data)),
+      'meetings',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_meetings x where not public.kt__is_test(x.id, x.data)),
+      'attendance', (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_attendance x where not public.kt__is_test(x.id, x.data)),
+      'auditLog',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_auditlog x where not public.kt__is_test(x.id, x.data)),
+      'outreach',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_outreach x where not public.kt__is_test(x.id, x.data)),
+      'settings',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb) from public.kt_settings x where not starts_with(x.key, 'test:')),
+      'metadata',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb) from public.kt_metadata x where not starts_with(x.key, 'test:'))
+    );
+  end if;
+
+  if r = 'test_admin' then
+    return jsonb_build_object(
+      'servants',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_servants x where public.kt__is_test(x.id, x.data)),
+      'students',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_students x where public.kt__is_test(x.id, x.data)),
+      'meetings',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_meetings x where public.kt__is_test(x.id, x.data)),
+      'attendance', (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_attendance x where public.kt__is_test(x.id, x.data)),
+      'auditLog',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_auditlog x where public.kt__is_test(x.id, x.data)),
+      'outreach',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_outreach x where public.kt__is_test(x.id, x.data)),
+      'settings',   (select coalesce(jsonb_object_agg(substr(x.key, 6), x.value), '{}'::jsonb) from public.kt_settings x where starts_with(x.key, 'test:')),
+      'metadata',   (select coalesce(jsonb_object_agg(substr(x.key, 6), x.value), '{}'::jsonb) from public.kt_metadata x where starts_with(x.key, 'test:'))
+    );
+  end if;
+
+  sid := public.kt__sid();
+  grades := public.kt__my_grades(sid);
+
+  return jsonb_build_object(
+    'servants',   (select coalesce(jsonb_agg((x.data - 'phone' - 'notes' - 'photo') order by x.id), '[]'::jsonb) from public.kt_servants x where not public.kt__is_test(x.id, x.data)),
+    'students',   (select coalesce(jsonb_agg((x.data - strip_student) order by x.id), '[]'::jsonb)
+                     from public.kt_students x
+                    where (x.data->>'grade') = any(grades)
+                      and not public.kt__is_test(x.id, x.data)),
+    'meetings',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_meetings x where not public.kt__is_test(x.id, x.data)),
+    'attendance', (select coalesce(jsonb_agg(a.data order by a.id), '[]'::jsonb)
+                     from public.kt_attendance a
+                    where not public.kt__is_test(a.id, a.data)
+                      and exists (select 1 from public.kt_students s
+                                   where s.id = a.data->>'studentId'
+                                     and not public.kt__is_test(s.id, s.data)
+                                     and (s.data->>'grade') = any(grades))),
+    'auditLog',   '[]'::jsonb,
+    'outreach',   (select coalesce(jsonb_agg(o.data order by o.id), '[]'::jsonb)
+                     from public.kt_outreach o
+                    where not public.kt__is_test(o.id, o.data)
+                      and exists (select 1 from public.kt_students s
+                                   where s.id = o.data->>'studentId'
+                                     and not public.kt__is_test(s.id, s.data)
+                                     and (s.data->>'grade') = any(grades))),
+    'settings',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb)
+                     from public.kt_settings x
+                    where x.key = any(settings_read) and not starts_with(x.key, 'test:')),
+    'metadata',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb)
+                     from public.kt_metadata x
+                    where x.key in ('dataVersion','migration'))
+  );
+end $function$;
+revoke execute on function public.kt_pull() from public;
+grant execute on function public.kt_pull() to authenticated;
+grant execute on function public.kt_pull() to service_role;
+
+-- kt_push_save(p_endpoint text, p_p256dh text, p_auth text, p_ua text)
+CREATE OR REPLACE FUNCTION public.kt_push_save(p_endpoint text, p_p256dh text, p_auth text, p_ua text DEFAULT NULL::text)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null or public.kt__role() is null or public.kt__role() not in ('admin', 'servant') then raise exception 'not authenticated'; end if;
+  if coalesce(p_endpoint,'') = '' or coalesce(p_p256dh,'') = '' or coalesce(p_auth,'') = '' then raise exception 'اشتراك ناقص'; end if;
+  insert into public.kt_push_subs (endpoint, user_id, p256dh, auth, ua)
+    values (p_endpoint, auth.uid(), p_p256dh, p_auth, left(p_ua, 300))
+    on conflict (endpoint) do update set user_id = auth.uid(), p256dh = excluded.p256dh, auth = excluded.auth, ua = excluded.ua;
+end $function$;
+revoke execute on function public.kt_push_save(p_endpoint text, p_p256dh text, p_auth text, p_ua text) from public;
+grant execute on function public.kt_push_save(p_endpoint text, p_p256dh text, p_auth text, p_ua text) to authenticated;
+grant execute on function public.kt_push_save(p_endpoint text, p_p256dh text, p_auth text, p_ua text) to service_role;
+
+-- kt_register_tokens(p_items jsonb)
+CREATE OR REPLACE FUNCTION public.kt_register_tokens(p_items jsonb)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  it jsonb; n int := 0;
+begin
+  if auth.uid() is null or public.kt__role() is null or public.kt__role() not in ('admin', 'servant') then raise exception 'مش مسموح'; end if;
+  for it in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) loop
+    if (it->>'id') is null or (it->>'t') is null or (it->>'t') !~ '^[A-Za-z0-9_\-]{16,80}$' then continue; end if;
+    if not exists (select 1 from public.kt_students s where s.id = it->>'id' and not public.kt__is_test(s.id, s.data)) then continue; end if;
+    insert into public.kt_student_tokens (student_id, token) values (it->>'id', it->>'t')
+      on conflict (student_id) do update set token = excluded.token, disabled = false;
+    n := n + 1;
+  end loop;
+  return n;
+end $function$;
+revoke execute on function public.kt_register_tokens(p_items jsonb) from public;
+grant execute on function public.kt_register_tokens(p_items jsonb) to authenticated;
+grant execute on function public.kt_register_tokens(p_items jsonb) to service_role;
+
+-- kt_stage_abort(batch uuid)
+CREATE OR REPLACE FUNCTION public.kt_stage_abort(batch uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  if public.kt__role() is null or public.kt__role() not in ('admin', 'test_admin') then raise exception 'الاستيراد والاستعادة لأمين الخدمة بس'; end if;
+  delete from public.kt_staging s where s.batch = kt_stage_abort.batch;
+end $function$;
+revoke execute on function public.kt_stage_abort(batch uuid) from public;
+grant execute on function public.kt_stage_abort(batch uuid) to authenticated;
+grant execute on function public.kt_stage_abort(batch uuid) to service_role;
+
+-- kt_stage_begin()
+CREATE OR REPLACE FUNCTION public.kt_stage_begin()
+ RETURNS uuid
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  if public.kt__role() is null or public.kt__role() not in ('admin', 'test_admin') then raise exception 'الاستيراد والاستعادة لأمين الخدمة بس'; end if;
+  return gen_random_uuid();
+end $function$;
+revoke execute on function public.kt_stage_begin() from public;
+grant execute on function public.kt_stage_begin() to authenticated;
+grant execute on function public.kt_stage_begin() to service_role;
+
+-- kt_stage_chunk(batch uuid, seq integer, ops jsonb)
+CREATE OR REPLACE FUNCTION public.kt_stage_chunk(batch uuid, seq integer, ops jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  if public.kt__role() is null or public.kt__role() not in ('admin', 'test_admin') then raise exception 'الاستيراد والاستعادة لأمين الخدمة بس'; end if;
+  insert into public.kt_staging (batch, seq, ops) values (batch, seq, ops);
+end $function$;
+revoke execute on function public.kt_stage_chunk(batch uuid, seq integer, ops jsonb) from public;
+grant execute on function public.kt_stage_chunk(batch uuid, seq integer, ops jsonb) to authenticated;
+grant execute on function public.kt_stage_chunk(batch uuid, seq integer, ops jsonb) to service_role;
+
+-- kt_stage_commit(batch uuid)
+CREATE OR REPLACE FUNCTION public.kt_stage_commit(batch uuid)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare chunk record;
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  if public.kt__role() is null or public.kt__role() not in ('admin', 'test_admin') then raise exception 'الاستيراد والاستعادة لأمين الخدمة بس'; end if;
+  for chunk in select s.ops from public.kt_staging s where s.batch = kt_stage_commit.batch order by s.seq loop
+    perform public.kt__apply(chunk.ops, false);
+  end loop;
+  delete from public.kt_staging s where s.batch = kt_stage_commit.batch;
+end $function$;
+revoke execute on function public.kt_stage_commit(batch uuid) from public;
+grant execute on function public.kt_stage_commit(batch uuid) to authenticated;
+grant execute on function public.kt_stage_commit(batch uuid) to service_role;
+
+-- RLS defence in depth: admin direct reads never see marked rows / test: keys
+drop policy if exists "kt_read_admin" on public.kt_attendance;
+create policy "kt_read_admin" on public.kt_attendance for select to authenticated
+  using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
+drop policy if exists "kt_read_admin" on public.kt_auditlog;
+create policy "kt_read_admin" on public.kt_auditlog for select to authenticated
+  using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
+drop policy if exists "kt_read_admin" on public.kt_meetings;
+create policy "kt_read_admin" on public.kt_meetings for select to authenticated
+  using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
+drop policy if exists "kt_read_admin" on public.kt_metadata;
+create policy "kt_read_admin" on public.kt_metadata for select to authenticated
+  using ((kt__role() = 'admin'::text) AND (NOT starts_with(key, 'test:')));
+drop policy if exists "kt_read_admin" on public.kt_outreach;
+create policy "kt_read_admin" on public.kt_outreach for select to authenticated
+  using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
+drop policy if exists "kt_read_admin" on public.kt_servants;
+create policy "kt_read_admin" on public.kt_servants for select to authenticated
+  using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
+drop policy if exists "kt_read_admin" on public.kt_settings;
+create policy "kt_read_admin" on public.kt_settings for select to authenticated
+  using ((kt__role() = 'admin'::text) AND (NOT starts_with(key, 'test:')));
+drop policy if exists "kt_read_admin" on public.kt_students;
+create policy "kt_read_admin" on public.kt_students for select to authenticated
+  using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));

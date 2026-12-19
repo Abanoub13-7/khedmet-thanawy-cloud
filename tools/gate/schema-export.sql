@@ -1,0 +1,32 @@
+-- Read-only production schema export for the drift gate (I50).
+-- Run with a read-only connection; output is one JSON document:
+--   psql "$SUPABASE_DB_URL_READONLY" -At -f tools/gate/schema-export.sql > /tmp/prod-schema.json
+--   node tools/gate/check-schema-drift.mjs /tmp/prod-schema.json
+-- Contains function/trigger definitions only — no row data, no secrets.
+-- The kt-push-hook webhook trigger is excluded because its definition
+-- carries an Authorization header secret; it is documented in schema.sql
+-- without the secret and checked by name in the baseline instead.
+select json_build_object(
+  'functions', (
+    select coalesce(json_object_agg(sig, def), '{}'::json)
+    from (
+      select p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')' as sig,
+             pg_get_functiondef(p.oid) as def
+      from pg_proc p
+      join pg_namespace n on n.oid = p.pronamespace
+      where n.nspname = 'public'
+    ) f
+  ),
+  'triggers', (
+    select coalesce(json_object_agg(name, def), '{}'::json)
+    from (
+      select t.tgname || ' on ' || c.relname as name,
+             pg_get_triggerdef(t.oid) as def
+      from pg_trigger t
+      join pg_class c on c.oid = t.tgrelid
+      join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and not t.tgisinternal
+        and t.tgname <> 'kt-push-hook'
+    ) tr
+  )
+);
