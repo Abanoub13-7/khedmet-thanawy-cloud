@@ -34,7 +34,7 @@
     const servants = (st().servants || []).filter(s => s.active !== false).sort((a, b) => KTText.name(a).localeCompare(KTText.name(b), 'ar'));
     const linkedIds = new Set(data ? data.profiles.map(p => p.servantId).filter(Boolean) : []);
     const free = servants.filter(s => !linkedIds.has(s.id));
-    const rows = data ? data.profiles.map(p => '<tr><td dir="ltr" style="text-align:left">' + esc(p.email) + '</td><td>' + (p.role === 'admin' ? 'أمين الخدمة' : 'خادم') + '</td><td>' + esc(p.name || '—') + '</td><td>' +
+    const rows = data ? data.profiles.map(p => '<tr><td dir="ltr" style="text-align:left">' + esc(p.email) + '</td><td>' + (p.role === 'admin' ? 'أمين الخدمة' : p.role === 'test_admin' ? 'أمين اختبار' : 'خادم') + '</td><td>' + esc(p.name || '—') + '</td><td>' +
       (p.role === 'admin' ? '' : '<button class="mini-btn" data-unlink="' + esc(p.userId) + '" data-nm="' + esc(p.name || p.email) + '">فصل</button>') + '</td></tr>').join('') : '';
     const unl = data ? data.unlinked.map(u => u.email) : [];
     card.innerHTML = '<div class="card-head"><div><h3>حسابات الخدام</h3><p class="muted small">اربط كل خادم بحسابه من Supabase.</p></div></div>' +

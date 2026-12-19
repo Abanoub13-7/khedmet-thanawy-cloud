@@ -537,5 +537,29 @@ export function runStatic({ updateManifest = false } = {}) {
       'dispatch + failure issue + retention 30');
   });
 
+  /* ---- I52: test-lab isolation (migration 0002) ---- */
+  r.check('I52', 'migration 0002 isolates test_admin both ways in SQL', () => {
+    const mig = read('supabase/migrations/0002_test_lab_isolation.sql');
+    const need = [
+      "'test_admin'", 'kt__is_test', "r = 'test_admin'", 'unknown_role',
+      "starts_with(key, 'test:')", "'test:' || (op->>'id')",
+      'test-srv-reopen-', 'test-srv-change-',
+      "not in ('admin', 'servant')", "not in ('admin', 'test_admin')",
+      'kt_read_admin',
+    ];
+    const missing = need.filter(n => !mig.includes(n));
+    return { ok: !missing.length && !mig.includes('where true'),
+      detail: missing.length ? 'missing: ' + missing.join(' | ') : 'guards present, no unscoped clear' };
+  });
+  r.check('I52', 'client treats test_admin as admin UI with staging banner and write block', () => {
+    const roles = read('roles.js'), db = read('db.js'), app = read('app.js');
+    return truthy(
+      roles.includes("me.role === 'test_admin'") && roles.includes('ktStagingBanner')
+        && roles.includes('isStagingHost')
+        && db.includes("myRole !== 'test_admin'") && db.includes('isStagingHost')
+        && app.includes("KTRole.isTestAdmin"),
+      'roles/db/app staging wiring');
+  });
+
   return r;
 }

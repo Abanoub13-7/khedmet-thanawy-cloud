@@ -15,7 +15,7 @@ in the Supabase dashboard.
 ## Contents
 
 - `schema.sql` — full `public` schema: 17 tables, 19 constraints,
-  indexes, row level security (11 policies), table grants, 39 functions with
+  indexes, row level security (11 policies), table grants, 40 functions with
   their execute grants, and the `kt_students_protect` trigger. The
   `kt-push-hook` database webhook trigger is documented in the file without
   its Authorization secret.

@@ -1,6 +1,8 @@
 /* خدمة ثانوي — النسخة السحابية: الأدوار (roles.js)
  *
- * دورين بس:
+ * ثلاثة أدوار:
+ *   - أمين اختبار (test_admin): واجهة أمين كاملة لكن على بيانات test-lab المعلّمة بس (migration 0002)،
+ *     مع شريط staging ظاهر. السيرفر هو اللي بيعزل؛ الواجهة بتوضّح بس.
  *   - أمين الخدمة (admin): كل حاجة. هو الوحيد اللي يعدّل التوزيعة ويعتمدها ويقفل الاجتماع (إنهاء) ويشوف رمز المدير
  *     والنسخ الاحتياطي والاستعادة وحسابات الخدام.
  *   - خادم (servant): يشوف الاجتماعات والتوزيعة، ويسجّل الحضور بس في الاجتماعات اللي اتحط فيها ولفصله هو،
@@ -33,6 +35,9 @@ body.role-servant [data-add],body.role-servant [data-edit],body.role-servant [da
 body.role-servant [data-fixbd],body.role-servant #qpEdit,body.role-servant [data-sedit],body.role-servant [data-sdel],
 body.role-servant #addPhoneBtn,body.role-servant .addl-actions{display:none!important}
 body.role-admin .servant-only{display:none!important}
+#ktStagingBanner{position:sticky;top:0;z-index:9999;background:#B45309;color:#fff;text-align:center;
+  font-weight:800;font-size:14px;padding:8px 12px;letter-spacing:.2px}
+body.role-test-admin .kt-role-chip{background:#FDE68A;color:#92400E}
 #myAssignCard{margin:12px 0}
 #myAssignCard .ma-item{padding:10px 12px;border:1px solid #DCE4F2;border-radius:12px;margin:8px 0;background:#fff}
 #myAssignCard .ma-item.unread{border-color:#F5B301;background:#FFFBEF}
@@ -45,19 +50,34 @@ body.role-admin .servant-only{display:none!important}
   }
 
   /* ---------- الدور الحالي ---------- */
+  /* عميل staging = نطاق فيه كلمة staging (مشروع Vercel منفصل على فرع staging) */
+  const isStagingHost = host => /(^|[.-])staging([.-]|$)/.test(String(host || (root.location && root.location.hostname) || ''));
+  function showStagingBanner() {
+    if (!document.body || typeof document.body.prepend !== 'function' || document.getElementById('ktStagingBanner')) return;
+    const b = document.createElement('div');
+    b.id = 'ktStagingBanner';
+    b.textContent = isTestAdmin()
+      ? '🧪 وضع الاختبار (test-lab) — البيانات دي تجريبية ومعزولة عن بيانات الخدمة الحقيقية'
+      : '🧪 نسخة staging — الكتابة مقفولة لغير حساب الاختبار';
+    document.body.prepend(b);
+  }
   function set(m) {
     me = m || null;
     injectCss();
     try { root.KTDB.setRole(me && me.role); } catch (_) { /* تجاهل */ }
-    document.body.classList.toggle('role-admin', !!me && me.role === 'admin');
-    document.body.classList.toggle('role-servant', !!me && me.role !== 'admin');
+    document.body.classList.toggle('role-admin', isAdmin());
+    document.body.classList.toggle('role-test-admin', isTestAdmin());
+    document.body.classList.toggle('role-servant', isServant());
+    if (isTestAdmin() || isStagingHost()) showStagingBanner();
     installGuards();
   }
   const get = () => me;
-  const isAdmin = () => !!me && me.role === 'admin';
-  const isServant = () => !!me && me.role !== 'admin';
+  /* test_admin واجهته واجهة أمين كاملة؛ العزل الحقيقي على السيرفر (migration 0002) */
+  const isAdmin = () => !!me && (me.role === 'admin' || me.role === 'test_admin');
+  const isTestAdmin = () => !!me && me.role === 'test_admin';
+  const isServant = () => !!me && me.role === 'servant';
   const servantId = () => (me && me.servantId) || '';
-  const label = () => (me && me.role === 'admin' ? 'أمين الخدمة' : 'خادم');
+  const label = () => (!me ? '' : me.role === 'admin' ? 'أمين الخدمة' : me.role === 'test_admin' ? 'أمين اختبار (test-lab)' : 'خادم');
 
   /* ---------- نطاق الخادم في الاجتماع (نسخة مطابقة لـ kt__scope على السيرفر) ----------
      ثلاث قواعد بالترتيب، وهي نفسها اللي السيرفر بيفحص بيها كل حفظ (kt__servant_check):
@@ -141,7 +161,7 @@ body.role-admin .servant-only{display:none!important}
     if (!me) return '';
     const st = notifState();
     const stTxt = st === 'granted' ? 'تنبيهات الجهاز: مفعّلة' : st === 'denied' ? 'تنبيهات الجهاز: ممنوعة من إعدادات المتصفح' : st === 'unsupported' ? 'المتصفح ده مش بيدعم تنبيهات الجهاز (على الآيفون لازم تضيف التطبيق للشاشة الرئيسية الأول)' : 'تنبيهات الجهاز: مش مفعّلة';
-    return '<div class="dv-st" style="margin-top:8px">دورك: <span class="kt-role-chip ' + (me.role === 'admin' ? 'admin' : '') + '">' + label() + '</span>' + (me.name ? ' · ' + esc(me.name) : '') +
+    return '<div class="dv-st" style="margin-top:8px">دورك: <span class="kt-role-chip ' + (isAdmin() ? 'admin' : '') + '">' + label() + '</span>' + (me.name ? ' · ' + esc(me.name) : '') +
       (me.legacy ? ' · <b>باتش 1.1.0 لسه ما اتشغّلش في Supabase</b>' : '') + '</div>' +
       '<p class="muted small" style="margin:8px 0 4px">' + esc(stTxt) + '. الإشعارات بتوصلك جوه التطبيق (الجرس فوق) أول ما تفتحه أو لو هو مفتوح. ولو فعّلت تنبيهات الخلفية (تحت) هتوصلك حتى والتطبيق مقفول.</p>' +
       (st === 'default' ? '<div class="lk-actions"><button class="secondary-btn" id="enableDeviceNotif">تفعيل تنبيهات الجهاز</button></div>' : '') + '<div id="pushBox" class="muted small" style="margin-top:8px"></div>';
@@ -166,5 +186,5 @@ body.role-admin .servant-only{display:none!important}
     };
   }
 
-  root.KTRole = { ALL_GRADES, set, get, isAdmin, isServant, servantId, label, scopeGrades, placedIn, canSee, myPart, cardHtml, wireCard, hideAdminButtons };
+  root.KTRole = { ALL_GRADES, set, get, isAdmin, isTestAdmin, isServant, isStagingHost, servantId, label, scopeGrades, placedIn, canSee, myPart, cardHtml, wireCard, hideAdminButtons };
 })(window);

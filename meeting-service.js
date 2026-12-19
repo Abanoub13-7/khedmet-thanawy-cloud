@@ -123,7 +123,7 @@
   }
   function audit(d, m, eventType, o) {
     const st = d || D(); if (!Array.isArray(st.auditLog)) st.auditLog = [];
-    const ev = { id: 'AU-' + Date.now().toString(36) + '-' + rnd(), meetingId: m.id, meetingName: m.name || '', meetingDate: m.date || '', eventType,
+    const ev = { id: (String(m.id || '').startsWith('test-') ? 'test-AU-' : 'AU-') + Date.now().toString(36) + '-' + rnd(), meetingId: m.id, meetingName: m.name || '', meetingDate: m.date || '', eventType,
       previousValues: (o && o.previousValues) || null, newValues: (o && o.newValues) || null, reason: (o && o.reason) || '', timestamp: nowIso(), actor: (o && o.actor) || ACTOR_LOCAL };
     st.auditLog.push(ev); return ev;
   }
