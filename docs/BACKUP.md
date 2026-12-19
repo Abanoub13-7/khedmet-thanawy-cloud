@@ -8,11 +8,18 @@ in Drive first — that order was deliberately not followed.
 
 ## How it works
 
+Workflow files live in `docs/workflows/` as source copies: the Muse
+GitHub App has no `workflows` permission, so it cannot push
+`.github/workflows/*`. Installing them is a one-time owner step (copy
+the file into `.github/workflows/` in the private backup repo, and
+`gate.yml`/`schema-drift.yml` into this repo) — or grant the app the
+workflows permission and Muse will push them.
+
 - The workflow lives in a **private** repo (`khedmet-thanawy-backup`),
   not this public one: scheduled workflows in public repos are disabled
   after 60 days without activity, and run logs/issues would be public.
   Secrets are safe either way; privacy and schedule reliability are not.
-- `.github/workflows/backup.yml` runs daily (01:17 UTC) and on demand.
+- `docs/workflows/backup.yml` runs daily (01:17 UTC) and on demand.
 - `scripts/backup-db.sh`: `supabase db dump` (roles + schema + data, the
   documented restore format) → tar.gz → `age` encrypt to the owner's
   public key → `rclone` upload to `gdrive:khedmet-thanawy-backups/` with

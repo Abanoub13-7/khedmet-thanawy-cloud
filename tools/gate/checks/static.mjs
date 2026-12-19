@@ -531,7 +531,7 @@ export function runStatic({ updateManifest = false } = {}) {
       'age recipient required, upload target is the .age file only');
   });
   r.check('I51', 'backup workflow keeps 30 and opens an issue on failure', () => {
-    const wf = exists('.github/workflows/backup.yml') ? read('.github/workflows/backup.yml') : '';
+    const wf = exists('docs/workflows/backup.yml') ? read('docs/workflows/backup.yml') : '';
     return truthy(wf.includes('workflow_dispatch:') && wf.includes('if: failure()') &&
       wf.includes('gh issue create') && read('scripts/backup-db.sh').includes('BACKUP_KEEP:-30'),
       'dispatch + failure issue + retention 30');

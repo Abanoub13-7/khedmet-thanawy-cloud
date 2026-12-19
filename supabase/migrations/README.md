@@ -38,7 +38,7 @@ node tools/gate/check-schema-drift.mjs /tmp/prod-schema.json
 # exit 0 = SCHEMA OK; exit 1 = drift, with each differing function/trigger named
 ```
 
-`.github/workflows/schema-drift.yml` runs this daily and on demand once
+`docs/workflows/schema-drift.yml` runs this daily and on demand once
 the `SUPABASE_DB_URL_READONLY` secret exists, and opens an issue on drift.
 The `kt-push-hook` webhook trigger is excluded from the export because its
 definition contains an Authorization secret; it is documented in

@@ -1,0 +1,47 @@
+name: Schema drift gate (I50)
+
+# Fails if production functions/triggers differ from supabase/schema.sql.
+# Needs one secret: SUPABASE_DB_URL_READONLY (read-only Postgres role).
+# Until it exists the job fails loudly and opens an issue — drift must
+# never be silently unchecked.
+
+# Manual until the SUPABASE_DB_URL_READONLY secret exists; then enable:
+#   schedule: [{cron: "30 5 * * *"}]  # 07:30/08:30 Cairo
+# (A daily failing job before the secret exists would only spam issues.)
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install psql
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client
+      - name: Export production schema (read-only) and compare
+        env:
+          SUPABASE_DB_URL_READONLY: ${{ secrets.SUPABASE_DB_URL_READONLY }}
+        run: |
+          test -n "$SUPABASE_DB_URL_READONLY" || { echo "SUPABASE_DB_URL_READONLY secret missing"; exit 1; }
+          psql "$SUPABASE_DB_URL_READONLY" -At -f tools/gate/schema-export.sql > /tmp/prod-schema.json
+          node tools/gate/check-schema-drift.mjs /tmp/prod-schema.json
+      - name: Open an issue on drift/failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "⚠️ انحراف سكيما الإنتاج عن الريبو $(date -u +%Y-%m-%d)" \
+            --body "فحص I50 فشل: إنتاج Supabase لا يطابق supabase/schema.sql أو سر القراءة غير موجود. التشغيل: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+
+          القاعدة: أي تغيير على قاعدة الإنتاج يُسجَّل في docs/INVARIANTS.md §5 قبل التنفيذ، ويُضاف كـ migration مرقّم."
