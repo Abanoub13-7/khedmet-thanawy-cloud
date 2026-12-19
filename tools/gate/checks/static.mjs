@@ -587,6 +587,8 @@ export function runStatic({ updateManifest = false } = {}) {
       sh.includes('aclexplode') &&
       sh.includes('wider than production') &&
       sh.includes('EXPECT_MIN_FUNCTION_GRANTS') &&
+      sh.includes('REQ-007') &&
+      sh.includes("function_grants.add((m.group(1), args, 'public'))") &&
       sh.includes('Restore INCOMPLETE'),
       'managed roles tolerated, webhook trigger skipped when absent, storage/auth data dropped, structural check fails incomplete restores');
   });

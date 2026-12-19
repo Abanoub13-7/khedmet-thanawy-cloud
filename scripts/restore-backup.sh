@@ -46,6 +46,16 @@
 # instead of naming three privileges on two tables — a fresh
 # project's defaults may add DML too, and any future table with the
 # same production state is covered automatically.
+#
+# REQ-007 (fourth real drill): the restore itself matched production
+# exactly; only the check failed. Four functions carry the implicit
+# PUBLIC EXECUTE (=X/postgres) in production AND in the restored
+# target, but pg_dump never writes it because it is the default, so
+# the dump-derived expectation lacked a public entry and counted the
+# default as drift. Expectations now seed PUBLIC EXECUTE at CREATE
+# FUNCTION; an explicit REVOKE ... FROM PUBLIC later in the dump
+# removes it, so a function whose PUBLIC was revoked in production
+# is still expected without it, and any real extra grant still fails.
 set -euo pipefail
 
 FILE="${1:?usage: restore-backup.sh <backup.tar.gz.age>}"
@@ -191,6 +201,15 @@ for stmt in statements(schema_sql):
     m = re.match(r'(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?public"?\s*\.\s*"?(kt_\w+)"?', h)
     if m:
         kt_tables.add(m.group(1))
+    # REQ-007: a new function carries implicit PUBLIC EXECUTE
+    # (=X/owner). pg_dump omits it, so seed the expectation here;
+    # an explicit REVOKE ... FROM PUBLIC below removes it again,
+    # and GRANT ... TO PUBLIC re-adds it — statement order decides,
+    # exactly as in the target.
+    m = re.match(r'(?i)CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+"?public"?\s*\.\s*"?(kt_?\w+)"?\s*\((.*?)\)\s', h)
+    if m:
+        args = re.sub(r'\s+', ' ', m.group(2).replace('"', '')).strip().lower()
+        function_grants.add((m.group(1), args, 'public'))
     if re.search(r'(?i)CREATE\s+(OR\s+REPLACE\s+)?TRIGGER\b', h) and \
             re.search(r'(?i)\bON\s+"?public"?\s*\.\s*"?kt_\w+"?', h):
         exp['triggers'] += 1
