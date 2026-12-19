@@ -8,6 +8,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { parseSchema } from '../check-schema-drift.mjs';
 
 const RPC_DRIFT_ALLOWLIST = [
   /* Present in the deployed database, absent from this repo. See docs/PROJECT-MAP.md §13. */
@@ -519,6 +520,16 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I50', 'schema drift checker and read-only export exist', () =>
     truthy(exists('tools/gate/check-schema-drift.mjs') && exists('tools/gate/schema-export.sql'),
       'check-schema-drift.mjs + schema-export.sql'));
+  r.check('I50', 'drift checker preserves literal case and keys full identity arguments', () => {
+    const chk = read('tools/gate/check-schema-drift.mjs');
+    const exp = read('tools/gate/schema-export.sql');
+    return truthy(
+      chk.includes('export function norm') && chk.includes('identityKey')
+        && chk.includes('pg_get_function_identity_arguments')
+        && !chk.includes('byNameArity')
+        && exp.includes('pg_get_function_identity_arguments(p.oid)'),
+      'tokenizer norm + identity keys, no name+arity collapse');
+  });
 
   /* ---- I51: backups are encrypted before upload, no plaintext path ---- */
   r.check('I51', 'backup script refuses unencrypted backup and uploads only .age', () => {
@@ -536,6 +547,20 @@ export function runStatic({ updateManifest = false } = {}) {
       wf.includes('gh issue create') && read('scripts/backup-db.sh').includes('BACKUP_KEEP:-30'),
       'dispatch + failure issue + retention 30');
   });
+  r.check('I51', 'backup install is complete: schedule, scripts copied, checksum, auth restore', () => {
+    const wf = read('docs/workflows/backup.yml');
+    const md = read('docs/BACKUP.md');
+    const restore = read('scripts/restore-backup.sh');
+    return truthy(
+      wf.includes('cron: "17 1 * * *"')
+        && wf.includes('scripts/backup-db.sh') && wf.includes('scripts/restore-backup.sh')
+        && md.includes('01:17 UTC') && md.includes('auth.users')
+        && md.includes('kt_profiles.user_id')
+        && restore.includes('.tar.gz.age') && !restore.includes('.sql.gz.age')
+        && restore.includes('SIDECAR="$FILE.sha256"')
+        && restore.indexOf('sha256 mismatch') < restore.indexOf('age --decrypt'),
+      'cron 17 1, install copies scripts, sidecar verified before decrypt, auth.users relink documented');
+  });
 
   /* ---- I52: test-lab isolation (migration 0002) ---- */
   r.check('I52', 'migration 0002 isolates test_admin both ways in SQL', () => {
@@ -551,6 +576,17 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: !missing.length && !mig.includes('where true'),
       detail: missing.length ? 'missing: ' + missing.join(' | ') : 'guards present, no unscoped clear' };
   });
+  r.check('I52', 'migration 0003 enforces the marker by trigger on data tables (not KV)', () => {
+    const mig = exists('supabase/migrations/0003_test_marker_trigger.sql')
+      ? read('supabase/migrations/0003_test_marker_trigger.sql') : '';
+    const tables = ['kt_servants', 'kt_students', 'kt_meetings', 'kt_attendance', 'kt_auditlog', 'kt_outreach'];
+    const missing = tables.filter(t =>
+      !mig.includes('CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.' + t));
+    return { ok: !missing.length && mig.includes('kt__test_marker_guard')
+        && !mig.includes('ON public.kt_settings') && !mig.includes('ON public.kt_metadata')
+        && read('docs/STAGING.md').includes('Read-function audit'),
+      detail: missing.length ? 'missing triggers: ' + missing.join(' | ') : '6 data-table triggers, KV excluded, audit table present' };
+  });
   r.check('I52', 'client treats test_admin as admin UI with staging banner and write block', () => {
     const roles = read('roles.js'), db = read('db.js'), app = read('app.js');
     return truthy(
@@ -559,6 +595,50 @@ export function runStatic({ updateManifest = false } = {}) {
         && db.includes("myRole !== 'test_admin'") && db.includes('isStagingHost')
         && app.includes("KTRole.isTestAdmin"),
       'roles/db/app staging wiring');
+  });
+  r.check('I52', 'staging client refuses to load at all for non-test_admin (FIX-007)', () => {
+    const auth = read('cloud-auth.js');
+    return truthy(
+      auth.includes("showGate('staging'") && auth.includes('staging_test_admin_only')
+        && auth.includes("me.role !== 'test_admin'")
+        && auth.indexOf('staging_test_admin_only') < auth.indexOf('origInit(hooks)'),
+      'refusal screen before origInit data load');
+  });
+  r.check('I52', 'staging.txt does not exist on main (FIX-007)', () =>
+    truthy(!exists('staging.txt'), 'staging marker lives only on the staging branch'));
+  r.check('I52', 'every SQL function reading kt_* tables filters the marker or is a written exception (FIX-007)', () => {
+    /* Explicit exceptions: function reads kt_* without kt__is_test, with
+     * the reason it cannot cross the marker (docs/STAGING.md audit). */
+    const EXCEPTIONS = {
+      'kt__role()': 'own profile row only',
+      'kt__sid()': 'own profile row only',
+      'kt_me()': 'own profile row only',
+      'kt_admin_unlink(p_user_id uuid)': 'admin deletes a non-admin profile by id; no data rows',
+      'kt_exam_rank(p_token text, p_exam_id text)': 'token gate refuses marked student; own published entry only',
+      'kt_exam_start(p_token text, p_exam_id text)': 'token gate refuses marked student; attempt bound to that student',
+      'kt_exam_save(p_token text, p_attempt_id uuid, p_answers jsonb)': 'token gate; attempt bound to that student',
+      'kt_exam_submit(p_token text, p_attempt_id uuid, p_answers jsonb)': 'token gate; attempt bound to that student',
+      'kt_push_remove(p_endpoint text)': 'deletes only own endpoint row',
+      'kt_stage_abort(batch uuid)': 'deletes staging chunks by batch uuid; no data rows',
+      'kt_stage_commit(batch uuid)': 'replays through kt__apply under committer role; cross-side refused there',
+    };
+    const { functions } = parseSchema(read('supabase/schema.sql'));
+    const problems = [];
+    const seenExceptions = new Set();
+    for (const [key, def] of Object.entries(functions)) {
+      const reads = /\b(from|join)\s+(public\.)?kt_[a-z_]+/i.test(def);
+      if (!reads) continue;
+      if (def.includes('kt__is_test')) {
+        if (EXCEPTIONS[key]) problems.push(key + ' now filters the marker; drop its exception');
+        continue;
+      }
+      if (EXCEPTIONS[key]) { seenExceptions.add(key); continue; }
+      problems.push(key + ' reads kt_* without kt__is_test and has no written exception');
+    }
+    for (const key of Object.keys(EXCEPTIONS)) {
+      if (!seenExceptions.has(key)) problems.push(key + ' exception is stale (function gone or no longer reads)');
+    }
+    return { ok: !problems.length, detail: problems.join(' | ') || 'all readers filtered or excepted' };
   });
 
   return r;
