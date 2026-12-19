@@ -56,6 +56,12 @@
 # FUNCTION; an explicit REVOKE ... FROM PUBLIC later in the dump
 # removes it, so a function whose PUBLIC was revoked in production
 # is still expected without it, and any real extra grant still fails.
+#
+# REQ-008: the seeded key took CREATE FUNCTION's signature verbatim,
+# DEFAULT clauses included, while REVOKE uses identity arguments —
+# the keys never matched, so three revoked functions kept a phantom
+# public expectation and a sound restore failed. Both sides now
+# normalize arguments to identity form (cut at first DEFAULT).
 set -euo pipefail
 
 FILE="${1:?usage: restore-backup.sh <backup.tar.gz.age>}"
@@ -183,6 +189,36 @@ SKIP_GRANTEES = {'postgres', 'supabase_admin'}
 def roles_of(text):
     return [r.strip().strip('"').lower() for r in text.split(',')
             if r.strip() and r.strip().strip('"').lower() not in SKIP_GRANTEES]
+def identity_args(text):
+    # REQ-008: CREATE FUNCTION carries DEFAULT clauses, while the
+    # dump's GRANT/REVOKE use identity arguments without them.
+    # Normalize both sides to identity form before keying grants:
+    # cut each argument at its first DEFAULT (any case), compress
+    # whitespace. Split only on top-level commas so defaults with
+    # commas inside calls/casts do not split an argument early.
+    args, buf, depth, quote = [], '', 0, False
+    for c in text:
+        if quote:
+            buf += c
+            if c == "'":
+                quote = False
+            continue
+        if c == "'":
+            quote = True
+        elif c in '([':
+            depth += 1
+        elif c in ')]':
+            depth -= 1
+        elif c == ',' and depth == 0:
+            args.append(buf); buf = ''; continue
+        buf += c
+    if buf.strip():
+        args.append(buf)
+    out = []
+    for a in args:
+        a = re.split(r'(?i)\bdefault\b', a, maxsplit=1)[0]
+        out.append(re.sub(r'\s+', ' ', a.replace('"', '')).strip().lower())
+    return ', '.join(out)
 
 path = os.path.join(dump, 'schema.sql')
 schema_sql = open(path).read()
@@ -201,14 +237,14 @@ for stmt in statements(schema_sql):
     m = re.match(r'(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?public"?\s*\.\s*"?(kt_\w+)"?', h)
     if m:
         kt_tables.add(m.group(1))
-    # REQ-007: a new function carries implicit PUBLIC EXECUTE
+    # REQ-007/REQ-008: a new function carries implicit PUBLIC EXECUTE
     # (=X/owner). pg_dump omits it, so seed the expectation here;
     # an explicit REVOKE ... FROM PUBLIC below removes it again,
     # and GRANT ... TO PUBLIC re-adds it — statement order decides,
     # exactly as in the target.
-    m = re.match(r'(?i)CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+"?public"?\s*\.\s*"?(kt_?\w+)"?\s*\((.*?)\)\s', h)
+    m = re.match(r'(?i)CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+"?public"?\s*\.\s*"?(kt_?\w+)"?\s*\((.*)\)\s+RETURNS\b', h)
     if m:
-        args = re.sub(r'\s+', ' ', m.group(2).replace('"', '')).strip().lower()
+        args = identity_args(m.group(2))
         function_grants.add((m.group(1), args, 'public'))
     if re.search(r'(?i)CREATE\s+(OR\s+REPLACE\s+)?TRIGGER\b', h) and \
             re.search(r'(?i)\bON\s+"?public"?\s*\.\s*"?kt_\w+"?', h):
@@ -229,9 +265,9 @@ for stmt in statements(schema_sql):
                 (table_grants.add if m.group(1).upper() == 'GRANT'
                  else table_grants.discard)(key)
         continue
-    m = re.match(r'(?i)(GRANT|REVOKE)\s+(?:ALL(?:\s+PRIVILEGES)?|EXECUTE)\s+ON\s+FUNCTION\s+"?public"?\s*\.\s*"?(kt_?\w+)"?\s*\((.*?)\)\s+(?:TO|FROM)\s+(.+?);?\s*$', h)
+    m = re.match(r'(?i)(GRANT|REVOKE)\s+(?:ALL(?:\s+PRIVILEGES)?|EXECUTE)\s+ON\s+FUNCTION\s+"?public"?\s*\.\s*"?(kt_?\w+)"?\s*\((.*)\)\s+(?:TO|FROM)\s+(.+?);?\s*$', h)
     if m:
-        args = re.sub(r'\s+', ' ', m.group(3).replace('"', '')).strip().lower()
+        args = identity_args(m.group(3))
         for role in roles_of(m.group(4)):
             key = (m.group(2), args, role)
             (function_grants.add if m.group(1).upper() == 'GRANT'
