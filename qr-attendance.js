@@ -587,7 +587,7 @@
       <section class="qp-sec"><h3>عيد الميلاد</h3>${bdOk ? `<p>${esc(dateAr(bd))}${ageText(bd) ? ' · ' + ageText(bd) : ''}</p>${next ? `<p class="muted small">${next.daysUntil === 0 ? 'عيد ميلاده النهاردة' : 'بعد ' + next.daysUntil + ' يوم'}</p>` : ''}` : '<p class="muted small">تاريخ الميلاد غير مسجّل.</p>'}</section>
       <section class="qp-sec"><div class="fu-h3row"><h3>الافتقاد والتواصل</h3><button type="button" class="fu-go" id="qpFollow">تواصل وسجّل</button></div>${root.KTFollowup ? KTFollowup.timelineHtml(st, id, 8) : ''}</section>
       ${phonesSection(s)}
-      <div class="qp-acts"><button type="button" class="secondary-btn" id="qpCard">كارنيه PDF</button><button type="button" class="secondary-btn" id="qpEdit">تعديل البيانات</button></div>`;
+      <div class="qp-acts"><button type="button" class="secondary-btn" id="qpCard">كارنيه PDF</button><button type="button" class="secondary-btn admin-only" id="qpEdit">تعديل البيانات</button></div>`;
     if (!dlg.open) dlg.showModal();
     $('qpClose').addEventListener('click', () => dlg.close());
     $('qpPhoto').addEventListener('click', () => $('qpPhotoIn').click());

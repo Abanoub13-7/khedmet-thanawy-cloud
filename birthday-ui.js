@@ -123,7 +123,7 @@
       </section>
       <details class="panel pi-det" id="bdReviewBox"><summary>مخدومون بتاريخ ميلاد قديم أو ناقص (${needsReviewList().length})</summary>
         <p class="muted small">كان حقل «تاريخ الميلاد» في الإصدارات السابقة نصًا حرًّا (مثل «5/25»). لم يُغيَّر شيء؛ لا يُعدّ عيد الميلاد معروفًا إلا بتاريخ كامل. افتح المخدوم واختر التاريخ الكامل (النص القديم يُحفظ تلقائيًا).</p>
-        <div class="bd-review">${needsReviewList().map(s => `<div class="out-row bd-rv"><div class="out-main"><strong>${esc(s.name)}</strong><small>القيمة المسجلة: <bdi>${esc(s.birthDate)}</bdi></small></div><button type="button" class="mini-btn" data-fixbd="${esc(s.id)}">استكمال التاريخ</button></div>`).join('') || '<div class="empty-hint compact">لا يوجد.</div>'}</div>
+        <div class="bd-review">${needsReviewList().map(s => `<div class="out-row bd-rv"><div class="out-main"><strong>${esc(s.name)}</strong><small>القيمة المسجلة: <bdi>${esc(s.birthDate)}</bdi></small></div><button type="button" class="mini-btn admin-only" data-fixbd="${esc(s.id)}">استكمال التاريخ</button></div>`).join('') || '<div class="empty-hint compact">لا يوجد.</div>'}</div>
       </details>`;
     wire(host);
     if (root.KTOutreachUI && root.KTOutreachUI.hasSession()) { const b = $('bdStart'); if (b) b.disabled = true; }

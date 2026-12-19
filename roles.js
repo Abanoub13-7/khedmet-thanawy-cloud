@@ -4,7 +4,8 @@
  *   - أمين الخدمة (admin): كل حاجة. هو الوحيد اللي يعدّل التوزيعة ويعتمدها ويقفل الاجتماع (إنهاء) ويشوف رمز المدير
  *     والنسخ الاحتياطي والاستعادة وحسابات الخدام.
  *   - خادم (servant): يشوف الاجتماعات والتوزيعة، ويسجّل الحضور بس في الاجتماعات اللي اتحط فيها ولفصله هو،
- *     ومبيشوفش أرقام ولا عناوين المخدومين ولا غيرهم من الفصول.
+ *     ويشوف أرقام التواصل وتاريخ الميلاد لمخدومي نطاقه بس (للافتقاد)، من غير عناوين ولا رموز ولا ملاحظات،
+ *     ومبيضيفش مخدومين ولا يعدّل بياناتهم الأساسية (أزرارها admin-only، والسيرفر بيرفض).
  *
  * ⚠ الصلاحيات الحقيقية على السيرفر (supabase-patch-1.1.0.sql): كل عملية بتتفحص هناك. الملف ده بيخفي الأزرار ويوضّح الرسايل بس،
  *   وحتى لو حد فتح أدوات المطوّر مش هيقدر يعدّي ما يمنعه السيرفر.
@@ -28,6 +29,9 @@ body.role-servant #pinCard,body.role-servant #backupCard,body.role-servant #driv
 body.role-servant #dataHubBackupGroup,body.role-servant #dataHubRestoreGroup,body.role-servant #dataHubStatus,body.role-servant #activityDetails,
 body.role-servant #backupBtn,body.role-servant #quickBackup,
 body.role-servant .admin-only{display:none!important}
+body.role-servant [data-add],body.role-servant [data-edit],body.role-servant [data-act="edit"],
+body.role-servant [data-fixbd],body.role-servant #qpEdit,body.role-servant [data-sedit],body.role-servant [data-sdel],
+body.role-servant #addPhoneBtn,body.role-servant .addl-actions{display:none!important}
 body.role-admin .servant-only{display:none!important}
 #myAssignCard{margin:12px 0}
 #myAssignCard .ma-item{padding:10px 12px;border:1px solid #DCE4F2;border-radius:12px;margin:8px 0;background:#fff}

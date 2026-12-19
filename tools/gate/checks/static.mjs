@@ -395,6 +395,35 @@ export function runStatic({ updateManifest = false } = {}) {
     return falsy(/ضع_رابط_المشروع_هنا|ضع_المفتاح_العام_هنا/.test(cfg), 'placeholder left in cloud-config.js');
   });
 
+  /* ---- I47: student add/edit is admin-only in the UI; servant form is contact-only ---- */
+  {
+    const app = read('app.js');
+    const su = read('students-ui.js');
+    const rolesCss = read('roles.js');
+    r.check('I47', 'add/edit student buttons are admin-only', () =>
+      truthy(/id="addStudentBtn"[^>]*admin-only|admin-only[^>]*id="addStudentBtn"/.test(html)
+        && /id="quickAddStudent"[^>]*admin-only|admin-only[^>]*id="quickAddStudent"/.test(html)
+        && /id="detailsEditBtn"[^>]*admin-only|admin-only[^>]*id="detailsEditBtn"/.test(html)
+        && su.includes('admin-only" data-act="edit"')
+        && rolesCss.includes('body.role-servant [data-act="edit"]'),
+        'addStudentBtn/quickAddStudent/detailsEditBtn/data-act=edit must stay admin-only'));
+    r.check('I47', 'servant student form cannot create and locks protected inputs', () =>
+      truthy(app.includes("if(servant&&!s){toast('إضافة المخدومين لأمين الخدمة بس');return;}")
+        && app.includes('STUDENT_PROTECTED_INPUTS')
+        && app.includes('$(fid).disabled=servant'),
+        'openStudentForm servant guard + disabled protected inputs'));
+    r.check('I47', 'people import (bulk add/delete) is admin-only', () =>
+      truthy(/class="sub-h admin-only">استيراد/.test(html)
+        && /file-btn admin-only">اختيار ملف JSON/.test(html)
+        && /file-btn admin-only">استيراد المخدومين من Excel/.test(html)
+        && /id="peopleImportBox" class="import-box admin-only"/.test(html),
+        'import controls in dataHubPeopleGroup must stay admin-only (FIX-003)'));
+    r.check('I47', 'servant save sends contact fields only', () =>
+      truthy(app.includes('const {additionalPhones:_omit,...contact}=ct;')
+        && app.includes("toast(servant?'تم تصحيح أرقام التواصل'"),
+        'servant submit must not rebuild the protected record'));
+  }
+
   /* ---- manifest validity ---- */
   r.check('I8', 'manifest.webmanifest parses', () => { JSON.parse(read('manifest.webmanifest')); return true; });
 
