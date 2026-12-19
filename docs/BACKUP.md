@@ -29,7 +29,7 @@ workflows permission and Muse will push them.
   الاحتياطية) — test it any time with *Run workflow → simulate_failure*.
 - `scripts/restore-backup.sh` decrypts with the owner's private key and
   restores into a throwaway target; it refuses the production project
-  unless `ALLOW_PRODUCTION_RESTORE=1` (disaster recovery, daytime,
+  unless `ALLOW_PRODUCTION_RESTORE=1` (disaster recovery,
   recorded in INVARIANTS §5 first).
 
 ## One-time owner setup (the only manual steps)

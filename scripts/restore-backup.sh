@@ -8,7 +8,7 @@
 # The private age key lives with the owner offline. This script refuses a
 # target URL that looks like the production project unless the operator
 # explicitly sets ALLOW_PRODUCTION_RESTORE=1 (disaster recovery only,
-# daytime, recorded in docs/INVARIANTS.md §5 before running).
+# recorded in docs/INVARIANTS.md §5 before running).
 set -euo pipefail
 
 FILE="${1:?usage: restore-backup.sh <backup.sql.gz.age>}"

@@ -42,14 +42,14 @@ separate Vercel project on branch `staging`, and the test area
   registration, and (until server isolation is live) blocks `kt_apply`
   writes entirely.
 
-## Sequence (no night deploys — INVARIANTS §4.3.4)
+## Sequence
 
-Prepared at night (this PR): this design, branch `staging`, gate checks.
-Daytime, in order:
+Prepared in this PR: this design, branch `staging`, gate checks.
+Then, in order (night deploys allowed since the owner cancelled that rule on 19 Dec 2026 — INVARIANTS §4.3.4):
 
 1. Record the isolation patch in INVARIANTS §5 **before** applying
    (date, exact statement, verification, revert) as migration `0002`.
-2. Apply migration `0002` to production in daytime; verify by simulated
+2. Apply migration `0002` to production; verify by simulated
    `test_admin`/admin/servant pulls that neither side sees the other's
    rows; re-export `supabase/schema.sql`; run drift gate I50.
 3. Create the Vercel staging project (SSO `all`), owner sets Production

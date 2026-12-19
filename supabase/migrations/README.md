@@ -14,8 +14,10 @@ do not add new ones.
    gate check I50 fails if a header field is missing or numbering breaks.
 2. **Forward-only.** Never edit an applied migration. A mistake gets a
    new corrective migration with the next number.
-3. **No night deploys.** Production database changes and merges to
-   `main` happen in Cairo daytime only (see INVARIANTS §4.3.4).
+3. **Night deploys allowed.** The owner cancelled the no-night-deploys
+   rule on 19 Dec 2026; production database changes and merges to
+   `main` may happen at night after the gate (see INVARIANTS §4.3.4).
+   Rule 1 (record in §5 before applying) still binds.
 4. **Re-export after applying.** After a migration is applied, re-export
    `supabase/schema.sql` so the repo mirror matches production, then run
    the drift gate (below) and record the result in §5.
