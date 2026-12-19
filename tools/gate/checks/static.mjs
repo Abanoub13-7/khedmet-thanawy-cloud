@@ -562,6 +562,14 @@ export function runStatic({ updateManifest = false } = {}) {
       'cron 17 1, install copies scripts, sidecar verified before decrypt, auth.users relink documented');
   });
 
+  r.check('I51', 'sha256 sidecar carries the filename (sha256sum -c works)', () => {
+    const sh = read('scripts/backup-db.sh');
+    return truthy(
+      sh.includes('(cd "$WORK" && sha256sum "$NAME" > "$NAME.sha256")') &&
+      !sh.includes("awk '{print $1}' > \"$WORK/$NAME.sha256\""),
+      'sidecar is "<hash>  <filename>", not a bare hash');
+  });
+
   /* ---- I52: test-lab isolation (migration 0002) ---- */
   r.check('I52', 'migration 0002 isolates test_admin both ways in SQL', () => {
     const mig = read('supabase/migrations/0002_test_lab_isolation.sql');
