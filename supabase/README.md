@@ -4,9 +4,11 @@ Reference snapshot of the production database schema, first exported on
 **2026-12-19** and re-exported the same day after the servant-scope and
 outreach fix (`supabase-patch-2.5.7-servant-scope.sql` in the repo root), the
 silent-partial-write fix
-(`supabase-patch-2.5.7-protect-student-reject.sql`), and the
+(`supabase-patch-2.5.7-protect-student-reject.sql`), the
 reopened-attendance / visitor-QR fix
-(`supabase-patch-2.6.22-reopen-attendance-visitor-qr.sql`), so
+(`supabase-patch-2.6.22-reopen-attendance-visitor-qr.sql`), and the
+protect-trigger / client-normalization fix
+(`supabase-patch-2.6.24-protect-student-normalize.sql`), so
 the database can be rebuilt and reviewed from the repo instead of living only
 in the Supabase dashboard.
 
