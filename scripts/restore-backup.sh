@@ -35,6 +35,17 @@
 # counts — instead of fixed floors. EXPECT_MIN_* remain manual
 # overrides. The statement splitter is comment-aware and supports
 # generic $tag$ dollar quoting.
+#
+# REQ-006 (next real drill): data.sql also carries setval() calls
+# for sequences in excluded schemas (supabase_functions.hooks_id_seq)
+# — dropped by schema, not by name. The default-privilege cleanup
+# now runs right after schema.sql, before data.sql, so a data
+# failure cannot leave the target wider than production; and it is
+# derived from the dump (revoke all from anon/authenticated on every
+# kt_* table, then re-grant exactly what the dump grants them)
+# instead of naming three privileges on two tables — a fresh
+# project's defaults may add DML too, and any future table with the
+# same production state is covered automatically.
 set -euo pipefail
 
 FILE="${1:?usage: restore-backup.sh <backup.tar.gz.age>}"
@@ -78,9 +89,9 @@ HAS_HTTP_REQUEST="$(psql "$RESTORE_TARGET_URL" --tuples-only --no-align -c \
 export EXISTING_ROLES HAS_HTTP_REQUEST
 
 echo "Preprocessing dump for a fresh Supabase project..."
-python3 - "$WORK/dump" "$WORK/expected.txt" <<'PY'
+python3 - "$WORK/dump" "$WORK/expected.txt" "$WORK/normalize-grants.sql" <<'PY'
 import os, re, sys
-dump, expected_path = sys.argv[1], sys.argv[2]
+dump, expected_path, normalize_path = sys.argv[1], sys.argv[2], sys.argv[3]
 existing = set(filter(None, os.environ.get('EXISTING_ROLES', '').split(',')))
 has_http = os.environ.get('HAS_HTTP_REQUEST', '0').strip() not in ('', '0')
 MANAGED = {'postgres', 'anon', 'authenticated', 'service_role',
@@ -167,6 +178,7 @@ path = os.path.join(dump, 'schema.sql')
 schema_sql = open(path).read()
 exp = {'triggers': 0, 'policies': 0, 'rls': 0}
 table_grants, function_grants = set(), set()
+kt_tables = set()
 kept, dropped = [], 0
 for stmt in statements(schema_sql):
     h = head(stmt)
@@ -176,6 +188,9 @@ for stmt in statements(schema_sql):
     if is_webhook and not has_http:
         dropped += 1; continue  # not expected in the target either
     kept.append(stmt)
+    m = re.match(r'(?i)CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?public"?\s*\.\s*"?(kt_\w+)"?', h)
+    if m:
+        kt_tables.add(m.group(1))
     if re.search(r'(?i)CREATE\s+(OR\s+REPLACE\s+)?TRIGGER\b', h) and \
             re.search(r'(?i)\bON\s+"?public"?\s*\.\s*"?kt_\w+"?', h):
         exp['triggers'] += 1
@@ -212,6 +227,22 @@ with open(expected_path, 'w') as f:
         f.write(f'T|{t}|{r}|{p}\n')
     for fn, args, r in sorted(function_grants):
         f.write(f'F|{fn}|{args}|{r}\n')
+# Default privileges in a fresh project auto-grant anon/authenticated
+# on CREATE TABLE; pg_dump does not carry production's revocation of
+# those defaults, so the restored ACL can be wider than production
+# (TRUNCATE is not filtered by RLS). Normalize from the dump itself:
+# revoke all, then re-grant exactly the dump's grants for those two
+# roles. Runs after schema.sql and before data.sql (REQ-006).
+with open(normalize_path, 'w') as f:
+    for t in sorted(kt_tables):
+        f.write(f'revoke all on public.{t} from anon, authenticated;\n')
+        for role in ('anon', 'authenticated'):
+            privs = sorted(p for (tt, r, p) in table_grants
+                           if tt == t and r == role)
+            if privs:
+                f.write(f"grant {', '.join(x.lower() for x in privs)} "
+                        f'on public.{t} to {role};\n')
+print(f'normalize-grants.sql: {len(kt_tables)} kt_* tables')
 print(f"expected from dump: triggers={exp['triggers']} "
       f"policies={exp['policies']} rls={exp['rls']} "
       f"table_grants={len(table_grants)} "
@@ -222,7 +253,20 @@ path = os.path.join(dump, 'data.sql')
 lines = open(path).read().splitlines(keepends=True)
 kept, dropped, i = [], 0, 0
 DROP_SCHEMA = r'(storage|auth|supabase_functions)'
+EXCLUDED_SCHEMAS = {'storage', 'auth', 'supabase_functions'}
 while i < len(lines):
+    # setval() for a sequence in an excluded schema (REQ-006): the
+    # sequence was never restored, so the call stops the data load.
+    # Match by schema, any sequence name, quoted or not.
+    m = re.search(r"(?i)setval\(\s*'([^']+)'", lines[i])
+    if m:
+        seq = m.group(1).replace('"', '')
+        if '.' in seq and seq.split('.')[0].lower() in EXCLUDED_SCHEMAS:
+            dropped += 1
+            while i < len(lines) and ';' not in lines[i]:
+                i += 1
+            i += 1
+            continue
     if re.match(r'(?i)COPY\s+"?' + DROP_SCHEMA + r'"?\.', lines[i]):
         dropped += 1
         i += 1
@@ -238,23 +282,21 @@ while i < len(lines):
         continue
     kept.append(lines[i]); i += 1
 open(path, 'w').write(''.join(kept))
-print(f'data.sql: dropped {dropped} storage/auth/supabase_functions data blocks')
+print(f'data.sql: dropped {dropped} storage/auth/supabase_functions data blocks and setvals')
 PY
 
 echo "Restoring roles, schema, data (in that order)..."
-for f in roles.sql schema.sql data.sql; do
-  psql "$RESTORE_TARGET_URL" --set ON_ERROR_STOP=1 --quiet -f "$WORK/dump/$f"
-done
+psql "$RESTORE_TARGET_URL" --set ON_ERROR_STOP=1 --quiet -f "$WORK/dump/roles.sql"
+psql "$RESTORE_TARGET_URL" --set ON_ERROR_STOP=1 --quiet -f "$WORK/dump/schema.sql"
 
-# pg_dump cannot carry the production REVOKEs of default privileges:
-# a fresh project grants anon/authenticated REFERENCES/TRIGGER/
-# TRUNCATE on kt_push_cfg/kt_push_subs again, and TRUNCATE is not
-# filtered by RLS. Revoke explicitly before verifying (REQ-005).
-echo "Revoking default-privilege extras on push tables..."
-psql "$RESTORE_TARGET_URL" --set ON_ERROR_STOP=1 --quiet -c \
-  "revoke references, trigger, truncate
-     on public.kt_push_cfg, public.kt_push_subs
-     from anon, authenticated;"
+# Normalize anon/authenticated table grants to the dump BEFORE the
+# data load (REQ-006): if data.sql then fails, the target is never
+# left wider than production. See normalize-grants.sql generation
+# in the preprocessing above.
+echo "Normalizing anon/authenticated grants to the dump..."
+psql "$RESTORE_TARGET_URL" --set ON_ERROR_STOP=1 --quiet -f "$WORK/normalize-grants.sql"
+
+psql "$RESTORE_TARGET_URL" --set ON_ERROR_STOP=1 --quiet -f "$WORK/dump/data.sql"
 
 # Structural verification: row counts alone proved nothing in the
 # REQ-003 drill (59 students, 0 policies). Expectations are derived

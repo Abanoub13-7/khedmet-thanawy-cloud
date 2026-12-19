@@ -43,9 +43,15 @@ the same way.)
   الاحتياطية) — test it any time with *Run workflow → simulate_failure*.
 - `scripts/restore-backup.sh` preprocesses the dump for a fresh
   project (managed roles, `GRANT SET ON PARAMETER`, the quoted
-  webhook trigger, storage/auth/`supabase_functions` data), revokes
-  the default-privilege extras pg_dump cannot carry (TRUNCATE on the
-  push tables), and verifies structure against expectations derived
+  webhook trigger, storage/auth/`supabase_functions` data and
+  `setval` calls for sequences in those excluded schemas), then —
+  right after `schema.sql`, before the data load, so a data failure
+  cannot leave the target wider than production — normalizes
+  `anon`/`authenticated` table grants to the dump itself
+  (`revoke all` on every `kt_*` table, then re-grant exactly what
+  the dump grants; pg_dump cannot carry production's revocation of
+  default privileges, and TRUNCATE is not filtered by RLS), and
+  verifies structure against expectations derived
   from the dump itself — exact trigger/policy/RLS counts and
   object-by-object table/function grants, failing on anything
   missing or wider than production. Details (REQ-003/REQ-005

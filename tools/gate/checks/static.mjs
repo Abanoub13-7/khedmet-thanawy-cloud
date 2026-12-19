@@ -575,12 +575,14 @@ export function runStatic({ updateManifest = false } = {}) {
     return truthy(
       sh.includes('supabase_privileged_role') &&
       sh.includes('supabase_functions.http_request') &&
-      sh.includes('storage/auth/supabase_functions data blocks') &&
+      sh.includes('storage/auth/supabase_functions data blocks and setvals') &&
+      sh.includes('EXCLUDED_SCHEMAS') && sh.includes('setval') &&
       sh.includes('GRANT\\s+SET\\s+ON\\s+PARAMETER') &&
       sh.includes('OR\\s+REPLACE\\s+)?TRIGGER') &&
       sh.includes('supabase_functions') &&
-      sh.includes('revoke references, trigger, truncate') &&
-      sh.includes('kt_push_cfg, public.kt_push_subs') &&
+      sh.includes('revoke all on public.') &&
+      sh.includes('normalize-grants.sql') &&
+      sh.indexOf('normalize-grants.sql"') < sh.indexOf('dump/data.sql') &&
       sh.includes('expected from dump') &&
       sh.includes('aclexplode') &&
       sh.includes('wider than production') &&
