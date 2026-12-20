@@ -1320,5 +1320,25 @@ export function runStatic({ updateManifest = false } = {}) {
   }
 
 
+
+  /* ---- I74: a view that is opened for the first time must initialise ---- */
+  {
+    const ouSrc = exists('outreach-ui.js') ? read('outreach-ui.js') : '';
+    const appSrc = exists('app.js') ? read('app.js') : '';
+    r.check('I74', 'the outreach refresh initialises instead of returning silently', () => {
+      const i = ouSrc.indexOf('function refresh()');
+      const block = i < 0 ? '' : ouSrc.slice(i, i + 400);
+      const parts = [
+        truthy(/if \(!inited\) \{ render\(\); return; \}/.test(block), 'refresh still returns without initialising on first open'),
+        truthy(/outreach:\(\)=>\{if\(window\.KTOutreachUI\)/.test(appSrc), 'the router no longer routes the outreach view through KTOutreachUI'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+    r.check('I74', 'a screen counts as rendered only when its render did not throw', () =>
+      truthy(/const ok=fn\?safeRender\(/.test(appSrc) && /if\(ok&&view===activeView\)/.test(appSrc),
+        '__ktRendered can still be set by static markup on a dead screen'));
+  }
+
+
   return r;
 }

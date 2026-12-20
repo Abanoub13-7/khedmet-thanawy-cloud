@@ -233,6 +233,32 @@ export async function runBrowser() {
       return { ok: !res.banner && badViews.length === 0 && res.placeholder === true, detail: JSON.stringify({ bad: badViews, banner: res.banner, placeholder: res.placeholder }) };
     });
 
+    /* I74: the outreach page is opened for the first time and every tab must work.
+       The regression it pins: the router calls refresh(), and refresh() used to return
+       silently before initialising, so the tabs were dead and the member list empty. */
+    await step('I74', 'the outreach page initialises on first open: three tabs and a member list', async p => {
+      await p.evaluate(() => { try { location.hash = '#view=outreach'; } catch (_) { } });
+      await p.reload({ waitUntil: 'domcontentloaded' }).catch(() => { });
+      await new Promise(r => setTimeout(r, 1500));
+      const res = await p.evaluate(() => {
+        try { window.KTDiag && window.KTDiag.go('outreach'); } catch (_) { }
+        const tabs = [...document.querySelectorAll('#outTabs .tab')];
+        const pane = t => document.getElementById(t === 'send' ? 'outSendPane' : t === 'birthdays' ? 'outBirthdayPane' : 'outHistoryPane');
+        const out = { tabs: tabs.map(t => t.dataset.otab), panes: {}, list: document.querySelectorAll('#outList input').length };
+        for (const t of tabs) {
+          t.click();
+          const mine = pane(t.dataset.otab);
+          const others = tabs.filter(x => x !== t).map(x => pane(x.dataset.otab));
+          out.panes[t.dataset.otab] = !!mine && !mine.hidden && others.every(o => !o || o.hidden);
+        }
+        const active = document.querySelector('#outTabs .tab.active');
+        out.active = active ? active.dataset.otab : '';
+        return out;
+      });
+      const bad = Object.entries(res.panes || {}).filter(([, v]) => !v).map(([k]) => k);
+      return { ok: (res.tabs || []).length === 3 && bad.length === 0 && res.active === 'history', detail: JSON.stringify(res) };
+    });
+
     /* I17 across a deferred render: attendance is only rendered when it is opened,
        so its unsaved marks have to survive being deferred. */
     await step('I17', 'attendance keeps its unsaved marks when the screen is deferred', async p => {
