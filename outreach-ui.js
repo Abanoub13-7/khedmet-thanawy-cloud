@@ -74,8 +74,9 @@
   }
 
   function renderAll() {
-    const sv = root.KTBirthday && root.KTBirthday.responsibleServant(S());
-    $('outWaNote').textContent = sv ? 'الخادم المسؤول عن التواصل: ' + sv.name : 'لم يُحدَّد خادم مسؤول عن التواصل (اختياري — من الإعدادات).';
+    /* مفيش خادم مسؤول محفوظ: اللي بيسجّل هو الحساب اللي داخل، واسمه في السجل نفسه. */
+    { const me = (root.KTRole && root.KTRole.get && root.KTRole.get()) || null;
+      $('outWaNote').textContent = me && me.name ? 'التسجيل بيتم باسم حسابك: ' + me.name : 'التسجيل بيتم باسم الحساب اللي داخل.'; }
     renderList(); renderMessagePart(); renderRecipients(); renderSession(); renderResume();
     if (tab === 'history') renderHistory();
     if (root.KTBirthdayUI) root.KTBirthdayUI.refresh();

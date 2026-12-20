@@ -50,7 +50,7 @@
     return { ok: true, items, rb };
   }
   const servantList = () => S().servants.filter(v => v.active !== false).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
-  const effectiveServantId = () => F.servantId !== null ? F.servantId : (S().settings[B().SETTING_SERVANT] || '');
+
   const tplText = () => F.text;
 
   function ensureTemplateDefault() {
@@ -111,7 +111,6 @@
         <div class="section-heading"><div><h3>الرسالة</h3><p>اختر قالبًا أو عدّل النص؛ <b dir="ltr">{اسم_المخدوم}</b> يُستبدل باسم كل مخدوم.</p></div></div>
         <div class="bd-grid">
           <label class="stack-label">القالب<select id="bdTpl">${B().listTemplates(S().settings).map(x => optHtml(x.id, x.name + (x.id === B().defaultTemplateId(S().settings) ? ' (افتراضي)' : ''), F.tplId)).join('')}</select></label>
-          <label class="stack-label">الخادم المسؤول عن المتابعة<select id="bdServant">${optHtml('', 'غير محدد', effectiveServantId())}${servantList().map(v => optHtml(v.id, v.name, effectiveServantId())).join('')}</select></label>
         </div>
         <label class="stack-label" for="bdText">نص الرسالة<textarea id="bdText" rows="7" maxlength="3000">${esc(F.text)}</textarea></label>
         <div class="out-tools"><button type="button" class="mini-btn" id="bdManageTpl">إدارة القوالب</button><button type="button" class="mini-btn" id="bdResetText">استعادة نص القالب</button><span class="muted small">${F.text.length} حرف</span></div>
@@ -148,7 +147,20 @@
   /* ---------- تسجيل المتابعة يدويًا / تأكيد ما فُتح ---------- */
   function splitKey(k) { const i = k.indexOf('|'); return { sid: k.slice(0, i), occ: k.slice(i + 1) }; }
   function itemByKey(k) { const { sid, occ } = splitKey(k); const s = S().students.find(x => x.id === sid); if (!s) return null; const bd = B().usable(s, nowTag()); return bd ? { student: s, occurrence: occ, birthDate: bd.iso, age: Number(occ.slice(0, 4)) - bd.y } : null; }
-  function servantInfo() { const id = effectiveServantId(), sv = id ? S().servants.find(v => v.id === id) : null; return { servantId: sv ? sv.id : '', servantName: sv ? sv.name : '' }; }
+  /* مين بيسجّل: الحساب اللي داخل دلوقتي، مش اختيار من قائمة. الخادم من صف حسابه
+     (kt_me) والاسم من سجل الخدام — فالسجل بيقول الحقيقة ومحدش ينسب عمل حد لنفسه. */
+  function servantInfo() {
+    const me = (root.KTRole && root.KTRole.get && root.KTRole.get()) || null;
+    const id = me && me.servantId ? String(me.servantId) : '';
+    const sv = id ? (S().servants || []).find(v => v.id === id) : null;
+    return { servantId: sv ? sv.id : id, servantName: sv ? sv.name : (me && me.name ? String(me.name) : '') };
+  }
+  /* حساب من غير خادم مربوط ما يسجّلش متابعة: بدل ما نخزّن اسم فاضي */
+  function needServant() {
+    const info = servantInfo();
+    if (!info.servantId) { toast('حسابك مش مربوط بخادم، فمش هينفع نسجّل باسمك. كلّم أمين الخدمة يربطه.'); return null; }
+    return info;
+  }
   function tplInfo() {
     const t = B().getTemplate(S().settings, F.tplId), same = t && t.text.trim() === F.text.trim();
     return { templateId: t ? t.id : '', templateName: t ? (t.name + (same ? '' : ' (معدّل)')) : '', messageSource: same ? 'template' : 'custom' };
@@ -156,7 +168,7 @@
   const extraFor = (occ, age) => Object.assign({ kind: B().KIND, birthdayDate: occ, birthdayAge: age }, servantInfo(), tplInfo());
 
   async function manualRecord(k) {
-    if (busy) return; const it = itemByKey(k); if (!it) return; busy = true;
+    if (busy) return; const it = itemByKey(k); if (!it) return; if (!needServant()) return; busy = true;
     try {
       if (B().contactStatus(S().outreach, it.student.id, it.occurrence) === 'confirmed' && !await askDialog({ title: 'تم تسجيله بالفعل', message: 'سُجِّلت متابعة «' + it.student.name + '» لهذا العيد من قبل.', items: ['تسجيل متابعة أخرى يضيف سجلًا جديدًا ولا يمسح السابق.'], okText: 'سجّل مرة أخرى', cancelText: 'إلغاء' })) return;
       if (!await askDialog({ title: 'تسجيل المتابعة يدويًا', message: 'هل تواصلت مع «' + it.student.name + '» في عيد ميلاده (مثلًا بمكالمة أو رسالة من خارج التطبيق)؟', items: ['هذا تسجيل منك أنت؛ لا يتحقق منه التطبيق.'], okText: 'نعم، سجّل', cancelText: 'إلغاء' })) return;
@@ -285,22 +297,8 @@
   /* =====================================================================
      4) إعداد الخادم المسؤول (هوية فقط)
      ===================================================================== */
-  function renderSettings() {
-    const sel = $('outreachServantSelect'); if (!sel) return;
-    const cur = S().settings[B().SETTING_SERVANT] || '', list = servantList();
-    const missing = cur && !list.some(v => v.id === cur) ? S().servants.find(v => v.id === cur) : null;
-    sel.innerHTML = optHtml('', 'غير محدد', cur) + list.map(v => optHtml(v.id, v.name, cur)).join('') + (missing ? optHtml(missing.id, missing.name + ' (غير نشط)', cur) : '');
-    $('outreachServantError').textContent = '';
-  }
-  async function saveServant() {
-    const v = $('outreachServantSelect').value;
-    if (v && !S().servants.some(x => x.id === v)) { $('outreachServantError').textContent = 'الخادم المحدد غير موجود.'; return; }
-    if (v) S().settings[B().SETTING_SERVANT] = v; else delete S().settings[B().SETTING_SERVANT];
-    F.servantId = null;
-    if (!await trySave()) { renderSettings(); return; }
-    toast(v ? 'تم حفظ الخادم المسؤول' : 'تم إلغاء تحديد الخادم'); if (root.KTOutreachUI) root.KTOutreachUI.refresh(); render();
-  }
-
+  /* اختيار «الخادم المسؤول» اتشال: التسجيل بيتم باسم الحساب اللي داخل دلوقتي. */
+  function renderSettings() { return; }
   /* =====================================================================
      5) تقرير أعياد الميلاد
      ===================================================================== */

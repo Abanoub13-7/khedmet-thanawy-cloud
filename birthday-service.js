@@ -31,7 +31,6 @@
   const KIND = 'birthday';                       // outreach[].kind لسجلات التهنئة
   const SETTING_TEMPLATES = 'birthdayTemplates';
   const SETTING_DEFAULT = 'birthdayDefaultTemplateId';
-  const SETTING_SERVANT = 'outreachServantId';   // الخادم المسؤول عن التواصل (معرّف فقط، لا رقم هاتف)
 
   /* ---------- أدوات التاريخ (أعداد صحيحة فقط) ---------- */
   const p2 = n => String(n).padStart(2, '0');
@@ -246,18 +245,14 @@
     let changed = false;
     if (settings[SETTING_TEMPLATES] !== undefined && !Array.isArray(settings[SETTING_TEMPLATES])) { settings[SETTING_TEMPLATES] = []; changed = true; }
     if (settings[SETTING_DEFAULT] !== undefined && typeof settings[SETTING_DEFAULT] !== 'string') { delete settings[SETTING_DEFAULT]; changed = true; }
-    if (settings[SETTING_SERVANT] !== undefined && typeof settings[SETTING_SERVANT] !== 'string') { delete settings[SETTING_SERVANT]; changed = true; }
     return changed;
   }
   /* القالب النهائي لمخدوم: مصدر الرسالة يُسجَّل (قالب مسمّى أو نص مخصص معدّل يدويًا) */
   const renderFor = (text, student) => root.KTContacts.renderMessage(text, student);
 
-  /* ---------- الخادم المسؤول عن التواصل (هوية فقط — لا رقم، ولا يؤثر في حساب واتساب المُرسِل) ---------- */
-  function responsibleServant(state) {
-    const id = state && state.settings && state.settings[SETTING_SERVANT];
-    const sv = id ? (state.servants || []).find(s => s.id === id) : null;
-    return sv ? { id: sv.id, name: sv.name, active: sv.active !== false } : null;
-  }
+  /* مفيش «خادم مسؤول» محفوظ في الإعدادات خلاص: كل سجل تواصل بيتنسب للحساب
+     اللي عمله (servantId + اسمه من سجل الخدام)، والسجلات القديمة بتتعرض باسمها
+     اللي اتسجل وقتها. */
 
   /* ---------- تقرير أعياد الميلاد ---------- */
   /* filters: { from, to, grade, education('__none' = غير محدد), servantId, contact('none'|'opened'|'confirmed'), includeInactive }
@@ -294,12 +289,12 @@
   }
 
   root.KTBirthday = {
-    FEB29_RULE, FEB29_RULE_AR, MIN_YEAR, KIND, SETTING_TEMPLATES, SETTING_DEFAULT, SETTING_SERVANT, CONTACT_LABELS, CONTACT_CHIP, BUILTIN, BUILTIN_IDS, DEFAULT_TEMPLATE_ID, CSV_HEAD, MONTHS_AR,
+    FEB29_RULE, FEB29_RULE_AR, MIN_YEAR, KIND, SETTING_TEMPLATES, SETTING_DEFAULT, CONTACT_LABELS, CONTACT_CHIP, BUILTIN, BUILTIN_IDS, DEFAULT_TEMPLATE_ID, CSV_HEAD, MONTHS_AR,
     isLeap, daysInMonth: dim, parseIso, toIso, dayNum, addDays, daysBetween, todayLocal, monthBounds, dmy, dayMonthAr, weekdayAr, latin,
     classify, validateInput, dmyToIso, occurrenceInYear, currentAge, nextOccurrence, usable, occurrencesBetween, summary,
     contactStatus, recordsFor, isBirthdayRec,
     listTemplates, getTemplate, defaultTemplateId, validateTemplate, saveTemplate, deleteTemplate, resetBuiltin, setDefaultTemplate, normalizeSettings, renderFor,
-    responsibleServant, buildReport, reportCsv
+    buildReport, reportCsv
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 

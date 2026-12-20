@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.6.51-cloud",
+  "version": "v1-2.6.52-cloud",
   "files": {
-    "index.html": "9d21d250c8e1b03bca30d4ad44e503199b8f5981d6e994dd037dea9489ee8ed3",
+    "index.html": "a98b3795464ccbad9860b0dc057b27defc54c5625e0a8fd20117dc29fb70ef21",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
     "cloud-auth.js": "31a05f563ced6d7453aaad37ac6d307a3256c23b69b33102c0d5e50fafde9430",
@@ -47,14 +47,14 @@
     "xlsx-export.js": "715b7108aa0c4c49b761c851879762dad9bc8c28e3beb995ce7770a5d7d58b8c",
     "xlsx-import.js": "bbcf02e9f1a2e8651d9927f8144d59b8c19de8e18d030c9c7fe2c5da1b30855f",
     "outreach-service.js": "bac981b67e627b6a9ae240afc1a42944ed482c53b4f96cb200e9283526e55857",
-    "outreach-ui.js": "cc6074ecf5d05fa3b912c82cd519c620d6730b71da910358cb31e7fff90cc32f",
+    "outreach-ui.js": "6b159eee67a460a520eb03f2bf8c773b5658c253be4510d06c0eed1351705125",
     "outreach.css": "19fd1e384195276d9142fe9f7b873a9cca94d75d0389c8cc950404e8ff107e61",
-    "birthday-service.js": "3334657c7cd41ae6c8373f6682b5a6d1bca086530e825b39a27e21d2e7b2f9a1",
-    "birthday-ui.js": "cc3e3dc1c951608436ddc55cdb7a3070f0050d2c64386a9bda4d8930464447d2",
+    "birthday-service.js": "8e56aa99820705761e6d0a6f1d3b6b16ef39066212e475d0450912b66ecbceb0",
+    "birthday-ui.js": "c8f98f28cda6f51c9c38c5a8a5d2dc8088c4f003a7c29b9e5a50f8a5f61ea77f",
     "birthday.css": "60bebb2e2410a88709efa29305232b82b2018e287eae260f3b600e03cb840a2f",
     "design-system.css": "033881475807d2afc3e386e6243979420e51b098e914ef84e8efb14690ad3b54",
     "shell.js": "5fadac29fad8ac37db1e726c517f4e3093a3dc2af9ed2e1f69c2be7e92a36146",
-    "backup-service.js": "1c2f53242d8baa3cceac522437f742f410692b4c521ae34692ca7a259d18e0b4",
+    "backup-service.js": "c825c55a3ffd4e14e971693fc9c654fead766c7e5f5c94f83161980ea6f68af2",
     "app.js": "8081307da8e88bf46256c16b00fca5ea7807fc5c75d6d5760094306176453aba",
     "attendance.js": "9275223a1ec0a74b48a594cb514df8ca282e5b16c75af196fbe5c457ccfc40ca",
     "jsqr.js": "9fe288a770b80532943291c7f756ad0df4e8e98ad52403f8dd3848260838d090",
@@ -89,6 +89,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "510b9fe90f19f8664ad4bf78b6bc242a9bcbfb04cea77ff9cc2aa60c79b920d6"
+    "service-worker.js": "25f41f5de7bd0810edcebd6af1523ddcc12e4515b087336b0bd993b9b8b1083d"
   }
 }
