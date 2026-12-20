@@ -93,7 +93,10 @@ body.role-test-admin .kt-role-chip{background:#FDE68A;color:#92400E}
     toast(me ? 'التصدير لأمين الخدمة بس' : 'لسه بيحمّل، جرّب تاني بعد لحظة');
     return false;
   }
-  const label = () => (!me ? '' : me.role === 'admin' ? 'أمين الخدمة' : me.role === 'test_admin' ? 'أمين اختبار (test-lab)' : 'خادم');
+  /* الاسم على الشاشة: صاحب الحساب اللي بيدير الحسابات = «مدير النظام»، وأمين الخدمة هو
+     الحساب المدعو اللي بيدير الخدمة من غير ما يشوف الحسابات. الاتنين دورهم admin في قاعدة
+     البيانات، فالفرق في الصلاحية (canManageAccounts) مش في الدور. */
+  const label = () => (!me ? '' : me.role === 'admin' ? (me.canManageAccounts ? 'مدير النظام' : 'أمين خدمة') : me.role === 'test_admin' ? 'أمين اختبار (test-lab)' : 'خادم');
 
   /* ---------- نطاق الخادم في الاجتماع (نسخة مطابقة لـ kt__scope على السيرفر) ----------
      ثلاث قواعد بالترتيب، وهي نفسها اللي السيرفر بيفحص بيها كل حفظ (kt__servant_check):
@@ -179,28 +182,60 @@ body.role-test-admin .kt-role-chip{background:#FDE68A;color:#92400E}
     const stTxt = st === 'granted' ? 'تنبيهات الجهاز: مفعّلة' : st === 'denied' ? 'تنبيهات الجهاز: ممنوعة من إعدادات المتصفح' : st === 'unsupported' ? 'المتصفح ده مش بيدعم تنبيهات الجهاز (على الآيفون لازم تضيف التطبيق للشاشة الرئيسية الأول)' : 'تنبيهات الجهاز: مش مفعّلة';
     return '<div class="dv-st" style="margin-top:8px">دورك: <span class="kt-role-chip ' + (isAdmin() ? 'admin' : '') + '">' + label() + '</span>' + (me.name ? ' · ' + esc(me.name) : '') +
       (me.legacy ? ' · <b>باتش 1.1.0 لسه ما اتشغّلش في Supabase</b>' : '') + '</div>' +
-      '<p class="muted small" style="margin:8px 0 4px">' + esc(stTxt) + '. الإشعارات بتوصلك جوه التطبيق (الجرس فوق) أول ما تفتحه أو لو هو مفتوح. ولو فعّلت تنبيهات الخلفية (تحت) هتوصلك حتى والتطبيق مقفول.</p>' +
-      (st === 'default' ? '<div class="lk-actions"><button class="secondary-btn" id="enableDeviceNotif">تفعيل تنبيهات الجهاز</button></div>' : '') + '<div id="pushBox" class="muted small" style="margin-top:8px"></div>';
+      '<p class="muted small" style="margin:8px 0 4px">' + esc(stTxt) + '. الإشعارات بتوصلك جوه التطبيق (الجرس فوق) أول ما تفتحه أو لو هو مفتوح.</p>' +
+      /* الحالة كلها في مكان واحد: الإذن وتسجيل الخلفية حقيقتين مختلفتين، والسطر تحت بيقول
+         الناقص بالاسم وبيعرض فعل واحد بس — مش زرار «فعّل» جنب حالة شغّالة. */
+      '<div id="pushBox" class="muted small" style="margin-top:8px"></div>';
   }
   async function wirePush(card) {
     const box = card && card.querySelector('#pushBox'); if (!box || !root.KTPush) return;
     const st = await root.KTPush.state();
+    const perm = notifState();
     const msg = { on: 'تنبيهات الخلفية: شغّالة على الجهاز ده ✅ (توصلك حتى والتطبيق مقفول).', off: 'تنبيهات الخلفية: مش مفعّلة على الجهاز ده.', denied: 'تنبيهات الخلفية: الإذن ممنوع. افتح إعدادات المتصفح/الموبايل للموقع وفعّل الإشعارات.', unsupported: 'المتصفح ده مش بيدعم تنبيهات الخلفية (جرّب Chrome على أندرويد).', 'ios-install': 'على الآيفون: افتح الموقع في Safari > مشاركة > إضافة إلى الشاشة الرئيسية، وافتحه من الأيقونة، وبعدين فعّل التنبيهات من هنا (iOS 16.4 أو أحدث).' }[st];
-    box.innerHTML = '<div>' + esc(msg) + '</div>' + (st === 'off' ? '<div class="lk-actions"><button class="primary-btn" id="enablePush">تفعيل تنبيهات الخلفية</button></div>' : st === 'on' ? '<div class="lk-actions"><button class="secondary-btn" id="disablePush">إيقافها على الجهاز ده</button></div>' : '');
+    /* الزرار بيقول الناقص: لو التسجيل شغّال مفيش زرار تفعيل؛ ولو الإذن ممنوع مفيش زرار
+       لأن الضغط مش هيفيد — بنقول له يفتح إعدادات المتصفح. */
+    const action = st === 'on' ? '<div class="lk-actions"><button class="secondary-btn" id="disablePush">إيقافها على الجهاز ده</button></div>'
+      : st === 'off' && perm === 'default' ? '<div class="lk-actions"><button class="primary-btn" id="enablePush">تفعيل تنبيهات الخلفية</button></div>'
+      : '';
+    const missing = st === 'off' && perm === 'denied' ? '<div>الإذن ممنوع من إعدادات الجهاز، فالتسجيل مش هيشتغل قبل ما تسمح بالإشعارات للموقع.</div>' : '';
+    box.innerHTML = '<div>' + esc(msg) + '</div>' + missing + action;
     const en = box.querySelector('#enablePush'), dis = box.querySelector('#disablePush');
     if (en) en.onclick = async () => { en.disabled = true; try { await root.KTPush.enable(); toast('اتفعّلت تنبيهات الخلفية'); } catch (e) { toast(e && e.message || 'مقدرتش أفعّل التنبيهات'); } wirePush(card); };
     if (dis) dis.onclick = async () => { try { await root.KTPush.disable(); toast('اتوقفت'); } catch (_) { /* تجاهل */ } wirePush(card); };
   }
   function wireCard(card) {
+    /* كارت التنبيهات بقى حالة واحدة في wirePush: مفيش زرار إذن منفصل، فمفيش هنا غير ربطه. */
     wirePush(card);
-    const b = card && card.querySelector('#enableDeviceNotif');
-    if (!b) return;
-    b.onclick = async () => {
-      try { const r = await Notification.requestPermission(); toast(r === 'granted' ? 'اتفعّلت تنبيهات الجهاز' : 'ما اتفعّلتش (اتأكد من إعدادات المتصفح)'); }
-      catch (_) { toast('تعذر تفعيل التنبيهات على الجهاز ده'); }
-      if (root.KTCloudAuth && root.KTCloudAuth.renderCard) root.KTCloudAuth.renderCard();
-    };
   }
 
-  root.KTRole = { ALL_GRADES, set, get, isAdmin, isTestAdmin, isServant, isStagingHost, servantId, label, scopeGrades, placedIn, canSee, myPart, cardHtml, wireCard, hideAdminButtons, canExport, guardExport };
+  /* البركة تحت الآية في الرئيسية: الاسم من سجل الخادم بتاع الحساب الفاتح — نفس مصدر
+     الإسناد، مش إعداد ولا إيميل. صاحب الخدمة طلب اللقب المخزَّن + الاسم الأول بس، من غير
+     اسم العيلة: «ا.ابانوب اسحق» تطلع «ا. ابانوب». ومفيش أي لقب تاني (أستاذ/تاسوني). */
+  function shortServantName(full) {
+    const raw = String(full == null ? '' : full).replace(/\s+/g, ' ').trim();
+    if (!raw) return '';
+    let prefix = '', rest = raw;
+    let m = /^([^\s.]{1,3})\.\s*(.+)$/.exec(raw);          /* «ا.ابانوب اسحق» */
+    if (m) { prefix = m[1]; rest = m[2]; }
+    else {
+      m = /^(ا|ت|أ|م)\s+(.+)$/.exec(raw);                  /* «ا ابانوب اسحق» — لقب من غير نقطة */
+      if (m) { prefix = m[1]; rest = m[2]; }
+    }
+    const given = String((rest.split(' ')[0] || '')).replace(/\.+$/, '').trim();
+    if (!given) return raw;                                 /* لقب لوحده أو اسم فاضي: الاسم كامل */
+    if (/^(ا|ت|أ|م)$/.test(given)) return raw;               /* «ا.» لوحدها ما تطلعش لقب عريان */
+    return prefix ? prefix + '. ' + given : given;
+  }
+  function renderBlessing() {
+    const el = document.getElementById('heroBlessing');
+    if (!el) return;
+    const who = (me && String(me.name || '').trim()) || '';
+    if (!who) { el.hidden = true; el.innerHTML = ''; return; }
+    el.innerHTML = '<span class="hb-line"><span class="hb-orn">✦</span><span>ربنا يبارك خدمتك يا <span class="hb-name">' + esc(shortServantName(who)) + '</span></span><span class="hb-orn">✦</span></span>'
+      + '<span class="hb-foot">خدمة ثانوي</span>';
+    el.hidden = false;
+  }
+  if (root.addEventListener) root.addEventListener('kt:ready', () => setTimeout(renderBlessing, 0));
+
+  root.KTRole = { ALL_GRADES, set, get, isAdmin, shortServantName, isTestAdmin, isServant, isStagingHost, servantId, label, scopeGrades, placedIn, canSee, myPart, cardHtml, wireCard, hideAdminButtons, canExport, guardExport };
 })(window);

@@ -1340,5 +1340,48 @@ export function runStatic({ updateManifest = false } = {}) {
   }
 
 
+
+  /* ---- I79: one role, one name — and one honest notification state ---- */
+  {
+    const roleSrc = exists('roles.js') ? read('roles.js') : '';
+    const teamSrc = exists('team-ui.js') ? read('team-ui.js') : '';
+    const authSrc = exists('cloud-auth.js') ? read('cloud-auth.js') : '';
+    r.check('I79', 'the owner reads «مدير النظام» and an invited admin reads «أمين خدمة»', () => {
+      const parts = [
+        truthy(/me\.role === 'admin' \? \(me\.canManageAccounts \? 'مدير النظام' : 'أمين خدمة'\)/.test(roleSrc),
+          'the role label does not follow the accounts capability'),
+        truthy(/مدير النظام/.test(teamSrc) && /أمين خدمة/.test(teamSrc), 'the accounts list uses one name for both'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+    r.check('I79', 'the accounts area never claims an invited admin can manage accounts', () =>
+      truthy(!/أمين الخدمة يقدر يضيف ويحذف حسابات/.test(teamSrc), 'the create-admin dialog still promises account control'));
+    r.check('I79', 'no enable-notifications button beside a running background state', () => {
+      const i = roleSrc.indexOf('function wirePush(');
+      const block = i < 0 ? '' : roleSrc.slice(i, i + 1200);
+      const parts = [
+        falsy(/enableDeviceNotif/.test(roleSrc), 'the old device-permission button is still in the card'),
+        truthy(/st === 'on' \? /.test(block), 'the running state does not own its own action'),
+        truthy(/perm === 'default'/.test(block), 'the enable action is not tied to a missing permission'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+    r.check('I79', 'the home blessing names the signed-in servant, and never guesses the title', () => {
+      const i = roleSrc.indexOf('function renderBlessing(');
+      const block = i < 0 ? '' : roleSrc.slice(i, i + 700);
+      const parts = [
+        truthy(/me\.name/.test(block), 'the blessing does not read the servant name from the session'),
+        falsy(/settings|localStorage|email/.test(block), 'the blessing reads a setting or an email instead of the servant record'),
+        truthy(/shortServantName\(who\)/.test(block), 'the line does not go through the name rule'),
+        falsy(/أستاذ|تاسوني/.test(block), 'the line carries an honorific'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+    r.check('I79', 'sign-out sits at the bottom of the settings page', () =>
+      truthy(/settingsSignOut/.test(authSrc) && /view\.appendChild\(bottom\)/.test(authSrc),
+        'sign-out is not appended to the end of the settings view'));
+  }
+
+
   return r;
 }

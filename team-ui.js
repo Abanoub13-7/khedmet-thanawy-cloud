@@ -49,7 +49,11 @@
     /* صف واحد مضغوط لكل خادم: الاسم والحالة والأزرار في سطر، والإيميل تحته. */
     const rows = data ? data.profiles.map(p => {
       const isAdmin = p.role === 'admin';
-      const tag = isAdmin ? '<span class="chip">أمين الخدمة</span>'
+      /* كتالوج الحسابات جاي من kt_admin_list اللي مش بيرجّع can_manage_accounts، فبنعرف
+         صاحب الصلاحية من حساب الدخول نفسه: هو الوحيد اللي عنده الصلاحية دلوقتي، وأي حساب
+         أمين تاني بيظهر «أمين خدمة». */
+      const isOwner = !!(me && me.userId && r.userId && String(me.userId) === String(r.userId));
+      const tag = isAdmin ? '<span class="chip">' + (isOwner && me.canManageAccounts ? 'مدير النظام' : 'أمين خدمة') + '</span>'
         : p.active === false ? '<span class="chip orange">موقوف</span>' : '<span class="chip green">نشط</span>';
       const acts = isAdmin
         ? (String(p.userId) === String(myUid) ? '' : '<span class="acct-actions"><button class="mini-btn danger-mini" data-del="' + esc(p.userId) + '" data-nm="' + nm(p) + '">حذف</button></span>')
@@ -160,7 +164,7 @@
     if (na) na.onclick = async () => {
       const email = root.askForm ? await root.askForm({
         title: 'إضافة أمين خدمة',
-        message: 'الأمين الجديد بيدير الخدمة كلها: المخدومين، الاجتماعات، الحضور، الامتحانات والنتايج، والكارنيهات والتقارير. بس حسابات الخدام وأمناء الخدمة مش بتظهر له أصلًا — إدارة الحسابات تفضل عليك. اكتب إيميله وهو بيحدد كلمة سره من لينك الدعوة.',
+        message: 'أمين الخدمة الجديد بيدير الخدمة كلها: المخدومين، الاجتماعات، الحضور، الامتحانات والنتايج، والكارنيهات والتقارير. بس حسابات الخدام وأمناء الخدمة مش بتظهر له أصلًا، ومش هيقدر يضيف أو يحذف حساب — إدارة الحسابات تفضل عليك. اكتب إيميله وهو بيحدد كلمة سره من لينك الدعوة.',
         fields: [{ name: 'email', label: 'إيميل الأمين', type: 'email', required: true, placeholder: 'name@example.com' }],
         okText: 'التالي',
       }) : null;
@@ -168,8 +172,8 @@
       const addr = String(email.email).trim();
       const sure = await root.askDialog({
         title: 'تأكيد: هيدخل أمين خدمة',
-        message: '«' + addr + '» هيتعمله حساب أمين خدمة — أعلى صلاحية في التطبيق. اكتب الإيميل صح: الدعوة بتروح عليه، وهو اللي بيحدد كلمة سره.',
-        items: ['أمين الخدمة يقدر يضيف ويحذف حسابات، ويشوف كل البيانات.', 'الحد الأقصى ' + 3 + ' أمناء خدمة.'],
+        message: '«' + addr + '» هيتعمله حساب أمين خدمة — بيدير الخدمة كلها، بس من غير ما يشوف حسابات الخدام أو يضيف أو يحذف أي حساب. اكتب الإيميل صح: الدعوة بتروح عليه، وهو اللي بيحدد كلمة سره.',
+        items: ['أمين الخدمة يشوف ويعدّل بيانات الخدمة كلها (مخدومين، اجتماعات، حضور، امتحانات، كارنيهات).', 'حسابات الخدام وأمناء الخدمة تفضل عند مدير النظام بس.'],
         okText: 'ابعته الدعوة كأمين', cancelText: 'إلغاء', danger: true,
       });
       if (!sure) return;

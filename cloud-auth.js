@@ -225,13 +225,13 @@
       throw new Error('staging_test_admin_only');
     }
     if (!me) {
-      showGate('noprofile', 'حسابك لسه مش متربط بخادم. كلّم أمين الخدمة يربطه من الإعدادات ← حسابات الخدام، وبعدها اضغط «حاول تاني».');
+      showGate('noprofile', 'حسابك لسه مش متربط بخادم. كلّم مدير النظام يربطه من الإعدادات ← حسابات الخدام، وبعدها اضغط «حاول تاني».');
       throw new Error('no_profile');
     }
     /* دور غير معروف = مفيش دور. 'legacy' معناه السيرفر ناقص باتش الأدوار،
        ومش معناه «أمين الخدمة» — القفل الافتراضي أحسن من صلاحية مش متأكدين منها. */
     if (me === 'legacy') {
-      showGate('config', 'السيرفر لسه ناقص باتش الأدوار (supabase-patch-1.1.0.sql). كلّم أمين الخدمة يظبطه وبعدها اضغط «حاول تاني».');
+      showGate('config', 'السيرفر لسه ناقص باتش الأدوار (supabase-patch-1.1.0.sql). كلّم مدير النظام يظبطه وبعدها اضغط «حاول تاني».');
       throw new Error('legacy_server');
     }
     if (root.KTRole && root.KTRole.set) root.KTRole.set(me);
@@ -338,7 +338,15 @@
       '' +
       '<div class="dv-st ok">مسجل دخول: <b dir="ltr">' + (email ? email.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])) : '—') + '</b></div>' +
       (root.KTRole ? root.KTRole.cardHtml() : '') +
-      '<div class="lk-actions"><button class="secondary-btn" id="cloudSignOut">خروج</button></div>' + '<details class="set-more"><summary>تفاصيل</summary><p class="muted small">البيانات على السحابة بالصور، وأي تعديل بيظهر عند الباقي في ثواني. محتاج نت للقراءة والحفظ.</p></details>';
+      '<details class="set-more"><summary>تفاصيل</summary><p class="muted small">البيانات على السحابة بالصور، وأي تعديل بيظهر عند الباقي في ثواني. محتاج نت للقراءة والحفظ.</p></details>';
+    /* الخروج آخر حاجة في صفحة الإعدادات، تحت «إعادة الضبط» — مش جوه كارت الحساب. */
+    const view = $('settingsView');
+    if (view) {
+      let bottom = $('settingsSignOut');
+      if (!bottom) { bottom = document.createElement('div'); bottom.id = 'settingsSignOut'; bottom.className = 'panel data-panel'; view.appendChild(bottom); }
+      else view.appendChild(bottom);
+      bottom.innerHTML = '<div class="lk-actions"><button class="secondary-btn" id="cloudSignOut">خروج</button></div>';
+    }
     if (root.KTRole && root.KTRole.wireCard) root.KTRole.wireCard(card);
     const out = $('cloudSignOut');
     if (out) out.onclick = async () => {

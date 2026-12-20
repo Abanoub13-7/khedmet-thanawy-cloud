@@ -263,6 +263,13 @@ h1,h2,h3{letter-spacing:0}
 .hero-verse>svg{flex:0 0 auto;width:20px;height:20px;margin-top:6px;color:var(--gold);stroke:currentColor}
 .hero-verse blockquote{margin:0;font-size:13.5px;line-height:2;color:#F6EFDC;font-weight:600}
 .hero-verse cite{display:block;margin-top:2px;font-style:normal;font-size:11.5px;font-weight:800;color:var(--gold)}
+/* بركة أسفل الآية: خط ذهبي رفيع بزخرفة، ونص بخط النسخ، بنفس لغة كتلة الآية */
+.hero-blessing{position:relative;margin:10px 0 2px;padding-top:9px;text-align:center;color:#F3E6C6}
+.hero-blessing::before{content:"";position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,rgba(201,151,58,.55) 18%,rgba(233,196,106,.85) 50%,rgba(201,151,58,.55) 82%,transparent)}
+.hero-blessing .hb-line{display:flex;align-items:center;justify-content:center;gap:10px;font-size:15px;line-height:1.9;font-weight:700;letter-spacing:.2px;text-shadow:0 1px 0 rgba(8,20,45,.55)}
+.hero-blessing .hb-orn{color:var(--gold);font-size:11px;opacity:.9;transform:translateY(-1px)}
+.hero-blessing .hb-name{color:#FFE9B8;font-weight:800}
+.hero-blessing .hb-foot{display:block;margin-top:4px;font-size:10.5px;font-weight:700;letter-spacing:2px;color:rgba(201,151,58,.85)}
 @media(min-width:900px){.hero-verse{padding:16px 28px 18px}.hero-verse blockquote{font-size:16px}}
 #dashboardView.active .hero-verse{animation:ktUp .7s ease .5s both}
 

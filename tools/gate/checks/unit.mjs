@@ -1268,6 +1268,37 @@ export async function runUnit() {
     });
   }
 
+
+  /* ============================================================ I80 the blessing names a person, never a bare prefix */
+  {
+    const sb = makeSandbox({});
+    load(sb, 'roles.js');
+    const short = sb.KTRole.shortServantName;
+    const runSync = (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+    };
+    runSync('I80', 'the stored prefix plus the first name, family name dropped', () =>
+      all(eq(short('ا.ابانوب اسحق'), 'ا. ابانوب', 'prefixed name'),
+        eq(short('ت.شيرين جاد'), 'ت. شيرين', 'prefixed name'),
+        eq(short('ا.سامي ناجي'), 'ا. سامي', 'prefixed name')));
+    runSync('I80', 'a name with no prefix keeps its first name, one word stays whole', () =>
+      all(eq(short('ابانوب اسحق'), 'ابانوب', 'no prefix'),
+        eq(short('ابانوب'), 'ابانوب', 'one word')));
+    runSync('I80', 'a prefix with no dot is normalised, never glued', () =>
+      all(eq(short('ا ابانوب اسحق'), 'ا. ابانوب', 'dotless prefix'),
+        eq(short('ت. ماري عادل'), 'ت. ماري', 'spaced prefix')));
+    runSync('I80', 'a bare prefix or an empty name falls back to the stored name', () =>
+      all(eq(short('ا.'), 'ا.', 'bare prefix'), eq(short('ت.'), 'ت.', 'bare prefix'),
+        eq(short('   '), '', 'blank name'), eq(short(null), '', 'null name')));
+    runSync('I80', 'no honorific is ever invented', () => {
+      const out = ['ا.ابانوب اسحق', 'ت.شيرين جاد', 'ابانوب'].map(short).join(' ');
+      return { ok: !/أستاذ|تاسوني/.test(out), detail: 'the line carries a title: ' + out };
+    });
+  }
+
       return r;
     })();
   }

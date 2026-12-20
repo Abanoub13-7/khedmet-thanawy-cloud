@@ -160,7 +160,7 @@
   /* حساب من غير خادم مربوط ما يسجّلش متابعة: بدل ما نخزّن اسم فاضي */
   function needServant() {
     const info = servantInfo();
-    if (!info.servantId) { toast('حسابك مش مربوط بخادم، فمش هينفع نسجّل باسمك. كلّم أمين الخدمة يربطه.'); return null; }
+    if (!info.servantId) { toast('حسابك مش مربوط بخادم، فمش هينفع نسجّل باسمك. كلّم مدير النظام يربطه.'); return null; }
     return info;
   }
   function tplInfo() {
