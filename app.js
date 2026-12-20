@@ -162,11 +162,13 @@ const VIEW_RENDER={
 function renderViewNow(view,force){
   if(!force&&!dirtyViews.has(view))return;
   const fn=VIEW_RENDER[view];
-  if(fn)safeRender(VIEW_LABEL[view]||view,fn);
+  const ok=fn?safeRender(VIEW_LABEL[view]||view,fn):true;
   dirtyViews.delete(view);
   /* علامة «فيه شاشة اترسمت» للشبكة اللي في index.html: بيها بس تبطّل تشوف إن التطبيق اتعلّق */
   try{
-    if(view===activeView){
+    /* «اترسمت» معناها إن الرسم خلص من غير خطأ — مش إن الشاشة فيها نص.
+       الصفحة الميتة كان فيها ماركب ثابت، فالشبكة كانت بتفتكرها سليمة. */
+    if(ok&&view===activeView){
       const el=document.getElementById(view+'View');
       if(el&&(el.textContent||'').trim().length>10)window.__ktRendered=true;
     }
@@ -466,7 +468,7 @@ function reportRenderError(screen,err){
   const t=$('ktRenderErrorTxt');
   if(t)t.textContent='تعذّر عرض شاشة «'+screen+'». باقي التطبيق شغال، لكن الشاشة دي ناقصة. '+lastRenderError.message+(bad.length?' · سجلات مشكلة: '+bad.slice(0,3).join('، '):'');
 }
-function safeRender(screen,fn){ try{ fn(); }catch(e){ reportRenderError(screen,e); } }
+function safeRender(screen,fn){ try{ fn(); return true; }catch(e){ reportRenderError(screen,e); return false; } }
 window.KTDiag={badRecords,reportRenderError,last:()=>lastRenderError,refresh:()=>refreshAll(),go:v=>go(v),views:()=>Array.from(VALID_VIEWS),dirty:()=>Array.from(dirtyViews),markAllDirty:()=>markAllDirty(),active:()=>activeView,rendered:v=>!!document.getElementById(v+'View')&&(document.getElementById(v+'View').textContent||'').trim().length>0};
 
 function refreshAll(){

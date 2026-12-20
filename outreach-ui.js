@@ -382,7 +382,10 @@
 
   function render() { init(); renderAll(); }
   function refresh() {
-    if (!inited) return;
+    /* أول مرة الصفحة تتفتح، refresh هي اللي بتتنادى من الراوتر (app.js)، مش render.
+       كان `return` صامت هنا، فالصفحة كانت بتفضل من غير تهيئة: التبويبات مش مربوطة
+       وقائمة المخدومين فاضية — الصفحة كلها ميتة من غير أي خطأ في الكونسول. */
+    if (!inited) { render(); return; }
     const ids = new Set(S().students.map(s => s.id)); selected.forEach(id => { if (!ids.has(id)) selected.delete(id); });
     if (typeof activeView !== 'undefined' && activeView === 'outreach') renderAll();
   }
