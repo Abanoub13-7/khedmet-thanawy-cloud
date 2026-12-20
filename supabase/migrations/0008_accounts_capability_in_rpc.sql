@@ -9,8 +9,12 @@
 -- Statement: replace both functions so each refuses unless the caller's own active profile
 -- has can_manage_accounts = true, with the same refusal text the Edge Function returns.
 --   Two function bodies replaced, no table or policy change, no data change.
--- Owner go-ahead: NOT YET RELAYED for this migration; see the report. Recorded here so the
---   change is not applied before the owner's words arrive (INVARIANTS §5 / 4.3.6).
+-- Owner go-ahead, relayed by main verbatim (20 Dec 2026, 16:24 EET):
+--   «تمام أكد ونزلها»
+--   Sent in answer to main's description of this change: «قفل البابين اللي في قاعدة البيانات
+--   (ربط الحساب وفصله). التغيير دالتين بس، من غير أي تغيير في البيانات ولا في الجداول».
+--   The owner's own words were relayed through main, not seen by the agent.
+--   §5 record: docs/INVARIANTS.md, «Recorded BEFORE applying (20 Dec 2026) — migration 0008».
 -- Verification: sign in as an admin whose
 --   can_manage_accounts is false and POST /rest/v1/rpc/kt_admin_link and
 --   /rest/v1/rpc/kt_admin_unlink with that token — both must return 403 with

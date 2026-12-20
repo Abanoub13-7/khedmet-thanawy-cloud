@@ -1301,5 +1301,20 @@ export function runStatic({ updateManifest = false } = {}) {
   }
 
 
+
+  /* ---- I73: a removed setting leaves no shell behind ---- */
+  {
+    const html = exists('index.html') ? read('index.html') : '';
+    const bd = exists('birthday-ui.js') ? read('birthday-ui.js') : '';
+    r.check('I73', 'the removed «الخادم المسؤول» setting has no leftover markup or handler', () => {
+      const parts = [
+        falsy(/outreachServantSave/.test(html), 'the save button is still in the page'),
+        falsy(/outreachServantSave|saveServant/.test(bd), 'a handler still points at the removed setting'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+  }
+
+
   return r;
 }

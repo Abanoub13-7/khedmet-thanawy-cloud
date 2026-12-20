@@ -395,7 +395,6 @@
   function wireOnce() {
     if (mounted) return; mounted = true;
     document.querySelectorAll('#repTabs .tab').forEach(b => b.addEventListener('click', () => setReportTab(b.dataset.rtab)));
-    $('outreachServantSave').addEventListener('click', saveServant);
     $('bdOpenTemplatesSettings').addEventListener('click', openTemplates);
     $('bdTplClose').addEventListener('click', () => $('bdTemplatesDialog').close()); $('bdTplDone').addEventListener('click', () => $('bdTemplatesDialog').close());
     $('bdTplNew').addEventListener('click', () => openEditor(''));
