@@ -76,6 +76,34 @@
   /* نداء دالة الحسابات: رسالة السيرفر العربي بتوصل زي ما هي، مش "خطأ 400". */
   async function adminFn(body) {
     const c = await open();
+    /* النداء بيتعمل بـfetch مباشرة مش functions.invoke: invoke بيرمي أي رد غير 2xx
+       كـ"Edge Function returned a non-2xx status code" وبياكل جسم الاستجابة، فالأمين
+       ما كانش يشوف «الإيميل ده مستخدم بالفعل» ولا «الحساب اتفعّل خلاص». */
+    const cfg = root.KTCloudConfig && root.KTCloudConfig.normalized ? root.KTCloudConfig.normalized() : null;
+    if (!cfg) throw new KTDBError('إعداد الاتصال بالسحابة ناقص.', null, 'config');
+    let token = '';
+    try { const g = await c.auth.getSession(); token = (g && g.data && g.data.session && g.data.session.access_token) || ''; } catch (_) { token = ''; }
+    let r;
+    try {
+      r = await fetch(cfg.url + '/functions/v1/kt-admin-users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: cfg.anonKey, Authorization: 'Bearer ' + (token || cfg.anonKey) },
+        body: JSON.stringify(body),
+      });
+    } catch (e) { throw wrap(e, 'مشكلة في الاتصال بدالة الحسابات.', 'network'); }
+    let data = null;
+    try { data = await r.json(); } catch (_) { data = null; }
+    if (!r.ok) {
+      const m = data && data.error ? String(data.error) : ('تعذر تنفيذ الطلب (' + r.status + ').');
+      throw new KTDBError(m, null, 'server');
+    }
+    if (data && data.error) throw new KTDBError(String(data.error), null, 'server');
+    return data || {};
+  }
+
+  /* الاحتياط القديم لو احتاجنا نرجع لـfunctions.invoke — مش مستخدم دلوقتي. */
+  async function adminFnLegacy(body) {
+    const c = await open();
     let r;
     try { r = await c.functions.invoke('kt-admin-users', { body }); }
     catch (e) { throw wrap(e, 'مشكلة في الاتصال بدالة الحسابات.', 'network'); }

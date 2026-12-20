@@ -751,6 +751,7 @@ export function runStatic({ updateManifest = false } = {}) {
     /* [file, kind, anchor near the sink, class, count, reason] */
     const REGISTRY = [
       ['data-service.js', 'fetch', 'INITIAL_DATA_URL', 'excepted', 1, 'initial-data read, no export'],
+      ['db.js', 'fetch', "'/functions/v1/kt-admin-users'", 'excepted', 1, 'admin accounts call: bearer session, JSON in/out, no export sink'],
       ['xlsx-export.js', 'aDownload', 'a.download=fileName', 'primitive', 1, 'KTXlsxExport.create machinery; caller enumerated'],
       ['backup-service.js', 'triggerDownload', 'function triggerDownload', 'primitive', 1, 'definition'],
       ['backup-service.js', 'triggerDownload', 'triggerDownload(filename()', 'primitive', 1, 'inside exportDownload; callers enumerated'],
@@ -883,8 +884,13 @@ export function runStatic({ updateManifest = false } = {}) {
 
   /* ---- I62: the admin sees the server's own Arabic message on a refusal ---- */
   const dbSrcR62 = exists('db.js') ? read('db.js') : '';
-  r.check('I62', 'a non-2xx from the accounts function shows the server message, not the SDK string', () =>
-    truthy(/r\.error\.context[\s\S]{0,200}?\.json\(\)/.test(dbSrcR62), 'adminFn no longer reads the refusal body: the admin would see the English SDK text instead of the Arabic reason'));
+  r.check('I62', 'a refusal from the accounts function shows the server message, not the SDK string', () => {
+    const parts = [
+      truthy(/functions\/v1\/kt-admin-users/.test(dbSrcR62), 'adminFn no longer calls the function with fetch: functions.invoke swallows the Arabic refusal'),
+      truthy(/data && data\.error/.test(dbSrcR62), 'adminFn no longer surfaces the server error field'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
 
   /* ---- I61: an admin can resend an unused invite, safely ---- */
   const fnSrcNow = exists('supabase/functions/kt-admin-users/index.ts') ? read('supabase/functions/kt-admin-users/index.ts') : '';
