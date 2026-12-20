@@ -245,7 +245,22 @@
     $('previewTitle').textContent = title; $('previewShare').hidden = true; $('previewDialog').showModal();
     try {
       if (typeof DecompressionStream === 'undefined') throw new Error('nostream');
-      const r = make(); const custom = { r, export() { downloadBlob(r.blob, r.name); toast('تم تصدير الملف: ' + r.name); }, async print() { await printCanvases(r); } };
+      const r = make();
+      /* التصدير ممكن ييجي من السيرفر (كارنيهات): المعاينة محلية والملف اللي بينزل من السيرفر.
+         كله بيمر من سطر تنزيل واحد، فالحارس والاختبارات بتشوف مسار واحد. */
+      const custom = {
+        r,
+        export() {
+          const save = (blob, name) => { downloadBlob(blob, name); toast('تم تصدير الملف: ' + name); };
+          if (r.serverFetch) {
+            toast('بيتجهّز على السيرفر…');
+            r.serverFetch().then(f => save(f.blob, f.name)).catch(e => toast((e && e.message) || 'تعذر تجهيز الملف.'));
+            return;
+          }
+          save(r.blob, r.name);
+        },
+        async print() { await printCanvases(r); },
+      };
       previewState = { id: null, r: null, custom };
       const canvases = await PlanPDF.renderCanvases(r.layout, 1.6);
       box.textContent = ''; canvases.forEach(c => { c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'صفحة من التقرير'); box.appendChild(c); });

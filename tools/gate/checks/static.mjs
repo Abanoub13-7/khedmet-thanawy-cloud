@@ -119,7 +119,9 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I12', 'legacy KT1 payload prefix still accepted', () => contains(read('qr-attendance.js'), "const PREFIX = 'KT1:'", 'PREFIX'));
 
   /* ---- card geometry constants ---- */
-  const qr = read('qr-attendance.js');
+  /* رسم الكارنيه انتقل لـ cards-render.js (بيتشارك بين المتصفح والدالة السحابية)،
+     فالمقاسات بتتقري من الملفين مع بعض. */
+  const qr = read('qr-attendance.js') + '\n' + (exists('cards-render.js') ? read('cards-render.js') : '');
   r.check('I21', 'card width is 85.6 mm', () => contains(qr, 'CARD_W = 85.6 * MM', 'CARD_W'));
   r.check('I21', 'card height is 53.98 mm', () => contains(qr, 'CARD_H = 53.98 * MM', 'CARD_H'));
   r.check('I21', 'QR box is 92 pt with a 2-module quiet zone', () => contains(qr, 'box = 92, quiet = 2', 'QR box'));
@@ -752,6 +754,7 @@ export function runStatic({ updateManifest = false } = {}) {
     const REGISTRY = [
       ['data-service.js', 'fetch', 'INITIAL_DATA_URL', 'excepted', 1, 'initial-data read, no export'],
       ['db.js', 'fetch', "'/functions/v1/kt-admin-users'", 'excepted', 1, 'admin accounts call: bearer session, JSON in/out, no export sink'],
+      ['qr-attendance.js', 'fetch', "fetch('/api/cards'", 'guarded', 1, 'cards PDF rendered server-side; previewCards is guardExport-gated (I53)'],
       ['xlsx-export.js', 'aDownload', 'a.download=fileName', 'primitive', 1, 'KTXlsxExport.create machinery; caller enumerated'],
       ['backup-service.js', 'triggerDownload', 'function triggerDownload', 'primitive', 1, 'definition'],
       ['backup-service.js', 'triggerDownload', 'triggerDownload(filename()', 'primitive', 1, 'inside exportDownload; callers enumerated'],
@@ -767,9 +770,8 @@ export function runStatic({ updateManifest = false } = {}) {
       ['plan.js', 'print', 'previewState.custom.print()', 'excepted', 1, 'preview print: distribution/certificates only reach it unguarded (I53)'],
       ['plan.js', 'print', 'window.print(),50', 'excepted', 1, 'distribution PDF print (I53)'],
       ['plan.js', 'aDownload', 'a.download=name', 'primitive', 1, 'downloadBlob machinery'],
-      ['meetings-ui.js', 'downloadBlob', 'export() { downloadBlob', 'primitive', 1, 'preview custom.export; preview entry points enumerated'],
-      ['meetings-ui.js', 'downloadBlob', 'export() { try', 'primitive', 1, 'preview fallback custom.export; entry points enumerated'],
-      ['meetings-ui.js', 'downloadBlob', 'downloadBlob(r.blob, r.name); toast', 'guarded', 1, 'meeting report PDF'],
+      ['meetings-ui.js', 'downloadBlob', 'downloadBlob(blob, name)', 'primitive', 1, 'preview export save(); every preview entry point is enumerated and guardExport-gated'],
+      ['meetings-ui.js', 'downloadBlob', 'downloadBlob(r.blob, r.name)', 'primitive', 2, 'preview fallback custom.export + save() call'],
       ['meetings-ui.js', 'print', 'window.print(), 50', 'primitive', 1, 'printCanvases machinery; preview entry points enumerated'],
       ['meetings-ui.js', 'showPdfPreview', 'async function showPdfPreview', 'primitive', 1, 'definition'],
       ['meetings-ui.js', 'showPdfPreview', 'showPdfPreview(`تقرير', 'guarded', 1, 'meeting report preview'],
