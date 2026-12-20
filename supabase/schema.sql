@@ -1140,7 +1140,7 @@ CREATE OR REPLACE FUNCTION public.kt_admin_link(p_email text, p_servant_id text)
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare uid uuid; sname text; other uuid;
+declare uid uuid; sname text; other uuid; aid text; aemail text;
 begin
   if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
   /* إدارة الحسابات صلاحية فوق دور الأمين: أمين من غير can_manage_accounts ما يقدرش
@@ -1162,6 +1162,14 @@ begin
   insert into public.kt_profiles (user_id, email, role, servant_id, display_name, active)
     values (uid, (select u.email from auth.users u where u.id = uid), 'servant', p_servant_id, sname, true)
     on conflict (user_id) do update set servant_id = excluded.servant_id, display_name = excluded.display_name, active = true;
+  /* سطر سجل: ربط حساب كان بيحصل من غير أي أثر. المعرّف جوه data كمان لأن kt_pull
+     بيرجّع data بس، والعميل بيرفض صف من غير id. */
+  aid := 'acct-' || replace(gen_random_uuid()::text, '-', '');
+  select u.email into aemail from auth.users u where u.id = auth.uid();
+  insert into public.kt_auditlog (id, data) values (aid, jsonb_build_object(
+    'id', aid, 'kind', 'account', 'action', 'account-link',
+    'byUid', auth.uid(), 'by', coalesce(aemail, ''), 'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+    'userId', uid, 'email', (select u.email from auth.users u where u.id = uid), 'servantId', p_servant_id, 'servantName', sname));
   update public.kt_pulse set at = now() where id = 1;
 end $function$;
 revoke execute on function public.kt_admin_link(p_email text, p_servant_id text) from public;
@@ -1177,6 +1185,10 @@ CREATE OR REPLACE FUNCTION public.kt_admin_list()
 AS $function$
 begin
   if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
+  /* قائمة الحسابات جزء من منطقة الحسابات: أمين من غير الصلاحية ما يقراهاش من الـRPC. */
+  if not coalesce((select p.can_manage_accounts from public.kt_profiles p where p.user_id = auth.uid() and p.active), false) then
+    raise exception 'إدارة الحسابات مش متاحة لحسابك.';
+  end if;
   return jsonb_build_object(
     'profiles', (select coalesce(jsonb_agg(jsonb_build_object('userId', p.user_id, 'email', p.email, 'role', p.role,
                    'servantId', p.servant_id, 'name', coalesce(nullif((select s.data->>'name' from kt_servants s where s.id = p.servant_id and not public.kt__is_test(s.id, s.data)),''), p.display_name),
@@ -1218,6 +1230,7 @@ CREATE OR REPLACE FUNCTION public.kt_admin_unlink(p_user_id uuid)
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+declare aid text; aemail text; temail text; tservant text;
 begin
   if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
   /* إدارة الحسابات صلاحية فوق دور الأمين: أمين من غير can_manage_accounts ما يقدرش
@@ -1226,7 +1239,18 @@ begin
     raise exception 'إدارة الحسابات مش متاحة لحسابك.';
   end if;
   if p_user_id = auth.uid() then raise exception 'مينفعش تفصل حسابك إنت.'; end if;
+  select u.email into temail from auth.users u where u.id = p_user_id;
+  select p.servant_id into tservant from public.kt_profiles p where p.user_id = p_user_id;
   delete from public.kt_profiles where user_id = p_user_id and role <> 'admin';
+  if found then
+    /* فصل حساب كان بيحصل من غير أي أثر: سطر سجل باسم الفاعل والهدف */
+    aid := 'acct-' || replace(gen_random_uuid()::text, '-', '');
+    select u.email into aemail from auth.users u where u.id = auth.uid();
+    insert into public.kt_auditlog (id, data) values (aid, jsonb_build_object(
+      'id', aid, 'kind', 'account', 'action', 'account-unlink',
+      'byUid', auth.uid(), 'by', coalesce(aemail, ''), 'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+      'userId', p_user_id, 'email', coalesce(temail, ''), 'servantId', tservant));
+  end if;
   update public.kt_pulse set at = now() where id = 1;
 end $function$;
 revoke execute on function public.kt_admin_unlink(p_user_id uuid) from public;
