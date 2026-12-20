@@ -34,26 +34,57 @@
     const servants = (st().servants || []).filter(s => s.active !== false).sort((a, b) => KTText.name(a).localeCompare(KTText.name(b), 'ar'));
     const linkedIds = new Set(data ? data.profiles.map(p => p.servantId).filter(Boolean) : []);
     const free = servants.filter(s => !linkedIds.has(s.id));
-    const rows = data ? data.profiles.map(p => '<tr><td dir="ltr" style="text-align:left">' + esc(p.email) + '</td><td>' + (p.role === 'admin' ? 'أمين الخدمة' : p.role === 'test_admin' ? 'أمين اختبار' : 'خادم') + '</td><td>' + esc(p.name || '—') + (p.active === false ? ' <span class="muted small">(موقوف)</span>' : '') + '</td><td>' +
-      (p.role === 'admin' ? '' : '<button class="mini-btn" data-unlink="' + esc(p.userId) + '" data-nm="' + esc(p.name || p.email) + '">فصل</button>') +
-      (p.role === 'servant' && p.active !== false ? '<button class="mini-btn" data-disable="' + esc(p.userId) + '" data-nm="' + esc(p.name || p.email) + '">تعطيل</button>' : '') + '</td></tr>').join('') : '';
     const unl = data ? data.unlinked.map(u => u.email) : [];
-    card.innerHTML = '<div class="card-head"><div><h3>حسابات الخدام</h3><p class="muted small">اربط كل خادم بحسابه من Supabase.</p></div></div>' +
+    const nm = p => esc(p.name || p.email);
+    /* صف واحد مضغوط لكل خادم: الاسم والحالة والأزرار في سطر، والإيميل تحته. */
+    const rows = data ? data.profiles.map(p => {
+      const isAdmin = p.role === 'admin';
+      const tag = isAdmin ? '<span class="chip">أمين الخدمة</span>'
+        : p.active === false ? '<span class="chip orange">موقوف</span>' : '<span class="chip green">نشط</span>';
+      const acts = isAdmin ? '' : '<span class="acct-actions">' +
+        (p.role === 'servant' && p.active !== false ? '<button class="mini-btn" data-disable="' + esc(p.userId) + '" data-nm="' + nm(p) + '">تعطيل</button>' : '') +
+        '<button class="mini-btn" data-unlink="' + esc(p.userId) + '" data-nm="' + nm(p) + '">فصل</button></span>';
+      return '<div class="acct-row"><div class="acct-top"><strong>' + nm(p) + '</strong>' + tag + acts + '</div>' +
+        '<span class="acct-mail">' + esc(p.email) + '</span></div>';
+    }).join('') : '';
+    const picker = id => '<select id="' + id + '"><option value="">— اختار —</option>' +
+      free.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('') + '</select>';
+    card.innerHTML = '<div class="acct-head"><h3>حسابات الخدام</h3><button class="primary-btn" id="newAccToggle" type="button">إضافة حساب</button></div>' +
       (problem ? '<div class="pi-error">' + esc(problem) + '</div>' : '') +
-      (data ? '<div style="overflow:auto"><table class="kv-table" style="width:100%"><thead><tr><th>الإيميل</th><th>الدور</th><th>الخادم</th><th></th></tr></thead><tbody>' + (rows || '<tr><td colspan="4">لا توجد حسابات.</td></tr>') + '</tbody></table></div>' +
-        '<h4 class="sub-h">ربط حساب بخادم</h4>' +
-        '<div class="form-grid"><label>إيميل الحساب<input id="teamEmail" type="email" dir="ltr" list="teamEmails" placeholder="name@example.com" autocomplete="off"></label>' +
-        '<datalist id="teamEmails">' + unl.map(e => '<option value="' + esc(e) + '">').join('') + '</datalist>' +
-        '<label>الخادم<select id="teamServant"><option value="">— اختار —</option>' + free.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('') + '</select></label></div>' +
-        '<div class="btn-row"><button class="primary-btn" id="teamLinkBtn">ربط الحساب</button></div>' +
-        (unl.length ? '<p class="muted small">حسابات موجودة في Supabase ومش متربطة لسه: <b dir="ltr">' + esc(unl.join(' ، ')) + '</b></p>' : '') +
-        '<p class="muted small">لو انت كمان خادم وعايز اسمك الحقيقي يظهر على تسجيلك: اربط إيميلك انت بنفسك بخادم (دورك هيفضل أمين الخدمة).</p>' +
-        '<h4 class="sub-h">إنشاء حساب خادم جديد</h4>' +
-        '<p class="muted small">للخادم اللي لسه معندوش حساب. الحساب بيتعمل على السيرفر، ومفتاح الإدارة مش موجود في المتصفح.</p>' +
-        '<div class="form-grid"><label>الخادم<select id="newAccServant"><option value="">— اختار —</option>' + free.map(s2 => '<option value="' + esc(s2.id) + '">' + esc(s2.name) + '</option>').join('') + '</select></label>' +
-        '<label>الإيميل<input id="newAccEmail" type="email" dir="ltr" placeholder="name@example.com" autocomplete="off"></label>' +
-        '<label>كلمة السر<input id="newAccPw" type="password" dir="ltr" autocomplete="new-password" placeholder="8 حروف على الأقل"></label></div>' +
-        '<div class="btn-row"><button class="primary-btn" id="newAccBtn">إنشاء الحساب</button></div>' : '');
+      (data ? '<div class="acct-list">' + (rows || '<p class="muted small">لا توجد حسابات.</p>') + '</div>' +
+        '<div class="acct-form" id="newAccForm" hidden>' +
+          '<div class="form-grid"><label>الخادم' + picker('newAccServant') + '</label>' +
+          '<label>الإيميل<input id="newAccEmail" type="email" dir="ltr" placeholder="name@example.com" autocomplete="off"></label>' +
+          '<label>كلمة السر<input id="newAccPw" type="password" dir="ltr" autocomplete="new-password" placeholder="8 حروف على الأقل"></label></div>' +
+          '<div class="btn-row"><button class="primary-btn" id="newAccBtn" type="button">إنشاء الحساب</button>' +
+          '<button class="secondary-btn" id="newAccCancel" type="button">إلغاء</button></div>' +
+        '</div>' +
+        '<div class="acct-form" id="linkForm" hidden>' +
+          '<div class="form-grid"><label>إيميل الحساب<input id="teamEmail" type="email" dir="ltr" list="teamEmails" placeholder="name@example.com" autocomplete="off"></label>' +
+          '<datalist id="teamEmails">' + unl.map(e => '<option value="' + esc(e) + '">').join('') + '</datalist>' +
+          '<label>الخادم' + picker('teamServant') + '</label></div>' +
+          '<div class="btn-row"><button class="primary-btn" id="teamLinkBtn" type="button">ربط الحساب</button>' +
+          '<button class="secondary-btn" id="linkCancel" type="button">إلغاء</button></div>' +
+        '</div>' +
+        '<div class="acct-foot"><button class="text-btn" id="linkToggle" type="button">ربط حساب موجود</button></div>' : '');
+
+    const open = (id, on) => { const f = $(id); if (f) f.hidden = !on; };
+    let pwAttached = false;
+    const tg = $('newAccToggle');
+    if (tg) tg.onclick = () => {
+      const f = $('newAccForm'); const on = !!f && f.hidden;
+      open('newAccForm', on); open('linkForm', false);
+      if (on) {
+        const pw = $('newAccPw');
+        if (pw && !pwAttached && root.KTPwEye) { try { root.KTPwEye.attach(pw); pwAttached = true; } catch (_) { } }
+        const s = $('newAccServant'); if (s) s.focus();
+      }
+    };
+    const lt = $('linkToggle');
+    if (lt) lt.onclick = () => { const f = $('linkForm'); const on = !!f && f.hidden; open('linkForm', on); open('newAccForm', false); };
+    const nc = $('newAccCancel'); if (nc) nc.onclick = () => open('newAccForm', false);
+    const lc = $('linkCancel'); if (lc) lc.onclick = () => open('linkForm', false);
+
     const lb = $('teamLinkBtn');
     if (lb) lb.onclick = async () => {
       const email = $('teamEmail').value.trim(), sid = $('teamServant').value;
@@ -63,22 +94,18 @@
       lb.disabled = false; renderAccounts();
     };
     const cb = $('newAccBtn');
-    if (cb) {
-      const pwIn = $('newAccPw');
-      if (pwIn && root.KTPwEye) root.KTPwEye.attach(pwIn);
-      cb.onclick = async () => {
-        const sid = $('newAccServant').value, email = $('newAccEmail').value.trim(), pw = $('newAccPw').value;
-        if (!sid) { toast('اختار الخادم الأول'); return; }
-        if (!email) { toast('اكتب إيميل الحساب'); return; }
-        if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) { toast('كلمة السر لازم 8 حروف على الأقل وفيها حرف ورقم'); return; }
-        const label = cb.textContent;
-        cb.disabled = true; cb.textContent = 'بيتعمل…';
-        try { const r = await root.KTDB.adminCreateAccount(email, pw, sid); toast('اتعمل الحساب: ' + (r.email || email)); }
-        catch (e) { toast(errTxt(e)); }
-        cb.disabled = false; cb.textContent = label;
-        renderAccounts();
-      };
-    }
+    if (cb) cb.onclick = async () => {
+      const sid = $('newAccServant').value, email = $('newAccEmail').value.trim(), pw = $('newAccPw').value;
+      if (!sid) { toast('اختار الخادم الأول'); return; }
+      if (!email) { toast('اكتب إيميل الحساب'); return; }
+      if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) { toast('كلمة السر لازم 8 حروف على الأقل وفيها حرف ورقم'); return; }
+      const label = cb.textContent;
+      cb.disabled = true; cb.textContent = 'بيتعمل…';
+      try { const r = await root.KTDB.adminCreateAccount(email, pw, sid); toast('اتعمل الحساب: ' + (r.email || email)); }
+      catch (e) { toast(errTxt(e)); }
+      cb.disabled = false; cb.textContent = label;
+      renderAccounts();
+    };
     card.querySelectorAll('[data-disable]').forEach(b => b.onclick = async () => {
       const ok = root.askDialog ? await root.askDialog({ title: 'تعطيل الحساب', message: 'هيتقفل حساب «' + b.dataset.nm + '» ومش هيقدر يشوف أو يعدّل بيانات الخدمة. ترجّعه من لوحة Supabase لو احتجت.', okText: 'تعطيل', cancelText: 'إلغاء', danger: true }) : true;
       if (!ok) return;

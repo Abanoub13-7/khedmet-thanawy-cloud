@@ -301,3 +301,18 @@ body.booting{overflow:hidden}
 .att-row.absent{border-inline-start-color:var(--danger)}
 .att-row.excused{border-inline-start-color:var(--warn)}
 
+/* ===== حسابات الخدام: كارت مضغوط (صف لكل خادم) ===== */
+.acct-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.acct-head h3{margin:0;font-size:15px}
+.acct-head .primary-btn{padding:8px 12px;font-size:12px}
+.acct-list{display:grid;gap:7px}
+.acct-row{border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.acct-top{display:flex;align-items:center;gap:7px;min-width:0}
+.acct-top strong{font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-mail{font-size:11px;color:var(--muted);direction:ltr;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-actions{display:flex;gap:5px;flex-shrink:0}
+.acct-actions .mini-btn{padding:5px 8px;font-size:11px}
+.acct-form{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+.acct-form[hidden]{display:none}
+.acct-foot{margin-top:8px;text-align:left}
+.acct-foot .text-btn{font-size:12px;padding:2px 0}
