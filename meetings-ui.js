@@ -254,7 +254,14 @@
       const custom = {
         r,
         export() {
-          const save = (blob, name, local) => { downloadBlob(blob, name); toast((local ? 'تم تصدير الملف (اتعمل على الجهاز — السيرفر مش متاح): ' : 'تم تصدير الملف: ') + name); };
+          const save = (blob, name, local) => {
+            downloadBlob(blob, name);
+            /* نافذة المعاينة native dialog في الـtop layer، فالتوست بيختفي وراها.
+               بنقفلها بعد ما الملف نزل عشان الرسالة تتشاف فعلًا. */
+            const dlg = $('previewDialog');
+            if (dlg && dlg.open) dlg.close();
+            toast((local ? 'تم تصدير الملف (اتعمل على الجهاز — السيرفر مش متاح): ' : 'تم تصدير الملف: ') + name);
+          };
           if (r.serverFetch) {
             toast('بيتجهّز على السيرفر…');
             r.serverFetch().then(f => save(f.blob, f.name, f.local)).catch(e => toast((e && e.message) || 'تعذر تجهيز الملف.'));
