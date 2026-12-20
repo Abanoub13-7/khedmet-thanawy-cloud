@@ -881,6 +881,23 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });
 
+  /* ---- I60: a servant can get back in without an engineer ---- */
+  const dbSrc = exists('db.js') ? read('db.js') : '';
+  r.check('I60', 'the login gate offers the reset flow', () => {
+    const parts = [
+      truthy(caSrc.includes("mode === 'forgot'"), 'the gate has no forgot-password mode'),
+      truthy(caSrc.includes('cgForgot'), 'no forgot-password control on the login gate'),
+      truthy(caSrc.includes('KTDB.resetPassword'), 'the gate never calls the reset flow'),
+      truthy(dbSrc.includes('resetPasswordForEmail'), 'db.js does not call resetPasswordForEmail'),
+      truthy(/resetPasswordForEmail\([\s\S]{0,240}?redirectTo/.test(dbSrc), 'the reset link has no redirectTo'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+  r.check('I60', 'the reset answer is the same whether or not the address has an account', () =>
+    truthy(caSrc.includes('لو الإيميل ده مسجّل عندنا'), 'the anti-enumeration answer is gone from the reset screen'));
+  r.check('I60', 'a recovery link uses the same expired/invite screen', () =>
+    truthy(/type === 'invite' \|\| type === 'recovery'/.test(inviteSrc), 'invite.js no longer treats type=recovery as an invite'));
+
   /* ---- I59: the invite screen is never covered by the boot-error panel ---- */
   r.check('I59', 'the invite screen marks the page rendered, so no error panel covers it', () => {
     const parts = [

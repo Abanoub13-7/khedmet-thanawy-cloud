@@ -21,6 +21,8 @@
 #ktCloudGate button.cg-go{width:100%;padding:12px;border:0;border-radius:12px;background:#F5B301;color:#142D4E;font-weight:700;font-size:16px;font-family:inherit;cursor:pointer;margin-top:6px}
 #ktCloudGate button.cg-go:disabled{opacity:.6;cursor:default}
 #ktCloudGate .cg-err{min-height:20px;font-size:13px;color:#FFD2D2;margin:8px 0 0;text-align:center}
+#ktCloudGate button.cg-back{width:100%;margin-top:8px;padding:10px;border:0;border-radius:12px;background:rgba(255,255,255,.14);color:#fff;font-family:inherit;font-size:14px;cursor:pointer}
+#ktCloudGate button.cg-link{display:block;width:100%;margin-top:10px;padding:4px;border:0;background:none;color:#CFE0F5;font-family:inherit;font-size:14px;text-decoration:underline;cursor:pointer}
 #ktCloudGate .cg-logo{display:block;margin:0 auto 12px;width:72px;height:72px;border-radius:18px}`;
 
   let gateEl = null;
@@ -47,10 +49,18 @@
         ? '<p class="cg-err">' + message + '</p><button class="cg-go" id="cgRetry" type="button" style="background:rgba(255,255,255,.15);color:#fff">حاول تاني</button>'
         : (mode === 'noprofile' || mode === 'staging')
         ? '<p class="cg-err" style="font-size:15px;color:#FFE9B0">' + message + '</p><button class="cg-go" id="cgOut" type="button">تسجيل الخروج</button><button class="cg-go" id="cgRetry" type="button" style="background:rgba(255,255,255,.15);color:#fff">حاول تاني</button>'
+        : (mode === 'forgot')
+        ? '<form id="cgForgotForm" novalidate>' +
+          '<label>الإيميل<input id="cgForgotEmail" type="email" inputmode="email" autocomplete="username" placeholder="name@example.com" required></label>' +
+          '<button class="cg-go" id="cgForgotGo" type="submit">ابعت لينك استعادة كلمة السر</button>' +
+          '<button class="cg-back" id="cgBackToLogin" type="button">رجوع للدخول</button>' +
+          '<p class="cg-err" id="cgForgotErr"></p>' +
+          '</form>'
         : '<form id="cgForm" novalidate>' +
           '<label>الإيميل<input id="cgEmail" type="email" inputmode="email" autocomplete="username" placeholder="name@example.com" required></label>' +
           '<label>كلمة السر<input id="cgPass" type="password" autocomplete="current-password" placeholder="••••••••" aria-label="كلمة السر" required></label>' +
           '<button class="cg-go" id="cgGo" type="submit">دخول</button>' +
+          '<button class="cg-link" id="cgForgot" type="button">نسيت كلمة السر؟</button>' +
           '<p class="cg-err" id="cgErr"></p>' +
           '</form>');
     document.body.appendChild(gateEl);
@@ -66,8 +76,31 @@
       $('cgOut').onclick = async () => { try { await root.KTDB.signOut(); } catch (_) { /* تجاهل */ } location.reload(); };
       $('cgRetry').onclick = () => location.reload();
     }
-    if (mode !== 'config' && mode !== 'noprofile' && mode !== 'staging') {
+    if (mode === 'forgot') {
+      const ff = $('cgForgotForm'), ferr = $('cgForgotErr'), fgo = $('cgForgotGo');
+      const back = $('cgBackToLogin');
+      if (back) back.onclick = () => showGate('login');
+      ff.addEventListener('submit', async e => {
+        e.preventDefault();
+        ferr.style.color = '#FFD2D2';
+        ferr.textContent = '';
+        const em = String($('cgForgotEmail').value || '').trim();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { ferr.textContent = 'اكتب إيميل صحيح.'; return; }
+        fgo.disabled = true; fgo.textContent = 'بيتبعت…';
+        const r = await root.KTDB.resetPassword(em);
+        fgo.disabled = false; fgo.textContent = 'ابعت لينك استعادة كلمة السر';
+        /* نفس الرد لكل إيميل، مسجّل أو لأ: الشاشة ما بتقولش مين عنده حساب. */
+        ferr.style.color = r && r.ok ? '#CDEBC8' : '#FFD2D2';
+        ferr.textContent = r && r.ok
+          ? 'لو الإيميل ده مسجّل عندنا، هيوصلك لينك لتعيين كلمة سر جديدة. اللينك بيشتغل مرة واحدة.'
+          : 'مقدرناش نبعت اللينك دلوقتي. جرّب تاني بعد شوية.';
+      });
+      setTimeout(() => { const f1 = $('cgForgotEmail'); if (f1) f1.focus(); }, 60);
+    }
+    if (mode !== 'config' && mode !== 'noprofile' && mode !== 'staging' && mode !== 'forgot') {
       const form = $('cgForm'), err = $('cgErr'), go = $('cgGo');
+      const forgot = $('cgForgot');
+      if (forgot) forgot.onclick = () => showGate('forgot');
       form.addEventListener('submit', async e => {
         e.preventDefault();
         err.textContent = '';

@@ -451,6 +451,15 @@
       return r.data.session;
     },
     signOut: async () => { const c = await ensureClient(); try { await c.auth.signOut(); } catch (_) { /* تجاهل */ } },
+    /* استعادة كلمة السر: Supabase بيبعت اللينك على الإيميل، والرد واحد سواء الإيميل
+       مسجّل أو لأ — عشان الشاشة ما تقولش لحد مين عنده حساب. */
+    resetPassword: async (email) => {
+      const c = await ensureClient();
+      try {
+        const { error } = await c.auth.resetPasswordForEmail(String(email || '').trim(), { redirectTo: location.origin + '/' });
+        return { ok: !error, error: error && error.message };
+      } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+    },
     onAuthState: (fn) => ensureClient().then(c => c.auth.onAuthStateChange((ev, sess) => { try { fn(ev, sess); } catch (_) { /* تجاهل */ } })),
     startRealtime,
     notifyChanged,
