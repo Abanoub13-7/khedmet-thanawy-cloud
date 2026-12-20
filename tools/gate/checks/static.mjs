@@ -903,6 +903,17 @@ export function runStatic({ updateManifest = false } = {}) {
     truthy(/__ktGateOpen = true;[\s\S]{0,120}?__ktRendered = true/.test(caSrc),
       'showGate no longer marks the page rendered'));
 
+  /* ---- I65: cards go to a print shop as a file, never through a print dialog ---- */
+  const muSrc = exists('meetings-ui.js') ? read('meetings-ui.js') : '';
+  r.check('I65', 'no print button on a card preview', () => {
+    const cardPreviews = (qr.match(/noPrint: true/g) || []).length;
+    const parts = [
+      truthy(cardPreviews >= 2, 'a card preview no longer hides the print button (cards and the calibration sheet)'),
+      truthy(/opts\.noPrint/.test(muSrc), 'the preview no longer honours the noPrint option'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+
   /* ---- I63: a session change can never leave the previous user on screen ---- */
   const mainSrc = exists('main.js') ? read('main.js') : '';
   const mig0005 = exists('supabase/migrations/0005_disable_closes_every_surface.sql') ? read('supabase/migrations/0005_disable_closes_every_surface.sql') : '';

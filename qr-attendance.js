@@ -510,7 +510,7 @@
       const layout = cardsSheet([], { test: true, sample: 'اسم المخدوم' });
       const bytes = root.PlanPDF.toPdfBytes(layout);
       return { layout, bytes, name: 'ورقة-معايرة-كارنيه.pdf', blob: new Blob([bytes], { type: 'application/pdf' }) };
-    });
+    }, { noPrint: true });
   }
   async function previewCards(list, opts) {
     if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53: الكارنيه عليه رمز المخدوم السري */
@@ -541,7 +541,7 @@
           return { blob: await res.blob(), name: local.name };
         },
       };
-    });
+    }, { noPrint: true });
   }
   function cardsDialog() {
     if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53 */

@@ -240,8 +240,11 @@
   }
 
   /* ---------- معاينة/تصدير PDF (يعيد استخدام نافذة المعاينة الحالية) ---------- */
-  async function showPdfPreview(title, make) {
+  async function showPdfPreview(title, make, opts) {
     const box = $('previewPages'); box.innerHTML = '<div class="empty-hint">جارٍ تجهيز المعاينة…</div>';
+    /* الكارنيهات بتروح المطبعة كملف: مفيش «طباعة» في المتصفح جانبها. باقي التقارير زي ما هي. */
+    const pr = $('previewPrint');
+    if (pr) { const noPrint = !!(opts && opts.noPrint); pr.hidden = noPrint; pr.style.display = noPrint ? 'none' : ''; }
     $('previewTitle').textContent = title; $('previewShare').hidden = true; $('previewDialog').showModal();
     try {
       if (typeof DecompressionStream === 'undefined') throw new Error('nostream');
