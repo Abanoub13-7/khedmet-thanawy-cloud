@@ -66,7 +66,7 @@
     on('rgAll', 'click', () => { f.view = 'all'; f.category = ''; render(); window.scrollTo({ top: 0 }); });
     on('rgMore', 'click', () => { f.more = !f.more; render(); });
     on('rgThresholds', 'click', editThresholds); on('rgExport', 'click', exportPdf);
-    on('rgPreview', 'click', () => root.KTMeetingsUI.showPdfPreview('تقرير متابعة الانتظام', () => root.KTReportsPDF.regularityReport(options())));
+    on('rgPreview', 'click', () => { if (root.KTRole && root.KTRole.guardExport()) root.KTMeetingsUI.showPdfPreview('تقرير متابعة الانتظام', () => root.KTReportsPDF.regularityReport(options())); }); /* I53 */
     on('rgGoLegacy', 'click', () => { root.go('plans'); setPlanTab('legacy'); });
     host.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => { f.view = 'all'; f.category = b.dataset.cat; render(); window.scrollTo({ top: 0 }); }));
     host.querySelectorAll('[data-detail]').forEach(b => b.addEventListener('click', () => studentDetail(b.dataset.detail, rep)));
@@ -122,12 +122,13 @@
     on('rgCat', 'change', e => { f.category = e.target.value; render(); });
     on('rgThresholds', 'click', editThresholds);
     on('rgGoLegacy', 'click', () => { root.go('plans'); setPlanTab('legacy'); });
-    on('rgExport', 'click', exportPdf); on('rgPreview', 'click', () => root.KTMeetingsUI.showPdfPreview('تقرير متابعة الانتظام', () => root.KTReportsPDF.regularityReport(options())));
+    on('rgExport', 'click', exportPdf); on('rgPreview', 'click', () => { if (root.KTRole && root.KTRole.guardExport()) root.KTMeetingsUI.showPdfPreview('تقرير متابعة الانتظام', () => root.KTReportsPDF.regularityReport(options())); }); /* I53 */
     host.querySelectorAll('.reg-row').forEach(tr => { const open = () => studentDetail(tr.dataset.sid, rep); tr.addEventListener('click', open); tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } }); });
   }
   function setPlanTab(t) { try { planTab = t; renderPlansView(); } catch (e) { console.warn(e); } }
 
   function exportPdf() {
+    if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53 */
     try { const r = root.KTReportsPDF.regularityReport(options()); downloadBlob(r.blob, r.name); toast('تم تصدير الملف: ' + r.name); }
     catch (e) { console.error(e); toast('تعذر إنشاء ملف PDF'); }
   }

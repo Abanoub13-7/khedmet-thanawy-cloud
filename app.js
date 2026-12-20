@@ -286,6 +286,7 @@ $('addStudentBtn').addEventListener('click',()=>openStudentForm());
 
 /* تصدير Excel مستقل: يستخدم نفس نتائج البحث والفلاتر الظاهرة دون تعديل البيانات. */
 function exportFilteredStudentsXlsx(){
+  if(!(window.KTRole&&KTRole.guardExport()))return; /* I53: تصدير بيانات المخدومين لأمين الخدمة بس */
   const list=filteredStudents();
   if(!list.length){toast('لا توجد مخدومون مطابقون للتصدير');return;}
   if(!window.KTXlsxExport){toast('تعذر تحميل أداة تصدير Excel');return;}
@@ -477,6 +478,7 @@ function refreshAll(){
 }
 function csvCell(v){return '"'+String(v??'').replace(/"/g,'""')+'"';}
 $('exportCsvBtn').addEventListener('click',()=>{
+  if(!(window.KTRole&&KTRole.guardExport()))return; /* I53 */
   const {meetings,entries}=reportData();const rows=[['اسم المخدوم','النوع','الصف','نوع التعليم','الاجتماع','التاريخ','الحالة']];
   entries.forEach(a=>{const s=studentById(a.studentId),m=meetings.find(x=>x.id===a.meetingId);if(s&&m)rows.push([s.name,s.gender||'غير محدد',s.grade,s.education,m.name,m.date,statusLabel(a.status)]);});
   const csv='﻿'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n');download(`تقرير-حضور-خدمة-ثانوي-${today()}.csv`,csv,'text/csv;charset=utf-8');toast('تم تصدير التقرير');

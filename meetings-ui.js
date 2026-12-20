@@ -20,6 +20,8 @@
   const scopedStats = m => (root.KTRole && !root.KTRole.isAdmin())
     ? M().attendanceStats(m, st(), s => root.KTRole.canSee(m, s))
     : M().attendanceStats(m, st());
+  /* اكتمال الخادم اكتمال نطاقه بس، مش إغلاق الاجتماع: الكلمة بتتقال صريحة (I53) */
+  const scopedSuffix = () => (root.KTRole && root.KTRole.isServant && root.KTRole.isServant()) ? ' (نطاقك)' : '';
 
   function refreshEverything() {
     try { refreshAll(); } catch (e) { console.warn(e); }
@@ -32,7 +34,7 @@
     const a = scopedStats(m), d = M().distributionInfo(m), [y, mo, dd] = m.date.split('-');
     const locked = M().isLocked(m);
     const distChip = d.approved ? '<span class="chip green">التوزيعة: معتمدة</span>' : (d.stale ? '<span class="chip red">التوزيعة: عُدِّلت وتحتاج اعتمادًا</span>' : `<span class="chip orange">التوزيعة: غير معتمدة${d.unassigned ? ' (' + d.unassigned + ' بلا خادم)' : ''}</span>`);
-    const attChip = `<span class="chip ${a.complete ? 'green' : 'orange'}">الحضور: ${a.recorded}/${a.expected}${a.complete ? ' مكتمل' : ''}</span>`;
+    const attChip = `<span class="chip ${a.complete ? 'green' : 'orange'}">الحضور: ${a.recorded}/${a.expected}${a.complete ? ' مكتمل' + scopedSuffix() : ''}</span>`;
     const btn = (act, text, cls) => `<button class="mini-btn ${cls || ''}" data-mc-act="${act}" data-mc-id="${esc(m.id)}">${text}</button>`;
     let acts = '';
     if (m.lifecycle === 'completed' || m.lifecycle === 'legacy_approved') acts = btn('pdf', 'تقرير PDF') + btn('audit', 'سجل التدقيق') + btn('reopen', 'إعادة فتح (المدير)');
@@ -99,14 +101,14 @@
     el.innerHTML = `<div class="panel"><table class="kv-table"><tbody>
       ${row('اسم الاجتماع', esc(m.name))}${row('التاريخ', esc(weekdayName(m.date) + ' ' + fmtDate(m.date)))}${row('الوقت', esc(time))}${row('الفئة المستهدفة', esc(m.grade || 'كل الصفوف'))}
       ${row('ملاحظات', m.notes && m.notes.trim() ? esc(m.notes) : '—')}${row('الحالة', lifecycleChip(m))}
-      ${row('توزيعة الخدام', d.approved ? 'معتمدة · ' + esc(fmtDT(m.distributionApprovedAt)) : 'غير معتمدة')}${row('الحضور', `${a.recorded} من ${a.expected} مسجَّل${a.complete ? ' (مكتمل)' : ''}`)}
+      ${row('توزيعة الخدام', d.approved ? 'معتمدة · ' + esc(fmtDT(m.distributionApprovedAt)) : 'غير معتمدة')}${row('الحضور', `${a.recorded} من ${a.expected} مسجَّل${a.complete ? ' (مكتمل' + scopedSuffix() + ')' : ''}`)}
       ${m.finalizedAt && locked ? row('تاريخ الإنهاء', esc(fmtDT(m.finalizedAt))) : ''}${m.reopenedAt ? row('آخر إعادة فتح', esc(fmtDT(m.reopenedAt)) + ' · ' + esc(m.reopeningReason || '')) : ''}
       </tbody></table>
       <div class="plan-actions"><button class="secondary-btn" id="infoEditBtn" ${locked ? 'disabled title="الاجتماع مقفل"' : ''}>✎ تعديل بيانات الاجتماع</button><button class="secondary-btn" id="infoAuditBtn">سجل التدقيق</button></div></div>`;
     const nxt = document.createElement('div'); nxt.className = 'meeting-next';
     nxt.innerHTML = `<h3 class="meeting-next-title">الخطوة التالية في هذا الاجتماع</h3><div class="meeting-next-grid">
       <button type="button" class="next-card" data-next="distribution"><span class="next-ico" aria-hidden="true"><svg class="ico"><use href="#i-list"/></svg></span><span class="next-txt"><strong>توزيعة الفقرات</strong><small>${d.approved ? 'معتمدة' : 'ترتيب الفقرات والخدام المسؤولين'} · ${d.segments} فقرة</small></span></button>
-      <button type="button" class="next-card" data-next="attendance"><span class="next-ico" aria-hidden="true"><svg class="ico"><use href="#i-clipboard"/></svg></span><span class="next-txt"><strong>تسجيل الحضور</strong><small>${a.recorded} من ${a.expected} مسجَّل${a.complete ? ' · مكتمل' : ''}</small></span></button>
+      <button type="button" class="next-card" data-next="attendance"><span class="next-ico" aria-hidden="true"><svg class="ico"><use href="#i-clipboard"/></svg></span><span class="next-txt"><strong>تسجيل الحضور</strong><small>${a.recorded} من ${a.expected} مسجَّل${a.complete ? ' · مكتمل' + scopedSuffix() : ''}</small></span></button>
       <button type="button" class="next-card" data-next="report"><span class="next-ico" aria-hidden="true"><svg class="ico"><use href="#i-chart"/></svg></span><span class="next-txt"><strong>التقرير النهائي</strong><small>ملخص الاجتماع وملف PDF</small></span></button></div>`;
     el.appendChild(nxt);
     nxt.querySelectorAll('[data-next]').forEach(b => b.addEventListener('click', () => openTab(m.id, b.dataset.next)));
@@ -257,8 +259,9 @@
       await Promise.all([...area.querySelectorAll('img')].map(i => i.decode ? i.decode().catch(() => {}) : Promise.resolve())); setTimeout(() => window.print(), 50);
     } catch (e) { toast('تعذرت الطباعة من هذا المتصفح.'); }
   }
-  function previewReport(id) { const m = meeting(id); if (m) return showPdfPreview(`تقرير ${m.name} — ${fmtDate(m.date)}`, () => root.KTReportsPDF.meetingReport(id)); }
+  function previewReport(id) { if (!(root.KTRole && root.KTRole.guardExport())) return; const m = meeting(id); if (m) return showPdfPreview(`تقرير ${m.name} — ${fmtDate(m.date)}`, () => root.KTReportsPDF.meetingReport(id)); } /* I53 */
   function exportReport(id) {
+    if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53 */
     try { const r = root.KTReportsPDF.meetingReport(id); downloadBlob(r.blob, r.name); toast('تم تصدير الملف: ' + r.name); }
     catch (e) { console.error(e); toast('تعذر إنشاء ملف PDF'); }
   }

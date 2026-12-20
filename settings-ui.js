@@ -15,6 +15,7 @@
 
   /* ===================== إدارة بيانات الأشخاص ===================== */
   function exportPeople(which) {
+    if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53 */
     const obj = KTPeople.buildExport(which);
     const n = (obj.students ? obj.students.length : 0) + (obj.servants ? obj.servants.length : 0);
     if (!n) { toast('لا توجد سجلات لتصديرها'); return; }
@@ -135,6 +136,7 @@
 
   /* ===================== النسخ الاحتياطي الكامل ===================== */
   async function exportFullBackup() {
+    if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53: النسخة الكاملة تصدير بيانات */
     try { const b = await KTBackup.exportDownload(); toast(`تم تجهيز النسخة الاحتياطية (${b.counts.students} مخدوم، ${b.counts.attendance} حضور)`); render(); }
     catch (e) { console.error(e); toast('تعذر إنشاء النسخة الاحتياطية: ' + errText(e)); }
   }

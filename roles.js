@@ -30,6 +30,11 @@ body.role-servant #pmEditBtn,body.role-servant #infoEditBtn,body.role-servant #e
 body.role-servant #pinCard,body.role-servant #backupCard,body.role-servant #driveCard,body.role-servant .danger-card,body.role-servant #teamCard,
 body.role-servant #dataHubBackupGroup,body.role-servant #dataHubRestoreGroup,body.role-servant #dataHubStatus,body.role-servant #activityDetails,
 body.role-servant #backupBtn,body.role-servant #quickBackup,
+body.role-servant #exportStudentsXlsxBtn,body.role-servant #exportCsvBtn,body.role-servant #qrCardsBtn,
+body.role-servant #dataHubPeopleGroup,body.role-servant #dataHubPrintGroup,
+body.role-servant #rgExport,body.role-servant #rgPreview,
+body.role-servant #brPdf,body.role-servant #brCsv,body.role-servant #brPreview,body.role-servant #brPrint,
+body.role-servant #rpExport,body.role-servant #rpPreview,body.role-servant #qpPhotoDel,
 body.role-servant .admin-only{display:none!important}
 body.role-servant [data-add],body.role-servant [data-edit],body.role-servant [data-act="edit"],
 body.role-servant [data-fixbd],body.role-servant #qpEdit,body.role-servant [data-sedit],body.role-servant [data-sdel],
@@ -77,6 +82,16 @@ body.role-test-admin .kt-role-chip{background:#FDE68A;color:#92400E}
   const isTestAdmin = () => !!me && me.role === 'test_admin';
   const isServant = () => !!me && me.role === 'servant';
   const servantId = () => (me && me.servantId) || '';
+  /* تصدير بيانات المخدومين (Excel/CSV/JSON/PDF تقارير/كارنيهات QR) لأمين الخدمة بس (I53).
+     الإخفاء في CSS فوق، وguardExport هو الحارس عند نقطة التنفيذ نفسها: لو الزر
+     ظهر بأي طريق (DOM قديم/أدوات مطوّر) التصدير ما بيتنفذش. فشل مغلق: دور غير
+     معروف أو غير محمّل = لا تصدير. النسخة الاحتياطية الكاملة نفس الحكم. */
+  const canExport = () => isAdmin();
+  function guardExport() {
+    if (canExport()) return true;
+    toast('التصدير لأمين الخدمة بس');
+    return false;
+  }
   const label = () => (!me ? '' : me.role === 'admin' ? 'أمين الخدمة' : me.role === 'test_admin' ? 'أمين اختبار (test-lab)' : 'خادم');
 
   /* ---------- نطاق الخادم في الاجتماع (نسخة مطابقة لـ kt__scope على السيرفر) ----------
@@ -186,5 +201,5 @@ body.role-test-admin .kt-role-chip{background:#FDE68A;color:#92400E}
     };
   }
 
-  root.KTRole = { ALL_GRADES, set, get, isAdmin, isTestAdmin, isServant, isStagingHost, servantId, label, scopeGrades, placedIn, canSee, myPart, cardHtml, wireCard, hideAdminButtons };
+  root.KTRole = { ALL_GRADES, set, get, isAdmin, isTestAdmin, isServant, isStagingHost, servantId, label, scopeGrades, placedIn, canSee, myPart, cardHtml, wireCard, hideAdminButtons, canExport, guardExport };
 })(window);

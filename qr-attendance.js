@@ -592,7 +592,7 @@
     const pctTxt = row && row.pct != null ? Math.round(row.pct) + '%' : '—';
     $('qpBody').innerHTML = `
       <div class="qp-head"><button type="button" class="close-btn" id="qpClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
-        <div class="qp-av ${s.gender === 'ولد' ? 'boy' : s.gender === 'بنت' ? 'girl' : ''}">${s.photo ? `<img alt="" src="${esc(s.photo)}">` : initial(s)}<button type="button" class="qp-cam" id="qpPhoto" aria-label="تغيير الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg></button><input type="file" id="qpPhotoIn" accept="image/*" hidden>${s.photo ? `<button type="button" class="qp-cam qp-del" id="qpPhotoDel" aria-label="حذف الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>` : ''}</div>
+        <div class="qp-av ${s.gender === 'ولد' ? 'boy' : s.gender === 'بنت' ? 'girl' : ''}">${s.photo ? `<img alt="" src="${esc(s.photo)}">` : initial(s)}<button type="button" class="qp-cam" id="qpPhoto" aria-label="تغيير الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg></button><input type="file" id="qpPhotoIn" accept="image/*" hidden>${s.photo && root.KTRole && root.KTRole.isAdmin() ? `<button type="button" class="qp-cam qp-del" id="qpPhotoDel" aria-label="حذف الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>` : ''}</div>
         <div class="qp-id"><h2>${esc(s.name)}</h2><div class="qp-chips"><span class="chip">${esc(s.grade || '')}</span>${s.education ? `<span class="chip">تعليم ${esc(s.education)}</span>` : ''}${s.active === false ? '<span class="chip orange">غير نشط</span>' : ''}${cat ? `<span class="qp-cat ${cat[1]}">${cat[0]}</span>` : ''}</div></div>
         <div class="qp-qr" title="كود الكارنيه">${svgQr(payload(s))}</div></div>
       <div class="qp-stats"><div><b>${pctTxt}</b><span>نسبة الحضور</span></div><div><b>${row ? row.present : 0}</b><span>حاضر</span></div><div><b>${row ? row.absent : 0}</b><span>غائب</span></div><div><b>${row ? row.excused : 0}</b><span>بعذر</span></div></div>
@@ -602,12 +602,16 @@
       <section class="qp-sec"><h3>عيد الميلاد</h3>${bdOk ? `<p>${esc(dateAr(bd))}${ageText(bd) ? ' · ' + ageText(bd) : ''}</p>${next ? `<p class="muted small">${next.daysUntil === 0 ? 'عيد ميلاده النهاردة' : 'بعد ' + next.daysUntil + ' يوم'}</p>` : ''}` : '<p class="muted small">تاريخ الميلاد غير مسجّل.</p>'}</section>
       <section class="qp-sec"><div class="fu-h3row"><h3>الافتقاد والتواصل</h3><button type="button" class="fu-go" id="qpFollow">تواصل وسجّل</button></div>${root.KTFollowup ? KTFollowup.timelineHtml(st, id, 8) : ''}</section>
       ${phonesSection(s)}
-      <div class="qp-acts"><button type="button" class="secondary-btn" id="qpCard">كارنيه PDF</button><button type="button" class="secondary-btn admin-only" id="qpEdit">تعديل البيانات</button></div>`;
+      <div class="qp-acts"><button type="button" class="secondary-btn admin-only" id="qpCard">كارنيه PDF</button><button type="button" class="secondary-btn admin-only" id="qpEdit">تعديل البيانات</button></div>`;
     if (!dlg.open) dlg.showModal();
     $('qpClose').addEventListener('click', () => dlg.close());
     $('qpPhoto').addEventListener('click', () => $('qpPhotoIn').click());
     const delBtn = $('qpPhotoDel');
     if (delBtn) delBtn.addEventListener('click', async () => {
+      /* I53: حذف صورة المخدوم لأمين الخدمة بس — الزر أصلًا ما بيترسمش للخادم،
+         والحارس ده لو العنصر اتزرع في DOM بأي طريق. السيرفر كمان بيحمي photo
+         في kt__protect_student_fields فحفظ الخادم ما يقدرش يمسحها. */
+      if (!(root.KTRole && root.KTRole.isAdmin())) { if (typeof toast === 'function') toast('حذف الصورة لأمين الخدمة بس'); return; }
       try {
         const yes = typeof askDialog === 'function' ? await askDialog({ title: 'حذف الصورة', message: 'حذف صورة «' + s.name + '»؟ هيرجع الحرف الأول مكانها في كل الصفحات.', okText: 'حذف الصورة', cancelText: 'إلغاء', danger: true }) : true;
         if (!yes) return;
@@ -635,12 +639,14 @@
     });
   }
   async function previewCards(list, opts) {
+    if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53: الكارنيه عليه رمز المخدوم السري */
     if (!list.length) { toast('اختر مخدومًا واحدًا على الأقل'); return; }
     try { await ensureTokens(list, { quiet: true }); } catch (e) { /* يطبع بالاحتياطي */ }
     const t = `كارنيهات QR — ${list.length} مخدوم`;
     return KTMeetingsUI.showPdfPreview(t, () => cardsPdf(list, opts));
   }
   function cardsDialog() {
+    if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53 */
     let d = $('qrCardsDialog');
     if (!d) {
       d = document.createElement('dialog'); d.id = 'qrCardsDialog'; d.className = 'modal qc-modal';

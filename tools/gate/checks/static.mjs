@@ -676,5 +676,57 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: !problems.length, detail: problems.join(' | ') || 'all readers filtered or excepted' };
   });
 
+  
+  /* ---- I53: servant export/photo block, scoped-complete wording, select-my-classes ---- */
+  {
+    const roles = read('roles.js');
+    const app = read('app.js');
+    const att = read('attendance.js');
+    const qr = read('qr-attendance.js');
+    const mui = read('meetings-ui.js');
+    const guardIn = f => read(f).includes('guardExport()');
+    r.check('I53', 'student-data export buttons are admin-only in the HTML', () =>
+      truthy(/id="exportStudentsXlsxBtn"[^>]*admin-only|admin-only[^>]*id="exportStudentsXlsxBtn"/.test(html)
+        && /id="exportCsvBtn"[^>]*admin-only|admin-only[^>]*id="exportCsvBtn"/.test(html)
+        && /id="qrCardsBtn"[^>]*admin-only|admin-only[^>]*id="qrCardsBtn"/.test(html)
+        && html.includes('btn-row admin-only'),
+        'exportStudentsXlsxBtn/exportCsvBtn/qrCardsBtn/people-export row must stay admin-only'));
+    r.check('I53', 'roles CSS hides every dynamic export surface from servants', () =>
+      truthy(['#exportStudentsXlsxBtn', '#exportCsvBtn', '#qrCardsBtn', '#dataHubPeopleGroup',
+        '#dataHubPrintGroup', '#rgExport', '#rgPreview', '#brPdf', '#brCsv', '#brPreview',
+        '#brPrint', '#rpExport', '#rpPreview', '#qpPhotoDel']
+        .every(id => roles.includes('body.role-servant ' + id)),
+        'a dynamic export button lost its role-servant hide rule'));
+    r.check('I53', 'every export entry point guards at execution, not only by hiding', () =>
+      truthy(roles.includes('const canExport = () => isAdmin()')
+        && roles.includes('function guardExport()')
+        && guardIn('app.js') && guardIn('settings-ui.js') && guardIn('regularity-ui.js')
+        && guardIn('birthday-ui.js') && guardIn('meetings-ui.js') && guardIn('qr-attendance.js')
+        && (app.match(/guardExport\(\)/g) || []).length >= 2
+        && (read('settings-ui.js').match(/guardExport\(\)/g) || []).length >= 2
+        && (qr.match(/guardExport\(\)/g) || []).length >= 2,
+        'guardExport must sit in Excel/CSV/people/backup/regularity/birthday/meeting-report/cards paths'));
+    r.check('I53', 'photo delete is not rendered for servants and is guarded if planted', () =>
+      truthy(qr.includes("s.photo && root.KTRole && root.KTRole.isAdmin()")
+        && qr.includes('حذف الصورة لأمين الخدمة بس')
+        && qr.includes('class="secondary-btn admin-only" id="qpCard"'),
+        'qpPhotoDel render condition + click guard + qpCard admin-only'));
+    r.check('I53', 'scoped attendance completion says it is not closing the meeting', () =>
+      truthy(html.includes('id="attScopeNote"')
+        && att.includes('renderScopeNote')
+        && att.includes('مش إغلاق الاجتماع كله')
+        && att.includes('root.KTRole.isServant()')
+        && mui.includes('scopedSuffix') && mui.includes('(نطاقك)'),
+        'attScopeNote + renderScopeNote wording + (نطاقك) suffix in meetings UI'));
+    r.check('I53', 'select-my-classes is scope-bound and multi-class only', () =>
+      truthy(html.includes('id="attSelectMyClasses"') && html.includes('تحديد كل فصولي')
+        && att.includes('function selectMyClasses()')
+        && att.includes('myScopeStudents(savedMap())')
+        && att.includes('root.KTRole.canSee(m, s)')
+        && att.includes('myBtn.hidden = grades.length <= 1')
+        && att.includes('multiClassServant'),
+        'button + selectMyClasses via myScopeStudents/canSee + hidden for <=1 class'));
+  }
+
   return r;
 }
