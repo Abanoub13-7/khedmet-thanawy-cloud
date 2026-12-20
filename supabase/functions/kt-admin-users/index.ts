@@ -175,6 +175,47 @@ async function invite(body: any, uid: string, byEmail: string, json: Reply) {
   return json({ ok: true, userId: made.user.id, email, servantId, name, invited: true });
 }
 
+/* إعادة إرسال دعوة لحساب لسه ما دخلش ولا مرة (لسه unconfirmed).
+   العنوان بيتقرأ من الحساب نفسه — مش من أي إيميل الأمين كتبه بعد كده.
+   الحساب اللي اتفعّل خلاص بيترفض: ده مش دوره، ده دور «نسيت كلمة السر». */
+async function resend(body: any, uid: string, byEmail: string, json: Reply) {
+  const userId = String((body && body.userId) || "").trim();
+  if (!/^[0-9a-fA-F-]{36}$/.test(userId)) return json({ error: "الحساب مش محدد صح." }, 400);
+
+  const { data: prof } = await db.from("kt_profiles")
+    .select("user_id,email,role,servant_id,active").eq("user_id", userId).maybeSingle();
+  if (!prof) return json({ error: "الحساب ده مش موجود." }, 404);
+  if (prof.role !== "servant") return json({ error: "إعادة الدعوة للخدام بس." }, 400);
+  if (prof.active === false) return json({ error: "الحساب ده موقوف. فعّله الأول وبعدين ابعت الدعوة." }, 400);
+
+  const { data: got, error: getErr } = await db.auth.admin.getUserById(userId);
+  if (getErr || !got || !got.user) return json({ error: "مش لاقيين الحساب ده." }, 404);
+  const user = got.user as any;
+  if (user.email_confirmed_at || user.confirmed_at) {
+    return json({ error: "الحساب ده اتفعّل خلاص. لو نسي كلمة السر، استخدم «نسيت كلمة السر»." }, 409);
+  }
+  const email = String(user.email || "").trim();
+  if (!email) return json({ error: "الحساب ده مالوش إيميل." }, 400);
+
+  const meter = await takeRateSlot(uid);
+  if (meter.error) return json({ error: "مقدرناش نتأكد من حد المعدل. جرّب تاني بعد شوية." }, 503);
+  if (meter.limited) return json({ error: "وصلت لحد إنشاء الحسابات في الساعة. استنى شوية وجرب تاني." }, 429);
+
+  const { error: invErr } = await db.auth.admin.inviteUserByEmail(email, { redirectTo: INVITE_REDIRECT });
+  if (invErr) {
+    console.error("resend inviteUserByEmail failed:", invErr.message);
+    return json({ error: "مقدرناش نبعت الدعوة. جرّب تاني، ولو اتكرر بلّغ الدعم." }, 502);
+  }
+
+  /* الإيميل خرج خلاص: لو السجل وقع مش هنقول إن مفيش حاجة حصلت. */
+  const logged = await audit("account-resend", uid, byEmail, { email, userId, servantId: prof.servant_id || null });
+  if (!logged) {
+    console.error("account-resend audit failed for", userId);
+    return json({ ok: true, email, userId, resent: true, warning: "الدعوة اتبعتت بس السجل ما اتكتبش." });
+  }
+  return json({ ok: true, email, userId, resent: true });
+}
+
 async function disable(body: any, uid: string, byEmail: string, json: Reply) {
   const v = validateDisable(body, uid);
   if (!v.ok) return json({ error: v.error }, v.status);
@@ -244,6 +285,7 @@ Deno.serve(async (req) => {
   try {
     switch (String(body.action || "")) {
       case "invite": return await invite(body, who.uid!, who.email!, json);
+      case "resend": return await resend(body, who.uid!, who.email!, json);
       case "disable": return await disable(body, who.uid!, who.email!, json);
       case "enable": return await enable(body, who.uid!, who.email!, json);
       default: return json({ error: "action غير معروف." }, 400);

@@ -47,6 +47,9 @@
             ? '<button class="mini-btn" data-enable="' + esc(p.userId) + '" data-nm="' + nm(p) + '">تفعيل</button>'
             : '<button class="mini-btn" data-disable="' + esc(p.userId) + '" data-nm="' + nm(p) + '">تعطيل</button>')
           : '') +
+        (p.role === 'servant' && p.active !== false
+          ? '<button class="mini-btn" data-resend="' + esc(p.userId) + '" data-nm="' + nm(p) + '">إعادة الدعوة</button>'
+          : '') +
         '<button class="mini-btn" data-unlink="' + esc(p.userId) + '" data-nm="' + nm(p) + '">فصل</button></span>';
       return '<div class="acct-row"><div class="acct-top"><strong>' + nm(p) + '</strong>' + tag + acts + '</div>' +
         '<span class="acct-mail">' + esc(p.email) + '</span></div>';
@@ -113,6 +116,16 @@
       const ok = root.askDialog ? await root.askDialog({ title: 'تفعيل الحساب', message: 'هيرجع حساب «' + b.dataset.nm + '» شغّال زي الأول. تقدر تدخل بيه تاني.', okText: 'تفعيل', cancelText: 'إلغاء' }) : true;
       if (!ok) return;
       try { await root.KTDB.adminEnableAccount(b.dataset.enable); toast('اتفعّل الحساب'); } catch (e) { toast(errTxt(e)); }
+      renderAccounts();
+    });
+    card.querySelectorAll('[data-resend]').forEach(b => b.onclick = async () => {
+      const ok = root.askDialog ? await root.askDialog({ title: 'إعادة إرسال الدعوة', message: 'هتتبعت دعوة جديدة على إيميل الحساب نفسه (مش إيميل تاني). بتشتغل للحساب اللي لسه ما دخلش ولا مرة — الحساب اللي اتفعّل بيقولك تستخدم «نسيت كلمة السر».', okText: 'ابعت الدعوة', cancelText: 'إلغاء' }) : true;
+      if (!ok) return;
+      const label = b.textContent;
+      b.disabled = true; b.textContent = 'بتبعت…';
+      try { const r = await root.KTDB.adminResendInvite(b.dataset.resend); toast('اتبعتت الدعوة على ' + (r.email || 'إيميل الحساب')); }
+      catch (e) { toast(errTxt(e)); }
+      b.disabled = false; b.textContent = label;
       renderAccounts();
     });
     card.querySelectorAll('[data-unlink]').forEach(b => b.onclick = async () => {

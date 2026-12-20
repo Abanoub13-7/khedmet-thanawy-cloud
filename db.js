@@ -504,6 +504,7 @@
        المفتاح الإداري جوه بيئة الدالة بس — المتصفح بيبعت توكن المستخدم وخلاص. */
     adminDisableAccount: async (userId) => adminFn({ action: 'disable', userId }),
     adminEnableAccount: async (userId) => adminFn({ action: 'enable', userId }),
-    adminInviteAccount: async (email, servantId) => adminFn({ action: 'invite', email, servantId })
+    adminInviteAccount: async (email, servantId) => adminFn({ action: 'invite', email, servantId }),
+    adminResendInvite: async (userId) => adminFn({ action: 'resend', userId })
   };
 })(typeof window !== 'undefined' ? window : globalThis);

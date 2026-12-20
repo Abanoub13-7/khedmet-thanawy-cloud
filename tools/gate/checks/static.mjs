@@ -881,6 +881,20 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });
 
+  /* ---- I61: an admin can resend an unused invite, safely ---- */
+  const fnSrcNow = exists('supabase/functions/kt-admin-users/index.ts') ? read('supabase/functions/kt-admin-users/index.ts') : '';
+  const dbSrcR = exists('db.js') ? read('db.js') : '';
+  r.check('I61', 'resend exists and is reachable from the accounts card', () => {
+    const parts = [
+      truthy(/case "resend"/.test(fnSrcNow), 'the resend action is gone from the function'),
+      truthy(fnSrcNow.includes('email_confirmed_at'), 'resend no longer checks whether the account was ever confirmed'),
+      truthy(fnSrcNow.includes('getUserById'), 'resend no longer reads the address from the account'),
+      truthy(dbSrcR.includes('adminResendInvite'), 'db.js has no adminResendInvite'),
+      truthy((exists('team-ui.js') ? read('team-ui.js') : '').includes('data-resend'), 'the accounts card has no resend control'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+
   /* ---- I60: a servant can get back in without an engineer ---- */
   const dbSrc = exists('db.js') ? read('db.js') : '';
   r.check('I60', 'the login gate offers the reset flow', () => {
