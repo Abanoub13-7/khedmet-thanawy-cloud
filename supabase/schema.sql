@@ -1143,6 +1143,11 @@ AS $function$
 declare uid uuid; sname text; other uuid;
 begin
   if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
+  /* إدارة الحسابات صلاحية فوق دور الأمين: أمين من غير can_manage_accounts ما يقدرش
+     يربط أو يفصل من الـRPC مباشرة (كان بيعملها من المتصفح من غير أي فحص). */
+  if not coalesce((select p.can_manage_accounts from public.kt_profiles p where p.user_id = auth.uid() and p.active), false) then
+    raise exception 'إدارة الحسابات مش متاحة لحسابك.';
+  end if;
   if starts_with(coalesce(p_servant_id, ''), 'test-')
      or exists (select 1 from public.kt_servants s where s.id = p_servant_id
                  and public.kt__is_test(s.id, s.data)) then
@@ -1215,6 +1220,11 @@ CREATE OR REPLACE FUNCTION public.kt_admin_unlink(p_user_id uuid)
 AS $function$
 begin
   if auth.uid() is null or public.kt__role() is distinct from 'admin' then raise exception 'أمين الخدمة بس'; end if;
+  /* إدارة الحسابات صلاحية فوق دور الأمين: أمين من غير can_manage_accounts ما يقدرش
+     يربط أو يفصل من الـRPC مباشرة (كان بيعملها من المتصفح من غير أي فحص). */
+  if not coalesce((select p.can_manage_accounts from public.kt_profiles p where p.user_id = auth.uid() and p.active), false) then
+    raise exception 'إدارة الحسابات مش متاحة لحسابك.';
+  end if;
   if p_user_id = auth.uid() then raise exception 'مينفعش تفصل حسابك إنت.'; end if;
   delete from public.kt_profiles where user_id = p_user_id and role <> 'admin';
   update public.kt_pulse set at = now() where id = 1;

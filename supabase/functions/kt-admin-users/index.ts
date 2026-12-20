@@ -292,7 +292,7 @@ async function remove(body: any, uid: string, byEmail: string, json: Reply) {
   const userId = String(v.userId);
 
   const { data: prof } = await db.from("kt_profiles")
-    .select("user_id,email,role,servant_id,active,display_name").eq("user_id", userId).maybeSingle();
+    .select("user_id,email,role,servant_id,active,display_name,can_manage_accounts").eq("user_id", userId).maybeSingle();
   if (!prof) return json({ error: "الحساب ده مش موجود." }, 404);
 
   const gate = canRemoveAccount({ callerUid: uid, targetUserId: userId, targetRole: prof.role, adminCount: await activeAdminCount() });

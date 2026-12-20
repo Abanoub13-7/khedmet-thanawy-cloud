@@ -185,6 +185,21 @@
       }
       sess = await askLogin();
     }
+    /* الهوية اللي الصفحة اتبنت عليها تتسجّل على كل مسار، مش على مسار me() الناجح بس.
+       مسار offline (السحب نجح و me() ما ردّش) كان بيبني واجهة الأمين من الكاش بدون ما
+       يسجّل uid — فتبديل الحساب بعدها مكانش بيلاقي حاجة يقارن بها. (Muse REV-029) */
+    const bootUid = sess && sess.user && sess.user.id ? String(sess.user.id) : '';
+    if (bootUid) {
+      const prevUid = readSessionUid();
+      if (prevUid && prevUid !== bootUid) {
+        /* التطبيق اتبنى لحساب، والجلسة بقت لحساب تاني: مفيش تبديل دور في الذاكرة */
+        dropMe(); dropScope(); dropSessionUid(); saveSessionUid(bootUid);
+        try { if (root.KTData.dropPending) root.KTData.dropPending(); } catch (_) { }
+        hardReload();
+        return null;
+      }
+      saveSessionUid(bootUid);
+    }
     /* نبدأ سحب البيانات في نفس لحظة فحص الحساب: الطلبين بيتنفذوا مع بعض بدل ورا بعض.
        لو الحساب اتقفل أو اتلغى، الرد بيتلغى معاه ومش بيتستخدم. */
     /* على staging مفيش سحب مبكر: الدور لازم يثبت test_admin قبل أي قراءة بيانات */
@@ -226,6 +241,7 @@
       if (root.KTData.setAccountScope) root.KTData.setAccountScope(scopeId);
     } catch (_) { }
     const info = await origInit(hooks);
+    installAuthWatch();   /* المراقب قبل الفرعين: التحميل بدون نت برضه بيراقب تبديل الحساب */
     if (offlineMode) {
       /* وضع بدون إنترنت: البيانات المحفوظة ظاهرة، والمزامنة تبدأ لما النت يرجع */
       try { document.body.classList.add('is-offline'); } catch (_) { }
@@ -236,13 +252,30 @@
     return info;
   };
 
-  /* ---------- المزامنة اللحظية ---------- */
-  let syncStarted = false, syncTimer = null;
-  function startSync() {
-    if (syncStarted) return;
-    syncStarted = true;
-    try { root.KTDB.startRealtime(); } catch (_) { /* تجاهل */ }
+  /* ---------- مراقب الجلسة ----------
+     بيتثبّت على كل مسار تحميل، مش جوه startSync بس: التحميل بدون إنترنت (pull نجح،
+     me() ما ردّش) كان بيبني التطبيق من غير مراقب خالص، فتبديل الحساب في تاب تاني
+     مكانش بيوصل للصفحة دي. (Muse REV-029) */
+  let authWatched = false;
+  function installAuthWatch() {
+    if (authWatched) return;
+    authWatched = true;
     root.KTDB.onAuthState((ev, sess) => {
+      /* أول إشعار بعد الاشتراك بيوصف الجلسة الحالية: نفس المقارنة، وإلا صفحة
+         اتبنت على حساب قديم تفضل واقفة عليه */
+      if (ev === 'INITIAL_SESSION') {
+        const uid0 = sess && sess.user && sess.user.id ? String(sess.user.id) : '';
+        const was0 = readSessionUid();
+        if (!uid0) { dropMe(); dropScope(); dropSessionUid(); hardReload(); return; }
+        if (was0 && uid0 !== was0) {
+          dropMe(); dropScope(); dropSessionUid(); saveSessionUid(uid0);
+          try { if (root.KTData.dropPending) root.KTData.dropPending(); } catch (_) { }
+          hardReload();
+          return;
+        }
+        if (!was0) saveSessionUid(uid0);
+        return;
+      }
       if (ev === 'SIGNED_OUT') {
         /* مفيش شاشة دخول فوق تطبيق شغّال: التطبيق اللي تحت لسه فيه دور وبيانات
            الحساب القديم، فأي دخول بعدها كان بيستخدمهم. الخروج = تحميل جديد دايمًا. */
@@ -269,6 +302,15 @@
         }
       }
     });
+  }
+
+  /* ---------- المزامنة اللحظية ---------- */
+  let syncStarted = false, syncTimer = null;
+  function startSync() {
+    if (syncStarted) return;
+    syncStarted = true;
+    try { root.KTDB.startRealtime(); } catch (_) { /* تجاهل */ }
+    installAuthWatch();
     window.addEventListener('online', () => { try { root.KTDB.notifyChanged(); } catch (_) { /* تجاهل */ } });
     /* لما التطبيق يرجع من الخلفية (موبايل): نسحب أحدث بيانات، لأن الـ websocket ممكن يكون اتقطع وإشعارات ضاعت */
     document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { root.KTDB.notifyChanged(); } catch (_) { /* تجاهل */ } } });
@@ -311,5 +353,5 @@
   });
   window.addEventListener('kt:ready', () => setTimeout(renderCard, 400));
 
-  root.KTCloudAuth = { showGate, hideGate, renderCard };
+  root.KTCloudAuth = { showGate, hideGate, renderCard, sessionUid: readSessionUid, dropSessionUid };
 })(window);

@@ -264,7 +264,13 @@
           };
           if (r.serverFetch) {
             toast('بيتجهّز على السيرفر…');
-            r.serverFetch().then(f => save(f.blob, f.name, f.local)).catch(e => toast((e && e.message) || 'تعذر تجهيز الملف.'));
+            r.serverFetch().then(f => save(f.blob, f.name, f.local)).catch(e => {
+              /* نفس سبب إغلاق النافذة في مسار النجاح: الرفض كمان توست، والتوست بيختفي
+                 ورا نافذة المعاينة المفتوحة (native dialog في الـtop layer). */
+              const dlg = $('previewDialog');
+              if (dlg && dlg.open) dlg.close();
+              toast((e && e.message) || 'تعذر تجهيز الملف.');
+            });
             return;
           }
           save(r.blob, r.name);

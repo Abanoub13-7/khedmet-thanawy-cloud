@@ -178,7 +178,22 @@
     if (k === 'acctgo') {
       const em = $('ktlEmail').value, pw = $('ktlPw').value, sub = $('ktlSub'); if (!em || !pw) { sub.textContent = 'اكتب الإيميل وكلمة السر.'; sub.classList.add('err'); return; }
       busy = true; sub.classList.remove('err'); sub.textContent = 'جارٍ التحقق…';
-      try { await root.KTDB.signIn(em, pw); busy = false; remove(); root.toast && root.toast('اتفتح القفل. فعّل البصمة تاني من الإعدادات.'); return; }
+      try {
+        await root.KTDB.signIn(em, pw);
+        /* الدخول من شاشة القفل ما يفتحش القفل على أي حساب: لازم يكون نفس الحساب اللي
+           التطبيق اللي تحت اتبنى عليه، وإلا واجهة وبيانات حساب تاني تفضل معروضة. (Muse REV-029) */
+        let uid = '';
+        try { const s = await root.KTDB.session(); uid = s && s.user && s.user.id ? String(s.user.id) : ''; } catch (_) { uid = ''; }
+        const want = root.KTCloudAuth && root.KTCloudAuth.sessionUid ? String(root.KTCloudAuth.sessionUid() || '') : '';
+        if (want && uid && uid !== want) {
+          busy = false;
+          if (root.KTCloudAuth && root.KTCloudAuth.dropSessionUid) root.KTCloudAuth.dropSessionUid();
+          root.toast && root.toast('الحساب اللي دخل مش الحساب اللي التطبيق فاتح عليه. بنعيد التحميل بالحساب الجديد.');
+          try { location.replace(location.pathname + location.search); } catch (_) { location.reload(); }
+          return;
+        }
+        busy = false; remove(); root.toast && root.toast('اتفتح القفل. فعّل البصمة تاني من الإعدادات.'); return;
+      }
       catch (er) { busy = false; if (root.KTPwEye) root.KTPwEye.reset($('ktlPw')); sub.classList.add('err'); sub.textContent = 'الإيميل أو كلمة السر غلط (أو مفيش نت).'; return; }
     }
     if (k === 'forgot') return showForgot(); if (k === 'back') return showPin();

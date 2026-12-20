@@ -1162,5 +1162,119 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I55', 'the function takes the service key from its own environment', () =>
     truthy(/Deno\.env\.get\("SUPABASE_SERVICE_ROLE_KEY"\)/.test(fnSrc), 'SUPABASE_SERVICE_ROLE_KEY is no longer read from Deno.env'));
 
+
+  /* ---- I69: the session listener is on every boot branch, and the lock compares the account ---- */
+  {
+    const authSrc = exists('cloud-auth.js') ? read('cloud-auth.js') : '';
+    const lockSrc = exists('app-lock.js') ? read('app-lock.js') : '';
+    r.check('I69', 'the session watcher is installed outside the sync branch', () => {
+      const parts = [
+        truthy(/function installAuthWatch\(/.test(authSrc), 'the watcher is not its own function'),
+        truthy(/installAuthWatch\(\);\s*\/\* المراقب قبل الفرعين/.test(authSrc), 'the watcher is not installed before the offline/online split'),
+        truthy(/if \(offlineMode\) \{[\s\S]{0,900}?else startSync\(\)/.test(authSrc), 'the offline/online split moved — re-check where the watcher sits'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+    r.check('I69', 'the page uid is written on every branch, not only when me() answers', () => {
+      const i = authSrc.indexOf('const bootUid = sess && sess.user');
+      const parts = [
+        truthy(i > 0, 'no boot-time uid write'),
+        truthy(authSrc.slice(i, i + 900).includes('saveSessionUid(bootUid)'), 'the boot uid is never saved'),
+        truthy(/if \(prevUid && prevUid !== bootUid\)/.test(authSrc), 'the boot does not refuse a mismatched account'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+    r.check('I69', 'INITIAL_SESSION is compared, not ignored', () =>
+      truthy(/ev === 'INITIAL_SESSION'/.test(authSrc), 'INITIAL_SESSION is not handled'));
+    r.check('I69', 'the app lock refuses to clear itself for another account', () => {
+      const i = lockSrc.indexOf('await root.KTDB.signIn(');
+      const block = i < 0 ? '' : lockSrc.slice(i, i + 1400);
+      const cmp = block.indexOf('uid !== want'), rem = block.indexOf('remove()');
+      const parts = [
+        truthy(/root\.KTCloudAuth\.sessionUid/.test(block), 'the lock does not compare the account uid'),
+        truthy(cmp > 0, 'there is no uid comparison after sign-in'),
+        truthy(rem > cmp, 'the lock is cleared before the account is compared'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+  }
+
+  /* ---- I70: the downloaded cards file matches the preview — order, count, mirroring ---- */
+  {
+    const cardsSrc = exists('api/cards.js') ? read('api/cards.js') : '';
+    const qrSrc = exists('qr-attendance.js') ? read('qr-attendance.js') : '';
+    const meetSrc = exists('meetings-ui.js') ? read('meetings-ui.js') : '';
+    r.check('I70', 'the server keeps the selection order', () => {
+      const parts = [
+        truthy(/ids\.map\(id =>/.test(cardsSrc), 'the server does not build the sheet in request order'),
+        truthy(/const byId = new Map/.test(cardsSrc), 'there is no id-indexed lookup'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+    r.check('I70', 'the server never drops a student silently', () => {
+      const parts = [
+        falsy(/filter\(s => s\.name &&/.test(cardsSrc), 'students are still dropped by a quiet filter'),
+        truthy(/من غير اسم/.test(cardsSrc), 'a nameless student is not refused by name'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+    r.check('I70', 'the mirror choice in the UI reaches the server', () => {
+      const parts = [
+        falsy(/mirror:\s*true\s*\}/.test(cardsSrc), 'the server still hardcodes mirror: true'),
+        truthy(/body\.mirror === false/.test(cardsSrc), 'the server ignores the mirror flag'),
+        truthy(/mirror: !\(opts && opts\.mirror === false\)/.test(qrSrc), 'the client does not send its mirror choice'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+    r.check('I70', 'a refusal is not shown behind the open preview', () => {
+      const i = meetSrc.indexOf('r.serverFetch().then(');
+      const block = i < 0 ? '' : meetSrc.slice(i, i + 500);
+      const parts = [
+        truthy(/catch\(e => \{/.test(block), 'the refusal path has no block of its own'),
+        truthy(/dlg\.close\(\)/.test(block), 'the preview is not closed before the refusal toast'),
+        truthy(block.indexOf('dlg.close()') < block.indexOf('toast('), 'the toast fires before the preview closes'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+  }
+
+
+
+  /* ---- I71: the accounts capability is enforced in the database, and the copy tells the truth ---- */
+  {
+    const schemaSrc = exists('supabase/schema.sql') ? read('supabase/schema.sql') : '';
+    const mig8 = exists('supabase/migrations/0008_accounts_capability_in_rpc.sql') ? read('supabase/migrations/0008_accounts_capability_in_rpc.sql') : '';
+    const teamSrc = exists('team-ui.js') ? read('team-ui.js') : '';
+    const fnSrc = exists('supabase/functions/kt-admin-users/index.ts') ? read('supabase/functions/kt-admin-users/index.ts') : '';
+    const fuSrc = exists('followup.js') ? read('followup.js') : '';
+    const CAP = 'إدارة الحسابات مش متاحة لحسابك.';
+    const fnBlock = (src, name) => { const i = src.indexOf('-- ' + name + '('); return i < 0 ? '' : src.slice(i, i + 1200); };
+    r.check('I71', 'both account RPCs check the capability, not just the role', () => {
+      const parts = [
+        truthy(fnBlock(schemaSrc, 'kt_admin_link').includes(CAP), 'kt_admin_link does not check the capability'),
+        truthy(fnBlock(schemaSrc, 'kt_admin_unlink').includes(CAP), 'kt_admin_unlink does not check the capability'),
+        truthy(mig8.includes(CAP), 'the migration does not carry the same check'),
+        truthy(/can_manage_accounts/.test(fnBlock(schemaSrc, 'kt_admin_link')), 'the link check does not read can_manage_accounts'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+    r.check('I71', 'the create-admin dialog promises no account access', () => {
+      const i = teamSrc.indexOf("title: 'إضافة أمين خدمة'");
+      const block = i < 0 ? '' : teamSrc.slice(i, i + 700);
+      const ok = !(/يدير كل حاجة/.test(block)) && /إدارة الحسابات تفضل عليك/.test(block);
+      return { ok, detail: ok ? '' : 'the dialog still describes account management as something the new admin gets' };
+    });
+    r.check('I71', 'the delete rollback keeps the capability flag', () =>
+      truthy(/select\("user_id,email,role,servant_id,active,display_name,can_manage_accounts"\)/.test(fnSrc),
+        'the rollback re-inserts the profile without can_manage_accounts'));
+    r.check('I71', 'the follow-up dialog defaults to the signed-in account', () => {
+      const i = fuSrc.indexOf('const defBy =');
+      const block = i < 0 ? '' : fuSrc.slice(Math.max(0, i - 400), i + 300);
+      const ok = /if \(!v\) v = meSid \|\|/.test(block) && block.indexOf('meSid ||') < block.indexOf('outreachServantId');
+      return { ok, detail: ok ? '' : 'the follow-up dialog still defaults from the removed outreachServantId setting' };
+    });
+  }
+
+
   return r;
 }

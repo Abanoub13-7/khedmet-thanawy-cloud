@@ -73,10 +73,13 @@ module.exports = async (req, res) => {
   if (!/^Bearer\s+\S+$/.test(auth)) return res.status(401).json({ error: 'محتاج تسجيل دخول.' });
   const token = auth.replace(/^Bearer\s+/, '').trim();
 
-  let ids = [];
+  let ids = [], mirror = true;
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+    /* نفس اختيار المستخدم في الشاشة: الخيار اللي في الواجهة لازم يوصل للسيرفر،
+       وإلا الملف المطبوع يختلف عن المعاينة على الورق. */
+    if (body.mirror === false) mirror = false;
   } catch (_) { ids = []; }
   const rawCount = ids.length;
   ids = ids.filter(id => /^[A-Za-z0-9_-]{1,64}$/.test(id));
@@ -101,14 +104,21 @@ module.exports = async (req, res) => {
   const got = await sb(q, token, { method: 'GET' });
   if (got.status !== 200 || !Array.isArray(got.body)) return res.status(502).json({ error: 'مقدرناش نقرا بيانات المخدومين.' });
 
-  const students = got.body.map(r => ({
-    id: r.id,
-    name: (r.data && r.data.name) || '',
-    grade: (r.data && r.data.grade) || '',
-    education: (r.data && r.data.education) || '',
-    examToken: (r.data && r.data.examToken) || '',
-  })).filter(s => s.name && (got.body.find(r => r.id === s.id) || {}).data?.active !== false);
+  /* الترتيب ترتيب الاختيار نفسه (ids)، مش ترتيب ما رجع من قاعدة البيانات:
+     الصفوف في الملف لازم تكون بنفس ترتيب المعاينة. */
+  const byId = new Map(got.body.map(r => [String(r.id), r]));
+  const students = ids.map(id => {
+    const r = byId.get(id); if (!r) return null;
+    const d = r.data || {};
+    return { id: r.id, name: d.name || '', grade: d.grade || '', education: d.education || '', examToken: d.examToken || '' };
+  }).filter(Boolean);
   if (!students.length) return res.status(404).json({ error: 'مفيش مخدومين مطابقين.' });
+  /* مفيش قص صامت: المخدوم اللي من غير اسم بيترفض بالاسم والعدد، ما بيختفيش من الملف
+     ويسيب المستخدم فاكر إنه اتنزل. (كان بيتمسح بالسكوت قبل كده) */
+  const nameless = students.filter(s => !String(s.name).trim()).length;
+  if (nameless) {
+    return res.status(400).json({ error: 'في ' + nameless + ' مخدوم من غير اسم، مش هينفع يتعمل لهم كارنيه. اكتب اسمهم الأول أو شيلهم من الاختيار.' });
+  }
 
   try {
     if (!cache) cache = loadAssets();
@@ -126,7 +136,7 @@ module.exports = async (req, res) => {
       },
       PlanPDF,
     });
-    const out = api.bytes(students, { mirror: true });
+    const out = api.bytes(students, { mirror });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'attachment; filename="khedmet-cards.pdf"');
     res.setHeader('Cache-Control', 'no-store');

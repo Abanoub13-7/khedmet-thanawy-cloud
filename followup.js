@@ -68,7 +68,10 @@
     const dlg = dialog(); const nums = numbers(s), C = root.KTContacts;
     const servants = (st.servants || []).filter(x => x.active !== false);
     let method = '', outcome = '', usedNum = '';
-    const defBy = (function () { let v = ''; try { v = localStorage.getItem(BY_KEY) || ''; } catch (e) { } if (!v) v = (st.settings && st.settings.outreachServantId) || ''; return servants.some(x => x.id === v) ? v : (servants.length === 1 ? servants[0].id : ''); })();
+    /* الافتراضي بقى حساب الدخول نفسه: إعداد «الخادم المسؤول» اتشال في 2.6.52،
+       فقراءته هنا كانت بتفضل على قيمة ما حد بقى بيكتبها. */
+    const meSid = (root.KTRole && root.KTRole.get && ((root.KTRole.get() || {}).servantId)) || '';
+    const defBy = (function () { let v = ''; try { v = localStorage.getItem(BY_KEY) || ''; } catch (e) { } if (!v) v = meSid || (st.settings && st.settings.outreachServantId) || ''; return servants.some(x => x.id === v) ? v : (servants.length === 1 ? servants[0].id : ''); })();
     const wa = C ? C.channelStatus(s) : { status: 'missing', label: '' };
     const canWa = wa.status === 'valid' && wa.channel !== 'sms';
     let occSug = []; try { occSug = root.KTCopticUI ? root.KTCopticUI.suggestions() : []; } catch (e) { occSug = []; } let occName = '';

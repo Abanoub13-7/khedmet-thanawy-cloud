@@ -521,6 +521,9 @@
     if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53: الكارنيه عليه رمز المخدوم السري */
     if (!list.length) { toast('اختر مخدومًا واحدًا على الأقل'); return; }
     if (list.length > MAX_CARDS) { toast(tooManyCards(list.length)); return; }
+    /* نفس رفض السيرفر بالحرف: المعاينة ما توعدش بكارنيه للي من غير اسم */
+    const nameless = list.filter(s => !String(s.name || '').trim()).length;
+    if (nameless) { toast('في ' + nameless + ' مخدوم من غير اسم، مش هينفع يتعمل لهم كارنيه. اكتب اسمهم الأول أو شيلهم من الاختيار.'); return; }
     try { await ensureTokens(list, { quiet: true }); } catch (e) { /* يطبع بالاحتياطي */ }
     const t = `كارنيهات QR — ${list.length} مخدوم`;
     /* المعاينة من نفس التخطيط هنا، والملف اللي بيتنزّل بيتولد على السيرفر بنفس الكود
@@ -536,7 +539,7 @@
         const res = await fetch('/api/cards', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-          body: JSON.stringify({ ids }),
+          body: JSON.stringify({ ids, mirror: !(opts && opts.mirror === false) }),
         });
         if (!res.ok) {
           let msg = 'تعذر تجهيز الكارنيهات.';

@@ -6,6 +6,11 @@
 -- Revert: alter table public.kt_profiles drop column if exists can_manage_accounts;
 --   (and restore kt_me without the canManageAccounts key)
 --
+-- Owner go-ahead, relayed by main verbatim (20 Dec 2026):
+--   «خلي الأمين التاني صلاحيات في الإنشاء والدعوات محدودة»
+--   The owner's own words were relayed through main, not seen by the agent. §5 record:
+--   docs/INVARIANTS.md, «Recorded AFTER applying (20 Dec 2026, corrected the same day)».
+--
 -- Statement: add public.kt_profiles.can_manage_accounts boolean not null default false,
 -- set it true for the owner's own admin profile, and return it from kt_me so the client
 -- can decide whether the accounts card exists at all.

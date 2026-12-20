@@ -972,4 +972,80 @@ export async function runUnit() {
       return r;
     })();
   }
+
+  /* ============================================================ I69 the session path (Muse REV-029)
+     The bug: a boot where the early pull succeeds and me() never answers built the app from
+     cache on the offline branch, installed no session listener and recorded no uid — so an
+     account switch in another tab reached nothing, and the admin UI stayed under a servant. */
+  {
+    const adminUid = '00000000-0000-4000-8000-0000000000aa';
+    const servantUid = '00000000-0000-4000-8000-0000000000bb';
+    const runAsync = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      const row = { id, label, ok, detail }; r.results.push(row); return row;
+    };
+    const makeBoot = () => {
+      const st = { reloads: 0, authCb: null };
+      const sandbox = makeSandbox();
+      sandbox.location = { href: 'https://app.test/index.html', origin: 'https://app.test', pathname: '/index.html', search: '', hash: '', replace() { st.reloads++; }, reload() { st.reloads++; } };
+      sandbox.toast = () => { };
+      sandbox.KTData = { init: async () => ({ ok: 1 }), setAccountScope() { }, dropPending() { } };
+      sandbox.KTRole = { set() { }, isStagingHost: () => false };
+      sandbox.KTDB = {
+        configProblem: () => null,
+        session: async () => ({ user: { id: adminUid, email: 'admin@test' }, access_token: 'tok' }),
+        startWarmPull: () => { },                     /* the early pull succeeds */
+        me: async () => { throw new TypeError('Failed to fetch'); },   /* me() never answers */
+        onAuthState: fn => { st.authCb = fn; },
+        startRealtime: () => { }, notifyChanged: () => { },
+      };
+      sandbox.localStorage.setItem('kt-me-cache-v1', JSON.stringify({ userId: adminUid, role: 'admin', name: 'أمين الخدمة' }));
+      load(sandbox, 'cloud-auth.js');
+      return {
+        sandbox, st,
+        boot: () => sandbox.KTData.init({}),
+        fire: (ev, sess) => st.authCb && st.authCb(ev, sess),
+      };
+    };
+
+    await runAsync('I69', 'the offline boot records the uid it built the app for', async () => {
+      const b = makeBoot(); await b.boot();
+      const got = b.sandbox.KTCloudAuth && b.sandbox.KTCloudAuth.sessionUid ? b.sandbox.KTCloudAuth.sessionUid() : '(none)';
+      return eq(got, adminUid, 'uid recorded on the offline branch');
+    });
+
+    await runAsync('I69', 'the offline boot installs the session listener', async () => {
+      const b = makeBoot(); await b.boot();
+      return truthy(b.st.authCb, 'no session listener was installed on the offline branch');
+    });
+
+    await runAsync('I69', 'switching accounts on that page drops the old identity and reloads', async () => {
+      const b = makeBoot(); await b.boot();
+      const before = b.st.reloads;
+      b.fire('SIGNED_IN', { user: { id: servantUid } });
+      return all(
+        eq(b.st.reloads, before + 1, 'the page did not reload on an account switch'),
+        eq(b.sandbox.localStorage.getItem('kt-me-cache-v1'), null, 'the admin profile cache survived the switch'));
+    });
+
+    await runAsync('I69', 'INITIAL_SESSION with another account is the same check', async () => {
+      const b = makeBoot(); await b.boot();
+      const before = b.st.reloads;
+      b.fire('INITIAL_SESSION', { user: { id: servantUid } });
+      return all(
+        eq(b.st.reloads, before + 1, 'INITIAL_SESSION with a different uid did not reload'),
+        eq(b.sandbox.localStorage.getItem('kt-me-cache-v1'), null, 'the cached profile survived INITIAL_SESSION'));
+    });
+
+    await runAsync('I69', 'INITIAL_SESSION for the same account keeps the page as it is', async () => {
+      const b = makeBoot(); await b.boot();
+      const before = b.st.reloads;
+      b.fire('INITIAL_SESSION', { user: { id: adminUid } });
+      return all(eq(b.st.reloads, before, 'a same-account INITIAL_SESSION forced a reload'),
+        eq(b.sandbox.KTCloudAuth.sessionUid(), adminUid, 'uid changed on a same-account notice'));
+    });
+  }
+
 }

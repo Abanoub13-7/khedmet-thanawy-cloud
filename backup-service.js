@@ -16,7 +16,7 @@
   'use strict';
   const FORMAT = 'khedmet-thanawy/backup';
   const BACKUP_SCHEMA_VERSION = 3;
-  const APP_VERSION = '2.6.54';
+  const APP_VERSION = '2.6.56';
   const STATUSES = ['present', 'absent', 'excused'];
 
   const D = () => root.KTData;
