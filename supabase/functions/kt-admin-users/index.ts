@@ -16,7 +16,8 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
-  isAdminProfile, isServantProfile, isTestServant, rateLimited, validateCreate, validateDisable,
+  corsOrigin, isActiveServant, isAdminProfile, isServantProfile, isTestServant,
+  validateCreate, validateDisable, RATE_LIMIT_PER_HOUR,
 } from "./rules.js";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
@@ -25,13 +26,20 @@ const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY")!;
 
 const db = createClient(SB_URL, SERVICE_KEY, { auth: { persistSession: false } });
 
-const CORS = {
-  "access-control-allow-origin": "*",
-  "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
-  "access-control-allow-methods": "POST, OPTIONS",
-};
-const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...CORS } });
+/* CORS: أصل التطبيق بس (الإنتاج ومعايناته). مفيش "*" — أي أصل تاني مبيدخلوش
+   هيدر السماح، فالمتصفح يمنع قراءة الرد. */
+type Reply = (body: unknown, status?: number) => Response;
+function replier(req: Request): Reply {
+  const origin = corsOrigin(req.headers.get("origin"));
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    "vary": "Origin",
+    "access-control-allow-headers": "authorization, apikey, content-type, x-client-info",
+    "access-control-allow-methods": "POST, OPTIONS",
+  };
+  if (origin) headers["access-control-allow-origin"] = origin;
+  return (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers });
+}
 
 function bearer(req: Request): string {
   return (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
@@ -76,20 +84,19 @@ async function audit(action: string, byUid: string, byEmail: string, extra: Reco
   return !error;
 }
 
-/* عدد الإنشاءات في آخر ساعة. لو الاستعلام نفسه فشل بنرجّع خطأ — مش صفر:
-   عدّاد مش قادر نقراه معناه حد معدل مفتوح، وده أسوأ من رفض الطلب. */
-async function createsInLastHour(uid: string): Promise<{ count: number; error: boolean }> {
-  const since = new Date(Date.now() - 3600_000).toISOString();
-  const { count, error } = await db.from("kt_auditlog")
-    .select("id", { count: "exact", head: true })
-    .filter("data->>action", "eq", "account-create")
-    .filter("data->>byUid", "eq", uid)
-    .gte("updated_at", since);
-  if (error) { console.error("rate-limit count failed:", error.message); return { count: 0, error: true }; }
-  return { count: count || 0, error: false };
+/* حد المعدل: عدّاد في kt_admin_rate بجدول الأمين ما يقدرش يمسحه (kt__apply
+   مش بيمر عليه)، وkt_admin_rate_take بتعمل upsert واحد ذرّي بيرجّع العدد
+   داخل الساعة — فالطلبات المتوازية بتتصفّ على قفل الصف. -1 يعني فوق الحد،
+   وأي فشل في الاستدعاء بيرجع خطأ (fail closed) مش صفر. */
+async function takeRateSlot(uid: string): Promise<{ used: number; limited: boolean; error: boolean }> {
+  const { data, error } = await db.rpc("kt_admin_rate_take", { p_uid: uid, p_limit: RATE_LIMIT_PER_HOUR });
+  if (error) { console.error("kt_admin_rate_take failed:", error.message); return { used: 0, limited: false, error: true }; }
+  const n = Number(data);
+  if (!Number.isFinite(n)) { console.error("kt_admin_rate_take returned", data); return { used: 0, limited: false, error: true }; }
+  return { used: n < 0 ? RATE_LIMIT_PER_HOUR + 1 : n, limited: n < 0, error: false };
 }
 
-async function create(body: any, uid: string, byEmail: string) {
+async function create(body: any, uid: string, byEmail: string, json: Reply) {
   const v = validateCreate(body);
   if (!v.ok) return json({ error: v.error }, v.status);
   const { email, password, servantId } = v;
@@ -98,6 +105,7 @@ async function create(body: any, uid: string, byEmail: string) {
   if (!servant) return json({ error: "الخادم ده مش موجود في قائمة الخدام." }, 404);
   /* نفس تعريف kt__is_test: البادئة أو data._test — مش البادئة لوحدها. */
   if (isTestServant(servantId, servant.data)) return json({ error: "خادم الاختبار ما يتعملهوش حساب حقيقي." }, 400);
+  if (!isActiveServant(servant)) return json({ error: "الخادم ده موقوف في قائمة الخدام." }, 400);
 
   const { data: byServant } = await db.from("kt_profiles").select("user_id").eq("servant_id", servantId).maybeSingle();
   if (byServant) return json({ error: "الخادم ده عنده حساب بالفعل. افصله الأول لو عايز تغيّره." }, 409);
@@ -105,11 +113,10 @@ async function create(body: any, uid: string, byEmail: string) {
   const { data: emailTaken } = await db.from("kt_profiles").select("user_id").eq("email", email).maybeSingle();
   if (emailTaken) return json({ error: "الإيميل ده مستخدم بالفعل." }, 409);
 
-  const meter = await createsInLastHour(uid);
+  const meter = await takeRateSlot(uid);
   if (meter.error) return json({ error: "مقدرناش نتأكد من حد المعدل. جرّب تاني بعد شوية." }, 503);
-  const used = meter.count;
-  if (rateLimited(used)) {
-    return json({ error: `عملت ${used} حسابات في آخر ساعة. استنى شوية وجرب تاني.` }, 429);
+  if (meter.limited) {
+    return json({ error: "وصلت لحد إنشاء الحسابات في الساعة. استنى شوية وجرب تاني." }, 429);
   }
 
   const { data: made, error: mkErr } = await db.auth.admin.createUser({
@@ -149,25 +156,63 @@ async function create(body: any, uid: string, byEmail: string) {
   return json({ ok: true, userId: made.user.id, email, servantId, name });
 }
 
-async function disable(body: any, uid: string, byEmail: string) {
+async function disable(body: any, uid: string, byEmail: string, json: Reply) {
   const v = validateDisable(body, uid);
   if (!v.ok) return json({ error: v.error }, v.status);
-  const userId = v.userId;
+  const userId = String(v.userId || "");
   const { data: prof } = await db.from("kt_profiles").select("user_id,email,role,servant_id").eq("user_id", userId).maybeSingle();
   if (!prof) return json({ error: "الحساب ده مش موجود." }, 404);
   if (!isServantProfile(prof)) return json({ error: "الأمين ما يتعطّلش من هنا." }, 400);
   const { error } = await db.from("kt_profiles").update({ active: false }).eq("user_id", userId);
   if (error) { console.error("kt_profiles update failed:", error.message); return json({ error: "مقدرناش نعطّل الحساب. جرّب تاني." }, 500); }
-  const logged = await audit("account-disable", uid, byEmail, { email: prof.email, servantId: prof.servant_id, userId });
+  /* إيقاف الجلسات: GoTrue هنا ماعندهاش مسار logout إداري (POST /admin/users/{id}/logout
+     و DELETE /admin/users/{id}/sessions الاتنين 404)، فبنحظر الحساب: مش هيقدر يجدد
+     التوكن ولا يدخل من جديد. توكن الوصول اللي في إيده بيفضل صالح لحد انتهاء مدته،
+     وده اللي بيقفله شرط active في السياسات والدوال (migration 0005). */
+  let sessionRevoked = false;
+  const { error: banErr } = await db.auth.admin.updateUserById(userId, { ban_duration: "876000h" });
+  if (banErr) console.error("ban after disable failed:", banErr.message);
+  else sessionRevoked = true;
+
+  const logged = await audit("account-disable", uid, byEmail, { email: prof.email, servantId: prof.servant_id, userId, sessionRevoked });
   if (!logged) {
+    /* مفيش صف سجل: بنرجّع الحساب زي ما كان (بما فيه الحظر) قبل ما نرجع خطأ. */
     const { error: backErr } = await db.from("kt_profiles").update({ active: true }).eq("user_id", userId);
     if (backErr) console.error("restore after audit failure failed:", backErr.message);
+    if (sessionRevoked) {
+      const { error: unbanErr } = await db.auth.admin.updateUserById(userId, { ban_duration: "none" });
+      if (unbanErr) console.error("unban after audit failure failed:", unbanErr.message);
+    }
     return json({ error: "مقدرناش نسجّل العملية، فالحساب رجع زي ما كان. جرّب تاني." }, 500);
   }
-  return json({ ok: true, userId });
+  return json({ ok: true, userId, sessionRevoked });
+}
+
+/* تفعيل حساب موقوف: active = true + رفع الحظر اللي اتحط وقت التعطيل. */
+async function enable(body: any, uid: string, byEmail: string, json: Reply) {
+  const v = validateDisable(body, uid);
+  if (!v.ok) return json({ error: v.error }, v.status);
+  const userId = String(v.userId || "");
+  const { data: prof } = await db.from("kt_profiles").select("user_id,email,role,servant_id,active").eq("user_id", userId).maybeSingle();
+  if (!prof) return json({ error: "الحساب ده مش موجود." }, 404);
+  if (!isServantProfile(prof)) return json({ error: "الأمين ما يتفعّلش من هنا." }, 400);
+
+  const { error } = await db.from("kt_profiles").update({ active: true }).eq("user_id", userId);
+  if (error) { console.error("kt_profiles enable failed:", error.message); return json({ error: "مقدرناش نفعّل الحساب. جرّب تاني." }, 500); }
+  const { error: unbanErr } = await db.auth.admin.updateUserById(userId, { ban_duration: "none" });
+  if (unbanErr) console.error("unban on enable failed:", unbanErr.message);
+
+  const logged = await audit("account-enable", uid, byEmail, { email: prof.email, servantId: prof.servant_id, userId });
+  if (!logged) {
+    await db.from("kt_profiles").update({ active: false }).eq("user_id", userId);
+    await db.auth.admin.updateUserById(userId, { ban_duration: "876000h" });
+    return json({ error: "مقدرناش نسجّل العملية، فالحساب رجع زي ما كان. جرّب تاني." }, 500);
+  }
+  return json({ ok: true, userId, unbanned: !unbanErr });
 }
 
 Deno.serve(async (req) => {
+  const json = replier(req);
   if (req.method === "OPTIONS") return json({ ok: true });
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
 
@@ -179,8 +224,9 @@ Deno.serve(async (req) => {
 
   try {
     switch (String(body.action || "")) {
-      case "create": return await create(body, who.uid!, who.email!);
-      case "disable": return await disable(body, who.uid!, who.email!);
+      case "create": return await create(body, who.uid!, who.email!, json);
+      case "disable": return await disable(body, who.uid!, who.email!, json);
+      case "enable": return await enable(body, who.uid!, who.email!, json);
       default: return json({ error: "action غير معروف." }, 400);
     }
   } catch (e) {

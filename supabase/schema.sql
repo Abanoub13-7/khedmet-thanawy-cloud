@@ -1,6 +1,8 @@
 -- ============================================================================
 -- khedmet-thanawy-cloud — production schema snapshot (reference only)
--- Re-exported from Supabase production on 2026-12-19 (after migration 0004
+-- Re-exported from Supabase production on 2026-12-20 (after migration 0006
+-- admin rate counter and migration 0005 disabled-account surfaces), and
+-- 2026-12-19 (after migration 0004
 -- pulse skip for test writes, migration 0003
 -- test-marker trigger + read-function audit, migration 0002 test-lab
 -- isolation, and the servant-scope
@@ -23,6 +25,12 @@ create extension if not exists "supabase_vault" with schema vault; -- version 0.
 create extension if not exists "uuid-ossp" with schema extensions; -- version 1.1
 
 -- ============================== Tables ==============================
+
+create table public.kt_admin_rate (
+  admin_uid uuid not null,
+  window_start timestamp with time zone default now() not null,
+  n integer default 0 not null
+);
 
 create table public.kt_attendance (
   id text not null,
@@ -145,6 +153,7 @@ create table public.kt_token_failures (
 );
 
 -- ============================ Constraints ============================
+alter table public.kt_admin_rate add constraint kt_admin_rate_pkey PRIMARY KEY (admin_uid);
 alter table public.kt_attendance add constraint kt_attendance_pkey PRIMARY KEY (id);
 alter table public.kt_auditlog add constraint kt_auditlog_pkey PRIMARY KEY (id);
 alter table public.kt_exam_attempts add constraint kt_exam_attempts_pkey PRIMARY KEY (id);
@@ -203,11 +212,11 @@ create policy "kt_read_admin" on public.kt_meetings for select to authenticated
 create policy "kt_read_admin" on public.kt_metadata for select to authenticated
   using ((kt__role() = 'admin'::text) AND (NOT starts_with(key, 'test:')));
 create policy "kt_notif_read_own" on public.kt_notifications for select to authenticated
-  using ((user_id = auth.uid()));
+  using (((user_id = auth.uid()) AND (kt__role() IS NOT NULL)));
 create policy "kt_read_admin" on public.kt_outreach for select to authenticated
   using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
 create policy "kt_profiles_read" on public.kt_profiles for select to authenticated
-  using (((user_id = auth.uid()) OR (kt__role() = 'admin'::text)));
+  using ((((user_id = auth.uid()) AND (kt__role() IS NOT NULL)) OR (kt__role() = 'admin'::text)));
 create policy "kt_pulse_read" on public.kt_pulse for select to authenticated
   using ((kt__role() IS NOT NULL));
 create policy "kt_read_admin" on public.kt_servants for select to authenticated
@@ -217,9 +226,10 @@ create policy "kt_read_admin" on public.kt_settings for select to authenticated
 create policy "kt_read_admin" on public.kt_students for select to authenticated
   using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
 
--- RLS enabled with no policies (direct access denied; security-definer RPCs only): kt_exam_attempts, kt_push_cfg, kt_push_subs, kt_staging, kt_student_tokens, kt_token_failures
+-- RLS enabled with no policies (direct access denied; security-definer RPCs only): kt_admin_rate, kt_exam_attempts, kt_push_cfg, kt_push_subs, kt_staging, kt_student_tokens, kt_token_failures
 
 -- ============================ Table grants ============================
+grant delete, insert, references, select, trigger, truncate, update on public.kt_admin_rate to service_role;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to anon;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to service_role;
@@ -1169,6 +1179,28 @@ revoke execute on function public.kt_admin_list() from public;
 grant execute on function public.kt_admin_list() to authenticated;
 grant execute on function public.kt_admin_list() to service_role;
 
+-- kt_admin_rate_take(p_uid uuid, p_limit integer)
+CREATE OR REPLACE FUNCTION public.kt_admin_rate_take(p_uid uuid, p_limit integer)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare cur int;
+begin
+  if p_uid is null then raise exception 'not authenticated'; end if;
+  insert into public.kt_admin_rate as r (admin_uid, window_start, n)
+    values (p_uid, now(), 1)
+  on conflict (admin_uid) do update
+    set n = case when r.window_start > now() - interval '1 hour' then r.n + 1 else 1 end,
+        window_start = case when r.window_start > now() - interval '1 hour' then r.window_start else now() end
+  returning r.n into cur;
+  if cur > p_limit then return -1; end if;
+  return cur;
+end $function$;
+revoke execute on function public.kt_admin_rate_take(p_uid uuid, p_limit integer) from public;
+grant execute on function public.kt_admin_rate_take(p_uid uuid, p_limit integer) to service_role;
+
 -- kt_admin_unlink(p_user_id uuid)
 CREATE OR REPLACE FUNCTION public.kt_admin_unlink(p_user_id uuid)
  RETURNS void
@@ -1564,6 +1596,7 @@ CREATE OR REPLACE FUNCTION public.kt_notif_read(p_ids uuid[] DEFAULT NULL::uuid[
 AS $function$
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
+  if public.kt__role() is null then raise exception 'حسابك مش مفعّل.'; end if;
   update public.kt_notifications set read_at = now()
     where user_id = auth.uid() and read_at is null and (p_ids is null or id = any(p_ids));
 end $function$;
@@ -1668,6 +1701,7 @@ CREATE OR REPLACE FUNCTION public.kt_push_remove(p_endpoint text)
 AS $function$
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
+  if public.kt__role() is null then raise exception 'حسابك مش مفعّل.'; end if;
   delete from public.kt_push_subs where endpoint = p_endpoint and user_id = auth.uid();
 end $function$;
 revoke execute on function public.kt_push_remove(p_endpoint text) from public;

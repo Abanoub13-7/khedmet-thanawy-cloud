@@ -846,6 +846,21 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I54', 'no raw database text is returned to the browser', () =>
     falsy(/json\(\{\s*error:\s*[^}\n]*\.message/.test(fnSrc), 'a json error string concatenates a .message from the database or Auth'));
 
+  /* ---- I56: every Edge Function is pinned in supabase/config.toml ---- */
+  const fnDirs = exists('supabase/functions') ? readdirSync(path.join(ROOT, 'supabase/functions'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) : [];
+  const cfg = exists('supabase/config.toml') ? read('supabase/config.toml') : '';
+  r.check('I56', 'supabase/config.toml pins verify_jwt = true for every function', () => {
+    const bad = fnDirs.filter(slug => {
+      const m = new RegExp('\\[functions\\.' + slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\]([\\s\\S]*?)(\\n\\[|$)').exec(cfg);
+      return !m || !/verify_jwt\s*=\s*true/.test(m[1]);
+    });
+    return eq(bad.length, 0, 'not pinned or not verify_jwt = true: ' + bad.join(', '));
+  });
+  r.check('I56', 'every function directory has an index.ts', () => {
+    const missing = fnDirs.filter(slug => !exists('supabase/functions/' + slug + '/index.ts'));
+    return eq(missing.length, 0, 'missing index.ts: ' + missing.join(', '));
+  });
+
   /* ---- I55: no service_role key material reaches the browser ---- */
   const clientFiles = [...new Set([...SHELL, 'index.html', 'cloud-config.js'])]
     .filter(f => /\.(js|html|json|webmanifest)$/.test(f) && exists(f));

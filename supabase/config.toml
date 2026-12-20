@@ -1,0 +1,9 @@
+# Supabase CLI config for this project.
+# Pins each Edge Function's auth behaviour so a redeploy from the repo cannot
+# silently change it (gate I56 reads these values).
+
+[functions.kt-push]
+verify_jwt = true
+
+[functions.kt-admin-users]
+verify_jwt = true

@@ -933,6 +933,19 @@ export async function runUnit() {
             eq(Object.keys(v).sort().join(','), 'email,ok,password,servantId', 'returned keys'));
         });
 
+        await run('I54', 'CORS echoes only the app origin', () =>
+          all(eq(RULES.corsOrigin('https://khedmet-thanawy-cloud.vercel.app'), 'https://khedmet-thanawy-cloud.vercel.app', 'production origin'),
+            eq(RULES.corsOrigin('https://khedmet-thanawy-cloud-git-staging-x.vercel.app'), 'https://khedmet-thanawy-cloud-git-staging-x.vercel.app', 'staging/preview origin'),
+            eq(RULES.corsOrigin('https://evil.example'), '', 'foreign origin echoed'),
+            eq(RULES.corsOrigin('http://khedmet-thanawy-cloud.vercel.app'), '', 'plain-http origin echoed'),
+            eq(RULES.corsOrigin(''), '', 'empty origin')));
+
+        await run('I54', 'a servant suspended in kt_servants gets no account', () =>
+          all(truthy(RULES.isActiveServant({ id: 'V1', data: { name: 'x' } }), 'an active servant was refused'),
+            truthy(RULES.isActiveServant({ id: 'V1', data: {} }), 'a servant with no active flag was refused'),
+            falsy(RULES.isActiveServant({ id: 'V1', data: { active: false } }), 'a suspended servant passed'),
+            falsy(RULES.isActiveServant(null), 'a missing servant row passed')));
+
         await run('I54', 'test servants are caught by the id prefix and by data._test alike', () =>
           all(truthy(RULES.isTestServant('test-V1', null), 'a test- id passed'),
             truthy(RULES.isTestServant('V1', { _test: true }), 'an unprefixed servant marked _test passed'),
@@ -946,12 +959,14 @@ export async function runUnit() {
           truthy(RULES.rateLimited(10), 'the 10th create was allowed'),
           truthy(RULES.rateLimited(11), '11 creates allowed')));
 
-        await run('I54', 'disable refuses self, a missing id, and any non-servant target', () => {
-          const me = 'uid-admin';
+        await run('I54', 'disable refuses self, a missing or malformed id, and any non-servant target', () => {
+          const me = '00000000-0000-4000-8000-000000000001';
+          const other = '00000000-0000-4000-8000-000000000002';
           return all(eq(RULES.validateDisable({ userId: '' }, me).status, 400, 'missing id'),
+            eq(RULES.validateDisable({ userId: 'uid-x' }, me).status, 400, 'malformed id'),
             eq(RULES.validateDisable({ userId: me }, me).status, 400, 'self-disable'),
-            truthy(RULES.validateDisable({ userId: ' uid-x ' }, me).ok, 'a valid target was refused'),
-            eq(RULES.validateDisable({ userId: ' uid-x ' }, me).userId, 'uid-x', 'trimmed id'),
+            truthy(RULES.validateDisable({ userId: other }, me).ok, 'a valid target was refused'),
+            eq(RULES.validateDisable({ userId: ' ' + other + ' ' }, me).userId, other, 'trimmed id'),
             falsy(RULES.isServantProfile({ role: 'admin', active: true }), 'an admin profile passed as a servant target'),
             falsy(RULES.isServantProfile({ role: 'test_admin', active: true }), 'a test_admin profile passed as a servant target'),
             falsy(RULES.isServantProfile(null), 'a missing profile passed as a servant target'),

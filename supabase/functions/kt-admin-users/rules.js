@@ -7,7 +7,27 @@
  */
 
 export const MIN_PASSWORD = 8;
+export const MAX_PASSWORD = 72;      /* bcrypt بيسيب أول 72 بايت، فمنقبلش أكتر */
+export const MAX_EMAIL = 254;
+export const MAX_ID = 64;
 export const RATE_LIMIT_PER_HOUR = 10;
+
+/* أصل التطبيق بس: الإنتاج وأي معاينة/ستاجينج على نفس المشروع. */
+const ORIGIN_RE = /^https:\/\/khedmet-thanawy-cloud(-[a-z0-9-]+)?\.vercel\.app$/;
+export function corsOrigin(origin) {
+  const o = String(origin || '');
+  if (!o) return '';
+  return ORIGIN_RE.test(o) ? o : '';
+}
+
+export function isUuid(v) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || ''));
+}
+
+/* الخادم نفسه لازم يكون فعّال في kt_servants قبل ما نعمل له حساب. */
+export function isActiveServant(servant) {
+  return !!servant && !(servant.data && servant.data.active === false);
+}
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /* أمين فعّال بس. أي حاجة تانية (مفيش صف، موقوف، خادم، test_admin، قيمة غريبة) مرفوضة. */
@@ -38,6 +58,9 @@ export function validateCreate(input) {
   const password = String(src.password || '');
   const servantId = String(src.servantId || '').trim();
   if (!EMAIL_RE.test(email)) return { ok: false, error: 'اكتب إيميل صحيح.', status: 400 };
+  if (email.length > MAX_EMAIL) return { ok: false, error: 'الإيميل طويل أكتر من اللازم.', status: 400 };
+  if (password.length > MAX_PASSWORD) return { ok: false, error: 'كلمة السر طويلة أكتر من اللازم.', status: 400 };
+  if (servantId.length > MAX_ID) return { ok: false, error: 'كود الخادم غير صالح.', status: 400 };
   if (password.length < MIN_PASSWORD || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
     return { ok: false, error: 'كلمة السر لازم ' + MIN_PASSWORD + ' حروف على الأقل وفيها حرف ورقم.', status: 400 };
   }
@@ -50,6 +73,7 @@ export function validateCreate(input) {
 export function validateDisable(input, callerUid) {
   const userId = String((input && input.userId) || '').trim();
   if (!userId) return { ok: false, error: 'مفيش حساب محدد.', status: 400 };
+  if (!isUuid(userId)) return { ok: false, error: 'حساب غير صالح.', status: 400 };
   if (userId === String(callerUid || '')) return { ok: false, error: 'مش هتقدر تعطّل حسابك انت.', status: 400 };
   return { ok: true, userId };
 }
