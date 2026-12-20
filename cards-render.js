@@ -162,5 +162,31 @@
     }
     return { cardsSheet, bytes };
   }
-  return { make, BACK_VERSE };
+  /* ---------- حمولة الكود: مصدر واحد للعميل والسيرفر ----------
+     قبل كده العميل كان بيبني «KT1:<id>» والسيرفر «KT:<id>»، والماسح مش بيعرف غير KT1:
+     أو لينك صفحة المخدوم. فكارنيه من غير رمز سري كان بيطلع بكود ما يتقراش. */
+  const PREFIX = 'KT1:';
+  const TOKEN_RE = /^[A-Za-z0-9_\-]{16,80}$/;
+  function payloadFor(s, base) {
+    const obj = s && typeof s === 'object';
+    const id = obj ? s.id : s;
+    const tok = obj ? s.examToken : '';
+    if (tok && TOKEN_RE.test(String(tok))) {
+      try { return new URL('student.html#t=' + tok, base).href; } catch (_) { /* يسقط للاحتياطي */ }
+    }
+    return PREFIX + id;
+  }
+  /* نفس منطق الماسح: {id} أو {token} أو null — بيتستخدم في الاختبارات عشان
+     نثبت إن اللي السيرفر بيطبعه الماسح بيقراه فعلًا. */
+  function parseScan(text) {
+    const t = String(text == null ? '' : text).trim();
+    if (t.startsWith(PREFIX)) {
+      const id = t.slice(PREFIX.length).trim();
+      return /^[A-Za-z0-9_\-]{1,64}$/.test(id) ? { id } : null;
+    }
+    const m = /student\.html#t=([A-Za-z0-9_\-]{16,80})\s*$/.exec(t);
+    if (m) return { token: m[1] };
+    return null;
+  }
+  return { make, BACK_VERSE, PREFIX, TOKEN_RE, payloadFor, parseScan };
 });

@@ -20,24 +20,13 @@
   /* ---------- الكود ---------- */
   /* الكارنيه بيطبع لينك صفحة المخدوم بالرمز السري؛ لو الرمز لسه ما اتولّدش يرجع صيغة الرقم القديمة (حضور فقط) */
   function payload(s) {
-    if (s && typeof s === 'object') {
-      if (s.examToken && TOKEN_RE.test(s.examToken)) {
-        try { return new URL('student.html#t=' + s.examToken, location.href).href; } catch (e) { /* يسقط للاحتياطي */ }
-      }
-      return PREFIX + s.id;
-    }
-    return PREFIX + s;   /* توافق قديم: استدعاء بالرقم مباشرة */
+    /* مصدر واحد في cards-render.js: نفس الدالة اللي السيرفر بيطبع بيها */
+    return root.KTCardsRender.payloadFor(s, location.href);
   }
   /* يرجع {id} أو {token} أو null */
   function parse(text) {
-    const t = String(text || '').trim();
-    if (t.startsWith(PREFIX)) {
-      const id = t.slice(PREFIX.length).trim();
-      return /^[A-Za-z0-9_\-]{1,64}$/.test(id) ? { id } : null;
-    }
-    const m = /student\.html#t=([A-Za-z0-9_\-]{16,80})\s*$/.exec(t);
-    if (m) return { token: m[1] };
-    return null;
+    /* نفس دالة الماسح المشتركة، عشان السيرفر والعميل ما يختلفوش تاني */
+    return root.KTCardsRender.parseScan(text);
   }
 
   /* ---------- الرمز السري لكل مخدوم ---------- */

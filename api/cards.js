@@ -127,10 +127,8 @@ module.exports = async (req, res) => {
       PW: PlanPDF.PAGE_W,
       PH: PlanPDF.PAGE_H,
       matrix: text => matrixOf(qrcode, text),
-      payload: s => {
-        const t = s && s.examToken;
-        return t ? new URL('student.html#t=' + t, SITE + '/').href : 'KT:' + (s && s.id);
-      },
+      /* نفس دالة العميل بالحرف (cards-render.js): الرمز السري لو صالح، وإلا KT1:<id> */
+      payload: s => KTCardsRender.payloadFor(s, SITE + '/'),
       PlanPDF,
     });
     /* ضهر الكارنيه نص ثابت ومتوسط، فكل الضهور متطابقة: مفيش خيار ازدواج في الشاشة

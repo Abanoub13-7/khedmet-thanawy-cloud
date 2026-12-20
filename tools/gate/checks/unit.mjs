@@ -1,4 +1,5 @@
 /* tools/gate/checks/unit.mjs — L2: the pure logic, loaded exactly as the browser loads it. */
+import { readFileSync } from 'node:fs';
 import { ROOT, createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
 
 const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
@@ -527,6 +528,7 @@ export async function runUnit() {
       /* ========================================================== qr payload */
       {
         const qsb = makeSandbox({ KTData: { state: { students: [], meetings: [], attendance: [] } } });
+        load(qsb, 'cards-render.js');   /* الصفحة بتحمّله قبل qr-attendance.js، والحمولة بقت فيه */
         load(qsb, 'qr-attendance.js');
         const Q = qsb.KTQR;
         const withToken = { id: 'S-1', name: 'أحمد', examToken: 'AbCdEfGhIjKlMnOpQrStUv' };
@@ -1097,6 +1099,45 @@ export async function runUnit() {
       const old = O.makeRecord(student, '', '', O.newBatchId(), 'prepared', { kind: B.KIND, birthdayDate: occ, birthdayAge: 18 });
       state.outreach.push(old); O.setStatus(old, 'sent_confirmed');
       return eq(B.recordedBy(state.outreach, 'S1', occ), 'خادم أ', 'an old row without a name broke the read');
+    });
+  }
+
+
+  /* ============================================================ I75 the badge the server prints is the badge the scanner reads
+     The bug: with no exam token the client built KT1:<id> and the server built KT:<id>, and the
+     scanner accepts only KT1:<id> or a student.html token link — so a printed fallback badge did
+     not scan. One builder, one parser, both shared. */
+  {
+    const sb = makeSandbox({});
+    load(sb, 'cards-render.js');
+    const R = sb.KTCardsRender;
+    const runSync = (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+    };
+    const site = 'https://khedmet-thanawy.cloud.vercel.app/';
+    const noToken = { id: 'S008', examToken: '' };
+    const shortToken = { id: 'S009', examToken: 'short' };            /* malformed: must fall back */
+    const goodToken = { id: 'S010', examToken: 'AbCdEfGhIjKlMnOp1234' };
+
+    runSync('I75', 'a badge with no token carries the fallback payload the scanner reads', () => {
+      const p = R.payloadFor(noToken, site);
+      return all(eq(p, 'KT1:S008', 'fallback payload'), eq((R.parseScan(p) || {}).id, 'S008', 'the scanner cannot read it'));
+    });
+    runSync('I75', 'a malformed token falls back instead of printing a link the scanner refuses', () => {
+      const p = R.payloadFor(shortToken, site);
+      return all(eq(p, 'KT1:S009', 'malformed token was used'), eq((R.parseScan(p) || {}).id, 'S009', 'unreadable'));
+    });
+    runSync('I75', 'a good token becomes the student page link the scanner accepts', () => {
+      const p = R.payloadFor(goodToken, site);
+      return all(eq(p, site + 'student.html#t=' + goodToken.examToken, 'token link'), eq((R.parseScan(p) || {}).token, goodToken.examToken, 'scanner token'));
+    });
+    runSync('I75', 'the server and the client build the same string', () => {
+      const src = readFileSync(ROOT + '/api/cards.js', 'utf8');
+      return all(truthy(/KTCardsRender\.payloadFor\(s, SITE/.test(src), 'the server builds its own payload'),
+        falsy(/'KT:'/.test(src), 'the server still builds the old KT: prefix'));
     });
   }
 
