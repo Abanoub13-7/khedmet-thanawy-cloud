@@ -264,7 +264,7 @@ export async function runBrowser() {
        how the outreach page shipped with zero rows and dead tabs. This step seeds data, fires
        kt:ready (modules that mount on it, like the birthdays pane, stay blank without it), then
        requires each view's own list to hold rows. */
-    await step('I76', 'every screen draws its rows with data in place', async p => {
+    await step('I76', 'the students list and the outreach member list draw rows, and the three outreach tabs open their own pane', async p => {
       const res = await p.evaluate(async () => {
         const st = window.KTData && window.KTData.state;
         if (!st) return { ok: false, detail: 'no state' };

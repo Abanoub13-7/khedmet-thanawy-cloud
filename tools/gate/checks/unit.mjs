@@ -1236,7 +1236,7 @@ export async function runUnit() {
     runSync('I77', 'the sheet really does span more than one page', () =>
       truthy(pageCount >= 4 && students.length > PER_SHEET, 'the fixture no longer reaches a later page (' + pageCount + ' pages)'));
 
-    runSync('I77', 'every card on every page decodes from the printed image', () => {
+    runSync('I77', 'the 20-card fixture across two sheets: every card on every front page decodes', () => {
       if (!decoded) return { ok: false, detail: 'decode failed: ' + (decodeErr || buildErr) };
       /* الكروت على الصفحات الفردية (وش)، والصفحات الزوجية ضهر مالهوش كود */
       const fronts = decoded.filter(d => d.page % 2 === 1);
@@ -1246,7 +1246,7 @@ export async function runUnit() {
       return { ok: got === students.length, detail: 'decoded ' + got + ' of ' + students.length + ' — per front page ' + JSON.stringify(perPage) };
     });
 
-    runSync('I77', 'what the scanner reads is the payload the sheet was built from, in order', () => {
+    runSync('I77', 'every decoded fixture payload parses, in sheet order', () => {
       if (!decoded || !built) return { ok: false, detail: 'nothing decoded' };
       const fronts = decoded.filter(d => d.page % 2 === 1).sort((a, b) => (a.page - b.page) || (a.i - b.i));
       const parsed = fronts.filter(d => d.text).map(d => built.R.parseScan(d.text));

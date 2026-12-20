@@ -9,9 +9,13 @@
 -- Statement: kt__apply refuses a del or clear operation on the auditLog store for an admin, with
 --   «سجل العمليات ما يتمسحش — تقدر تقراه بس.». Appending (put) keeps working, because every
 --   action writes its own row. One function body replaced; no table, no policy, no data change.
--- Verification: as an admin, POST /rest/v1/rpc/kt__apply with [{s:'auditLog',o:'del',id:...}]
+-- Verification: as an admin, POST /rest/v1/rpc/kt_apply with [{s:'auditLog',o:'del',id:...}]
 --   and with [{s:'auditLog',o:'clear'}] — both refused, and the row count is unchanged; then an
 --   action that appends (a link/unlink through the accounts area) still adds its row.
+--   CORRECTION (20 Dec 2026): this line first named kt__apply, which is not granted to
+--   authenticated — that call returns permission denied and the proof could not have run as
+--   written. The proof ran through kt_apply, the wrapper the app calls. Left visible, not edited
+--   away. See the §5 entry for the same correction.
 -- Revert: re-run kt__apply from the pre-0010 schema export.
 -- Verification:
 
