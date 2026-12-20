@@ -70,7 +70,13 @@
       if (eyeApi) eyeReset = () => eyeApi.reset();
     } catch (_) { }
     /* شاشة الدخول شاشة صالحة: بنوقف شبكات الأمان (الووتش دوج وشاشة الاسترجاع) عشان ما تغطّيهاش */
-    try { window.__ktGateOpen = true; window.__ktAppReady = true; if (window.__ktRecoverHide) window.__ktRecoverHide(); } catch (_) { }
+    try {
+      window.__ktGateOpen = true; window.__ktAppReady = true; window.__ktRendered = true;
+      /* شاشة دخول عادية = شاشة صالحة. شاشة خطأ (config/noprofile/staging) مش كده:
+         لو التطبيق واقف، لازم تظهر رسالة الاسترجاع فوقيها. */
+      window.__ktGateError = (mode === 'config' || mode === 'noprofile' || mode === 'staging');
+      if (window.__ktRecoverHide) window.__ktRecoverHide();
+    } catch (_) { }
     if (mode === 'config') { const r = $('cgRetry'); if (r) r.onclick = () => location.reload(); }
     if (mode === 'noprofile' || mode === 'staging') {
       $('cgOut').onclick = async () => { try { await root.KTDB.signOut(); } catch (_) { /* تجاهل */ } location.reload(); };
@@ -174,7 +180,12 @@
     let sess = null, sessErr = null, offlineMode = false;
     try { sess = await withTimeout(root.KTDB.session(), 9000, 'مفيش رد من السيرفر'); } catch (e) { sessErr = e; sess = null; }
     if (!sess) {
-      /* مفيش جلسة = مفيش هوية. الكاش لوحده ما بيدخلش حد التطبيق. */
+      /* مفيش جلسة = مفيش هوية. الكاش لوحده ما بيدخلش حد التطبيق.
+         لكن لو السؤال نفسه ما وصلش (شبكة واقفة)، ده عطل مش «سجّل دخول»: نقولها. */
+      if (sessErr && isNetErr(sessErr)) {
+        showGate('config', 'مفيش اتصال بالسيرفر. اتأكد من النت. ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام، رجّعه من لوحة Supabase وبعدها اضغط «حاول تاني».');
+        throw sessErr;
+      }
       sess = await askLogin();
     }
     /* نبدأ سحب البيانات في نفس لحظة فحص الحساب: الطلبين بيتنفذوا مع بعض بدل ورا بعض.

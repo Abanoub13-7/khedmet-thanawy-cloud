@@ -553,13 +553,24 @@ export async function runBrowser() {
       try {
         await hp.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
         const t0 = Date.now();
+        /* A visible login gate IS a usable screen: the watchdog must not cover it
+           (2.6.45 — it used to paint «النت قطع» over the login form while the
+           servant was typing). The check passes on the gate, on the recovery
+           panel, or on an error overlay — and still fails on a blank screen. */
         const seen = await hp.waitForFunction(() => {
           const rec = document.getElementById('__ktRecover');
           const ov = document.getElementById('bootOverlay');
           const msg = document.getElementById('bootMsg');
+          const em = document.getElementById('cgEmail');
+          const gate = em && em.getBoundingClientRect().height > 0 && em.getBoundingClientRect().width > 0;
           const overlayError = ov && !ov.hidden && msg && /تعذر|مفيش|وقت أطول|مش قادر/i.test(msg.textContent || '');
           const panel = rec && (rec.textContent || '').length > 20;
-          if (panel || overlayError) return { panel: !!panel, overlayError: !!overlayError, text: ((panel ? rec.textContent : msg.textContent) || '').slice(0, 80) };
+          if (panel || overlayError || gate) {
+            return {
+              panel: !!panel, overlayError: !!overlayError, gate: !!gate,
+              text: ((panel ? rec.textContent : (overlayError ? msg.textContent : 'login-gate')) || '').slice(0, 80),
+            };
+          }
           return false;
         }, null, { timeout: 16000 }).catch(() => null);
         const value = seen ? await seen.jsonValue() : null;

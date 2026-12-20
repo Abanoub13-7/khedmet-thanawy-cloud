@@ -882,6 +882,25 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });
 
+  /* ---- I64: the boot watchdog never covers an honest screen, and waits for real idle ---- */
+  const htmlSrc = exists('index.html') ? read('index.html') : '';
+  r.check('I64', 'the boot panel never paints over the gate or the invite screen', () =>
+    truthy(/__ktRendered \|\| window\.__ktGateOpen \|\| window\.__ktInvite/.test(htmlSrc),
+      'the early panel guard no longer knows about the login gate or the invite screen'));
+  r.check('I64', 'the boot panel waits for 8 seconds of no activity, not 8 seconds of loading', () => {
+    const parts = [
+      truthy(/addEventListener\(ev, arm/.test(htmlSrc), 'no activity listener re-arms the watchdog: a user typing gets the panel over his login screen'),
+      truthy(/setTimeout\(check, 8000\)/.test(htmlSrc), 'the idle delay is gone'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+  r.check('I64', 'the later boot watchdog applies the same rule', () =>
+    truthy((htmlSrc.match(/!done&&!window\.__ktRendered&&!window\.__ktGateOpen&&!window\.__ktInvite/g) || []).length >= 2,
+      'a boot watchdog can still paint over the gate or the invite screen'));
+  r.check('I64', 'the login gate marks itself as a rendered screen', () =>
+    truthy(/__ktGateOpen = true;[\s\S]{0,120}?__ktRendered = true/.test(caSrc),
+      'showGate no longer marks the page rendered'));
+
   /* ---- I63: a session change can never leave the previous user on screen ---- */
   const mainSrc = exists('main.js') ? read('main.js') : '';
   const mig0005 = exists('supabase/migrations/0005_disable_closes_every_surface.sql') ? read('supabase/migrations/0005_disable_closes_every_surface.sql') : '';

@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.6.44-cloud">
+  <meta name="kt-version" content="v1-2.6.45-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -16,10 +16,14 @@
       var el = document.getElementById('__ktRecover'); if (el && el.parentNode) el.parentNode.removeChild(el);
       shown = false;
     }
+    function healthy() {
+      /* أي شاشة صالحة بتمنع اللوحة: التطبيق اللي رسم، شاشة الدخول، شاشة الدعوة/الاستعادة.
+         المستخدم اللي بيكتب إيميله مش عطل — والشاشة اللي قدامه مش فاضية. */
+      if (window.__ktGateError) return false;
+      return !!(window.__ktRendered || window.__ktGateOpen || window.__ktInvite);
+    }
     function panel(msg) {
-      /* الشرط بقى «فيه شاشة اترسمت فعلًا» مش «التطبيق قال إنه جاهز»:
-         لو التطبيق قال جاهز وبعدها اتعلّق، لازم المستخدم يشوف رسالة بدل شاشة فاضية للأبد. */
-      if (shown || window.__ktRendered) return;
+      if (shown || healthy()) return;
       shown = true;
       try {
         clearTimeout(timer);
@@ -63,8 +67,20 @@
     /* أي خطأ (سكربت ناقص، ملف ما وصلش) ما بيعرضش الشاشة فورًا: بندي فرصة 3 ثواني للتطبيق يكمل */
     window.addEventListener('error', function () { setTimeout(check, 3000); }, true);
     window.addEventListener('unhandledrejection', function () { setTimeout(check, 3000); });
-    timer = setTimeout(check, 8000);
-    document.addEventListener('DOMContentLoaded', function () { setTimeout(check, 8000); });
+    /* اللوحة بتظهر بعد 8 ثواني سكون تام، مش 8 ثواني من التحميل: أي لمسة أو حرف
+       أو تمرير بيرجّع العدّاد. تطبيق متعلّق ما بيعملش أحداث، فالحماية باقية. */
+    var idle = 0;
+    function arm() {
+      if (shown) return;
+      clearTimeout(idle);
+      idle = setTimeout(check, 8000);
+    }
+    ['pointerdown', 'keydown', 'input', 'touchstart', 'wheel', 'scroll'].forEach(function (ev) {
+      try { document.addEventListener(ev, arm, { passive: true, capture: true }); } catch (e) { document.addEventListener(ev, arm, true); }
+    });
+    window.__ktArmWatchdog = arm;
+    arm();
+    document.addEventListener('DOMContentLoaded', arm);
   })();
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -199,7 +215,7 @@
       fail:function(msg){ showFail(msg); },
       skip:function(){ done=true; clearTimeout(watchdog); finish(); },
       /* شبكة أمان: لو التطبيق ما وصلش لشاشة صالحة في المهلة، تظهر رسالة وزرار بدل ما تفضل الشاشة سايبة */
-      watchdog:function(ms){ clearTimeout(watchdog); watchdog=setTimeout(function(){ if(!done) showFail('التطبيق واخد وقت أطول من المتوقع. غالبًا النت ضعيف أو السيرفر مش متاح دلوقتي.'); },ms||18000); }
+      watchdog:function(ms){ clearTimeout(watchdog); watchdog=setTimeout(function(){ if(!done&&!window.__ktRendered&&!window.__ktGateOpen&&!window.__ktInvite) showFail('التطبيق واخد وقت أطول من المتوقع. غالبًا النت ضعيف أو السيرفر مش متاح دلوقتي.'); },ms||18000); }
     };
     /* أول ما شاشة الافتتاح الحقيقية تبقى في الصفحة، نشيل اللوحة اللي رسمناها قبلها.
        لو الصفحة ما وصلتش لشاشة الافتتاح خالص، اللوحة تفضل — أحسن من صفحة فاضية. */
@@ -216,7 +232,7 @@
       if(__mv&&__bv)__bv.textContent=__mv.getAttribute('content')||'';
     }catch(e){}
     slow=setTimeout(function(){ if(done)return; var m=el('bootMsg'); if(m)m.textContent='أول تشغيل بياخد ثانية زيادة…'; },4200);
-    watchdog=setTimeout(function(){ if(!done) showFail('التطبيق واخد وقت أطول من المتوقع. غالبًا النت ضعيف أو السيرفر مش متاح دلوقتي.'); },18000);
+    watchdog=setTimeout(function(){ if(!done&&!window.__ktRendered&&!window.__ktGateOpen&&!window.__ktInvite) showFail('التطبيق واخد وقت أطول من المتوقع. غالبًا النت ضعيف أو السيرفر مش متاح دلوقتي.'); },18000);
   })();
   /* زرار «تحديث النسخة» جوه شاشة الافتتاح: يمسح كاش التطبيق ويسجّل الـ Service Worker من جديد */
   (function(){
@@ -636,7 +652,7 @@
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg></div><div><h3>تثبيت التطبيق</h3><p id="installHint">ثبّته على الموبايل من نفس الرابط.</p></div><button id="installBtn" class="primary-btn install-trigger" type="button" hidden>تثبيت</button>
       </div>
       <div class="panel info-card"><h3>حالة التخزين</h3><dl class="info-list" id="storageInfo"></dl></div>
-      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.6.44 · Supabase + PWA</div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.6.45 · Supabase + PWA</div>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>
