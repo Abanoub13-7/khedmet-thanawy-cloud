@@ -14,8 +14,8 @@
   const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'], EDUS = ['عام', 'صناعي', 'زراعي', 'تجاري'];
   const optHtml = (v, t, cur) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(t)}</option>`;
   const whoFor = (s, occ) => {
-    const r = B().recordsFor(S().outreach, s.id, occ).filter(x => x.status === 'sent_confirmed').pop();
-    return r && r.servantName ? `<span class="chip navy" title="سجّلها ${esc(r.servantName)}">سجّلها ${esc(r.servantName)}</span>` : '';
+    const who = B().recordedBy(S().outreach, s.id, occ);
+    return who ? `<span class="chip navy" title="سجّلها ${esc(who)}">سجّلها ${esc(who)}</span>` : '';
   };
   const chipFor = st => `<span class="chip ${B().CONTACT_CHIP[st]}">${esc(B().CONTACT_LABELS[st])}</span>`;
   const ageText = n => n === 1 ? 'سنة' : (n >= 3 && n <= 10 ? n + ' سنوات' : n + ' سنة');
@@ -155,9 +155,7 @@
      (kt_me) والاسم من سجل الخدام — فالسجل بيقول الحقيقة ومحدش ينسب عمل حد لنفسه. */
   function servantInfo() {
     const me = (root.KTRole && root.KTRole.get && root.KTRole.get()) || null;
-    const id = me && me.servantId ? String(me.servantId) : '';
-    const sv = id ? (S().servants || []).find(v => v.id === id) : null;
-    return { servantId: sv ? sv.id : id, servantName: sv ? sv.name : (me && me.name ? String(me.name) : '') };
+    return B().servantInfoOf(me, S().servants || []);
   }
   /* حساب من غير خادم مربوط ما يسجّلش متابعة: بدل ما نخزّن اسم فاضي */
   function needServant() {
@@ -204,7 +202,7 @@
       let items = uniq;
       const dup = uniq.filter(i => B().contactStatus(S().outreach, i.student.id, i.occurrence) === 'confirmed');
       if (dup.length) {
-        const who = i => { const r = B().recordsFor(S().outreach, i.student.id, i.occurrence).filter(x => x.status === 'sent_confirmed').pop(); return r && r.servantName ? i.student.name + ' — سجّلها ' + r.servantName : i.student.name; };
+        const who = i => { const by = B().recordedBy(S().outreach, i.student.id, i.occurrence); return by ? i.student.name + ' — سجّلها ' + by : i.student.name; };
         const again = await askDialog({ title: 'تم التواصل مع بعضهم', message: dup.length + ' من المحددين سُجِّلت متابعتهم لعيد ميلادهم بالفعل (' + dup.slice(0, 4).map(who).join('، ') + (dup.length > 4 ? '…' : '') + ').', items: ['«استبعادهم» يمنع تكرار الرسالة بالخطأ.', '«إعادة التواصل» يضيف رسالة جديدة لهم ولا يمسح السجل السابق.'], okText: 'إعادة التواصل معهم', cancelText: 'استبعادهم' });
         if (!again) { const d = new Set(dup.map(i => i.student.id)); items = uniq.filter(i => !d.has(i.student.id)); }
         if (!items.length) { toast('لا يوجد من يمكن مراسلته بعد الاستبعاد'); return; }

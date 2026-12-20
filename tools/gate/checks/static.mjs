@@ -1276,5 +1276,30 @@ export function runStatic({ updateManifest = false } = {}) {
   }
 
 
+
+  /* ---- I72: every record entry point refuses without a servant row ---- */
+  {
+    const bdSrc = exists('birthday-ui.js') ? read('birthday-ui.js') : '';
+    const body = (name) => { const i = bdSrc.indexOf('function ' + name + '('); if (i < 0) return ''; const j = bdSrc.indexOf('\n  }', i); return bdSrc.slice(i, j < 0 ? i + 1600 : j); };
+    r.check('I72', 'manualRecord, confirmOpened and the send session all refuse without a servant row', () => {
+      const parts = [
+        truthy(/needServant\(\)/.test(body('manualRecord')), 'manualRecord does not refuse'),
+        truthy(/needServant\(\)/.test(body('confirmOpened')), 'confirmOpened does not refuse'),
+        truthy(/needServant\(\)/.test(body('startSend')), 'the send session does not refuse'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+    r.check('I72', 'the attribution comes from the signed-in account, not from a setting', () =>
+      truthy(/B\(\)\.servantInfoOf\(me, S\(\)\.servants/.test(bdSrc), 'servantInfo does not read the signed-in role'));
+    r.check('I72', 'the who-recorded chip and the duplicate dialog read the record', () => {
+      const parts = [
+        truthy(/B\(\)\.recordedBy\(/.test(bdSrc), 'the screen does not read the recorder from the record'),
+        falsy(/settings[^\n]*outreachServantId/.test(bdSrc), 'a removed setting is still read for attribution'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    });
+  }
+
+
   return r;
 }

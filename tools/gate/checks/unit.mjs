@@ -969,10 +969,6 @@ export async function runUnit() {
         });
 
 
-      return r;
-    })();
-  }
-
   /* ============================================================ I69 the session path (Muse REV-029)
      The bug: a boot where the early pull succeeds and me() never answers built the app from
      cache on the offline branch, installed no session listener and recorded no uid — so an
@@ -1047,5 +1043,66 @@ export async function runUnit() {
         eq(b.sandbox.KTCloudAuth.sessionUid(), adminUid, 'uid changed on a same-account notice'));
     });
   }
+
+
+  /* ============================================================ I72 two servants, one record
+     The same functions the screen calls, run for two sessions in a row: session A records a
+     follow-up, session B reads it back. Nothing here is a mock of the attribution logic — the
+     screen builds its record and its «سجّلها» chip from exactly these two calls. */
+  {
+    const sb = makeSandbox({});
+    load(sb, 'birthday-service.js');
+    load(sb, 'outreach-service.js');
+    const B = sb.KTBirthday, O = sb.KTOutreach;
+    /* رقم واتساب صالح: الحالة بتتقرأ من طبقة التواصل، ومش موضوع الاختبار ده */
+    sb.KTContacts = { channelStatus: () => ({ status: 'valid', channel: 'whatsapp', label: 'واتساب' }), numbers: () => [] };
+    const servants = [{ id: 'V1', name: 'خادم أ' }, { id: 'V2', name: 'خادم ب' }];
+    const occ = '2026-12-25';
+    const student = { id: 'S1', name: 'مخدوم واحد', birthDate: '2008-12-25', grade: 'أولى ثانوي', active: true };
+    const state = { outreach: [], students: [student], servants, settings: {} };
+
+    const sessionA = { servantId: 'V1', name: 'خادم أ' };   /* KTRole.get() as the signed-in account */
+    const sessionB = { servantId: 'V2', name: 'خادم ب' };
+    const noRow = { role: 'admin', servantId: '', name: 'أمين' };   /* an account with no servant row */
+
+    const a = B.servantInfoOf(sessionA, servants);
+    const rec = O.makeRecord(student, '', '', O.newBatchId(), 'prepared', Object.assign({ kind: B.KIND, birthdayDate: occ, birthdayAge: 18 }, a));
+    state.outreach.push(rec);
+    O.setStatus(rec, 'sent_confirmed');
+
+    const runSync = (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+    };
+
+    runSync('I72', 'a record carries the name of the account that made it', () =>
+      all(eq(rec.servantId, 'V1', 'servantId on the record'),
+        eq(rec.servantName, 'خادم أ', 'servantName on the record')));
+
+    runSync('I72', 'the other servant sees whose record it is', () =>
+      all(eq(B.recordedBy(state.outreach, 'S1', occ), 'خادم أ', 'the chip names the recorder'),
+        eq(B.servantInfoOf(sessionB, servants).servantName, 'خادم ب', 'session B is attributed to itself')));
+
+    runSync('I72', 'the second servant gets the already-recorded signal', () =>
+      all(eq(B.contactStatus(state.outreach, 'S1', occ), 'confirmed', 'no already-done state for session B'),
+        eq(B.recordedBy(state.outreach, 'S1', occ), 'خادم أ', 'the dialog cannot name who did it')));
+
+    runSync('I72', 'an account with no servant row is attributed to nobody', () =>
+      all(eq(B.servantInfoOf(noRow, servants).servantId, '', 'a servant id appeared for an account with no servant row'),
+        eq(B.recordedBy(state.outreach, 'S1', occ), 'خادم أ', 'an old record lost its recorder')));
+
+    runSync('I72', 'a record written before attribution still reads sensibly', () => {
+      const old = O.makeRecord(student, '', '', O.newBatchId(), 'prepared', { kind: B.KIND, birthdayDate: occ, birthdayAge: 18 });
+      state.outreach.push(old); O.setStatus(old, 'sent_confirmed');
+      return eq(B.recordedBy(state.outreach, 'S1', occ), 'خادم أ', 'an old row without a name broke the read');
+    });
+  }
+
+      return r;
+    })();
+  }
+
 
 }

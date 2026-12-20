@@ -160,6 +160,23 @@
   const CONTACT_CHIP = { none: 'orange', opened: 'navy', confirmed: 'green' };
   const isBirthdayRec = r => r && r.kind === KIND;
   /* فتح الرابط وحده لا يعني الإرسال: «opened» ≠ «confirmed». failed_to_open/skipped/canceled/prepared = لم يتم التواصل. */
+  /* الاسم اللي بيتكتب على السجل جاي من حساب الدخول، مش من إعداد ولا من اسم مكتوب:
+     الواجهة بتبني منه السجل، والمعاينة والتقرير بيقروا منه. (2.6.52) */
+  function servantInfoOf(role, servants) {
+    const me = role || null;
+    const id = me && me.servantId ? String(me.servantId) : '';
+    const sv = id ? (servants || []).find(v => v.id === id) : null;
+    return { servantId: sv ? sv.id : id, servantName: sv ? sv.name : (me && me.name ? String(me.name) : '') };
+  }
+  /* مين سجّل التواصل ده: بيرجّع اسم الخادم من السجل نفسه (مش من الحساب اللي فاتح دلوقتي)،
+     فخادم تاني بيشوف اسم اللي سجّل فعلًا. */
+  function recordedBy(records, studentId, occurrence) {
+    /* آخر سجل مؤكَّد فيه اسم: السجلات القديمة (قبل 2.6.52) مالهاش اسم، ولو كانت هي
+       الأحدث ما ينفعش تخبّي اسم اللي سجّل قبلها. */
+    const named = recordsFor(records, studentId, occurrence).filter(x => x.status === 'sent_confirmed' && x.servantName);
+    return named.length ? String(named[named.length - 1].servantName) : '';
+  }
+
   function contactStatus(records, studentId, occurrence) {
     let st = 'none';
     (records || []).forEach(r => {
@@ -292,7 +309,7 @@
     FEB29_RULE, FEB29_RULE_AR, MIN_YEAR, KIND, SETTING_TEMPLATES, SETTING_DEFAULT, CONTACT_LABELS, CONTACT_CHIP, BUILTIN, BUILTIN_IDS, DEFAULT_TEMPLATE_ID, CSV_HEAD, MONTHS_AR,
     isLeap, daysInMonth: dim, parseIso, toIso, dayNum, addDays, daysBetween, todayLocal, monthBounds, dmy, dayMonthAr, weekdayAr, latin,
     classify, validateInput, dmyToIso, occurrenceInYear, currentAge, nextOccurrence, usable, occurrencesBetween, summary,
-    contactStatus, recordsFor, isBirthdayRec,
+    contactStatus, recordsFor, isBirthdayRec, servantInfoOf, recordedBy,
     listTemplates, getTemplate, defaultTemplateId, validateTemplate, saveTemplate, deleteTemplate, resetBuiltin, setDefaultTemplate, normalizeSettings, renderFor,
     buildReport, reportCsv
   };
