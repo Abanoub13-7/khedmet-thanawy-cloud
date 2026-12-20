@@ -494,6 +494,7 @@
     /* إنشاء/تعطيل حساب خادم: الدالة kt-admin-users على السيرفر هي اللي بتكلم Auth Admin API.
        المفتاح الإداري جوه بيئة الدالة بس — المتصفح بيبعت توكن المستخدم وخلاص. */
     adminCreateAccount: async (email, password, servantId) => adminFn({ action: 'create', email, password, servantId }),
-    adminDisableAccount: async (userId) => adminFn({ action: 'disable', userId })
+    adminDisableAccount: async (userId) => adminFn({ action: 'disable', userId }),
+    adminEnableAccount: async (userId) => adminFn({ action: 'enable', userId })
   };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -42,7 +42,11 @@
       const tag = isAdmin ? '<span class="chip">أمين الخدمة</span>'
         : p.active === false ? '<span class="chip orange">موقوف</span>' : '<span class="chip green">نشط</span>';
       const acts = isAdmin ? '' : '<span class="acct-actions">' +
-        (p.role === 'servant' && p.active !== false ? '<button class="mini-btn" data-disable="' + esc(p.userId) + '" data-nm="' + nm(p) + '">تعطيل</button>' : '') +
+        (p.role === 'servant'
+          ? (p.active === false
+            ? '<button class="mini-btn" data-enable="' + esc(p.userId) + '" data-nm="' + nm(p) + '">تفعيل</button>'
+            : '<button class="mini-btn" data-disable="' + esc(p.userId) + '" data-nm="' + nm(p) + '">تعطيل</button>')
+          : '') +
         '<button class="mini-btn" data-unlink="' + esc(p.userId) + '" data-nm="' + nm(p) + '">فصل</button></span>';
       return '<div class="acct-row"><div class="acct-top"><strong>' + nm(p) + '</strong>' + tag + acts + '</div>' +
         '<span class="acct-mail">' + esc(p.email) + '</span></div>';
@@ -110,6 +114,12 @@
       const ok = root.askDialog ? await root.askDialog({ title: 'تعطيل الحساب', message: 'هيتقفل حساب «' + b.dataset.nm + '» ومش هيقدر يشوف أو يعدّل بيانات الخدمة. ترجّعه من لوحة Supabase لو احتجت.', okText: 'تعطيل', cancelText: 'إلغاء', danger: true }) : true;
       if (!ok) return;
       try { await root.KTDB.adminDisableAccount(b.dataset.disable); toast('اتعطّل الحساب'); } catch (e) { toast(errTxt(e)); }
+      renderAccounts();
+    });
+    card.querySelectorAll('[data-enable]').forEach(b => b.onclick = async () => {
+      const ok = root.askDialog ? await root.askDialog({ title: 'تفعيل الحساب', message: 'هيرجع حساب «' + b.dataset.nm + '» شغّال زي الأول. تقدر تدخل بيه تاني.', okText: 'تفعيل', cancelText: 'إلغاء' }) : true;
+      if (!ok) return;
+      try { await root.KTDB.adminEnableAccount(b.dataset.enable); toast('اتفعّل الحساب'); } catch (e) { toast(errTxt(e)); }
       renderAccounts();
     });
     card.querySelectorAll('[data-unlink]').forEach(b => b.onclick = async () => {
