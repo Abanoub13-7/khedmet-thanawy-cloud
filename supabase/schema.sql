@@ -238,8 +238,11 @@ grant delete, insert, references, select, trigger, truncate, update on public.kt
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to anon;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_auditlog to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_auditlog to authenticated;
+/* السجل يتقرأ بس من أدوار التطبيق: الإضافة بتحصل جوّه kt_apply (SECURITY DEFINER) اللي
+   بيختم السطر بالفاعل من الجلسة. مفيش كتابة مباشرة ولا تعديل ولا مسح ولا truncate. */
+/* مفيش إدخال ولا تعديل ولا حذف للأدوار دي: سحب الصلاحيات مكتوب في migration 0011
+   ومطبَّق في الإنتاج، والقراءة بس هي المسموحة هنا. */
+grant select on public.kt_auditlog to anon, authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_auditlog to service_role;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_exam_attempts to anon;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_exam_attempts to authenticated;
@@ -552,9 +555,19 @@ begin
             d := d || jsonb_build_object('recordedBy', me_name, 'recordedByUid', auth.uid()::text, 'recordedAt', ts);
           end if;
         end if;
-        execute format('insert into public.%I (id, data, updated_at) values ($1, $2, now())
-                        on conflict (id) do update set data = excluded.data, updated_at = now()', tbl)
-          using (op->>'id'), d;
+        if tbl = 'kt_auditlog' then
+          /* سجل العمليات إضافة فقط: السطر الموجود ما يتكتبش فوقه ولا يتغيّر نوعه ولا فاعله
+             ولا هدفه ولا وقته. الاختيار المتعمَّد للاستعادة: الاستعادة بترجّع الصفوف الغايبة
+             وتترك الموجود زي ما هو — دمج، مش استبدال. السبب إن السجل مش حالة بترجع،
+             هو شهادة بما حصل؛ واستعادة بتكتب فوقه تبقى إعادة كتابة للتاريخ. */
+          execute format('insert into public.%I (id, data, updated_at) values ($1, $2, now())
+                          on conflict (id) do nothing', tbl)
+            using (op->>'id'), d;
+        else
+          execute format('insert into public.%I (id, data, updated_at) values ($1, $2, now())
+                          on conflict (id) do update set data = excluded.data, updated_at = now()', tbl)
+            using (op->>'id'), d;
+        end if;
       end if;
       touched := true;
     else

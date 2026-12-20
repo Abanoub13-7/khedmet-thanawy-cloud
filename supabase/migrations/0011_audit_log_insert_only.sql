@@ -1,7 +1,9 @@
 -- 0011: the audit log cannot be rewritten either — insert-only, and read-only for app roles
 -- Date: 2026-12-20
 -- Owner's rule, relayed by main verbatim: «سيبا الادمن يقرأ عادي إنما ميقدرش يتحكم أو يمسح سجل العمليات».
---   The owner's own words were relayed through main, not seen by the agent.
+-- Owner's go-ahead for this migration, relayed by main verbatim (20 Dec 2026, 17:39 EET):
+--   «تمام نزله»
+--   Both lines are the owner's own words relayed through main, not seen by the agent.
 --   §5 record: docs/INVARIANTS.md, «Recorded BEFORE applying (20 Dec 2026) — migration 0011».
 -- Defect (Muse review, verified by the reviewer): 0010 closed erase but not control. The put path in
 --   kt__apply is an upsert (insert ... on conflict (id) do update set data = excluded.data), so an admin
