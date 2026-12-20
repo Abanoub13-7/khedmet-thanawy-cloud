@@ -829,8 +829,8 @@ export function runStatic({ updateManifest = false } = {}) {
   const fnPath = 'supabase/functions/kt-admin-users/index.ts';
   const fnSrc = exists(fnPath) ? read(fnPath) : '';
   r.check('I54', 'the account function delegates its decisions to rules.js', () =>
-    truthy(fnSrc.includes('./rules.js') && fnSrc.includes('validateCreate(') && fnSrc.includes('validateDisable('),
-      'index.ts no longer imports validateCreate/validateDisable from rules.js'));
+    truthy(fnSrc.includes('./rules.js') && fnSrc.includes('validateInvite(') && fnSrc.includes('validateDisable('),
+      'index.ts no longer imports validateInvite/validateDisable from rules.js'));
   r.check('I54', 'the caller must be an active admin profile, refused with 403', () => {
     const body = (fnSrc.match(/async function caller\([\s\S]*?\n}/) || [''])[0];
     return truthy(/isAdminProfile\(prof\)/.test(body) && /403/.test(body) && /kt_profiles/.test(body),
@@ -867,6 +867,16 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I56', 'every function directory has an index.ts', () => {
     const missing = fnDirs.filter(slug => !exists('supabase/functions/' + slug + '/index.ts'));
     return eq(missing.length, 0, 'missing index.ts: ' + missing.join(', '));
+  });
+
+  r.check('I54', 'no admin-set-password path exists in the function or the client', () => {
+    const clientHit = ['db.js', 'team-ui.js', 'settings-ui.js'].filter(f => exists(f) && /adminCreateAccount|action:\s*['"]create['"]/.test(read(f)));
+    const parts = [
+      eq((fnSrc.match(/case\s*"create"/g) || []).length, 0, 'the create action is back in index.ts'),
+      eq((fnSrc.match(/admin\.createUser\(/g) || []).length, 0, 'index.ts calls auth.admin.createUser again'),
+      eq(clientHit.length, 0, 'client still references the password path: ' + clientHit.join(', ')),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });
 
   /* ---- I55: no service_role key material reaches the browser ---- */

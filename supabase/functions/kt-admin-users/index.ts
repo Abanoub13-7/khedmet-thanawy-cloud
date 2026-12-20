@@ -9,15 +9,18 @@
 // الدور اللي بييجي في جسم الطلب بيتجاهل تمامًا، ومفتاح anon مرفوض (توكنه دوره anon مش authenticated).
 //
 // actions:
-//   { action: "create",  email, password, servantId }  -> auth user + kt_profiles row (role=servant)
+//   { action: "invite",  email, servantId }            -> invite + kt_profiles row (role=servant)
 //   { action: "disable", userId }                      -> kt_profiles.active = false (servant only)
+//   { action: "enable",  userId }                      -> active = true + unban (servant only)
+//
+// مفيش مسار كلمة سر من الأمين: الخادم هو اللي بيحددها من لينك الدعوة.
 //
 // كل إنشاء أو تعطيل بيتسجل صف في kt_auditlog، والإنشاء محدود بـ 10 في الساعة لكل أمين.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   corsOrigin, isActiveServant, isAdminProfile, isServantProfile, isTestServant,
-  validateCreate, validateDisable, validateInvite, RATE_LIMIT_PER_HOUR,
+  validateDisable, validateInvite, RATE_LIMIT_PER_HOUR,
 } from "./rules.js";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
@@ -136,37 +139,6 @@ async function attachProfile(userId: string, email: string, servantId: string, n
   return json({ error: "مقدرناش نكمل، ومفيش حاجة اتغيرت. جرّب تاني." }, 500);
 }
 
-async function create(body: any, uid: string, byEmail: string, json: Reply) {
-  const v = validateCreate(body);
-  if (!v.ok) return json({ error: v.error }, v.status);
-  const email = String(v.email || ""), password = String(v.password || ""), servantId = String(v.servantId || "");
-
-  const pre = await preflight(email, servantId, uid, json);
-  if (pre.error) return pre.error;
-
-  const { data: made, error: mkErr } = await db.auth.admin.createUser({ email, password, email_confirm: true });
-  if (mkErr || !made || !made.user) {
-    const msg = String(mkErr && mkErr.message || "");
-    if (/already|exists|registered/i.test(msg)) return json({ error: "الإيميل ده مستخدم بالفعل." }, 409);
-    console.error("auth.admin.createUser failed:", msg);
-    return json({ error: "مقدرناش نعمل الحساب. جرّب تاني، ولو اتكرر بلّغ الدعم." }, 502);
-  }
-
-  const name = String(pre.name || email);
-  const fail = await attachProfile(made.user.id, email, servantId, name, uid, byEmail, json);
-  if (fail) return fail;
-
-  const logged = await audit("account-create", uid, byEmail, { email, servantId, userId: made.user.id });
-  if (!logged) {
-    /* مفيش صف سجل: بنرجّع كل حاجة زي ما كانت بدل حساب بلا أثر وبلا عدّاد. */
-    const { error: profDel } = await db.from("kt_profiles").delete().eq("user_id", made.user.id);
-    const { error: userDel } = await db.auth.admin.deleteUser(made.user.id);
-    if (profDel || userDel) console.error("rollback after audit failure failed:", profDel && profDel.message, userDel && userDel.message);
-    return json({ error: "مقدرناش نسجّل العملية، فالحساب ما اتعملش. جرّب تاني." }, 500);
-  }
-  return json({ ok: true, userId: made.user.id, email, servantId, name });
-}
-
 /* دعوة: الخادم بياخد إيميل على عنوانه، وبيحدد كلمة سره بنفسه من اللينك —
    الأمين ما بيعرفش كلمة السر، والإيميل بيتأكد إنه بتاعه. */
 const INVITE_REDIRECT = "https://khedmet-thanawy-cloud.vercel.app/";
@@ -269,7 +241,6 @@ Deno.serve(async (req) => {
 
   try {
     switch (String(body.action || "")) {
-      case "create": return await create(body, who.uid!, who.email!, json);
       case "invite": return await invite(body, who.uid!, who.email!, json);
       case "disable": return await disable(body, who.uid!, who.email!, json);
       case "enable": return await enable(body, who.uid!, who.email!, json);

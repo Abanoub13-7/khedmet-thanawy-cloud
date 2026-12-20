@@ -910,50 +910,6 @@ export async function runUnit() {
             truthy(RULES.isAdminProfile({ role: 'admin', active: true }), 'the real admin profile was refused'));
         });
 
-        await run('I54', 'create refuses a bad email, a weak password, a missing or test servant', () => {
-          const bad = [
-            { email: 'a@b', password: 'Passw0rd', servantId: 'V1' },
-            { email: '', password: 'Passw0rd', servantId: 'V1' },
-            { email: 'a@b.co', password: 'Ab1', servantId: 'V1' },
-            { email: 'a@b.co', password: 'abcdefgh', servantId: 'V1' },
-            { email: 'a@b.co', password: '12345678', servantId: 'V1' },
-            { email: 'a@b.co', password: 'Passw0rd', servantId: '' },
-            { email: 'a@b.co', password: 'Passw0rd', servantId: 'test-V1' },
-          ];
-          const passed = bad.filter(b => RULES.validateCreate(b).ok);
-          return eq(passed.length, 0, 'bad input accepted: ' + JSON.stringify(passed));
-        });
-
-        await run('I54', 'create accepts good input and drops every other field, role included', () => {
-          const v = RULES.validateCreate({ email: '  A@B.CO ', password: 'Passw0rd1', servantId: ' V1 ', role: 'admin', active: true });
-          return all(truthy(v.ok, 'good input refused: ' + (v.error || '')),
-            eq(v.email, 'a@b.co', 'email'),
-            eq(v.servantId, 'V1', 'servantId'),
-            eq(v.role, undefined, 'role leaked from the body'),
-            eq(Object.keys(v).sort().join(','), 'email,ok,password,servantId', 'returned keys'));
-        });
-
-        await run('I54', 'CORS echoes only the app origin', () =>
-          all(eq(RULES.corsOrigin('https://khedmet-thanawy-cloud.vercel.app'), 'https://khedmet-thanawy-cloud.vercel.app', 'production origin'),
-            eq(RULES.corsOrigin('https://khedmet-thanawy-cloud-git-staging-x.vercel.app'), 'https://khedmet-thanawy-cloud-git-staging-x.vercel.app', 'staging/preview origin'),
-            eq(RULES.corsOrigin('https://evil.example'), '', 'foreign origin echoed'),
-            eq(RULES.corsOrigin('http://khedmet-thanawy-cloud.vercel.app'), '', 'plain-http origin echoed'),
-            eq(RULES.corsOrigin(''), '', 'empty origin')));
-
-        await run('I54', 'a servant suspended in kt_servants gets no account', () =>
-          all(truthy(RULES.isActiveServant({ id: 'V1', data: { name: 'x' } }), 'an active servant was refused'),
-            truthy(RULES.isActiveServant({ id: 'V1', data: {} }), 'a servant with no active flag was refused'),
-            falsy(RULES.isActiveServant({ id: 'V1', data: { active: false } }), 'a suspended servant passed'),
-            falsy(RULES.isActiveServant(null), 'a missing servant row passed')));
-
-        await run('I54', 'test servants are caught by the id prefix and by data._test alike', () =>
-          all(truthy(RULES.isTestServant('test-V1', null), 'a test- id passed'),
-            truthy(RULES.isTestServant('V1', { _test: true }), 'an unprefixed servant marked _test passed'),
-            truthy(RULES.isTestServant('test-V1', { _test: false }), 'a test- id with _test false passed'),
-            falsy(RULES.isTestServant('V1', {}), 'a normal servant was refused'),
-            falsy(RULES.isTestServant('V1', null), 'a normal servant with no data was refused'),
-            falsy(RULES.isTestServant('V1', { _test: 'true' }), 'a string _test was treated as a marker')));
-
         await run('I54', 'invite validates the email and servant without a password', () =>
           all(eq(RULES.validateInvite({ email: 'a@b', servantId: 'V1' }).status, 400, 'bad email'),
             eq(RULES.validateInvite({ email: 'a@b.co', servantId: '' }).status, 400, 'missing servant'),

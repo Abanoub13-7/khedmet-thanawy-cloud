@@ -50,25 +50,6 @@ export function isTestServant(servantId, data) {
   return String(servantId || '').startsWith('test-') || !!(data && data._test === true);
 }
 
-/* إنشاء حساب: بيرجّع القيم المنضّفة بس (email/password/servantId).
-   أي حقل تاني في الجسم — زي role — بيتشال هنا ومش بيوصل للسيرفر. */
-export function validateCreate(input) {
-  const src = input || {};
-  const email = String(src.email || '').trim().toLowerCase();
-  const password = String(src.password || '');
-  const servantId = String(src.servantId || '').trim();
-  if (!EMAIL_RE.test(email)) return { ok: false, error: 'اكتب إيميل صحيح.', status: 400 };
-  if (email.length > MAX_EMAIL) return { ok: false, error: 'الإيميل طويل أكتر من اللازم.', status: 400 };
-  if (password.length > MAX_PASSWORD) return { ok: false, error: 'كلمة السر طويلة أكتر من اللازم.', status: 400 };
-  if (servantId.length > MAX_ID) return { ok: false, error: 'كود الخادم غير صالح.', status: 400 };
-  if (password.length < MIN_PASSWORD || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-    return { ok: false, error: 'كلمة السر لازم ' + MIN_PASSWORD + ' حروف على الأقل وفيها حرف ورقم.', status: 400 };
-  }
-  if (!servantId) return { ok: false, error: 'اختار الخادم الأول.', status: 400 };
-  if (servantId.startsWith('test-')) return { ok: false, error: 'خادم الاختبار ما يتعملهوش حساب حقيقي.', status: 400 };
-  return { ok: true, email, password, servantId };
-}
-
 /* دعوة: نفس شروط الإيميل والخادم من غير كلمة سر — الخادم هو اللي بيحددها من اللينك. */
 export function validateInvite(input) {
   const src = input || {};

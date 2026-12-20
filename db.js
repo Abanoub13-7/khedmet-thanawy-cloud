@@ -493,7 +493,6 @@
     adminUnlink: async (userId) => rpc('kt_admin_unlink', { p_user_id: userId }),
     /* إنشاء/تعطيل حساب خادم: الدالة kt-admin-users على السيرفر هي اللي بتكلم Auth Admin API.
        المفتاح الإداري جوه بيئة الدالة بس — المتصفح بيبعت توكن المستخدم وخلاص. */
-    adminCreateAccount: async (email, password, servantId) => adminFn({ action: 'create', email, password, servantId }),
     adminDisableAccount: async (userId) => adminFn({ action: 'disable', userId }),
     adminEnableAccount: async (userId) => adminFn({ action: 'enable', userId }),
     adminInviteAccount: async (email, servantId) => adminFn({ action: 'invite', email, servantId })
