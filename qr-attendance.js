@@ -632,6 +632,7 @@
   /* ---------- نافذة الكارنيهات ---------- */
   /* ورقة معايرة: كارنيه واحد في نص A4، بنفس دالة الرسم — مش صفحة تانية بحسابها */
   function previewTestCard() {
+    if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53 */
     return KTMeetingsUI.showPdfPreview('ورقة معايرة الكارنيه', () => {
       const layout = cardsSheet([], { test: true, sample: 'اسم المخدوم' });
       const bytes = root.PlanPDF.toPdfBytes(layout);
