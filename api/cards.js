@@ -14,7 +14,9 @@ const path = require('path');
 const SITE = 'https://khedmet-thanawy-cloud.vercel.app';
 const SUPABASE = 'https://ljucxyyfyuyybrlvhawm.supabase.co';
 const ANON = 'sb_publishable_AjJwatlsgxhecL9mRQemHg_ppcbrwx_';
-const MAX_CARDS = 60;
+/* سقف واحد معلن، ومفيش قص صامت: فوق السقف النداء بيترفض برسالة فيها العدد
+   واللي يعمله، والشاشة بترفض قبله بنفس الرسالة — فالمعاينة والملف ما يختلفوش أبدًا. */
+const MAX_CARDS = 200;
 
 let cache = null;
 
@@ -76,8 +78,18 @@ module.exports = async (req, res) => {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
   } catch (_) { ids = []; }
-  ids = ids.filter(id => /^[A-Za-z0-9_-]{1,64}$/.test(id)).slice(0, MAX_CARDS);
+  const rawCount = ids.length;
+  ids = ids.filter(id => /^[A-Za-z0-9_-]{1,64}$/.test(id));
+  if (ids.length !== rawCount) {
+    return res.status(400).json({ error: 'في ' + (rawCount - ids.length) + ' مخدوم برقم غير صالح. أعد اختيارهم من الشاشة.' });
+  }
   if (!ids.length) return res.status(400).json({ error: 'اختار مخدوم واحد على الأقل.' });
+  if (ids.length > MAX_CARDS) {
+    return res.status(400).json({
+      error: 'اختارت ' + ids.length + ' مخدوم — الحد الأقصى ' + MAX_CARDS + ' في المرة الواحدة. اطبعهم على دفعتين: اختار ' + MAX_CARDS + ' الأول، وبعدين الباقي.',
+      count: ids.length, max: MAX_CARDS,
+    });
+  }
 
   /* الدور من السيرفر، مش من أي حاجة العميل بيقولها */
   const me = await sb('/rest/v1/rpc/kt_me', token, { method: 'POST', body: '{}' });

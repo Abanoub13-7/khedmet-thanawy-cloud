@@ -299,10 +299,17 @@ function compareRls(repo, prod) {
   for (const key of Object.keys(repo.policies)) {
     if (!prodPolKeys.includes(key.toLowerCase())) { console.log('DRIFT policy only in repo: ' + key); failures++; }
   }
+  /* الاتجاهين: صلاحية في الريبو ومش في الإنتاج، وصلاحية في الإنتاج ومش في الريبو.
+     من غير الاتجاه التاني، منح زايد في الإنتاج (زي anon على جدول) بيعدّي بصمت. */
+  const repoOnly = new Set(['anon', 'authenticated', 'service_role']);
   for (const [tbl, roles] of Object.entries(repo.grants)) {
     const prodRoles = (prodGrants[tbl] || []).map(r => String(r).toLowerCase());
     for (const r of roles) {
       if (!prodRoles.includes(r)) { console.log('DRIFT grant: ' + tbl + ' repo grants ' + r + ', production does not'); failures++; }
+    }
+    for (const r of prodRoles) {
+      if (!repoOnly.has(r)) continue;                       /* دور مش من الثلاثة: خارج نطاق المقارنة */
+      if (!roles.includes(r)) { console.log('DRIFT grant: ' + tbl + ' production grants ' + r + ', the repo does not'); failures++; }
     }
   }
   return failures;

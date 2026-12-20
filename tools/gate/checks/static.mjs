@@ -914,6 +914,34 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });
 
+  /* ---- I66: a card run can never silently drop a student ---- */
+  const apiSrc = exists('api/cards.js') ? read('api/cards.js') : '';
+  r.check('I66', 'the cards function never truncates the list silently', () => {
+    const parts = [
+      truthy(!/ids\s*=\s*ids[^;]*\.slice\(/.test(apiSrc), 'api/cards.js slices the id list: the file would hold fewer cards than the preview promised'),
+      truthy(/ids\.length > MAX_CARDS/.test(apiSrc), 'the function no longer refuses above the cap with a message'),
+      truthy(/اختارت ' \+ ids\.length/.test(apiSrc), 'the refusal no longer names how many were selected'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+  r.check('I66', 'the client refuses above the same cap, before it previews', () => {
+    const serverMax = /const MAX_CARDS = (\d+);/.exec(apiSrc);
+    const clientMax = /const MAX_CARDS = (\d+);/.exec(qr);
+    const parts = [
+      truthy(!!clientMax, 'the client has no cap: it would preview a run the function refuses'),
+      truthy(!!serverMax && !!clientMax && serverMax[1] === clientMax[1], 'the client and the function disagree about the cap'),
+      truthy(/list\.length > MAX_CARDS/.test(qr), 'the client no longer refuses above the cap'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+  r.check('I66', 'a server failure falls back to the local render, and says so', () => {
+    const parts = [
+      truthy(/local: true/.test(qr), 'no local fallback: a server failure leaves the admin with nothing'),
+      truthy(/اتعمل على الجهاز/.test(muSrc), 'the export toast does not say the file was rendered locally'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+
   /* ---- I63: a session change can never leave the previous user on screen ---- */
   const mainSrc = exists('main.js') ? read('main.js') : '';
   const mig0005 = exists('supabase/migrations/0005_disable_closes_every_surface.sql') ? read('supabase/migrations/0005_disable_closes_every_surface.sql') : '';

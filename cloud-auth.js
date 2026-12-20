@@ -72,9 +72,6 @@
     /* شاشة الدخول شاشة صالحة: بنوقف شبكات الأمان (الووتش دوج وشاشة الاسترجاع) عشان ما تغطّيهاش */
     try {
       window.__ktGateOpen = true; window.__ktAppReady = true; window.__ktRendered = true;
-      /* شاشة دخول عادية = شاشة صالحة. شاشة خطأ (config/noprofile/staging) مش كده:
-         لو التطبيق واقف، لازم تظهر رسالة الاسترجاع فوقيها. */
-      window.__ktGateError = (mode === 'config' || mode === 'noprofile' || mode === 'staging');
       if (window.__ktRecoverHide) window.__ktRecoverHide();
     } catch (_) { }
     if (mode === 'config') { const r = $('cgRetry'); if (r) r.onclick = () => location.reload(); }

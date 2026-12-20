@@ -254,10 +254,10 @@
       const custom = {
         r,
         export() {
-          const save = (blob, name) => { downloadBlob(blob, name); toast('تم تصدير الملف: ' + name); };
+          const save = (blob, name, local) => { downloadBlob(blob, name); toast((local ? 'تم تصدير الملف (اتعمل على الجهاز — السيرفر مش متاح): ' : 'تم تصدير الملف: ') + name); };
           if (r.serverFetch) {
             toast('بيتجهّز على السيرفر…');
-            r.serverFetch().then(f => save(f.blob, f.name)).catch(e => toast((e && e.message) || 'تعذر تجهيز الملف.'));
+            r.serverFetch().then(f => save(f.blob, f.name, f.local)).catch(e => toast((e && e.message) || 'تعذر تجهيز الملف.'));
             return;
           }
           save(r.blob, r.name);

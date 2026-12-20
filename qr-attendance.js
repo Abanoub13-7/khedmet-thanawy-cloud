@@ -512,33 +512,51 @@
       return { layout, bytes, name: 'ورقة-معايرة-كارنيه.pdf', blob: new Blob([bytes], { type: 'application/pdf' }) };
     }, { noPrint: true });
   }
+  /* نفس سقف الدالة السحابية (api/cards.js): المعاينة ما توعدش بملف أكبر من اللي بيرجع. */
+  const MAX_CARDS = 200;
+  function tooManyCards(n) {
+    return 'اختارت ' + n + ' مخدوم — الحد الأقصى ' + MAX_CARDS + ' في المرة الواحدة. اطبعهم على دفعتين: اختار ' + MAX_CARDS + ' الأول، وبعدين الباقي.';
+  }
   async function previewCards(list, opts) {
     if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53: الكارنيه عليه رمز المخدوم السري */
     if (!list.length) { toast('اختر مخدومًا واحدًا على الأقل'); return; }
+    if (list.length > MAX_CARDS) { toast(tooManyCards(list.length)); return; }
     try { await ensureTokens(list, { quiet: true }); } catch (e) { /* يطبع بالاحتياطي */ }
     const t = `كارنيهات QR — ${list.length} مخدوم`;
     /* المعاينة من نفس التخطيط هنا، والملف اللي بيتنزّل بيتولد على السيرفر بنفس الكود
-       (api/cards.js) — فمفيش فرق بين اللي شايفه واللي رايح المطبعة. */
+       (api/cards.js). لو السيرفر وقع، بنرجّع الملف المحلي — نفس الكود ونفس المقاس —
+       وبنقول للمستخدم بصراحة إنه اتعمل على الجهاز. */
     return KTMeetingsUI.showPdfPreview(t, () => {
       const local = cardsPdf(list, opts);
       const ids = list.map(s => String(s.id));
+      const serverRender = async () => {
+        let token = '';
+        try { const sess = await root.KTDB.session(); token = (sess && sess.access_token) || ''; } catch (_) { token = ''; }
+        if (!token) throw new Error('الجلسة انتهت. سجّل دخولك تاني.');
+        const res = await fetch('/api/cards', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({ ids }),
+        });
+        if (!res.ok) {
+          let msg = 'تعذر تجهيز الكارنيهات.';
+          try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (_) { /* تجاهل */ }
+          const err = new Error(msg);
+          err.deliberate = res.status >= 400 && res.status < 500;   /* رسالة مقصودة: ما نعملهاش احتياطي */
+          throw err;
+        }
+        return { blob: await res.blob(), name: local.name, local: false };
+      };
       return {
         layout: local.layout, name: local.name, blob: local.blob,
         serverFetch: async () => {
-          let token = '';
-          try { const sess = await root.KTDB.session(); token = (sess && sess.access_token) || ''; } catch (_) { token = ''; }
-          if (!token) throw new Error('الجلسة انتهت. سجّل دخولك تاني.');
-          const res = await fetch('/api/cards', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-            body: JSON.stringify({ ids }),
-          });
-          if (!res.ok) {
-            let msg = 'تعذر تجهيز الكارنيهات.';
-            try { const j = await res.json(); if (j && j.error) msg = j.error; } catch (_) { /* تجاهل */ }
-            throw new Error(msg);
+          try {
+            return await serverRender();
+          } catch (e) {
+            if (e && e.deliberate) throw e;
+            toast('السيرفر مش متاح دلوقتي — الكارنيهات بتتجهّز على الجهاز بنفس المقاس.');
+            return { blob: local.blob, name: local.name, local: true };
           }
-          return { blob: await res.blob(), name: local.name };
         },
       };
     }, { noPrint: true });
@@ -561,7 +579,11 @@
         $('qcList').innerHTML = list.map(s => `<label class="qc-row"><input type="checkbox" value="${esc(s.id)}" checked><span>${esc(s.name)}</span><em>${esc(s.grade || '')}</em></label>`).join('') || '<p class="muted small">لا يوجد مخدومون.</p>';
         $('qcAll').checked = true; count();
       };
-      const count = () => { const n = d.querySelectorAll('#qcList input:checked').length; $('qcCount').textContent = n + ' كارنيه (' + Math.ceil(n / 10) + ' ورقة وجهين)'; };
+      const count = () => {
+        const n = d.querySelectorAll('#qcList input:checked').length;
+        $('qcCount').textContent = n + ' كارنيه (' + Math.ceil(n / 10) + ' ورقة وجهين)'
+          + (n > MAX_CARDS ? ' — الحد الأقصى ' + MAX_CARDS + ' في المرة: اطبعهم على دفعتين' : '');
+      };
       d._render = render;
       $('qcGrade').addEventListener('change', render);
       $('qcAll').addEventListener('change', e => { d.querySelectorAll('#qcList input').forEach(i => { i.checked = e.target.checked; }); count(); });
