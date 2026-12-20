@@ -1,5 +1,5 @@
 /* tools/gate/checks/unit.mjs — L2: the pure logic, loaded exactly as the browser loads it. */
-import { createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
+import { ROOT, createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
 
 const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
 const past = '2020-01-03';
@@ -895,6 +895,69 @@ export async function runUnit() {
           return { ok: out.length === 0, detail: out.slice(0, 3).join(' | ') };
         });
       }
+
+        /* ---------------------------------------------- I54 account endpoint decisions */
+        const { pathToFileURL } = await import('node:url');
+        const RULES = await import(pathToFileURL(ROOT + '/supabase/functions/kt-admin-users/rules.js').href);
+        /* كل الشروط لازم تنجح: {ok:false} && {ok:true} بيرجّع التاني، فالدمج هنا صريح. */
+        const all = (...rs) => ({ ok: rs.every(x => x.ok), detail: rs.filter(x => !x.ok).map(x => x.detail).filter(Boolean).join(' | ') });
+
+        await run('I54', 'only an active admin profile passes the caller gate', () => {
+          const refused = [null, undefined, {}, { role: 'servant', active: true }, { role: 'test_admin', active: true },
+            { role: 'admin', active: false }, { role: 'admin' }, { role: 'Admin', active: true }, { role: ' admin', active: true }];
+          const leaked = refused.filter(p => RULES.isAdminProfile(p));
+          return all(eq(leaked.length, 0, 'profiles wrongly accepted: ' + JSON.stringify(leaked)),
+            truthy(RULES.isAdminProfile({ role: 'admin', active: true }), 'the real admin profile was refused'));
+        });
+
+        await run('I54', 'create refuses a bad email, a weak password, a missing or test servant', () => {
+          const bad = [
+            { email: 'a@b', password: 'Passw0rd', servantId: 'V1' },
+            { email: '', password: 'Passw0rd', servantId: 'V1' },
+            { email: 'a@b.co', password: 'Ab1', servantId: 'V1' },
+            { email: 'a@b.co', password: 'abcdefgh', servantId: 'V1' },
+            { email: 'a@b.co', password: '12345678', servantId: 'V1' },
+            { email: 'a@b.co', password: 'Passw0rd', servantId: '' },
+            { email: 'a@b.co', password: 'Passw0rd', servantId: 'test-V1' },
+          ];
+          const passed = bad.filter(b => RULES.validateCreate(b).ok);
+          return eq(passed.length, 0, 'bad input accepted: ' + JSON.stringify(passed));
+        });
+
+        await run('I54', 'create accepts good input and drops every other field, role included', () => {
+          const v = RULES.validateCreate({ email: '  A@B.CO ', password: 'Passw0rd1', servantId: ' V1 ', role: 'admin', active: true });
+          return all(truthy(v.ok, 'good input refused: ' + (v.error || '')),
+            eq(v.email, 'a@b.co', 'email'),
+            eq(v.servantId, 'V1', 'servantId'),
+            eq(v.role, undefined, 'role leaked from the body'),
+            eq(Object.keys(v).sort().join(','), 'email,ok,password,servantId', 'returned keys'));
+        });
+
+        await run('I54', 'test servants are caught by the id prefix and by data._test alike', () =>
+          all(truthy(RULES.isTestServant('test-V1', null), 'a test- id passed'),
+            truthy(RULES.isTestServant('V1', { _test: true }), 'an unprefixed servant marked _test passed'),
+            truthy(RULES.isTestServant('test-V1', { _test: false }), 'a test- id with _test false passed'),
+            falsy(RULES.isTestServant('V1', {}), 'a normal servant was refused'),
+            falsy(RULES.isTestServant('V1', null), 'a normal servant with no data was refused'),
+            falsy(RULES.isTestServant('V1', { _test: 'true' }), 'a string _test was treated as a marker')));
+
+        await run('I54', 'the create rate limit stops at 10 per hour', () => all(
+          falsy(RULES.rateLimited(9), '9 creates already limited'),
+          truthy(RULES.rateLimited(10), 'the 10th create was allowed'),
+          truthy(RULES.rateLimited(11), '11 creates allowed')));
+
+        await run('I54', 'disable refuses self, a missing id, and any non-servant target', () => {
+          const me = 'uid-admin';
+          return all(eq(RULES.validateDisable({ userId: '' }, me).status, 400, 'missing id'),
+            eq(RULES.validateDisable({ userId: me }, me).status, 400, 'self-disable'),
+            truthy(RULES.validateDisable({ userId: ' uid-x ' }, me).ok, 'a valid target was refused'),
+            eq(RULES.validateDisable({ userId: ' uid-x ' }, me).userId, 'uid-x', 'trimmed id'),
+            falsy(RULES.isServantProfile({ role: 'admin', active: true }), 'an admin profile passed as a servant target'),
+            falsy(RULES.isServantProfile({ role: 'test_admin', active: true }), 'a test_admin profile passed as a servant target'),
+            falsy(RULES.isServantProfile(null), 'a missing profile passed as a servant target'),
+            truthy(RULES.isServantProfile({ role: 'servant', active: true }), 'a real servant target was refused'));
+        });
+
 
       return r;
     })();

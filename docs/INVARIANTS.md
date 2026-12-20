@@ -284,6 +284,20 @@ An invariant is violated by *any* change that makes it false, including changes 
 
 ---
 
+**I54 — A servant account is created or suspended only by an active admin, and the role comes from the profile, not the request.**
+- *Why:* the endpoint mints logins with the service key, so a client-side check or a role taken from the request body would let any signed-in account (or the anon key) create accounts; and an edit that quietly drops the check would leave the gate green while the door stayed open.
+- *Enforced by:* `supabase/functions/kt-admin-users/index.ts` — `verify_jwt` on; the bearer token must be a real user session (the anon key's `anon` role is refused), `auth.getUser` validates it, and `caller()` requires an active `admin` row in `kt_profiles` (fail-closed: no row, `active` not exactly true, `servant`, `test_admin`, wrong case all refused) before any action runs. `create` hard-codes `role: "servant"` and `validateCreate` returns only `email`/`password`/`servantId`, so a `role` in the body never reaches the insert. `validateDisable` refuses a missing id and the caller's own id, and the target row must be a `servant`. Creates are capped at 10 per hour per admin, counted from the `account-create` audit rows. The pure decisions live in `rules.js` so the gate loads them as they are, not a copy.
+- *Deliberate:* the admin chooses the servant's password, so he knows it. That is the design the owner asked for (one screen instead of the Supabase dashboard), not an oversight; the audit row records who created the account and when, and the same card can suspend it.
+- *Breaks if:* the `isAdminProfile(prof)` line is removed, the role is read from the body, `validateCreate`'s result is bypassed, the role stops being hard-coded `servant`, the limit is raised without the constant, or the decisions move back into a shape the gate cannot import.
+- *Checked by:* gate I54 — static (index.ts imports `validateCreate`/`validateDisable` from `rules.js`, `caller()` keeps the `kt_profiles` admin check and its 403, `body.role` never appears, `create` still hard-codes `role: "servant"`) and unit (admin-only acceptance incl. inactive/unknown/case, create validation for email/password/servant incl. `test-` ids, the body's `role` dropped, the 10/hour boundary, disable refusing self/missing/non-servant). Proven by breaking each in turn — `isAdminProfile` returning true, a `role` passed through, `>` instead of `>=` on the limit, a removed self-disable guard, a removed caller check — each turning the gate red with that check named.
+
+**I55 — No service_role key material ships to the browser.**
+- *Why:* the account endpoint needs the service key for the Auth admin API, and the design rests on it existing only in the function's environment. One copy in a client file would hand full database access to anyone who opens the page.
+- *Enforced by:* the key is read only as `Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")` inside the function; `cloud-config.js` carries the project URL and the publishable key; the browser calls the function with the user's own token.
+- *Breaks if:* a client file gains the key, the literal `service_role`, or a JWT whose decoded payload role is `service_role` — including a copy pasted into a config, a fixture or the service worker.
+- *Checked by:* gate I55 static — every precached file plus `index.html` and `cloud-config.js` is scanned for the literal and for JWT-shaped strings whose decoded `role` is `service_role`, and the function must still read the key from `Deno.env`. Proven by planting `service_role` in `db.js`: the gate goes red naming the file.
+
+
 ## 3. Change protocol (binding)
 
 **Before any change**, state in the change note:

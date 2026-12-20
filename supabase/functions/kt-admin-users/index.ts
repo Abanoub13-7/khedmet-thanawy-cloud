@@ -15,6 +15,9 @@
 // كل إنشاء أو تعطيل بيتسجل صف في kt_auditlog، والإنشاء محدود بـ 10 في الساعة لكل أمين.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
+import {
+  isAdminProfile, isServantProfile, isTestServant, rateLimited, validateCreate, validateDisable,
+} from "./rules.js";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -29,10 +32,6 @@ const CORS = {
 };
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...CORS } });
-
-const RATE_LIMIT_PER_HOUR = 10;
-const MIN_PASSWORD = 8;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function bearer(req: Request): string {
   return (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
@@ -60,42 +59,45 @@ async function caller(req: Request): Promise<{ uid?: string; email?: string; err
   const { data: prof } = await db.from("kt_profiles")
     .select("user_id,email,role,active").eq("user_id", uid).maybeSingle();
   if (!prof || prof.active === false) return { error: ["الحساب مش مفعّل.", 403] };
-  if (prof.role !== "admin") return { error: ["الأمين بس اللي يقدر يدير حسابات الخدام.", 403] };
+  /* الدور من صف kt_profiles بس — أي دور في جسم الطلب بيتشال في validateCreate. */
+  if (!isAdminProfile(prof)) return { error: ["الأمين بس اللي يقدر يدير حسابات الخدام.", 403] };
   return { uid, email: prof.email };
 }
 
-async function audit(action: string, byUid: string, byEmail: string, extra: Record<string, unknown>) {
+/* بترجّع نجاح الكتابة. السجل هو عدّاد حد المعدل كمان، فلو الكتابة فشلت
+   مينفعش نكمّل: حساب جديد من غير صف سجل = إنشاء بلا حد وبلا أثر. */
+async function audit(action: string, byUid: string, byEmail: string, extra: Record<string, unknown>): Promise<boolean> {
   const id = "acct-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
-  await db.from("kt_auditlog").insert([{
+  const { error } = await db.from("kt_auditlog").insert([{
     id,
     data: { kind: "account", action, byUid, by: byEmail, at: new Date().toISOString(), ...extra },
   }]);
+  if (error) console.error("kt_auditlog insert failed:", action, error.message);
+  return !error;
 }
 
-async function recentCreates(uid: string): Promise<number> {
+/* عدد الإنشاءات في آخر ساعة. لو الاستعلام نفسه فشل بنرجّع خطأ — مش صفر:
+   عدّاد مش قادر نقراه معناه حد معدل مفتوح، وده أسوأ من رفض الطلب. */
+async function createsInLastHour(uid: string): Promise<{ count: number; error: boolean }> {
   const since = new Date(Date.now() - 3600_000).toISOString();
-  const { count } = await db.from("kt_auditlog")
+  const { count, error } = await db.from("kt_auditlog")
     .select("id", { count: "exact", head: true })
     .filter("data->>action", "eq", "account-create")
     .filter("data->>byUid", "eq", uid)
     .gte("updated_at", since);
-  return count || 0;
+  if (error) { console.error("rate-limit count failed:", error.message); return { count: 0, error: true }; }
+  return { count: count || 0, error: false };
 }
 
 async function create(body: any, uid: string, byEmail: string) {
-  const email = String(body.email || "").trim().toLowerCase();
-  const password = String(body.password || "");
-  const servantId = String(body.servantId || "").trim();
-
-  if (!EMAIL_RE.test(email)) return json({ error: "اكتب إيميل صحيح." }, 400);
-  if (password.length < MIN_PASSWORD || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
-    return json({ error: `كلمة السر لازم ${MIN_PASSWORD} حروف على الأقل وفيها حرف ورقم.` }, 400);
-  }
-  if (!servantId) return json({ error: "اختار الخادم الأول." }, 400);
-  if (servantId.startsWith("test-")) return json({ error: "خادم الاختبار ما يتعملهوش حساب حقيقي." }, 400);
+  const v = validateCreate(body);
+  if (!v.ok) return json({ error: v.error }, v.status);
+  const { email, password, servantId } = v;
 
   const { data: servant } = await db.from("kt_servants").select("id,data").eq("id", servantId).maybeSingle();
   if (!servant) return json({ error: "الخادم ده مش موجود في قائمة الخدام." }, 404);
+  /* نفس تعريف kt__is_test: البادئة أو data._test — مش البادئة لوحدها. */
+  if (isTestServant(servantId, servant.data)) return json({ error: "خادم الاختبار ما يتعملهوش حساب حقيقي." }, 400);
 
   const { data: byServant } = await db.from("kt_profiles").select("user_id").eq("servant_id", servantId).maybeSingle();
   if (byServant) return json({ error: "الخادم ده عنده حساب بالفعل. افصله الأول لو عايز تغيّره." }, 409);
@@ -103,8 +105,10 @@ async function create(body: any, uid: string, byEmail: string) {
   const { data: emailTaken } = await db.from("kt_profiles").select("user_id").eq("email", email).maybeSingle();
   if (emailTaken) return json({ error: "الإيميل ده مستخدم بالفعل." }, 409);
 
-  const used = await recentCreates(uid);
-  if (used >= RATE_LIMIT_PER_HOUR) {
+  const meter = await createsInLastHour(uid);
+  if (meter.error) return json({ error: "مقدرناش نتأكد من حد المعدل. جرّب تاني بعد شوية." }, 503);
+  const used = meter.count;
+  if (rateLimited(used)) {
     return json({ error: `عملت ${used} حسابات في آخر ساعة. استنى شوية وجرب تاني.` }, 429);
   }
 
@@ -114,7 +118,8 @@ async function create(body: any, uid: string, byEmail: string) {
   if (mkErr || !made || !made.user) {
     const msg = String(mkErr && mkErr.message || "");
     if (/already|exists|registered/i.test(msg)) return json({ error: "الإيميل ده مستخدم بالفعل." }, 409);
-    return json({ error: "مقدرناش نعمل الحساب: " + (msg || "سبب غير معروف") }, 502);
+    console.error("auth.admin.createUser failed:", msg);
+    return json({ error: "مقدرناش نعمل الحساب. جرّب تاني، ولو اتكرر بلّغ الدعم." }, 502);
   }
 
   const name = (servant.data && servant.data.name) || email;
@@ -123,28 +128,42 @@ async function create(body: any, uid: string, byEmail: string) {
   }]);
   if (prErr) {
     /* مفيش حالة نص-half: الحساب اللي اتعمل بيتشال تاني قبل ما نرجع خطأ. */
+    console.error("kt_profiles insert failed:", prErr.message);
     const { error: delErr } = await db.auth.admin.deleteUser(made.user.id);
     if (delErr) {
+      console.error("cleanup deleteUser failed:", delErr.message);
       await audit("account-create-orphan", uid, byEmail, { email, servantId, userId: made.user.id, reason: prErr.message });
       return json({ error: "الحساب اتعمل بس مش مربوط. اتسجل في السجل — محتاج يتشال بالإيد.", userId: made.user.id }, 500);
     }
-    return json({ error: "مقدرناش نكمل، مفيش حاجة اتغيرت. (" + prErr.message + ")" }, 500);
+    return json({ error: "مقدرناش نكمل، ومفيش حاجة اتغيرت. جرّب تاني." }, 500);
   }
 
-  await audit("account-create", uid, byEmail, { email, servantId, userId: made.user.id });
+  const logged = await audit("account-create", uid, byEmail, { email, servantId, userId: made.user.id });
+  if (!logged) {
+    /* مفيش صف سجل: بنرجّع كل حاجة زي ما كانت بدل حساب بلا أثر وبلا عدّاد. */
+    const { error: profDel } = await db.from("kt_profiles").delete().eq("user_id", made.user.id);
+    const { error: userDel } = await db.auth.admin.deleteUser(made.user.id);
+    if (profDel || userDel) console.error("rollback after audit failure failed:", profDel && profDel.message, userDel && userDel.message);
+    return json({ error: "مقدرناش نسجّل العملية، فالحساب ما اتعملش. جرّب تاني." }, 500);
+  }
   return json({ ok: true, userId: made.user.id, email, servantId, name });
 }
 
 async function disable(body: any, uid: string, byEmail: string) {
-  const userId = String(body.userId || "").trim();
-  if (!userId) return json({ error: "مفيش حساب محدد." }, 400);
-  if (userId === uid) return json({ error: "مش هتقدر تعطّل حسابك انت." }, 400);
+  const v = validateDisable(body, uid);
+  if (!v.ok) return json({ error: v.error }, v.status);
+  const userId = v.userId;
   const { data: prof } = await db.from("kt_profiles").select("user_id,email,role,servant_id").eq("user_id", userId).maybeSingle();
   if (!prof) return json({ error: "الحساب ده مش موجود." }, 404);
-  if (prof.role !== "servant") return json({ error: "الأمين ما يتعطّلش من هنا." }, 400);
+  if (!isServantProfile(prof)) return json({ error: "الأمين ما يتعطّلش من هنا." }, 400);
   const { error } = await db.from("kt_profiles").update({ active: false }).eq("user_id", userId);
-  if (error) return json({ error: "مقدرناش نعطّل الحساب: " + error.message }, 500);
-  await audit("account-disable", uid, byEmail, { email: prof.email, servantId: prof.servant_id, userId });
+  if (error) { console.error("kt_profiles update failed:", error.message); return json({ error: "مقدرناش نعطّل الحساب. جرّب تاني." }, 500); }
+  const logged = await audit("account-disable", uid, byEmail, { email: prof.email, servantId: prof.servant_id, userId });
+  if (!logged) {
+    const { error: backErr } = await db.from("kt_profiles").update({ active: true }).eq("user_id", userId);
+    if (backErr) console.error("restore after audit failure failed:", backErr.message);
+    return json({ error: "مقدرناش نسجّل العملية، فالحساب رجع زي ما كان. جرّب تاني." }, 500);
+  }
   return json({ ok: true, userId });
 }
 
@@ -165,6 +184,7 @@ Deno.serve(async (req) => {
       default: return json({ error: "action غير معروف." }, 400);
     }
   } catch (e) {
-    return json({ error: "حصل خطأ غير متوقع: " + String((e as Error)?.message || e) }, 500);
+    console.error("kt-admin-users unhandled:", String((e as Error)?.message || e));
+    return json({ error: "حصل خطأ غير متوقع. جرّب تاني." }, 500);
   }
 });

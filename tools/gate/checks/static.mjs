@@ -825,5 +825,47 @@ export function runStatic({ updateManifest = false } = {}) {
     });
   }
 
+  /* ---- I54: the account endpoint keeps its server-side gate ---- */
+  const fnPath = 'supabase/functions/kt-admin-users/index.ts';
+  const fnSrc = exists(fnPath) ? read(fnPath) : '';
+  r.check('I54', 'the account function delegates its decisions to rules.js', () =>
+    truthy(fnSrc.includes('./rules.js') && fnSrc.includes('validateCreate(') && fnSrc.includes('validateDisable('),
+      'index.ts no longer imports validateCreate/validateDisable from rules.js'));
+  r.check('I54', 'the caller must be an active admin profile, refused with 403', () => {
+    const body = (fnSrc.match(/async function caller\([\s\S]*?\n}/) || [''])[0];
+    return truthy(/isAdminProfile\(prof\)/.test(body) && /403/.test(body) && /kt_profiles/.test(body),
+      'the kt_profiles admin check is gone from caller()');
+  });
+  r.check('I54', 'the request body never sets the role', () =>
+    falsy(/body\.role|body\[\s*["']role["']\s*\]/.test(fnSrc), 'index.ts reads a role from the request body'));
+  r.check('I54', 'create hard-codes role servant', () =>
+    truthy(/role:\s*"servant"/.test(fnSrc), 'create() no longer hard-codes role servant'));
+
+  r.check('I54', 'test servants are refused by the kt__is_test predicate, not the prefix alone', () =>
+    truthy(/isTestServant\(servantId,\s*servant\.data\)/.test(fnSrc), 'index.ts no longer checks the servant row with isTestServant'));
+  r.check('I54', 'no raw database text is returned to the browser', () =>
+    falsy(/json\(\{\s*error:\s*[^}\n]*\.message/.test(fnSrc), 'a json error string concatenates a .message from the database or Auth'));
+
+  /* ---- I55: no service_role key material reaches the browser ---- */
+  const clientFiles = [...new Set([...SHELL, 'index.html', 'cloud-config.js'])]
+    .filter(f => /\.(js|html|json|webmanifest)$/.test(f) && exists(f));
+  const jwtRole = tok => {
+    try {
+      const p = tok.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      return String(JSON.parse(Buffer.from(p, 'base64').toString('utf8')).role || '');
+    } catch { return ''; }
+  };
+  const leaks = [];
+  for (const f of clientFiles) {
+    const src = read(f);
+    if (/service_role/.test(src)) leaks.push(f + ': literal service_role');
+    for (const m of src.matchAll(/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g)) {
+      if (jwtRole(m[0]) === 'service_role') leaks.push(f + ': service_role JWT');
+    }
+  }
+  r.check('I55', 'no shipped client file carries a service_role key', () => eq(leaks.length, 0, leaks.join(' | ')));
+  r.check('I55', 'the function takes the service key from its own environment', () =>
+    truthy(/Deno\.env\.get\("SUPABASE_SERVICE_ROLE_KEY"\)/.test(fnSrc), 'SUPABASE_SERVICE_ROLE_KEY is no longer read from Deno.env'));
+
   return r;
 }
