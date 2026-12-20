@@ -15,6 +15,7 @@
 
   /* ===================== إدارة بيانات الأشخاص ===================== */
   function exportPeople(which) {
+    if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53 */
     const obj = KTPeople.buildExport(which);
     const n = (obj.students ? obj.students.length : 0) + (obj.servants ? obj.servants.length : 0);
     if (!n) { toast('لا توجد سجلات لتصديرها'); return; }
@@ -135,6 +136,7 @@
 
   /* ===================== النسخ الاحتياطي الكامل ===================== */
   async function exportFullBackup() {
+    if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53: النسخة الكاملة تصدير بيانات */
     try { const b = await KTBackup.exportDownload(); toast(`تم تجهيز النسخة الاحتياطية (${b.counts.students} مخدوم، ${b.counts.attendance} حضور)`); render(); }
     catch (e) { console.error(e); toast('تعذر إنشاء النسخة الاحتياطية: ' + errText(e)); }
   }
@@ -177,7 +179,7 @@
       <p class="muted" style="font-size:12px;margin:10px 0 0">عند الاستعادة تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز تلقائيًا، ويمكنك أيضًا تنزيلها كملف.</p>
       <div class="pi-actions"><button type="button" class="secondary-btn" id="rsCancel">إلغاء</button><button type="button" class="secondary-btn" id="rsSafetyDl">تنزيل نسخة أمان الآن</button><button type="button" class="danger-btn" id="rsApply">استعادة النسخة</button></div>`;
     $('rsCancel').onclick = resetRestoreBox;
-    $('rsSafetyDl').onclick = async () => { try { const b = await KTBackup.createBackup(); KTBackup.triggerDownload('نسخة-أمان-خدمة-ثانوي-' + today() + '.json', JSON.stringify(b, null, 2)); toast('تم تنزيل نسخة الأمان'); } catch (err) { toast('تعذر تنزيل نسخة الأمان'); } };
+    $('rsSafetyDl').onclick = async () => { if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53: نسخة الأمان نسخة كاملة */ try { const b = await KTBackup.createBackup(); KTBackup.triggerDownload('نسخة-أمان-خدمة-ثانوي-' + today() + '.json', JSON.stringify(b, null, 2)); toast('تم تنزيل نسخة الأمان'); } catch (err) { toast('تعذر تنزيل نسخة الأمان'); } };
     $('rsApply').onclick = applyRestore;
   }
 

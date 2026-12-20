@@ -379,6 +379,169 @@ export async function runBrowser() {
       };
     });
 
+    /* I53 in a real DOM: servant export/photo block, scoped-complete wording,
+       and select-my-classes staying inside the assigned scope. */
+    await step('I53', 'servant sees no export buttons and guardExport refuses; admin keeps both', async p => {
+      await reqSetup(p);
+      const r = await p.evaluate(async () => {
+        const disp = id => { const e = document.getElementById(id); return e ? getComputedStyle(e).display : 'missing'; };
+        window.KTRole.set({ role: 'servant', name: 'خادم اختبار', servantId: 'SV-REQ' });
+        const servant = {
+          xlsx: disp('exportStudentsXlsxBtn'), csv: disp('exportCsvBtn'), cards: disp('qrCardsBtn'),
+          people: disp('dataHubPeopleGroup'), guard: window.KTRole.guardExport(), can: window.KTRole.canExport(),
+        };
+        window.KTDrive.render();
+        servant.driveCardEmpty = document.getElementById('driveCard').innerHTML === '';
+        servant.driveShare = await window.KTDrive.share();
+        window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        window.KTDrive.render();
+        const admin = {
+          xlsx: disp('exportStudentsXlsxBtn'), csv: disp('exportCsvBtn'), cards: disp('qrCardsBtn'),
+          guard: window.KTRole.guardExport(), can: window.KTRole.canExport(),
+          driveCardEmpty: document.getElementById('driveCard').innerHTML === '',
+        };
+        return { servant, admin };
+      });
+      return {
+        ok: r.servant.xlsx === 'none' && r.servant.csv === 'none' && r.servant.cards === 'none'
+          && r.servant.people === 'none' && r.servant.guard === false && r.servant.can === false
+          && r.servant.driveCardEmpty === true && r.servant.driveShare && r.servant.driveShare.forbidden === true
+          && r.admin.xlsx !== 'none' && r.admin.csv !== 'none' && r.admin.cards !== 'none'
+          && r.admin.guard === true && r.admin.can === true && r.admin.driveCardEmpty === false,
+        detail: JSON.stringify(r),
+      };
+    });
+
+    await step('I53', 'photo delete button is absent for servant, present for admin', async p => {
+      const r = await p.evaluate(async () => {
+        const st = window.KTData.state;
+        const s = st.students.find(x => x.id === 'S-REQ-1A');
+        s.photo = 'data:image/png;base64,iVBORw0KGgo=';
+        window.KTRole.set({ role: 'servant', name: 'خادم اختبار', servantId: 'SV-REQ' });
+        window.KTQR.openProfile('S-REQ-1A');
+        await new Promise(res => setTimeout(res, 50));
+        const servant = {
+          del: !!document.getElementById('qpPhotoDel'),
+          card: (() => { const e = document.getElementById('qpCard'); return e ? getComputedStyle(e).display : 'missing'; })(),
+        };
+        window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        window.KTQR.openProfile('S-REQ-1A');
+        await new Promise(res => setTimeout(res, 50));
+        const admin = { del: !!document.getElementById('qpPhotoDel') };
+        const dlg = document.querySelector('dialog[open]');
+        if (dlg) dlg.close();
+        delete s.photo;
+        return { servant, admin };
+      });
+      return {
+        ok: r.servant.del === false && r.servant.card === 'none' && r.admin.del === true,
+        detail: JSON.stringify(r),
+      };
+    });
+
+    await step('I53', 'select-my-classes selects exactly the assigned classes, nothing outside', async p => {
+      const r = await p.evaluate(async () => {
+        const st = window.KTData.state, A = window.KTAttendance;
+        window.KTRole.set({ role: 'servant', name: 'خادم اختبار', servantId: 'SV-REQ' });
+        window.KTDiag.go('attendance');
+        const sel = document.getElementById('meetingSelect');
+        A.render(); sel.value = 'M-REQ-2';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise(res => setTimeout(res, 50));
+        const btn = document.getElementById('attSelectMyClasses');
+        const btnVisible = !!btn && !btn.hidden && btn.getBoundingClientRect().height > 0;
+        btn.click();
+        await new Promise(res => setTimeout(res, 50));
+        const m = st.meetings.find(x => x.id === 'M-REQ-2');
+        const savedIds = new Set(st.attendance.filter(a => a.meetingId === m.id).map(a => a.studentId));
+        const expected = st.students.filter(s => window.KTRole.canSee(m, s)
+          && (s.active !== false || savedIds.has(s.id))).length;
+        const countText = (document.getElementById('attSelectedCount') || {}).textContent || '';
+        const count = parseInt(countText, 10) || 0;
+        /* switch the visible class: the other assigned class must still be selected */
+        const gs = document.getElementById('attendanceGrade');
+        gs.value = 'تالتة ثانوي';
+        gs.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise(res => setTimeout(res, 50));
+        const row3 = document.querySelector('#attendanceRoster [data-sid="S-REQ-3A"] [data-sel]');
+        const countAfter = parseInt((document.getElementById('attSelectedCount') || {}).textContent, 10) || 0;
+        return { btnVisible, expected, count, countAfter, row3Checked: !!(row3 && row3.checked) };
+      });
+      return {
+        ok: r.btnVisible && r.expected >= 2 && r.count === r.expected
+          && r.countAfter === r.expected && r.row3Checked,
+        detail: JSON.stringify(r),
+      };
+    });
+
+    await step('I53', 'select-my-classes hidden for one class, no assignment, and admin', async p => {
+      const r = await p.evaluate(async () => {
+        const st = window.KTData.state, A = window.KTAttendance;
+        if (!st.meetings.some(m => m.id === 'M-REQ-0')) {
+          st.meetings.push({
+            id: 'M-REQ-0', date: '2026-12-18', type: 'weekly', grade: '', status: 'open',
+            lifecycle: 'in_progress', name: 'اجتماع M-REQ-0', segments: [],
+            classAssignments: ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي']
+              .map(g => ({ grade: g, servantId: 'SV-OTHER' })),
+          });
+        }
+        const btnHiddenIn = async (role, mid) => {
+          window.KTRole.set(role);
+          window.KTDiag.go('attendance');
+          const sel = document.getElementById('meetingSelect');
+          A.render(); sel.value = mid;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          await new Promise(res => setTimeout(res, 50));
+          const btn = document.getElementById('attSelectMyClasses');
+          return !!btn && btn.hidden;
+        };
+        const servant = { role: 'servant', name: 'خادم اختبار', servantId: 'SV-REQ' };
+        return {
+          oneClass: await btnHiddenIn(servant, 'M-REQ-1'),
+          unassigned: await btnHiddenIn(servant, 'M-REQ-0'),
+          admin: await btnHiddenIn({ role: 'admin', name: 'أمين الخدمة', servantId: '' }, 'M-REQ-2'),
+        };
+      });
+      return { ok: r.oneClass && r.unassigned && r.admin, detail: JSON.stringify(r) };
+    });
+
+    await step('I53', 'scope-complete sentence shows for servant only, and only when his scope is complete', async p => {
+      const r = await p.evaluate(async () => {
+        const st = window.KTData.state, A = window.KTAttendance;
+        window.KTRole.set({ role: 'servant', name: 'خادم اختبار', servantId: 'SV-REQ' });
+        window.KTDiag.go('attendance');
+        const sel = document.getElementById('meetingSelect');
+        A.render(); sel.value = 'M-REQ-2';
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise(res => setTimeout(res, 50));
+        const m = st.meetings.find(x => x.id === 'M-REQ-2');
+        /* incomplete scope: drop one in-scope record, note must stay hidden */
+        st.attendance = st.attendance.filter(a => !(a.meetingId === m.id && a.studentId === 'S-REQ-1A'));
+        A.refresh();
+        const note = document.getElementById('attScopeNote');
+        const incompleteHidden = !!note && note.hidden;
+        /* complete his two classes; تانية stays unrecorded in this meeting */
+        st.students.filter(s => window.KTRole.canSee(m, s) && s.active !== false).forEach(s => {
+          if (!st.attendance.some(a => a.meetingId === m.id && a.studentId === s.id))
+            st.attendance.push({ id: 'A-I53-' + s.id, meetingId: m.id, studentId: s.id, status: 'present' });
+        });
+        A.refresh();
+        const servantNote = { hidden: note.hidden, text: note.textContent || '' };
+        const card = window.KTMeetingsUI.cardHtml(m);
+        window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        A.refresh();
+        const adminHidden = note.hidden;
+        return { incompleteHidden, servantNote, adminHidden, chip: (card.match(/الحضور: [^<]*/) || [])[0] || '' };
+      });
+      return {
+        ok: r.incompleteHidden && !r.servantNote.hidden
+          && r.servantNote.text.includes('مش إغلاق الاجتماع كله')
+          && r.servantNote.text.includes('حضور فصولك مكتمل')
+          && r.adminHidden && r.chip.includes('مكتمل (نطاقك)'),
+        detail: JSON.stringify(r),
+      };
+    });
+
     /* I11-hang: when a dependency hangs instead of failing, the user must still get a message.
        Nothing in the boot path is allowed to leave an indefinite blank screen. */
     await step('I11', 'a hanging dependency still ends in a visible error, never a blank screen', async () => {

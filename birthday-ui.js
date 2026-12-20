@@ -357,12 +357,13 @@
     on('brGrade', 'change', e => { R.grade = e.target.value; renderReport(); }); on('brEdu', 'change', e => { R.education = e.target.value; renderReport(); });
     on('brServant', 'change', e => { R.servantId = e.target.value; renderReport(); }); on('brContact', 'change', e => { R.contact = e.target.value; renderReport(); });
     on('brInactive', 'change', e => { R.includeInactive = e.target.checked; renderReport(); });
-    on('brPreview', 'click', () => root.KTMeetingsUI.showPdfPreview('تقرير أعياد الميلاد', () => root.KTReportsPDF.birthdayReport(lastReport)));
-    on('brPdf', 'click', () => { try { const r = root.KTReportsPDF.birthdayReport(lastReport); downloadBlob(r.blob, r.name); toast('تم تصدير الملف: ' + r.name); } catch (e) { console.error(e); toast('تعذر إنشاء ملف PDF'); } });
+    on('brPreview', 'click', () => { if (root.KTRole && root.KTRole.guardExport()) root.KTMeetingsUI.showPdfPreview('تقرير أعياد الميلاد', () => root.KTReportsPDF.birthdayReport(lastReport)); }); /* I53 */
+    on('brPdf', 'click', () => { if (!(root.KTRole && root.KTRole.guardExport())) return; try { /* I53 */ const r = root.KTReportsPDF.birthdayReport(lastReport); downloadBlob(r.blob, r.name); toast('تم تصدير الملف: ' + r.name); } catch (e) { console.error(e); toast('تعذر إنشاء ملف PDF'); } });
     on('brPrint', 'click', printReport);
-    on('brCsv', 'click', () => { download('تقرير-أعياد-الميلاد-' + lastReport.from + '-إلى-' + lastReport.to + '.csv', B().reportCsv(lastReport), 'text/csv;charset=utf-8'); toast('تم تصدير الملف'); });
+    on('brCsv', 'click', () => { if (!(root.KTRole && root.KTRole.guardExport())) return; download( /* I53 */'تقرير-أعياد-الميلاد-' + lastReport.from + '-إلى-' + lastReport.to + '.csv', B().reportCsv(lastReport), 'text/csv;charset=utf-8'); toast('تم تصدير الملف'); });
   }
   async function printReport() {
+    if (!(root.KTRole && root.KTRole.guardExport())) return; /* I53: الطباعة تصدير */
     try {
       const r = root.KTReportsPDF.birthdayReport(lastReport), canvases = await root.PlanPDF.renderCanvases(r.layout, 3), area = $('printArea'); area.textContent = '';
       canvases.forEach(c => { const i = new Image(); i.alt = ''; i.src = c.toDataURL('image/png'); area.appendChild(i); });

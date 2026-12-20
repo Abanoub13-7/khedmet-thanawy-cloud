@@ -63,6 +63,29 @@
       return s.active !== false || saved.has(s.id) || pending.has(s.id);
     }).sort((a, b) => KTText.name(a).localeCompare(KTText.name(b), 'ar'));
   }
+  /* كل مخدومي نطاق الخادم في الاجتماع الحالي، عبر كل فصوله المسندة،
+     من غير فلتر الصف/التعليم/البحث. canSee هي نفس شرط الحفظ على السيرفر
+     (scopeGrades)، فمفيش مخدوم بره النطاق يقدر يدخل هنا أصلًا (I53). */
+  function myScopeStudents(saved) {
+    const m = meetingById(meetingId);
+    if (!m || !root.KTRole) return [];
+    return db().students.filter(s => root.KTRole.canSee(m, s)
+      && (s.active !== false || saved.has(s.id) || pending.has(s.id)));
+  }
+  /* جملة اكتمال النطاق: «الحضور مكتمل» للخادم على فصوله هو، ولازم تتقال
+     صريحة إنها مش إغلاق الاجتماع كله (I53). أمين الخدمة ما يشوفهاش. */
+  function renderScopeNote(saved) {
+    const note = $('attScopeNote'); if (!note) return;
+    const m = meetingById(meetingId);
+    if (!m || !root.KTRole || !root.KTRole.isServant()) { note.hidden = true; note.textContent = ''; return; }
+    const mine = myScopeStudents(saved);
+    const recorded = mine.filter(s => statusOf(s.id, saved)).length;
+    if (!mine.length || recorded < mine.length) { note.hidden = true; note.textContent = ''; return; }
+    const unsaved = mine.some(s => pending.has(s.id));
+    note.hidden = false;
+    note.textContent = `✅ حضور فصولك مكتمل (${recorded}/${mine.length}) — ده اكتمال نطاقك بس، مش إغلاق الاجتماع كله؛ باقي الفصول وإنهاء الاجتماع عند أمين الخدمة.`
+      + (unsaved ? ' (لسه فيه تغييرات غير محفوظة — اضغط «حفظ الحضور»)' : '');
+  }
   function visibleStudents(scope) {
     const q = normAr($('attendanceSearch').value);
     return q ? scope.filter(s => normAr(s.name).includes(q)) : scope;
@@ -110,13 +133,19 @@
     const scope = m ? scopeStudents(saved) : [];
     const vis = visibleStudents(scope);
     lastVisible = vis;
-    /* لا نُبقي تحديدًا لمخدومين مخفيين: العمليات الجماعية تطبَّق على ما يراه المستخدم فقط */
+    /* لا نُبقي تحديدًا لمخدومين مخفيين: العمليات الجماعية تطبَّق على ما يراه المستخدم فقط.
+       استثناء واحد مقصود (I53): الخادم متعدد الفصول تحديدُه يعيش عبر فصوله
+       المسندة كلها (عشان «تحديد كل فصولي» يشتغل)، لكنه بيتقصّ على نطاقه في
+       الاجتماع الحالي — أي مخدوم بره النطاق بيتمسح من التحديد فورًا. */
     const visIds = new Set(vis.map(s => s.id));
-    [...selected].forEach(id => { if (!visIds.has(id)) selected.delete(id); });
+    const multiClassServant = root.KTRole && root.KTRole.isServant() && m && root.KTRole.scopeGrades(m).length > 1;
+    const keepIds = multiClassServant ? new Set(myScopeStudents(saved).map(s => s.id)) : visIds;
+    [...selected].forEach(id => { if (!keepIds.has(id)) selected.delete(id); });
 
     const grade = $('attendanceGrade').value;
     $('attendanceListTitle').textContent = `كشف ${grade || 'كل الصفوف'}`;
     renderSummary(scope, saved);
+    renderScopeNote(saved);
     const box = $('attendanceRoster');
     if (!m) box.innerHTML = '<div class="empty-hint">لا يوجد اجتماع محدد.</div>';
     else if (root.KTRole && !root.KTRole.isAdmin() && !root.KTRole.scopeGrades(m).length) box.innerHTML = '<div class="empty-hint">مش متوزّع على فصل في الاجتماع ده، فمفيش مخدومين تسجّلهم فيه. التوزيعة بيحددها أمين الخدمة.</div>';
@@ -137,9 +166,21 @@
     $('attSaveBtn').textContent = saving ? 'جارٍ الحفظ…' : (n ? `حفظ الحضور (${n})` : 'حفظ الحضور');
     $('attDiscardBtn').hidden = n === 0;
     const sc = selected.size;
-    $('attSelectedCount').textContent = sc ? `${sc} محدد` : 'لم يتم تحديد أحد';
+    const hiddenSel = sc - vis.filter(s => selected.has(s.id)).length;
+    $('attSelectedCount').textContent = sc
+      ? `${sc} محدد${hiddenSel > 0 ? ` (${hiddenSel} منهم مش ظاهرين)` : ''}`
+      : 'لم يتم تحديد أحد';
     $('attApplyRow').hidden = sc === 0;
     $('attClearSelection').hidden = sc === 0;
+    /* «تحديد كل فصولي»: للخادم متعدد الفصول بس؛ فصل واحد يكفيه تحديد الظاهر،
+       وبلا إسناد مفيش نطاق أصلًا، وأمين الخدمة عنده «كل الصفوف» (I53) */
+    const myBtn = $('attSelectMyClasses');
+    if (myBtn) {
+      const m = meetingById(meetingId);
+      const grades = (root.KTRole && root.KTRole.isServant() && m) ? root.KTRole.scopeGrades(m) : [];
+      myBtn.hidden = grades.length <= 1;
+      myBtn.disabled = !ed;
+    }
     const all = $('attSelectAll');
     all.checked = vis.length > 0 && vis.every(s => selected.has(s.id));
     all.indeterminate = sc > 0 && !all.checked;
@@ -157,7 +198,7 @@
   }
   function refreshChrome() {
     const saved = savedMap(); const scope = meetingById(meetingId) ? scopeStudents(saved) : [];
-    renderSummary(scope, saved); updateControls(scope, visibleStudents(scope));
+    renderSummary(scope, saved); renderScopeNote(saved); updateControls(scope, visibleStudents(scope));
   }
 
   /* ---------- الأفعال ---------- */
@@ -174,6 +215,19 @@
     applyTo(scope.map(s => s.id), st);
     renderRoster();
     toast(st === 'present' ? `تم تعليم ${scope.length} حاضر (لم يُحفظ بعد)` : st === 'absent' ? `تم تعليم ${scope.length} غائب (لم يُحفظ بعد)` : 'تم تفريغ الحالات (لم يُحفظ بعد)');
+  }
+
+  /* تحديد كل مخدومي فصولي المسندة دفعة واحدة — من myScopeStudents بس،
+     فالنطاق مضمون بـ canSee/scopeGrades ومفيش تجاوز لأي فصل غير مسند (I53) */
+  function selectMyClasses() {
+    const m = meetingById(meetingId);
+    if (!m || !root.KTRole || !root.KTRole.isServant()) return;
+    const grades = root.KTRole.scopeGrades(m);
+    if (grades.length <= 1) return;
+    const mine = myScopeStudents(savedMap());
+    mine.forEach(s => selected.add(s.id));
+    renderRoster();
+    toast(`تم تحديد ${mine.length} مخدوم من فصولك (${grades.join('، ')})`);
   }
 
   async function save() {
@@ -264,6 +318,8 @@
       renderRoster();
     });
     $('attClearSelection').addEventListener('click', () => { selected.clear(); renderRoster(); });
+    const myBtn = $('attSelectMyClasses');
+    if (myBtn) myBtn.addEventListener('click', selectMyClasses);
     $('attApplyRow').addEventListener('click', e => {
       const b = e.target.closest('[data-apply]'); if (!b || !selected.size) return;
       const n = selected.size; applyTo([...selected], b.dataset.apply); selected.clear(); renderRoster();

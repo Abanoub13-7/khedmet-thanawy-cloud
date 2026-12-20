@@ -676,5 +676,154 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: !problems.length, detail: problems.join(' | ') || 'all readers filtered or excepted' };
   });
 
+  
+  /* ---- I53: servant export/photo block, scoped-complete wording, select-my-classes ---- */
+  {
+    const roles = read('roles.js');
+    const app = read('app.js');
+    const att = read('attendance.js');
+    const qr = read('qr-attendance.js');
+    const mui = read('meetings-ui.js');
+    const guardIn = f => read(f).includes('guardExport()');
+    r.check('I53', 'student-data export buttons are admin-only in the HTML', () =>
+      truthy(/id="exportStudentsXlsxBtn"[^>]*admin-only|admin-only[^>]*id="exportStudentsXlsxBtn"/.test(html)
+        && /id="exportCsvBtn"[^>]*admin-only|admin-only[^>]*id="exportCsvBtn"/.test(html)
+        && /id="qrCardsBtn"[^>]*admin-only|admin-only[^>]*id="qrCardsBtn"/.test(html)
+        && html.includes('btn-row admin-only'),
+        'exportStudentsXlsxBtn/exportCsvBtn/qrCardsBtn/people-export row must stay admin-only'));
+    r.check('I53', 'roles CSS hides every dynamic export surface from servants', () =>
+      truthy(['#exportStudentsXlsxBtn', '#exportCsvBtn', '#qrCardsBtn', '#dataHubPeopleGroup',
+        '#dataHubPrintGroup', '#rgExport', '#rgPreview', '#brPdf', '#brCsv', '#brPreview',
+        '#brPrint', '#rpExport', '#rpPreview', '#qpPhotoDel']
+        .every(id => roles.includes('body.role-servant ' + id)),
+        'a dynamic export button lost its role-servant hide rule'));
+    r.check('I53', 'every export entry point guards at execution, not only by hiding', () =>
+      truthy(roles.includes('const canExport = () => isAdmin()')
+        && roles.includes('function guardExport()')
+        && guardIn('app.js') && guardIn('settings-ui.js') && guardIn('regularity-ui.js')
+        && guardIn('birthday-ui.js') && guardIn('meetings-ui.js') && guardIn('qr-attendance.js')
+        && guardIn('drive-backup.js')
+        && (read('drive-backup.js').match(/guardExport\(\)/g) || []).length >= 2
+        && read('drive-backup.js').includes("if (root.KTRole && !root.KTRole.isAdmin()) { card.innerHTML = ''; return; }")
+        && (app.match(/guardExport\(\)/g) || []).length >= 2
+        && (read('settings-ui.js').match(/guardExport\(\)/g) || []).length >= 2
+        && (qr.match(/guardExport\(\)/g) || []).length >= 2,
+        'guardExport must sit in Excel/CSV/people/backup/regularity/birthday/meeting-report/cards/drive paths'));
+    r.check('I53', 'photo delete is not rendered for servants and is guarded if planted', () =>
+      truthy(qr.includes("s.photo && root.KTRole && root.KTRole.isAdmin()")
+        && qr.includes('حذف الصورة لأمين الخدمة بس')
+        && qr.includes('class="secondary-btn admin-only" id="qpCard"'),
+        'qpPhotoDel render condition + click guard + qpCard admin-only'));
+    r.check('I53', 'scoped attendance completion says it is not closing the meeting', () =>
+      truthy(html.includes('id="attScopeNote"')
+        && att.includes('renderScopeNote')
+        && att.includes('مش إغلاق الاجتماع كله')
+        && att.includes('root.KTRole.isServant()')
+        && mui.includes('scopedSuffix') && mui.includes('(نطاقك)'),
+        'attScopeNote + renderScopeNote wording + (نطاقك) suffix in meetings UI'));
+    r.check('I53', 'select-my-classes is scope-bound and multi-class only', () =>
+      truthy(html.includes('id="attSelectMyClasses"') && html.includes('تحديد كل فصولي')
+        && att.includes('function selectMyClasses()')
+        && att.includes('myScopeStudents(savedMap())')
+        && att.includes('root.KTRole.canSee(m, s)')
+        && att.includes('myBtn.hidden = grades.length <= 1')
+        && att.includes('multiClassServant'),
+        'button + selectMyClasses via myScopeStudents/canSee + hidden for <=1 class'));
+
+    /* FIX-011: enumerate every export-capable sink in the client scripts
+       index.html loads (vendor bundles excluded) instead of counting
+       guardExport mentions. Each sink must be registered below as
+       'guarded' (guardExport/canExport shortly before it in the same
+       file), 'primitive' (the download/share machinery itself — its
+       callers are enumerated as their own sinks), or 'excepted' with a
+       written reason (documented in INVARIANTS I53). A new sink that is
+       not registered, a guarded sink that lost its guard, or a stale
+       registry entry all fail the gate. */
+    const SINKS = [
+      ['download', /\bdownload\s*\(/g], ['downloadBlob', /\bdownloadBlob\s*\(/g],
+      ['triggerDownload', /\btriggerDownload\s*\(/g], ['exportDownload', /\bexportDownload\s*\(/g],
+      ['xlsxCreate', /KTXlsxExport\.create\s*\(/g], ['share', /navigator\.share\s*\(/g],
+      ['fetch', /\bfetch\s*\(/g], ['windowOpen', /window\.open\s*\(/g],
+      ['print', /\.print\s*\(/g], ['showPdfPreview', /\bshowPdfPreview\s*\(/g],
+      ['aDownload', /\.download\s*=/g], ['clipboard', /clipboard\.writeText\s*\(/g],
+    ];
+    const VENDOR = new Set(['supabase.min.js', 'jsqr.js', 'pico.js']);
+    /* [file, kind, anchor near the sink, class, count, reason] */
+    const REGISTRY = [
+      ['data-service.js', 'fetch', 'INITIAL_DATA_URL', 'excepted', 1, 'initial-data read, no export'],
+      ['xlsx-export.js', 'aDownload', 'a.download=fileName', 'primitive', 1, 'KTXlsxExport.create machinery; caller enumerated'],
+      ['backup-service.js', 'triggerDownload', 'function triggerDownload', 'primitive', 1, 'definition'],
+      ['backup-service.js', 'triggerDownload', 'triggerDownload(filename()', 'primitive', 1, 'inside exportDownload; callers enumerated'],
+      ['backup-service.js', 'exportDownload', 'async function exportDownload', 'primitive', 1, 'definition'],
+      ['backup-service.js', 'aDownload', 'a.download = name', 'primitive', 1, 'triggerDownload machinery'],
+      ['app.js', 'download', 'function download(filename', 'primitive', 1, 'definition'],
+      ['app.js', 'download', 'تقرير-حضور', 'guarded', 1, 'attendance CSV'],
+      ['app.js', 'xlsxCreate', 'KTXlsxExport.create', 'guarded', 1, 'students Excel'],
+      ['app.js', 'aDownload', 'a.download=filename', 'primitive', 1, 'download machinery'],
+      ['plan.js', 'downloadBlob', 'function downloadBlob', 'primitive', 1, 'definition'],
+      ['plan.js', 'downloadBlob', 'downloadBlob(r.blob,r.name);toast', 'excepted', 1, 'distribution PDF: servant schedule, no student data (I53)'],
+      ['plan.js', 'share', 'navigator.share({files:[new File([r.blob]', 'excepted', 1, 'distribution PDF share (I53)'],
+      ['plan.js', 'print', 'previewState.custom.print()', 'excepted', 1, 'preview print: distribution/certificates only reach it unguarded (I53)'],
+      ['plan.js', 'print', 'window.print(),50', 'excepted', 1, 'distribution PDF print (I53)'],
+      ['plan.js', 'aDownload', 'a.download=name', 'primitive', 1, 'downloadBlob machinery'],
+      ['meetings-ui.js', 'downloadBlob', 'export() { downloadBlob', 'primitive', 1, 'preview custom.export; preview entry points enumerated'],
+      ['meetings-ui.js', 'downloadBlob', 'export() { try', 'primitive', 1, 'preview fallback custom.export; entry points enumerated'],
+      ['meetings-ui.js', 'downloadBlob', 'downloadBlob(r.blob, r.name); toast', 'guarded', 1, 'meeting report PDF'],
+      ['meetings-ui.js', 'print', 'window.print(), 50', 'primitive', 1, 'printCanvases machinery; preview entry points enumerated'],
+      ['meetings-ui.js', 'showPdfPreview', 'async function showPdfPreview', 'primitive', 1, 'definition'],
+      ['meetings-ui.js', 'showPdfPreview', 'showPdfPreview(`تقرير', 'guarded', 1, 'meeting report preview'],
+      ['regularity-ui.js', 'downloadBlob', 'downloadBlob(r.blob, r.name)', 'guarded', 1, 'regularity PDF'],
+      ['regularity-ui.js', 'showPdfPreview', "showPdfPreview('تقرير متابعة الانتظام'", 'guarded', 2, 'regularity preview'],
+      ['birthday-ui.js', 'download', 'تقرير-أعياد-الميلاد-', 'guarded', 1, 'birthday CSV'],
+      ['birthday-ui.js', 'downloadBlob', 'downloadBlob(r.blob, r.name)', 'guarded', 1, 'birthday PDF'],
+      ['birthday-ui.js', 'print', 'root.print()', 'guarded', 1, 'birthday print'],
+      ['birthday-ui.js', 'showPdfPreview', "showPdfPreview('تقرير أعياد الميلاد'", 'guarded', 1, 'birthday preview'],
+      ['settings-ui.js', 'download', 'خدمة-ثانوي-${name}', 'guarded', 1, 'people JSON'],
+      ['settings-ui.js', 'triggerDownload', 'نسخة-أمان', 'guarded', 1, 'safety-copy full backup before restore'],
+      ['settings-ui.js', 'exportDownload', 'KTBackup.exportDownload()', 'guarded', 1, 'full backup'],
+      ['face-crop.js', 'fetch', 'facefinder.bin', 'excepted', 1, 'static asset read, no export'],
+      ['qr-attendance.js', 'showPdfPreview', 'ورقة معايرة الكارنيه', 'guarded', 1, 'card calibration sheet'],
+      ['qr-attendance.js', 'showPdfPreview', 'showPdfPreview(t,', 'guarded', 1, 'QR cards carry the secret token'],
+      ['contest-ui.js', 'showPdfPreview', 'شهادات تقدير', 'excepted', 1, 'contest certificates: name + points (I53)'],
+      ['app-lock.js', 'aDownload', 'khedmet-thanawy-recovery-code', 'excepted', 1, "the device owner's own lock recovery code"],
+      ['app-lock.js', 'clipboard', 'clipboard.writeText(code)', 'excepted', 1, "the device owner's own lock recovery code"],
+      ['drive-backup.js', 'triggerDownload', 'KTBackup.triggerDownload(name, text)', 'guarded', 1, 'full-backup share fallback'],
+      ['drive-backup.js', 'share', 'navigator.share({ files: [file]', 'guarded', 1, 'full-backup share'],
+      ['drive-backup.js', 'fetch', 'root.fetch(url', 'primitive', 1, 'post() machinery; only caller upload() is canExport-gated'],
+      ['synaxarium.js', 'clipboard', 'clipboard.writeText(text)', 'excepted', 1, 'synaxarium text, no student data'],
+      ['coptic-ui.js', 'share', 'navigator.share({ text: t })', 'excepted', 1, 'greeting text the servant typed'],
+      ['coptic-ui.js', 'windowOpen', 'window.open(u,', 'excepted', 1, 'WhatsApp greeting link the servant typed'],
+      ['coptic-ui.js', 'clipboard', 'clipboard.writeText(text)', 'excepted', 1, 'greeting text the servant typed'],
+    ];
+    r.check('I53', 'every download/share/fetch/print sink is guarded or explicitly excepted (FIX-011)', () => {
+      const problems = [];
+      const used = new Map();
+      for (const file of htmlScripts.filter(f => !VENDOR.has(f))) {
+        if (!exists(file)) continue;
+        const src = read(file);
+        for (const [kind, re] of SINKS) {
+          for (const m of src.matchAll(re)) {
+            const near = src.slice(Math.max(0, m.index - 200), m.index + 300);
+            const entry = REGISTRY.find(e => e[0] === file && e[1] === kind && near.includes(e[2]));
+            const line = src.slice(0, m.index).split('\n').length;
+            if (!entry) { problems.push(file + ':' + line + ' unregistered ' + kind + ' sink — guard it or register an explicit exception'); continue; }
+            const key = entry.join('|');
+            used.set(key, (used.get(key) || 0) + 1);
+            if (entry[3] === 'guarded') {
+              const before = src.slice(Math.max(0, m.index - 1600), m.index + 200);
+              if (!/guardExport\(\)|canExport\(\)/.test(before))
+                problems.push(file + ':' + line + ' ' + kind + ' (' + entry[5] + ') lost its guardExport');
+            }
+          }
+        }
+      }
+      for (const e of REGISTRY) {
+        const n = used.get(e.join('|')) || 0;
+        if (n !== e[4]) problems.push('registry ' + e[0] + ' ' + e[1] + ' "' + e[2] + '" matched ' + n + ' sinks, expected ' + e[4] + ' (stale or duplicated)');
+      }
+      return { ok: !problems.length, detail: problems.join(' | ') || 'all export sinks guarded/primitive/excepted' };
+    });
+  }
+
   return r;
 }

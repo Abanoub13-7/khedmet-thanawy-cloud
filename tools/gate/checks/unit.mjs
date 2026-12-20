@@ -647,6 +647,16 @@ export async function runUnit() {
               R.isStagingHost('khedmet-thanawy-cloud.vercel.app'), R.isStagingHost('example.com')].join(','),
              'true,true,false,false', 'isStagingHost'));
 
+        await run('I53', 'export is admin/test_admin only, servant and unknown fail closed', () => {
+          const seen = [];
+          for (const me of [{ role: 'admin' }, { role: 'test_admin' }, { role: 'servant', servantId: 'V1' }, null]) {
+            R.set(me);
+            seen.push([R.canExport(), R.guardExport()].join('/'));
+          }
+          R.set({ role: 'servant', servantId: 'V1' });
+          return eq(seen.join(','), 'true/true,true/true,false/false,false/false', 'canExport/guardExport per role');
+        });
+
         await run('I29', 'placedIn still counts a segment assignment', () => {
           const m = { segments: [{ servantId: 'V1' }], classAssignments: [{ servantId: 'V2', grade: 'تانية ثانوي' }] };
           return { ok: R.placedIn(m) === true && R.scopeGrades(m).length === 0, detail: 'placedIn=' + R.placedIn(m) + ' scope=' + R.scopeGrades(m).length };

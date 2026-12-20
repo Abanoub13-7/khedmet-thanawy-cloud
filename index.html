@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.6.29-cloud">
+  <meta name="kt-version" content="v1-2.6.31-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -377,8 +377,8 @@
         <div class="sd-hero-actions">
           <button id="addStudentBtn" class="primary-btn sd-add admin-only"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>إضافة مخدوم</span></button>
           <button type="button" id="examsBtn" class="secondary-btn sd-ghost admin-only" hidden><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-clipboard"/></svg><span>الامتحانات</span></button>
-          <button type="button" id="qrCardsBtn" class="secondary-btn sd-ghost"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-qr"/></svg><span>كارنيهات QR</span></button>
-          <button type="button" id="exportStudentsXlsxBtn" class="secondary-btn sd-ghost"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span>تصدير Excel</span></button>
+          <button type="button" id="qrCardsBtn" class="secondary-btn sd-ghost admin-only"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-qr"/></svg><span>كارنيهات QR</span></button>
+          <button type="button" id="exportStudentsXlsxBtn" class="secondary-btn sd-ghost admin-only"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-download"/></svg><span>تصدير Excel</span></button>
         </div>
       </header>
       <div id="sdKpis" class="sd-kpis" aria-live="polite"></div>
@@ -417,10 +417,12 @@
         </div>
         <button type="button" class="soft-btn extra-btn" id="openExtraMeetingBtn" style="display:none" hidden><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>إنشاء اجتماع إضافي</span></button>
         <div id="attSummary" class="att-summary" aria-live="polite"></div>
+        <div id="attScopeNote" class="plan-banner" hidden role="status"></div>
         <label class="search-box att-search"><span class="search-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></span><input id="attendanceSearch" type="search" placeholder="ابحث باسم المخدوم" autocomplete="off"></label>
         <div class="attendance-toolbar"><strong id="attendanceListTitle">كشف الحضور</strong><div class="quick-actions"><button type="button" class="soft-btn" id="allPresentBtn">الكل حاضر</button><button type="button" class="soft-btn" id="allAbsentBtn">الكل غائب</button><button type="button" class="soft-btn" id="clearStatusBtn">تفريغ الكل</button></div></div>
         <div class="att-select-bar">
           <label class="checkbox-label"><input type="checkbox" id="attSelectAll"> تحديد كل النتائج الظاهرة</label>
+          <button type="button" class="mini-btn" id="attSelectMyClasses" hidden>تحديد كل فصولي</button>
           <span id="attSelectedCount" class="att-sel-count">لم يتم تحديد أحد</span>
           <button type="button" class="mini-btn" id="attClearSelection" hidden>إلغاء التحديد</button>
         </div>
@@ -457,7 +459,7 @@
     </section>
 
     <section class="view" id="reportsView">
-      <div class="page-heading"><div><span class="eyebrow">متابعة الانتظام</span><h2>التقارير</h2><p>ملخص الحضور والغياب حسب الفترة، وتقرير أعياد الميلاد.</p></div><button id="exportCsvBtn" class="secondary-btn">تصدير CSV</button></div>
+      <div class="page-heading"><div><span class="eyebrow">متابعة الانتظام</span><h2>التقارير</h2><p>ملخص الحضور والغياب حسب الفترة، وتقرير أعياد الميلاد.</p></div><button id="exportCsvBtn" class="secondary-btn admin-only">تصدير CSV</button></div>
       <div class="tabs" id="repTabs" role="tablist"><button class="tab active" data-rtab="attendance" role="tab">تقرير الحضور</button><button class="tab" data-rtab="birthdays" role="tab">تقرير أعياد الميلاد</button></div>
       <div id="attReportPane">
       <div class="panel report-filters">
@@ -592,8 +594,8 @@
           <div class="dh-gh"><span class="dh-badge" aria-hidden="true">ج</span><h4>نقل الأشخاص</h4></div>
           <div class="panel data-panel">
             <p class="dh-line">أشخاص بس — الحضور والاجتماعات مش بتتأثر.</p>
-            <h4 class="sub-h">تصدير</h4>
-            <div class="btn-row"><button type="button" class="secondary-btn" id="exportStudentsBtn">تصدير المخدومين</button><button type="button" class="secondary-btn" id="exportServantsBtn">تصدير الخدام</button><button type="button" class="primary-btn" id="exportPeopleBothBtn">تصدير الاثنين معًا</button></div>
+            <h4 class="sub-h admin-only">تصدير</h4>
+            <div class="btn-row admin-only"><button type="button" class="secondary-btn" id="exportStudentsBtn">تصدير المخدومين</button><button type="button" class="secondary-btn" id="exportServantsBtn">تصدير الخدام</button><button type="button" class="primary-btn" id="exportPeopleBothBtn">تصدير الاثنين معًا</button></div>
             <h4 class="sub-h admin-only">استيراد</h4>
             <label class="secondary-btn file-btn admin-only">اختيار ملف JSON للاستيراد<input type="file" id="peopleImportInput" hidden></label>
             <label class="secondary-btn file-btn admin-only">استيراد المخدومين من Excel (.xlsx)<input type="file" id="peopleImportXlsxInput" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
@@ -634,7 +636,7 @@
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg></div><div><h3>تثبيت التطبيق</h3><p id="installHint">ثبّته على الموبايل من نفس الرابط.</p></div><button id="installBtn" class="primary-btn install-trigger" type="button" hidden>تثبيت</button>
       </div>
       <div class="panel info-card"><h3>حالة التخزين</h3><dl class="info-list" id="storageInfo"></dl></div>
-      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.6.29 · Supabase + PWA</div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.6.31 · Supabase + PWA</div>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>

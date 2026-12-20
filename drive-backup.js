@@ -37,6 +37,12 @@
   let busy = false;
   /* reason: 'manual' | 'meeting' | 'open' | 'online'. يرجّع {status:'verified'|'unconfirmed'|'failed'|'skipped', ...} */
   async function upload(reason) {
+    /* I53: الرفع اليدوي بيبعت النسخة الكاملة نص صريح — لأمين الخدمة بس،
+       عند التنفيذ مش بالإخفاء بس. التلقائي متوقف أصلًا وبيتخطى بصمت. */
+    if (!(root.KTRole && root.KTRole.canExport())) {
+      if (reason === 'manual' && root.KTRole) root.KTRole.guardExport();
+      return { status: 'skipped', why: 'forbidden' };
+    }
     const c = cfg(); if (!configured()) return { status: 'skipped', why: 'not-configured' };
     if (busy) return { status: 'skipped', why: 'busy' };
     if (!root.KTBackup) return { status: 'failed', error: 'no-backup' };
@@ -83,6 +89,7 @@
     try { const r = await post(c.url, { secret: c.secret || '', action: 'ping' }); if (!r.readable) return { ok: false, why: 'unreadable' }; return r.json.ok ? { ok: true, folder: r.json.folder || '' } : { ok: false, why: r.json.error || 'secret' }; } catch (e) { return { ok: false, why: 'offline' }; }
   }
   async function share() {
+    if (!(root.KTRole && root.KTRole.guardExport())) return { ok: false, forbidden: true }; /* I53: مشاركة/تنزيل النسخة الكاملة */
     if (!root.KTBackup) return { ok: false };
     const b = await root.KTBackup.createBackup(), text = JSON.stringify(b), name = root.KTBackup.filename();
     const file = new File([text], name, { type: 'application/json' });
@@ -97,7 +104,11 @@
   /* ---------- كارت الإعدادات ---------- */
   const ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18a4 4 0 0 1-.6-7.96A6 6 0 0 1 18 9a4.5 4.5 0 0 1 .5 9H7zM12 15v-5M9.7 12.2 12 10l2.3 2.2"/></svg>';
   function render() {
-    const card = $('driveCard'); if (!card) return; const c = cfg(), on = configured(), L = c.last;
+    const card = $('driveCard'); if (!card) return;
+    /* I53: الكارت نفسه ما يترسمش لغير الأمين (مش CSS بس) — إعادة الرسم
+       بتحصل عند kt:ready وفتح الإعدادات، فالأمين بيشوفه بعد تحميل دوره */
+    if (root.KTRole && !root.KTRole.isAdmin()) { card.innerHTML = ''; return; }
+    const c = cfg(), on = configured(), L = c.last;
     let st = '';
     if (busy) st = '<div class="dv-st busy">بيتم الرفع دلوقتي...</div>';
     else if (L && L.verified) st = '<div class="dv-st ok"><b>وصلت كاملة</b> ' + esc(fmtWhen(L.at)) + ' · ' + esc(fmtSize(L.size)) + (L.photos ? ' · ' + L.photos + ' صورة' : '') + '</div>';
