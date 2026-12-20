@@ -259,6 +259,67 @@ export async function runBrowser() {
       return { ok: (res.tabs || []).length === 3 && bad.length === 0 && res.active === 'history', detail: JSON.stringify(res) };
     });
 
+    /* I78: the cards dialog searches by name, and the selection lives outside the rendered
+       rows — filtering or searching must not wipe what was already picked. */
+    await step('I78', 'the cards dialog searches by name and keeps the selection across filters', async p => {
+      const res = await p.evaluate(async () => {
+        const st = window.KTData.state;
+        const seed = [
+          { id: 'S-QC1', name: 'أنطونيوس البحري', grade: 'أولى ثانوي', active: true },
+          { id: 'S-QC2', name: 'مريم صادق', grade: 'أولى ثانوي', active: true },
+          { id: 'S-QC3', name: 'بيتر جرجس', grade: 'تانية ثانوي', active: true },
+          { id: 'S-QC4', name: 'مارينا فؤاد', grade: 'تالتة ثانوي', active: true },
+        ];
+        st.students.push(...seed);
+        if (window.KTRole && KTRole.set) KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        window.KTQR.openCards();
+        await new Promise(r => setTimeout(r, 300));
+        const d = document.getElementById('qrCardsDialog');
+        if (!d) return { error: 'no dialog' };
+        const rows = () => [...document.querySelectorAll('#qcList .qc-row input')];
+        const txt = () => document.getElementById('qcCount').textContent;
+        const pickedCount = () => rows().filter(r => r.checked).length;
+        /* الاختيار الكلي من سطر العدّ، مش من الصفوف المعروضة */
+        const total = () => Number((txt().match(/^(\d+)/) || [])[1] || 0);
+        const out = { steps: [] };
+        out.start = { shown: rows().length, picked: pickedCount(), count: txt() };
+        const first = rows().find(r => r.value === 'S-QC2');
+        first.checked = false; first.dispatchEvent(new Event('change', { bubbles: true }));
+        out.steps.push({ step: 'uncheck one', picked: pickedCount(), count: txt() });
+        const grade = document.getElementById('qcGrade');
+        grade.value = 'تانية ثانوي'; grade.dispatchEvent(new Event('change'));
+        await new Promise(r => setTimeout(r, 150));
+        out.steps.push({ step: 'grade filter', shown: rows().length, picked: total(), count: txt() });
+        const search = document.getElementById('qcSearch');
+        grade.value = ''; grade.dispatchEvent(new Event('change'));
+        if (search) { search.value = 'مارينا'; search.dispatchEvent(new Event('input')); }
+        await new Promise(r => setTimeout(r, 150));
+        out.steps.push({ step: 'search', shown: rows().length, names: rows().map(r => r.parentElement.querySelector('span').textContent), picked: total(), count: txt() });
+        if (search) { search.value = ''; search.dispatchEvent(new Event('input')); }
+        grade.value = ''; grade.dispatchEvent(new Event('change'));
+        await new Promise(r => setTimeout(r, 150));
+        const back = rows().find(r => r.value === 'S-QC2');
+        out.afterReset = { shown: rows().length, picked: pickedCount(), count: txt(), uncheckedSurvived: !!back && !back.checked };
+        grade.value = 'أولى ثانوي'; grade.dispatchEvent(new Event('change'));
+        await new Promise(r => setTimeout(r, 120));
+        const all = document.getElementById('qcAll');
+        all.checked = false; all.dispatchEvent(new Event('change', { bubbles: true }));
+        out.bulkOff = { picked: total(), count: txt() };
+        grade.value = ''; grade.dispatchEvent(new Event('change'));
+        await new Promise(r => setTimeout(r, 120));
+        out.afterBulkReset = { shown: rows().length, picked: total(), count: txt(), unchecked1: !rows().find(r => r.value === 'S-QC1').checked, unchecked2: !rows().find(r => r.value === 'S-QC2').checked };
+        d.close();
+        st.students = st.students.filter(x => !seed.some(y => y.id === x.id));
+        return out;
+      });
+      const st = res.steps || [];
+      const survived = res.afterReset && res.afterReset.uncheckedSurvived === true;
+      const keptAcrossFilter = st[1] && st[1].picked === 3;
+      const searched = st[2] && st[2].names && st[2].names.length === 1 && st[2].names[0].includes('مارينا') && st[2].picked === 3;
+      const bulkHonest = res.afterBulkReset && res.afterBulkReset.picked === 2 && res.afterBulkReset.unchecked1 && res.afterBulkReset.unchecked2;
+      return { ok: survived && keptAcrossFilter && searched && bulkHonest, detail: JSON.stringify(res) };
+    });
+
     /* I76: every screen shows its rows, not just its markup.
        I32 only asserts a view has 20 characters of text, which static markup satisfies — that is
        how the outreach page shipped with zero rows and dead tabs. This step seeds data, fires

@@ -560,30 +560,56 @@
       d = document.createElement('dialog'); d.id = 'qrCardsDialog'; d.className = 'modal qc-modal';
       d.innerHTML = `<div class="modal-head"><div><span class="eyebrow">الحضور بالـ QR</span><h2>كارنيهات المخدومين</h2></div><button type="button" class="close-btn" id="qcClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button></div>
         <p class="muted small">كل كارنيه عليه كود سري خاص بالمخدوم: نفس الكارنيه يسجّل حضوره ويفتح له صفحته (نتيجته وامتحاناته) من غير دخول. الكود لا يحمل اسمًا ولا أي بيانات. الورقة A4 فيها 10 كارنيهات، وبعد كل صفحة ضهرها. اطبع «وجهين» وقلب من الحافة الطويلة.</p>
-        <label>الصف<select id="qcGrade"><option value="">كل الصفوف</option>${GRADES.map(g => `<option>${g}</option>`).join('')}</select></label>
-        <div class="qc-list-head"><label class="checkbox-label"><input type="checkbox" id="qcAll" checked> تحديد الكل</label><span id="qcCount" class="muted small"></span></div>
+        <div class="form-grid"><label>الصف<select id="qcGrade"><option value="">كل الصفوف</option>${GRADES.map(g => `<option>${g}</option>`).join('')}</select></label>
+        <label>بحث بالاسم<input id="qcSearch" type="search" placeholder="اكتب حرف من الاسم" autocomplete="off"></label></div>
+        <div class="qc-list-head"><label class="checkbox-label"><input type="checkbox" id="qcAll" checked> تحديد الكل (المعروض)</label><span id="qcCount" class="muted small"></span></div>
         <div id="qcList" class="qc-list"></div>
         <div class="modal-actions wrap"><button type="button" class="secondary-btn" id="qcCancel">إغلاق</button><button type="button" class="secondary-btn" id="qcTest">ورقة معايرة (كارنيه واحد)</button><button type="button" class="primary-btn" id="qcGo">معاينة وتصدير PDF</button></div>`;
       document.body.appendChild(d);
+      /* الاختيار عايش بره الصفوف المرسومة، ومفتاحه رقم المخدوم: إعادة رسم القائمة
+         (تصفية صف، بحث بالاسم) ما تلمسش اللي اتاختار. الأول كان كل صف بيتولد «معلَّم»،
+         فأي إعادة رسم كانت بتمسح اختياره. */
+      const picked = new Set(D().students.filter(s => s.active !== false).map(s => s.id));
+      const visibleList = () => {
+        const g = $('qcGrade').value;
+        const q = String(($('qcSearch') && $('qcSearch').value) || '').trim().toLowerCase();
+        return D().students
+          .filter(s => s.active !== false && (!g || s.grade === g) && (!q || String(s.name || '').toLowerCase().includes(q)))
+          .sort((a, b) => GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade) || String(a.name).localeCompare(String(b.name), 'ar'));
+      };
       const render = () => {
-        const g = $('qcGrade').value; const list = D().students.filter(s => s.active !== false && (!g || s.grade === g)).sort((a, b) => GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade) || String(a.name).localeCompare(b.name, 'ar'));
-        $('qcList').innerHTML = list.map(s => `<label class="qc-row"><input type="checkbox" value="${esc(s.id)}" checked><span>${esc(s.name)}</span><em>${esc(s.grade || '')}</em></label>`).join('') || '<p class="muted small">لا يوجد مخدومون.</p>';
-        $('qcAll').checked = true; count();
+        const list = visibleList();
+        $('qcList').innerHTML = list.map(s => `<label class="qc-row"><input type="checkbox" value="${esc(s.id)}" ${picked.has(s.id) ? 'checked' : ''}><span>${esc(s.name)}</span><em>${esc(s.grade || '')}</em></label>`).join('') || '<p class="muted small">لا يوجد مخدومون مطابقين.</p>';
+        const allOn = list.length > 0 && list.every(s => picked.has(s.id));
+        $('qcAll').checked = allOn;
+        count();
       };
       const count = () => {
-        const n = d.querySelectorAll('#qcList input:checked').length;
+        const n = picked.size, shown = visibleList().length;
         $('qcCount').textContent = n + ' كارنيه (' + Math.ceil(n / 10) + ' ورقة وجهين)'
+          + (shown !== n ? ' — المعروض ' + shown : '')
           + (n > MAX_CARDS ? ' — الحد الأقصى ' + MAX_CARDS + ' في المرة: اطبعهم على دفعتين' : '');
       };
       d._render = render;
       $('qcGrade').addEventListener('change', render);
-      $('qcAll').addEventListener('change', e => { d.querySelectorAll('#qcList input').forEach(i => { i.checked = e.target.checked; }); count(); });
-      $('qcList').addEventListener('change', count);
+      if ($('qcSearch')) $('qcSearch').addEventListener('input', render);
+      /* «تحديد الكل» بيشتغل على المعروض بس، وما بيسقطش اللي متحدد برّه التصفية */
+      $('qcAll').addEventListener('change', e => {
+        visibleList().forEach(s => { if (e.target.checked) picked.add(s.id); else picked.delete(s.id); });
+        render();
+      });
+      $('qcList').addEventListener('change', e => {
+        const id = e.target && e.target.value; if (!id) return;
+        if (e.target.checked) picked.add(id); else picked.delete(id);
+        const allOn = visibleList().every(s => picked.has(s.id));
+        $('qcAll').checked = allOn;
+        count();
+      });
       $('qcClose').addEventListener('click', () => d.close()); $('qcCancel').addEventListener('click', () => d.close());
       $('qcTest').addEventListener('click', () => { d.close(); previewTestCard(); });
       $('qcGo').addEventListener('click', () => {
-        const ids = new Set([...d.querySelectorAll('#qcList input:checked')].map(i => i.value));
-        const list = D().students.filter(s => ids.has(s.id)).sort((a, b) => GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade) || String(a.name).localeCompare(b.name, 'ar'));
+        const ids = new Set(picked);
+        const list = D().students.filter(s => ids.has(s.id)).sort((a, b) => GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade) || String(a.name).localeCompare(String(b.name), 'ar'));
         d.close(); previewCards(list);
       });
     }
