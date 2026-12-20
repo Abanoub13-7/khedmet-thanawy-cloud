@@ -881,6 +881,11 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });
 
+  /* ---- I62: the admin sees the server's own Arabic message on a refusal ---- */
+  const dbSrcR62 = exists('db.js') ? read('db.js') : '';
+  r.check('I62', 'a non-2xx from the accounts function shows the server message, not the SDK string', () =>
+    truthy(/r\.error\.context[\s\S]{0,200}?\.json\(\)/.test(dbSrcR62), 'adminFn no longer reads the refusal body: the admin would see the English SDK text instead of the Arabic reason'));
+
   /* ---- I61: an admin can resend an unused invite, safely ---- */
   const fnSrcNow = exists('supabase/functions/kt-admin-users/index.ts') ? read('supabase/functions/kt-admin-users/index.ts') : '';
   const dbSrcR = exists('db.js') ? read('db.js') : '';

@@ -79,7 +79,16 @@
     let r;
     try { r = await c.functions.invoke('kt-admin-users', { body }); }
     catch (e) { throw wrap(e, 'مشكلة في الاتصال بدالة الحسابات.', 'network'); }
-    const msg = r && r.error && r.error.context && r.error.context.error;
+    /* supabase-js بيرمي أي استجابة غير 2xx كـerror، ورسالة السيرفر العربية بتكون جوه
+       جسم الاستجابة نفسه — من غير القراءة دي الأمين بيشوف "Edge Function returned a
+       non-2xx status code" بدل «الإيميل ده مستخدم بالفعل» أو «استخدم نسيت كلمة السر». */
+    let msg = r && r.error && r.error.context && r.error.context.error;
+    if (!msg && r && r.error && r.error.context && typeof r.error.context.json === 'function') {
+      try {
+        const body = await r.error.context.clone().json();
+        if (body && body.error) msg = String(body.error);
+      } catch (_) { /* جسم مش JSON — نكمل بالرسالة العامة */ }
+    }
     if (msg) throw new KTDBError(String(msg), r.error, 'server');
     if (r && r.error) throw wrap(r.error, 'دالة الحسابات (kt-admin-users) مش شغالة. اتأكد إنها اتنشرت في Supabase.', 'server');
     if (r && r.data && r.data.error) throw new KTDBError(String(r.data.error), null, 'server');
