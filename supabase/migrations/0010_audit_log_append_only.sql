@@ -2,7 +2,9 @@
 -- Date: 2026-12-20
 -- Owner's requirement, relayed by main verbatim:
 --   «سيبا الادمن يقرأ عادي إنما ميقدرش يتحكم أو يمسح سجل العمليات»
---   The owner's own words were relayed through main, not seen by the agent.
+-- Owner's go-ahead for this migration, relayed by main verbatim (20 Dec 2026, 17:15 EET):
+--   «تمام أكد ونزلها»
+--   Both lines are the owner's own words relayed through main, not seen by the agent.
 --   §5 record: docs/INVARIANTS.md, «Recorded BEFORE applying (20 Dec 2026) — migration 0010».
 -- Statement: kt__apply refuses a del or clear operation on the auditLog store for an admin, with
 --   «سجل العمليات ما يتمسحش — تقدر تقراه بس.». Appending (put) keeps working, because every

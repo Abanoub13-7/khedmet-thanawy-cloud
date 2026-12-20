@@ -336,6 +336,12 @@ begin
       else null end;
     if tbl is null then raise exception 'unknown store: %', op->>'s'; end if;
 
+    /* سجل العمليات: أمين الخدمة بيقراه عادي، لكن ما يقدرش يمسحه ولا يمسح منه.
+       الإضافة (put) شغالة زي ما هي — كل عملية بتكتب سطرها. */
+    if tbl = 'kt_auditlog' and me_role = 'admin' and coalesce(op->>'o', '') in ('del', 'clear') then
+      raise exception 'سجل العمليات ما يتمسحش — تقدر تقراه بس.';
+    end if;
+
     /* FIX-001: العميل يكتب سطر change_attendance عند حفظ حضور اجتماع معاد
        فتحه، وكتابة auditLog ممنوعة على الخادم فكان الطلب كله يُرفض. لا نفتح
        auditLog للخادم: نتجاهل سطر العميل بشروط صارمة (حدث change_attendance
