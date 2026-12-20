@@ -13,6 +13,10 @@
   const S = () => root.KTData.state, B = () => root.KTBirthday, O = () => root.KTOutreach, C = () => root.KTContacts;
   const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'], EDUS = ['عام', 'صناعي', 'زراعي', 'تجاري'];
   const optHtml = (v, t, cur) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(t)}</option>`;
+  const whoFor = (s, occ) => {
+    const r = B().recordsFor(S().outreach, s.id, occ).filter(x => x.status === 'sent_confirmed').pop();
+    return r && r.servantName ? `<span class="chip navy" title="سجّلها ${esc(r.servantName)}">سجّلها ${esc(r.servantName)}</span>` : '';
+  };
   const chipFor = st => `<span class="chip ${B().CONTACT_CHIP[st]}">${esc(B().CONTACT_LABELS[st])}</span>`;
   const ageText = n => n === 1 ? 'سنة' : (n >= 3 && n <= 10 ? n + ' سنوات' : n + ' سنة');
   const fmtDT = iso => (root.KTReportsPDF ? root.KTReportsPDF.fmtDateTime(iso) : iso);
@@ -136,7 +140,7 @@
     return `<label class="out-row bd-row bd-card ${isT ? 'is-today' : ''} ${s.active === false ? 'inactive' : ''}"><input type="checkbox" data-bk="${esc(k)}" ${selected.has(k) ? 'checked' : ''} aria-label="تحديد ${esc(s.name)}">
       <span class="bd-av" aria-hidden="true">${(window.KTFace && KTFace.photoImg(s)) || esc(nm.slice(0, 1) || '؟')}<span class="bd-age">${esc(String(i.age))}</span></span>
       <div class="bd-main"><strong>${esc(s.name)}</strong>${whenChip(i.occurrence, nowTag())}<small>وُلد <bdi>${esc(B().dmy(i.birthDate))}</bdi> · سيُتم ${esc(ageText(i.age))}${s.active === false ? ' · غير نشط' : ''}</small><small>${esc([s.grade, s.education ? 'تعليم ' + s.education : ''].filter(Boolean).join(' · '))}</small></div>
-      <div class="bd-foot out-wa">${s.whatsappNumber ? `<span dir="ltr" class="out-num">${esc(s.whatsappNumber)}</span>` : ''}${wa.status !== 'valid' ? `<span class="chip orange">${esc(wa.label)}</span>` : ''}${chipFor(st)}<div class="out-act">${action}</div></div></label>`;
+      <div class="bd-foot out-wa">${s.whatsappNumber ? `<span dir="ltr" class="out-num">${esc(s.whatsappNumber)}</span>` : ''}${wa.status !== 'valid' ? `<span class="chip orange">${esc(wa.label)}</span>` : ''}${chipFor(st)}${(st === 'confirmed' ? whoFor(s, i.occurrence) : '')}<div class="out-act">${action}</div></div></label>`;
   }
   function previewText(item) {
     const tpl = tplText(); if (!tpl.trim()) return 'اكتب نص الرسالة لتظهر المعاينة هنا.';
@@ -178,7 +182,9 @@
     } finally { busy = false; }
   }
   async function confirmOpened(k) {
-    if (busy) return; const it = itemByKey(k); if (!it) return; busy = true;
+    if (busy) return; const it = itemByKey(k); if (!it) return;
+    if (!needServant()) return;
+    busy = true;
     try {
       const rec = B().recordsFor(S().outreach, it.student.id, it.occurrence).find(r => r.status === 'opened'); if (!rec) { render(); return; }
       if (!await askDialog({ title: 'تأكيد الإرسال', message: 'هل أرسلت رسالة التهنئة إلى «' + it.student.name + '» من واتساب؟', items: ['التطبيق لا يعرف إن أُرسلت الرسالة أو وصلت؛ هذا تأكيد منك.'], okText: 'نعم، أرسلتها', cancelText: 'لم أرسلها بعد' })) return;
@@ -192,12 +198,14 @@
     if (busy || !root.KTOutreachUI || root.KTOutreachUI.hasSession()) return; busy = true;
     try {
       const chosen = selectedItems(); if (!chosen.length) return;
+      if (!needServant()) return;
       /* مخدوم واحد = محادثة واحدة؛ إن تكرر في فترة متعددة السنوات نأخذ أقرب عيد */
       const seen = new Set(), uniq = chosen.filter(i => !seen.has(i.student.id) && seen.add(i.student.id));
       let items = uniq;
       const dup = uniq.filter(i => B().contactStatus(S().outreach, i.student.id, i.occurrence) === 'confirmed');
       if (dup.length) {
-        const again = await askDialog({ title: 'تم التواصل مع بعضهم', message: dup.length + ' من المحددين سُجِّلت متابعتهم لعيد ميلادهم بالفعل (' + dup.slice(0, 4).map(i => i.student.name).join('، ') + (dup.length > 4 ? '…' : '') + ').', items: ['«استبعادهم» يمنع تكرار الرسالة بالخطأ.', '«إعادة التواصل» يضيف رسالة جديدة لهم ولا يمسح السجل السابق.'], okText: 'إعادة التواصل معهم', cancelText: 'استبعادهم' });
+        const who = i => { const r = B().recordsFor(S().outreach, i.student.id, i.occurrence).filter(x => x.status === 'sent_confirmed').pop(); return r && r.servantName ? i.student.name + ' — سجّلها ' + r.servantName : i.student.name; };
+        const again = await askDialog({ title: 'تم التواصل مع بعضهم', message: dup.length + ' من المحددين سُجِّلت متابعتهم لعيد ميلادهم بالفعل (' + dup.slice(0, 4).map(who).join('، ') + (dup.length > 4 ? '…' : '') + ').', items: ['«استبعادهم» يمنع تكرار الرسالة بالخطأ.', '«إعادة التواصل» يضيف رسالة جديدة لهم ولا يمسح السجل السابق.'], okText: 'إعادة التواصل معهم', cancelText: 'استبعادهم' });
         if (!again) { const d = new Set(dup.map(i => i.student.id)); items = uniq.filter(i => !d.has(i.student.id)); }
         if (!items.length) { toast('لا يوجد من يمكن مراسلته بعد الاستبعاد'); return; }
       }
