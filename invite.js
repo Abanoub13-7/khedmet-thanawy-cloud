@@ -18,6 +18,9 @@
   if (!isInvite && !errCode) return;
 
   root.__ktInvite = true;
+  /* الشاشة دي شاشة صالحة: نعلّم الصفحة إنها اترسمت، ونشيل لوحة «النت قطع» لو كانت
+     ظهرت، عشان كارت «اللينك انتهت صلاحيته» ما يتغطّاش برسالة مضلّلة. */
+  try { root.__ktRendered = true; if (root.__ktRecoverHide) root.__ktRecoverHide(); } catch (_) { }
   /* الهاش بيتشال فورًا بعد قراءته: reload أو رجوع من التاريخ ما يعيدش استهلاكه،
      ومفيش توكن بيفضل في العنوان. */
   try { history.replaceState(null, '', location.pathname + location.search); } catch (_) { }

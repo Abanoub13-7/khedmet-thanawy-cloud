@@ -881,6 +881,15 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });
 
+  /* ---- I59: the invite screen is never covered by the boot-error panel ---- */
+  r.check('I59', 'the invite screen marks the page rendered, so no error panel covers it', () => {
+    const parts = [
+      truthy(inviteSrc.includes('__ktRendered = true'), 'invite.js no longer marks the page rendered: the 8s boot check can paint «النت قطع» over the invite card'),
+      truthy(inviteSrc.includes('__ktRecoverHide'), 'invite.js no longer hides an already-painted boot panel'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+
   /* ---- I56: every Edge Function is pinned in supabase/config.toml ---- */
   const fnDirs = exists('supabase/functions') ? readdirSync(path.join(ROOT, 'supabase/functions'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) : [];
   const cfg = exists('supabase/config.toml') ? read('supabase/config.toml') : '';
