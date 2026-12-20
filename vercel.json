@@ -30,5 +30,12 @@
             ],
             "source": "/(.*)"
         }
-    ]
+    ],
+    "functions": {
+        "api/cards.js": {
+            "includeFiles": "{pdf.js,pdf-assets.js,qr-gen.js,cards-render.js}",
+            "memory": 1024,
+            "maxDuration": 30
+        }
+    }
 }
