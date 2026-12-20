@@ -846,6 +846,14 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I54', 'no raw database text is returned to the browser', () =>
     falsy(/json\(\{\s*error:\s*[^}\n]*\.message/.test(fnSrc), 'a json error string concatenates a .message from the database or Auth'));
 
+  /* ---- I54: the invite link has a screen to land on ---- */
+  const inviteSrc = exists('invite.js') ? read('invite.js') : '';
+  r.check('I54', 'invite.js handles the invite/recovery hash and is precached', () =>
+    truthy(inviteSrc.includes("type !== 'invite'") && inviteSrc.includes('updateUser') && SHELL.includes('invite.js') && html.includes('src="invite.js"'),
+      'invite.js missing, not precached, or no longer reads type=invite'));
+  r.check('I54', 'the function sends invites to the app origin', () =>
+    truthy(/INVITE_REDIRECT\s*=\s*"https:\/\/khedmet-thanawy-cloud\.vercel\.app\/"/.test(fnSrc), 'INVITE_REDIRECT is missing or points elsewhere'));
+
   /* ---- I56: every Edge Function is pinned in supabase/config.toml ---- */
   const fnDirs = exists('supabase/functions') ? readdirSync(path.join(ROOT, 'supabase/functions'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) : [];
   const cfg = exists('supabase/config.toml') ? read('supabase/config.toml') : '';

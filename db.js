@@ -495,6 +495,7 @@
        المفتاح الإداري جوه بيئة الدالة بس — المتصفح بيبعت توكن المستخدم وخلاص. */
     adminCreateAccount: async (email, password, servantId) => adminFn({ action: 'create', email, password, servantId }),
     adminDisableAccount: async (userId) => adminFn({ action: 'disable', userId }),
-    adminEnableAccount: async (userId) => adminFn({ action: 'enable', userId })
+    adminEnableAccount: async (userId) => adminFn({ action: 'enable', userId }),
+    adminInviteAccount: async (email, servantId) => adminFn({ action: 'invite', email, servantId })
   };
 })(typeof window !== 'undefined' ? window : globalThis);

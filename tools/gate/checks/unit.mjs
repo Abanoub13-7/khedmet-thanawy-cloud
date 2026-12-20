@@ -954,6 +954,15 @@ export async function runUnit() {
             falsy(RULES.isTestServant('V1', null), 'a normal servant with no data was refused'),
             falsy(RULES.isTestServant('V1', { _test: 'true' }), 'a string _test was treated as a marker')));
 
+        await run('I54', 'invite validates the email and servant without a password', () =>
+          all(eq(RULES.validateInvite({ email: 'a@b', servantId: 'V1' }).status, 400, 'bad email'),
+            eq(RULES.validateInvite({ email: 'a@b.co', servantId: '' }).status, 400, 'missing servant'),
+            eq(RULES.validateInvite({ email: 'a@b.co', servantId: 'test-V1' }).status, 400, 'test servant'),
+            eq(RULES.validateInvite({ email: 'a'.repeat(250) + '@x.co', servantId: 'V1' }).status, 400, 'long email'),
+            truthy(RULES.validateInvite({ email: ' A@B.CO ', servantId: ' V1 ' }).ok, 'good input refused'),
+            eq(RULES.validateInvite({ email: ' A@B.CO ', servantId: ' V1 ' }).email, 'a@b.co', 'email normalised'),
+            eq(RULES.validateInvite({ email: 'a@b.co', servantId: 'V1' }).password, undefined, 'a password slipped in')));
+
         await run('I54', 'the create rate limit stops at 10 per hour', () => all(
           falsy(RULES.rateLimited(9), '9 creates already limited'),
           truthy(RULES.rateLimited(10), 'the 10th create was allowed'),

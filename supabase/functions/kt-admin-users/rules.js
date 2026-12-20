@@ -69,6 +69,19 @@ export function validateCreate(input) {
   return { ok: true, email, password, servantId };
 }
 
+/* دعوة: نفس شروط الإيميل والخادم من غير كلمة سر — الخادم هو اللي بيحددها من اللينك. */
+export function validateInvite(input) {
+  const src = input || {};
+  const email = String(src.email || '').trim().toLowerCase();
+  const servantId = String(src.servantId || '').trim();
+  if (!EMAIL_RE.test(email)) return { ok: false, error: 'اكتب إيميل صحيح.', status: 400 };
+  if (email.length > MAX_EMAIL) return { ok: false, error: 'الإيميل طويل أكتر من اللازم.', status: 400 };
+  if (!servantId) return { ok: false, error: 'اختار الخادم الأول.', status: 400 };
+  if (servantId.length > MAX_ID) return { ok: false, error: 'كود الخادم غير صالح.', status: 400 };
+  if (servantId.startsWith('test-')) return { ok: false, error: 'خادم الاختبار ما يتعملهوش حساب حقيقي.', status: 400 };
+  return { ok: true, email, servantId };
+}
+
 /* تعطيل حساب: مفيش تعطيل للنفس، والهدف لازم يكون خادم (بيتأكد في index.ts بعد قراءة الصف). */
 export function validateDisable(input, callerUid) {
   const userId = String((input && input.userId) || '').trim();

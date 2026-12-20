@@ -58,9 +58,8 @@
       (data ? '<div class="acct-list">' + (rows || '<p class="muted small">لا توجد حسابات.</p>') + '</div>' +
         '<div class="acct-form" id="newAccForm" hidden>' +
           '<div class="form-grid"><label>الخادم' + picker('newAccServant') + '</label>' +
-          '<label>الإيميل<input id="newAccEmail" type="email" dir="ltr" placeholder="name@example.com" autocomplete="off"></label>' +
-          '<label>كلمة السر<input id="newAccPw" type="password" dir="ltr" autocomplete="new-password" placeholder="8 حروف على الأقل"></label></div>' +
-          '<div class="btn-row"><button class="primary-btn" id="newAccBtn" type="button">إنشاء الحساب</button>' +
+          '<label>الإيميل<input id="newAccEmail" type="email" dir="ltr" placeholder="name@example.com" autocomplete="off"></label></div>' +
+          '<div class="btn-row"><button class="primary-btn" id="newAccBtn" type="button">إرسال دعوة</button>' +
           '<button class="secondary-btn" id="newAccCancel" type="button">إلغاء</button></div>' +
         '</div>' +
         '<div class="acct-form" id="linkForm" hidden>' +
@@ -73,16 +72,11 @@
         '<div class="acct-foot"><button class="text-btn" id="linkToggle" type="button">ربط حساب موجود</button></div>' : '');
 
     const open = (id, on) => { const f = $(id); if (f) f.hidden = !on; };
-    let pwAttached = false;
     const tg = $('newAccToggle');
     if (tg) tg.onclick = () => {
       const f = $('newAccForm'); const on = !!f && f.hidden;
       open('newAccForm', on); open('linkForm', false);
-      if (on) {
-        const pw = $('newAccPw');
-        if (pw && !pwAttached && root.KTPwEye) { try { root.KTPwEye.attach(pw); pwAttached = true; } catch (_) { } }
-        const s = $('newAccServant'); if (s) s.focus();
-      }
+      if (on) { const s = $('newAccServant'); if (s) s.focus(); }
     };
     const lt = $('linkToggle');
     if (lt) lt.onclick = () => { const f = $('linkForm'); const on = !!f && f.hidden; open('linkForm', on); open('newAccForm', false); };
@@ -99,13 +93,12 @@
     };
     const cb = $('newAccBtn');
     if (cb) cb.onclick = async () => {
-      const sid = $('newAccServant').value, email = $('newAccEmail').value.trim(), pw = $('newAccPw').value;
+      const sid = $('newAccServant').value, email = $('newAccEmail').value.trim();
       if (!sid) { toast('اختار الخادم الأول'); return; }
-      if (!email) { toast('اكتب إيميل الحساب'); return; }
-      if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) { toast('كلمة السر لازم 8 حروف على الأقل وفيها حرف ورقم'); return; }
+      if (!email) { toast('اكتب إيميل الخادم'); return; }
       const label = cb.textContent;
-      cb.disabled = true; cb.textContent = 'بيتعمل…';
-      try { const r = await root.KTDB.adminCreateAccount(email, pw, sid); toast('اتعمل الحساب: ' + (r.email || email)); }
+      cb.disabled = true; cb.textContent = 'بتبعت…';
+      try { const r = await root.KTDB.adminInviteAccount(email, sid); toast('اتبعتت الدعوة على ' + (r.email || email)); }
       catch (e) { toast(errTxt(e)); }
       cb.disabled = false; cb.textContent = label;
       renderAccounts();

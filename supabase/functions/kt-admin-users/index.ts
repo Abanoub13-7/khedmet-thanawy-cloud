@@ -17,7 +17,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   corsOrigin, isActiveServant, isAdminProfile, isServantProfile, isTestServant,
-  validateCreate, validateDisable, RATE_LIMIT_PER_HOUR,
+  validateCreate, validateDisable, validateInvite, RATE_LIMIT_PER_HOUR,
 } from "./rules.js";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
@@ -96,32 +96,55 @@ async function takeRateSlot(uid: string): Promise<{ used: number; limited: boole
   return { used: n < 0 ? RATE_LIMIT_PER_HOUR + 1 : n, limited: n < 0, error: false };
 }
 
+/* الفحوصات المشتركة بين الإنشاء والدعوة: الخادم موجود ومش اختبار وفعّال،
+   ومفيش حساب له ولا إيميل مستخدم، وحد المعدل. أي رفض بيرجع الرد جاهز. */
+async function preflight(email: string, servantId: string, uid: string, json: Reply):
+  Promise<{ error?: Response; name?: string }> {
+  const { data: servant } = await db.from("kt_servants").select("id,data").eq("id", servantId).maybeSingle();
+  if (!servant) return { error: json({ error: "الخادم ده مش موجود في قائمة الخدام." }, 404) };
+  /* نفس تعريف kt__is_test: البادئة أو data._test — مش البادئة لوحدها. */
+  if (isTestServant(servantId, servant.data)) return { error: json({ error: "خادم الاختبار ما يتعملهوش حساب حقيقي." }, 400) };
+  if (!isActiveServant(servant)) return { error: json({ error: "الخادم ده موقوف في قائمة الخدام." }, 400) };
+
+  const { data: byServant } = await db.from("kt_profiles").select("user_id").eq("servant_id", servantId).maybeSingle();
+  if (byServant) return { error: json({ error: "الخادم ده عنده حساب بالفعل. افصله الأول لو عايز تغيّره." }, 409) };
+
+  const { data: emailTaken } = await db.from("kt_profiles").select("user_id").eq("email", email).maybeSingle();
+  if (emailTaken) return { error: json({ error: "الإيميل ده مستخدم بالفعل." }, 409) };
+
+  const meter = await takeRateSlot(uid);
+  if (meter.error) return { error: json({ error: "مقدرناش نتأكد من حد المعدل. جرّب تاني بعد شوية." }, 503) };
+  if (meter.limited) return { error: json({ error: "وصلت لحد إنشاء الحسابات في الساعة. استنى شوية وجرب تاني." }, 429) };
+
+  return { name: (servant.data && servant.data.name) || email };
+}
+
+/* صف البروفايل + التنظيف. بيرجّع رد خطأ جاهز، أو null لما ينجح. */
+async function attachProfile(userId: string, email: string, servantId: string, name: string, uid: string, byEmail: string, json: Reply): Promise<Response | null> {
+  const { error: prErr } = await db.from("kt_profiles").insert([{
+    user_id: userId, email, role: "servant", servant_id: servantId, display_name: name, active: true,
+  }]);
+  if (!prErr) return null;
+  /* مفيش حالة نص-half: الحساب اللي اتعمل بيتشال تاني قبل ما نرجع خطأ. */
+  console.error("kt_profiles insert failed:", prErr.message);
+  const { error: delErr } = await db.auth.admin.deleteUser(userId);
+  if (delErr) {
+    console.error("cleanup deleteUser failed:", delErr.message);
+    await audit("account-create-orphan", uid, byEmail, { email, servantId, userId, reason: prErr.message });
+    return json({ error: "الحساب اتعمل بس مش مربوط. اتسجل في السجل — محتاج يتشال بالإيد.", userId }, 500);
+  }
+  return json({ error: "مقدرناش نكمل، ومفيش حاجة اتغيرت. جرّب تاني." }, 500);
+}
+
 async function create(body: any, uid: string, byEmail: string, json: Reply) {
   const v = validateCreate(body);
   if (!v.ok) return json({ error: v.error }, v.status);
-  const { email, password, servantId } = v;
+  const email = String(v.email || ""), password = String(v.password || ""), servantId = String(v.servantId || "");
 
-  const { data: servant } = await db.from("kt_servants").select("id,data").eq("id", servantId).maybeSingle();
-  if (!servant) return json({ error: "الخادم ده مش موجود في قائمة الخدام." }, 404);
-  /* نفس تعريف kt__is_test: البادئة أو data._test — مش البادئة لوحدها. */
-  if (isTestServant(servantId, servant.data)) return json({ error: "خادم الاختبار ما يتعملهوش حساب حقيقي." }, 400);
-  if (!isActiveServant(servant)) return json({ error: "الخادم ده موقوف في قائمة الخدام." }, 400);
+  const pre = await preflight(email, servantId, uid, json);
+  if (pre.error) return pre.error;
 
-  const { data: byServant } = await db.from("kt_profiles").select("user_id").eq("servant_id", servantId).maybeSingle();
-  if (byServant) return json({ error: "الخادم ده عنده حساب بالفعل. افصله الأول لو عايز تغيّره." }, 409);
-
-  const { data: emailTaken } = await db.from("kt_profiles").select("user_id").eq("email", email).maybeSingle();
-  if (emailTaken) return json({ error: "الإيميل ده مستخدم بالفعل." }, 409);
-
-  const meter = await takeRateSlot(uid);
-  if (meter.error) return json({ error: "مقدرناش نتأكد من حد المعدل. جرّب تاني بعد شوية." }, 503);
-  if (meter.limited) {
-    return json({ error: "وصلت لحد إنشاء الحسابات في الساعة. استنى شوية وجرب تاني." }, 429);
-  }
-
-  const { data: made, error: mkErr } = await db.auth.admin.createUser({
-    email, password, email_confirm: true,
-  });
+  const { data: made, error: mkErr } = await db.auth.admin.createUser({ email, password, email_confirm: true });
   if (mkErr || !made || !made.user) {
     const msg = String(mkErr && mkErr.message || "");
     if (/already|exists|registered/i.test(msg)) return json({ error: "الإيميل ده مستخدم بالفعل." }, 409);
@@ -129,21 +152,9 @@ async function create(body: any, uid: string, byEmail: string, json: Reply) {
     return json({ error: "مقدرناش نعمل الحساب. جرّب تاني، ولو اتكرر بلّغ الدعم." }, 502);
   }
 
-  const name = (servant.data && servant.data.name) || email;
-  const { error: prErr } = await db.from("kt_profiles").insert([{
-    user_id: made.user.id, email, role: "servant", servant_id: servantId, display_name: name, active: true,
-  }]);
-  if (prErr) {
-    /* مفيش حالة نص-half: الحساب اللي اتعمل بيتشال تاني قبل ما نرجع خطأ. */
-    console.error("kt_profiles insert failed:", prErr.message);
-    const { error: delErr } = await db.auth.admin.deleteUser(made.user.id);
-    if (delErr) {
-      console.error("cleanup deleteUser failed:", delErr.message);
-      await audit("account-create-orphan", uid, byEmail, { email, servantId, userId: made.user.id, reason: prErr.message });
-      return json({ error: "الحساب اتعمل بس مش مربوط. اتسجل في السجل — محتاج يتشال بالإيد.", userId: made.user.id }, 500);
-    }
-    return json({ error: "مقدرناش نكمل، ومفيش حاجة اتغيرت. جرّب تاني." }, 500);
-  }
+  const name = String(pre.name || email);
+  const fail = await attachProfile(made.user.id, email, servantId, name, uid, byEmail, json);
+  if (fail) return fail;
 
   const logged = await audit("account-create", uid, byEmail, { email, servantId, userId: made.user.id });
   if (!logged) {
@@ -154,6 +165,40 @@ async function create(body: any, uid: string, byEmail: string, json: Reply) {
     return json({ error: "مقدرناش نسجّل العملية، فالحساب ما اتعملش. جرّب تاني." }, 500);
   }
   return json({ ok: true, userId: made.user.id, email, servantId, name });
+}
+
+/* دعوة: الخادم بياخد إيميل على عنوانه، وبيحدد كلمة سره بنفسه من اللينك —
+   الأمين ما بيعرفش كلمة السر، والإيميل بيتأكد إنه بتاعه. */
+const INVITE_REDIRECT = "https://khedmet-thanawy-cloud.vercel.app/";
+
+async function invite(body: any, uid: string, byEmail: string, json: Reply) {
+  const v = validateInvite(body);
+  if (!v.ok) return json({ error: v.error }, v.status);
+  const email = String(v.email || ""), servantId = String(v.servantId || "");
+
+  const pre = await preflight(email, servantId, uid, json);
+  if (pre.error) return pre.error;
+
+  const { data: made, error: invErr } = await db.auth.admin.inviteUserByEmail(email, { redirectTo: INVITE_REDIRECT });
+  if (invErr || !made || !made.user) {
+    const msg = String(invErr && invErr.message || "");
+    if (/already|exists|registered/i.test(msg)) return json({ error: "الإيميل ده مستخدم بالفعل." }, 409);
+    console.error("inviteUserByEmail failed:", msg);
+    return json({ error: "مقدرناش نبعت الدعوة. جرّب تاني، ولو اتكرر بلّغ الدعم." }, 502);
+  }
+
+  const name = String(pre.name || email);
+  const fail = await attachProfile(made.user.id, email, servantId, name, uid, byEmail, json);
+  if (fail) return fail;
+
+  const logged = await audit("account-invite", uid, byEmail, { email, servantId, userId: made.user.id });
+  if (!logged) {
+    const { error: profDel } = await db.from("kt_profiles").delete().eq("user_id", made.user.id);
+    const { error: userDel } = await db.auth.admin.deleteUser(made.user.id);
+    if (profDel || userDel) console.error("rollback after audit failure failed:", profDel && profDel.message, userDel && userDel.message);
+    return json({ error: "مقدرناش نسجّل العملية، فالدعوة ما اتبعتتش. جرّب تاني." }, 500);
+  }
+  return json({ ok: true, userId: made.user.id, email, servantId, name, invited: true });
 }
 
 async function disable(body: any, uid: string, byEmail: string, json: Reply) {
@@ -225,6 +270,7 @@ Deno.serve(async (req) => {
   try {
     switch (String(body.action || "")) {
       case "create": return await create(body, who.uid!, who.email!, json);
+      case "invite": return await invite(body, who.uid!, who.email!, json);
       case "disable": return await disable(body, who.uid!, who.email!, json);
       case "enable": return await enable(body, who.uid!, who.email!, json);
       default: return json({ error: "action غير معروف." }, 400);
