@@ -152,6 +152,13 @@
   const saveScope = id => { try { if (id) localStorage.setItem(SCOPE_KEY, String(id)); } catch (_) { } };
   const readScope = () => { try { return localStorage.getItem(SCOPE_KEY) || ''; } catch (_) { return ''; } };
   const dropScope = () => { try { localStorage.removeItem(SCOPE_KEY); } catch (_) { } };
+  /* مين الحساب اللي التطبيق اتبنى عليه. لو الجلسة بقت لحساب تاني، الصفحة كلها
+     (الدور + البيانات في الذاكرة) بقت بتاعة حد تاني — فبنتحمّل من جديد. */
+  const UID_KEY = 'kt-session-uid-v1';
+  const saveSessionUid = id => { try { if (id) localStorage.setItem(UID_KEY, String(id)); } catch (_) { } };
+  const readSessionUid = () => { try { return localStorage.getItem(UID_KEY) || ''; } catch (_) { return ''; } };
+  const dropSessionUid = () => { try { localStorage.removeItem(UID_KEY); } catch (_) { } };
+  const hardReload = () => { try { location.replace(location.pathname + location.search); } catch (_) { location.reload(); } };
   const isNetErr = e => !!e && (e.name === 'KTTimeout' || /network|fetch|Failed|timeout|اتصال|offline/i.test(String(e.message || '')));
 
   /* عميل staging (FIX-007): التحميل نفسه مقفول لغير حساب الاختبار، مش
@@ -177,7 +184,7 @@
     /* الدور: أمين الخدمة أو خادم. الحساب اللي مالوش ملف متربط مبيدخلش (القفل الافتراضي) */
     let me = null;
     if (offlineMode) me = cachedFor(sess && sess.user && sess.user.id);
-    else try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); saveMe(me); if (sess && sess.user && sess.user.id) saveScope(sess.user.id); }
+    else try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); saveMe(me); if (sess && sess.user && sess.user.id) { saveScope(sess.user.id); saveSessionUid(sess.user.id); } }
     catch (e) {
       const offline = isNetErr(e);
       /* النت قطع بعد ما التطبيق فتح: نكمل بالملف المحفوظ بدل شاشة الخطأ */
@@ -227,19 +234,31 @@
     if (syncStarted) return;
     syncStarted = true;
     try { root.KTDB.startRealtime(); } catch (_) { /* تجاهل */ }
-    root.KTDB.onAuthState(ev => {
+    root.KTDB.onAuthState((ev, sess) => {
       if (ev === 'SIGNED_OUT') {
+        /* مفيش شاشة دخول فوق تطبيق شغّال: التطبيق اللي تحت لسه فيه دور وبيانات
+           الحساب القديم، فأي دخول بعدها كان بيستخدمهم. الخروج = تحميل جديد دايمًا. */
         dropMe();
         dropScope();
+        dropSessionUid();
         try { if (root.KTData.dropPending) root.KTData.dropPending(); } catch (_) { }
         try { if (syncTimer) { clearInterval(syncTimer); syncTimer = null; } } catch (_) { }
-        toast('اتسجّل خروجك. سجّل دخولك من جديد.');
-        /* من غير حلقة تحديث: مرة واحدة بس كل 20 ثانية، وبعدها تظهر شاشة الدخول على طول */
-        let last = 0;
-        try { last = Number(sessionStorage.getItem('kt-signout-at') || 0) || 0; } catch (_) { }
-        try { sessionStorage.setItem('kt-signout-at', String(Date.now())); } catch (_) { }
-        if (!last || Date.now() - last > 20000) setTimeout(() => location.reload(), 1200);
-        else { try { root.KTCloudAuth.showGate('login'); } catch (_) { } }
+        hardReload();
+        return;
+      }
+      /* أي تغيير في صاحب الجلسة على نفس الصفحة = تحميل جديد، مش تبديل دور في الذاكرة */
+      if (ev === 'SIGNED_IN' || ev === 'USER_UPDATED') {
+        const uid = sess && sess.user && sess.user.id ? String(sess.user.id) : '';
+        const was = readSessionUid();
+        if (uid && was && uid !== was) {
+          dropMe();
+          dropScope();
+          saveSessionUid(uid);
+          try { if (root.KTData.dropPending) root.KTData.dropPending(); } catch (_) { }
+          hardReload();
+        } else if (uid && !was) {
+          saveSessionUid(uid);
+        }
       }
     });
     window.addEventListener('online', () => { try { root.KTDB.notifyChanged(); } catch (_) { /* تجاهل */ } });

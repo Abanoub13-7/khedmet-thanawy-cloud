@@ -31,5 +31,29 @@ select json_build_object(
       where n.nspname = 'public' and not t.tgisinternal
         and t.tgname <> 'kt-push-hook'
     ) tr
+  ),
+  'rls', (
+    select coalesce(json_object_agg(c.relname, c.relrowsecurity), '{}'::json)
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r'
+  ),
+  'policies', (
+    select coalesce(json_object_agg(p.polname || ' on ' || c.relname, true), '{}'::json)
+    from pg_policy p
+    join pg_class c on c.oid = p.polrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+  ),
+  'grants', (
+    select coalesce(json_object_agg(tbl, roles), '{}'::json)
+    from (
+      select table_name as tbl,
+             json_agg(distinct lower(grantee) order by lower(grantee)) as roles
+      from information_schema.role_table_grants
+      where table_schema = 'public'
+        and lower(grantee) in ('anon', 'authenticated', 'service_role', 'public')
+      group by table_name
+    ) g
   )
+
 );

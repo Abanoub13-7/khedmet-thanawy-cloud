@@ -242,7 +242,27 @@ export function parseSchema(sql) {
   while ((m = trRe.exec(sql))) {
     triggers[`${m[1]} on ${m[2]}`] = m[0];
   }
-  return { functions, triggers };
+  /* RLS, policies and who may touch each table. The repo mirror used to carry
+     functions and triggers only, so a restore could come back without RLS on a
+     table and still report a match. */
+  const rls = {};
+  const rlsRe = /alter table (?:if exists )?public\.([a-z0-9_]+) (enable|disable) row level security/gi;
+  while ((m = rlsRe.exec(sql))) rls[m[1]] = m[2].toLowerCase() === 'enable';
+  const policies = {};
+  const polRe = /create policy "?([a-z0-9_ -]+)"? on public\.([a-z0-9_]+)/gi;
+  while ((m = polRe.exec(sql))) policies[`${m[1]} on ${m[2]}`] = true;
+  const grants = {};
+  const gAdd = (tbl, role) => { (grants[tbl] = grants[tbl] || new Set()).add(role); };
+  const gDel = (tbl, role) => { (grants[tbl] = grants[tbl] || new Set()).delete(role); };
+  const gRe = /(grant|revoke)\s+[^;]*?\s+on\s+(?:table\s+)?public\.([a-z0-9_]+)\s+(?:to|from)\s+([^;]+);/gi;
+  while ((m = gRe.exec(sql))) {
+    const verb = m[1].toLowerCase(), tbl = m[2];
+    m[3].split(',').map(x => x.trim().toLowerCase().replace(/^group\s+/, '')).filter(Boolean)
+      .forEach(role => (verb === 'grant' ? gAdd : gDel)(tbl, role));
+  }
+  const grantMap = {};
+  for (const [tbl, set] of Object.entries(grants)) grantMap[tbl] = [...set].sort();
+  return { functions, triggers, rls, policies, grants: grantMap };
 }
 
 function compare(kind, repoObj, prodObj, keyFn = k => k) {
@@ -262,6 +282,32 @@ function compare(kind, repoObj, prodObj, keyFn = k => k) {
   return failures;
 }
 
+/* RLS flags and policies for every table the repo mentions, and grantees for
+   every table the repo grants or revokes on. Scoped to the repo's own tables so
+   an untouched table with default privileges cannot produce a false failure. */
+function compareRls(repo, prod) {
+  let failures = 0;
+  const prodRls = prod.rls || {}, prodPol = prod.policies || {}, prodGrants = prod.grants || {};
+  for (const [tbl, want] of Object.entries(repo.rls)) {
+    if (!(tbl in prodRls)) { console.log('DRIFT rls: ' + tbl + ' is in the repo but not in production'); failures++; }
+    else if (!!prodRls[tbl] !== !!want) {
+      console.log('DRIFT rls: ' + tbl + ' repo=' + (want ? 'enabled' : 'disabled') + ' prod=' + (prodRls[tbl] ? 'enabled' : 'disabled'));
+      failures++;
+    }
+  }
+  const prodPolKeys = Object.keys(prodPol).map(k => k.toLowerCase());
+  for (const key of Object.keys(repo.policies)) {
+    if (!prodPolKeys.includes(key.toLowerCase())) { console.log('DRIFT policy only in repo: ' + key); failures++; }
+  }
+  for (const [tbl, roles] of Object.entries(repo.grants)) {
+    const prodRoles = (prodGrants[tbl] || []).map(r => String(r).toLowerCase());
+    for (const r of roles) {
+      if (!prodRoles.includes(r)) { console.log('DRIFT grant: ' + tbl + ' repo grants ' + r + ', production does not'); failures++; }
+    }
+  }
+  return failures;
+}
+
 function main() {
   const [exportPath, schemaPath = 'supabase/schema.sql'] = process.argv.slice(2);
   if (!exportPath) {
@@ -273,6 +319,15 @@ function main() {
   let failures = 0;
   failures += compare('functions', repo.functions, prod.functions || {}, normaliseKey);
   failures += compare('triggers', repo.triggers, prod.triggers || {});
+  /* A stale export must never pass: without these sections the gate cannot say
+     a restore would bring RLS, policies and grants back. */
+  const stale = ['rls', 'policies', 'grants'].filter(k => !(k in prod));
+  if (stale.length) {
+    console.log('DRIFT export is stale: no ' + stale.join('/') + ' section — re-run tools/gate/schema-export.sql');
+    failures++;
+  } else {
+    failures += compareRls(repo, prod);
+  }
   if (failures) {
     console.log(`\nSCHEMA DRIFT: ${failures} difference(s) — production does not match ${schemaPath}.`);
     console.log('Record the change in docs/INVARIANTS.md §5 BEFORE applying anything,');

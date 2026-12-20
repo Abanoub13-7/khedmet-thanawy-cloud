@@ -882,6 +882,57 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });
 
+  /* ---- I63: a session change can never leave the previous user on screen ---- */
+  const mainSrc = exists('main.js') ? read('main.js') : '';
+  const mig0005 = exists('supabase/migrations/0005_disable_closes_every_surface.sql') ? read('supabase/migrations/0005_disable_closes_every_surface.sql') : '';
+  const mig0006 = exists('supabase/migrations/0006_admin_rate_counter.sql') ? read('supabase/migrations/0006_admin_rate_counter.sql') : '';
+  const schemaSql = exists('supabase/schema.sql') ? read('supabase/schema.sql') : '';
+  r.check('I63', 'sign-out reloads the page instead of drawing a login gate over the live app', () => {
+    const i = caSrc.indexOf("ev === 'SIGNED_OUT'");
+    const block = i < 0 ? '' : caSrc.slice(i, i + 900);
+    const parts = [
+      truthy(i >= 0, 'the SIGNED_OUT handler is gone'),
+      truthy(/hardReload\(\)|location\.reload\(\)|location\.replace\(/.test(block), 'sign-out no longer forces a fresh load: the old role and data stay in memory under the login gate'),
+      falsy(/showGate\('login'\)/.test(block), "sign-out still draws a login gate over the live app (showGate('login'))"),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+  r.check('I63', 'a different uid on the same page forces a fresh load', () =>
+    truthy(/readSessionUid\(\)/.test(caSrc) && /uid !== was/.test(caSrc) && /hardReload\(\)/.test(caSrc),
+      'no uid-change guard: a second sign-in reuses the first account\'s role and data'));
+  r.check('I63', 'the invite screen stops the app from booting underneath it', () =>
+    truthy(/if \(!window\.__ktInvite\) bootApp\(\)/.test(mainSrc),
+      'main.js boots the app unconditionally: an old admin session boots under the set-password screen'));
+  r.check('I63', 'disable bans the account and revokes its sessions', () =>
+    (() => {
+      const f = exists('supabase/functions/kt-admin-users/index.ts') ? read('supabase/functions/kt-admin-users/index.ts') : '';
+      const i = f.indexOf('async function disable(');
+      const block = i < 0 ? '' : f.slice(i, i + 2200);
+      const parts = [
+        truthy(/ban_duration:\s*"876000h"/.test(block), 'disable no longer bans the account: its sessions keep working'),
+        truthy(/sessionRevoked/.test(block), 'disable no longer reports whether the sessions were revoked'),
+      ];
+      return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+    })());
+  r.check('I63', 'a disabled account loses every read surface at the database', () => {
+    const parts = [
+      truthy(/create policy kt_notif_read_own on public\.kt_notifications[\s\S]{0,220}?kt__role\(\) is not null/.test(mig0005),
+        'kt_notif_read_own lost the active condition (a disabled user can read their notifications again)'),
+      truthy(/create policy kt_profiles_read on public\.kt_profiles[\s\S]{0,260}?kt__role\(\) is not null/.test(mig0005),
+        'the self branch of kt_profiles_read lost the active condition (a disabled user can read their profile again)'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+  r.check('I63', 'the rate counter is atomic, service-role only and RLS-locked in the mirror', () => {
+    const parts = [
+      truthy(/kt_admin_rate_take/.test(mig0006), 'the atomic counter function is gone from 0006'),
+      truthy(/revoke all on function public\.kt_admin_rate_take/.test(mig0006), 'the counter RPC is no longer revoked from public/anon/authenticated'),
+      truthy(/alter table public\.kt_admin_rate enable row level security/.test(schemaSql), 'schema.sql lost RLS on kt_admin_rate (a restore would come back unprotected)'),
+      truthy(/revoke all on public\.kt_admin_rate from public, anon, authenticated/.test(schemaSql), 'schema.sql lost the kt_admin_rate revokes'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+
   /* ---- I62: the admin sees the server's own Arabic message on a refusal ---- */
   const dbSrcR62 = exists('db.js') ? read('db.js') : '';
   r.check('I62', 'a refusal from the accounts function shows the server message, not the SDK string', () => {

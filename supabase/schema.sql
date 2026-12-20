@@ -229,6 +229,10 @@ create policy "kt_read_admin" on public.kt_students for select to authenticated
 -- RLS enabled with no policies (direct access denied; security-definer RPCs only): kt_admin_rate, kt_exam_attempts, kt_push_cfg, kt_push_subs, kt_staging, kt_student_tokens, kt_token_failures
 
 -- ============================ Table grants ============================
+-- kt_admin_rate: RLS on and no policies (counter only through the security-definer RPC),
+-- and no direct access for public/anon/authenticated (migration 0006).
+alter table public.kt_admin_rate enable row level security;
+revoke all on public.kt_admin_rate from public, anon, authenticated;
 grant delete, insert, references, select, trigger, truncate, update on public.kt_admin_rate to service_role;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to anon;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to authenticated;
