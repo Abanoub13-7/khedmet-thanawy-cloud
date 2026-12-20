@@ -1196,7 +1196,17 @@ export async function runUnit() {
 
     let decoded = null, decodeErr = '', pageCount = 0;
     if (built) {
+      /* الأداة الناقصة تتقال باسمها: ENOENT لوحده بيبان كأن الكود بايظ */
+      const missing = [];
+      for (const bin of ['pdfinfo', 'pdftoppm', 'python3']) {
+        try { execFileSync('sh', ['-c', 'command -v ' + bin], { stdio: 'pipe' }); } catch (_) { missing.push(bin); }
+      }
+      if (!missing.length) {
+        try { execFileSync('python3', ['-c', 'import PIL'], { stdio: 'pipe' }); } catch (_) { missing.push('python3-pil'); }
+      }
+      if (missing.length) decodeErr = 'missing tools: ' + missing.join(', ') + ' — install poppler-utils and python3-pil (see .github/workflows/gate.yml)';
       try {
+        if (decodeErr) throw new Error(decodeErr);
         const pdfInfo = execFileSync('pdfinfo', [built.file], { encoding: 'utf8' });
         pageCount = Number((/Pages:\s*(\d+)/.exec(pdfInfo) || [])[1] || 0);
         execFileSync('pdftoppm', ['-r', '300', '-png', built.file, pathmod.join(tmp, 'pg')], { stdio: 'pipe' });

@@ -2,7 +2,7 @@
 /* tools/gate/gate.mjs — the quality gate.
  *
  *   node tools/gate.mjs                  full run (L1 + L2 + L3 + L4 if a browser is available)
- *   node tools/gate.mjs --fast           L1 + L2 + L3 only (no browser)
+ *   node tools/gate.mjs --fast           L1 only (static, no unit/contract/browser)
  *   node tools/gate.mjs --update-manifest  regenerate the precache manifest (after a VERSION bump)
  *   node tools/gate.mjs --json           machine-readable summary
  *

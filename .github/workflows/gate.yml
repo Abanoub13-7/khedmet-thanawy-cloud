@@ -55,5 +55,18 @@ jobs:
             echo "KTGATE_CHROME=$CHROME" >> "$GITHUB_ENV"
           fi
 
+      # I77 rasterises a real card sheet and decodes every card from the image.
+      # It needs poppler (pdfinfo, pdftoppm) and PIL (PNG -> RGBA for the decoder).
+      # Neither ships on the runner: without them the check fails with
+      # `spawnSync pdfinfo ENOENT`, which reads like a code failure and is not one.
+      - name: Install the raster and image tools the card-decode check needs
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends poppler-utils python3-pil
+          pdfinfo -v 2>&1 | head -1
+          pdftoppm -v 2>&1 | head -1
+          python3 -c "import PIL; print('python3-pil', PIL.__version__)"
+
       - name: Gate L1+L2+L3+L4
         run: node tools/gate/gate.mjs --strict
