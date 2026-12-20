@@ -985,7 +985,7 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });
   r.check('I68', 'the accounts card is never built without the capability', () =>
-    truthy(/me\.canManageAccounts !== true\) return;/.test(exists('team-ui.js') ? read('team-ui.js') : ''), 'the accounts card no longer checks the capability before it is created'));
+    truthy(/me\.canManageAccounts !== true\) \{/.test(exists('team-ui.js') ? read('team-ui.js') : '') && /removeChild\(box\)/.test(exists('team-ui.js') ? read('team-ui.js') : ''), 'the accounts card no longer checks the capability before it is created, or leaves an empty shell behind'));
 
   /* ---- I66: a card run can never silently drop a student ---- */
   const apiSrc = exists('api/cards.js') ? read('api/cards.js') : '';

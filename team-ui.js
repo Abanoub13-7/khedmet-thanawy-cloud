@@ -29,7 +29,12 @@
     /* مش مخفي بالـCSS: الكارت ما بيتبنيش أصلًا لو الحساب مش حامل صلاحية إدارة الحسابات. */
     if (!root.KTRole || !root.KTRole.isAdmin()) return;
     const me = root.KTRole.get && root.KTRole.get();
-    if (!me || me.canManageAccounts !== true) return;
+    if (!me || me.canManageAccounts !== true) {
+      /* الحاوية الثابتة في index.html بتتشال من الصفحة نفسها، مش بتتفضّى وتتخفي */
+      const box = $('teamCard');
+      if (box && box.parentNode) box.parentNode.removeChild(box);
+      return;
+    }
     const card = ensureCard('teamCard', 'settingsSecAnchor'); if (!card) return;
     let myUid = '';
     try { const sess = await root.KTDB.session(); myUid = (sess && sess.user && sess.user.id) || ''; } catch (_) { myUid = ''; }
