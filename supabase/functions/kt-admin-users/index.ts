@@ -243,7 +243,9 @@ Deno.serve(async (req) => {
 
   try {
     switch (String(body.action || "")) {
-      case "invite": return await invite(body, who.uid!, who.email!, json);
+      /* موقوف مؤقتًا (20 ديسمبر): بلاغ عن لينك دعوة بيدخل حساب تاني. مفيش دعوات
+         جديدة ولا إعادة استخدام لحد ما السبب يتحدد ويتصلّح. */
+      case "invite": return json({ error: "الدعوات متوقفة مؤقتًا للصيانة. جرّب تاني بعد شوية." }, 503);
       case "disable": return await disable(body, who.uid!, who.email!, json);
       case "enable": return await enable(body, who.uid!, who.email!, json);
       default: return json({ error: "action غير معروف." }, 400);

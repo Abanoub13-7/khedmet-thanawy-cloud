@@ -849,7 +849,7 @@ export function runStatic({ updateManifest = false } = {}) {
   /* ---- I54: the invite link has a screen to land on ---- */
   const inviteSrc = exists('invite.js') ? read('invite.js') : '';
   r.check('I54', 'invite.js handles the invite/recovery hash and is precached', () =>
-    truthy(inviteSrc.includes("type !== 'invite'") && inviteSrc.includes('updateUser') && SHELL.includes('invite.js') && html.includes('src="invite.js"'),
+    truthy(inviteSrc.includes("type === 'invite'") && inviteSrc.includes('updateUser') && SHELL.includes('invite.js') && html.includes('src="invite.js"'),
       'invite.js missing, not precached, or no longer reads type=invite'));
   r.check('I54', 'the function sends invites to the app origin', () =>
     truthy(/INVITE_REDIRECT\s*=\s*"https:\/\/khedmet-thanawy-cloud\.vercel\.app\/"/.test(fnSrc), 'INVITE_REDIRECT is missing or points elsewhere'));
@@ -861,6 +861,25 @@ export function runStatic({ updateManifest = false } = {}) {
       'data-service.js throws again on a row without an id'));
   r.check('I57', 'the account audit row carries its id inside data', () =>
     truthy(/data:\s*\{\s*id,\s*kind:\s*"account"/.test(fnSrc), 'the audit writer no longer puts id inside data'));
+
+  /* ---- I58: no privileged screen without a privileged token ---- */
+  const caSrc = exists('cloud-auth.js') ? read('cloud-auth.js') : '';
+  r.check('I58', 'the cached identity is bound to the live session uid', () =>
+    truthy(caSrc.includes('cachedFor(') && !/me = readMe\(\)/.test(caSrc) && !/readMe\(\)\) offlineMode = true/.test(caSrc),
+      'cloud-auth.js can still adopt a cached me without a matching session'));
+  r.check('I58', 'an unknown role fails closed instead of becoming admin', () =>
+    falsy(/me === 'legacy' \? \{ role: 'admin'/.test(caSrc), "legacy still maps to the admin role"));
+  r.check('I58', 'the invite screen strips the hash, drops the cache and signs out first', () => {
+    const i = inviteSrc.indexOf('replaceState');
+    const j = inviteSrc.indexOf('setSession(');
+    const parts = [
+      truthy(i >= 0 && j > i, 'the hash is not cleared before the session is set'),
+      truthy(inviteSrc.includes("removeItem('kt-me-cache-v1')"), 'the invite screen no longer drops the me-cache'),
+      truthy(inviteSrc.includes("signOut({ scope: 'local' })"), 'the invite screen no longer signs the previous session out'),
+      truthy(inviteSrc.includes('showExpired'), 'an expired invite no longer gets its own screen'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
 
   /* ---- I56: every Edge Function is pinned in supabase/config.toml ---- */
   const fnDirs = exists('supabase/functions') ? readdirSync(path.join(ROOT, 'supabase/functions'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) : [];

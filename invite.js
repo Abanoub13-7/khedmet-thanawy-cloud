@@ -13,9 +13,16 @@
   const access = params.get('access_token');
   const refresh = params.get('refresh_token') || '';
   const type = params.get('type') || '';
-  if (!access || (type !== 'invite' && type !== 'recovery')) return;
+  const errCode = params.get('error_code') || params.get('error') || '';
+  const isInvite = (type === 'invite' || type === 'recovery');
+  if (!isInvite && !errCode) return;
 
   root.__ktInvite = true;
+  /* الهاش بيتشال فورًا بعد قراءته: reload أو رجوع من التاريخ ما يعيدش استهلاكه،
+     ومفيش توكن بيفضل في العنوان. */
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (_) { }
+  /* أي هاش دعوة/استعادة بيمسح كاش الهوية: مفيش دور قديم يظهر في الشاشة. */
+  try { localStorage.removeItem('kt-me-cache-v1'); } catch (_) { }
   const cfg = root.KTCloudConfig;
 
   function el(tag, props, kids) {
@@ -39,6 +46,28 @@
     });
     document.body.appendChild(host);
     return host;
+  }
+
+  function showExpired(extra) {
+    const host = box();
+    host.textContent = '';
+    const card = el('div', { class: 'panel', style: 'max-width:420px;width:100%;padding:20px' });
+    card.appendChild(el('h3', { text: 'اللينك ده انتهت صلاحيته', style: 'margin:0 0 6px' }));
+    card.appendChild(el('p', { class: 'muted small', text: 'لينك الدعوة بيشتغل مرة واحدة. اطلب من أمين الخدمة دعوة جديدة.', style: 'margin:0 0 12px' }));
+    if (extra) card.appendChild(el('p', { class: 'muted small', text: extra, style: 'margin:0 0 12px' }));
+    const out = el('button', { class: 'secondary-btn', type: 'button', text: 'تسجيل الخروج من الجهاز' });
+    out.onclick = async () => {
+      try {
+        if (root.supabase && cfg && cfg.ok()) {
+          const c = root.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true } });
+          await c.auth.signOut({ scope: 'local' });
+        }
+      } catch (_) { }
+      try { localStorage.removeItem('kt-me-cache-v1'); localStorage.removeItem('kt-account-scope-v1'); } catch (_) { }
+      location.replace(location.pathname);
+    };
+    card.appendChild(el('div', { class: 'btn-row' }, [out]));
+    host.appendChild(card);
   }
 
   function show(msg, fields) {
@@ -89,8 +118,12 @@
     boot();
     if (!root.supabase || !cfg || !cfg.ok()) { show('مش قادرين نجهّز الصفحة. اتأكد من النت وافتح اللينك تاني.'); return; }
     client = root.supabase.createClient(cfg.url, cfg.anonKey, { auth: { persistSession: true, autoRefreshToken: true } });
-    client.auth.setSession({ access_token: access, refresh_token: refresh }).then(r => {
-      if (r && r.error) { show('اللينك ده انتهت صلاحيته. اطلب من أمين الخدمة دعوة جديدة.'); return; }
+    if (!access) { showExpired(errCode ? 'اللينك اتفتح قبل كده أو مدته خلصت.' : ''); return; }
+    /* الجلسة السابقة على الجهاز بتتقفل الأول، فمفيش خلط بين حسابين. */
+    client.auth.signOut({ scope: 'local' }).catch(() => { }).then(() =>
+      client.auth.setSession({ access_token: access, refresh_token: refresh })
+    ).then(r => {
+      if (r && r.error) { showExpired(''); return; }
       show('', true);
     }, () => show('مشكلة في الاتصال. جرّب تاني.'));
   }

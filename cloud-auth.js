@@ -106,6 +106,13 @@
      ولما كانت جواه كان الخروج بيرمي ReferenceError وما بيمسحش الطابور. */
   const ME_KEY = 'kt-me-cache-v1';
   const readMe = () => { try { return JSON.parse(localStorage.getItem(ME_KEY) || 'null'); } catch (_) { return null; } };
+  /* الكاش ما ينفعش يبقى هوية: بيستخدم بس لو بتاع نفس صاحب الجلسة الحالية.
+     من غير جلسة، أو جلسة حد تاني → مفيش دور من localStorage خالص. */
+  const cachedFor = uid => {
+    if (!uid) return null;
+    const c = readMe();
+    return (c && c.userId && String(c.userId) === String(uid)) ? c : null;
+  };
   const saveMe = v => { try { localStorage.setItem(ME_KEY, JSON.stringify(v)); } catch (_) { } };
   const dropMe = () => { try { localStorage.removeItem(ME_KEY); } catch (_) { } };
   const SCOPE_KEY = 'kt-account-scope-v1';
@@ -127,8 +134,8 @@
     let sess = null, sessErr = null, offlineMode = false;
     try { sess = await withTimeout(root.KTDB.session(), 9000, 'مفيش رد من السيرفر'); } catch (e) { sessErr = e; sess = null; }
     if (!sess) {
-      if (sessErr && isNetErr(sessErr) && readMe()) offlineMode = true;
-      else sess = await askLogin();
+      /* مفيش جلسة = مفيش هوية. الكاش لوحده ما بيدخلش حد التطبيق. */
+      sess = await askLogin();
     }
     /* نبدأ سحب البيانات في نفس لحظة فحص الحساب: الطلبين بيتنفذوا مع بعض بدل ورا بعض.
        لو الحساب اتقفل أو اتلغى، الرد بيتلغى معاه ومش بيتستخدم. */
@@ -136,12 +143,13 @@
     if (!offlineMode && !isStagingHost() && root.KTDB.startWarmPull) { try { root.KTDB.startWarmPull(); } catch (_) { /* تجاهل */ } }
     /* الدور: أمين الخدمة أو خادم. الحساب اللي مالوش ملف متربط مبيدخلش (القفل الافتراضي) */
     let me = null;
-    if (offlineMode) me = readMe();
+    if (offlineMode) me = cachedFor(sess && sess.user && sess.user.id);
     else try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); saveMe(me); if (sess && sess.user && sess.user.id) saveScope(sess.user.id); }
     catch (e) {
       const offline = isNetErr(e);
       /* النت قطع بعد ما التطبيق فتح: نكمل بالملف المحفوظ بدل شاشة الخطأ */
-      if (offline && readMe()) { offlineMode = true; me = readMe(); }
+      const cached = offline ? cachedFor(sess && sess.user && sess.user.id) : null;
+      if (cached) { offlineMode = true; me = cached; }
       else {
         showGate('config', offline
           ? 'مفيش اتصال بالسيرفر. اتأكد من النت. ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام، رجّعه من لوحة Supabase وبعدها اضغط «حاول تاني».'
@@ -157,7 +165,13 @@
       showGate('noprofile', 'حسابك لسه مش متربط بخادم. كلّم أمين الخدمة يربطه من الإعدادات ← حسابات الخدام، وبعدها اضغط «حاول تاني».');
       throw new Error('no_profile');
     }
-    if (root.KTRole && root.KTRole.set) root.KTRole.set(me === 'legacy' ? { role: 'admin', legacy: true, name: 'أمين الخدمة', email: (sess && sess.user && sess.user.email) || '' } : me);
+    /* دور غير معروف = مفيش دور. 'legacy' معناه السيرفر ناقص باتش الأدوار،
+       ومش معناه «أمين الخدمة» — القفل الافتراضي أحسن من صلاحية مش متأكدين منها. */
+    if (me === 'legacy') {
+      showGate('config', 'السيرفر لسه ناقص باتش الأدوار (supabase-patch-1.1.0.sql). كلّم أمين الخدمة يظبطه وبعدها اضغط «حاول تاني».');
+      throw new Error('legacy_server');
+    }
+    if (root.KTRole && root.KTRole.set) root.KTRole.set(me);
     /* نطاق الطابور يتظبط قبل أي قراءة أو إرسال، وإلا طابور حساب قديم ممكن يترفع لحساب تاني */
     try {
       const scopeId = (sess && sess.user && sess.user.id) || readScope();
