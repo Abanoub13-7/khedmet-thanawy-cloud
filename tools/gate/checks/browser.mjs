@@ -259,6 +259,54 @@ export async function runBrowser() {
       return { ok: (res.tabs || []).length === 3 && bad.length === 0 && res.active === 'history', detail: JSON.stringify(res) };
     });
 
+    /* I76: every screen shows its rows, not just its markup.
+       I32 only asserts a view has 20 characters of text, which static markup satisfies — that is
+       how the outreach page shipped with zero rows and dead tabs. This step seeds data, fires
+       kt:ready (modules that mount on it, like the birthdays pane, stay blank without it), then
+       requires each view's own list to hold rows. */
+    await step('I76', 'every screen draws its rows with data in place', async p => {
+      const res = await p.evaluate(async () => {
+        const st = window.KTData && window.KTData.state;
+        if (!st) return { ok: false, detail: 'no state' };
+        const student = { id: 'S-ROWS-1', name: 'مخدوم صفوف', grade: 'أولى ثانوي', active: true, birthDate: '2009-05-01', whatsappNumber: '01000000000' };
+        st.students.push(student);
+        if (!(st.servants || []).length) st.servants = [{ id: 'V-ROWS-1', name: 'خادم صفوف', active: true }];
+        try { window.dispatchEvent(new CustomEvent('kt:ready', { detail: {} })); } catch (_) { }
+        await new Promise(r => setTimeout(r, 400));
+        /* الصفوف اللي بيعرضها كل مخزن: المخدومون في .sd-card، وقائمة الإرسال في .out-row.
+           الاتنين بيرسموا من نفس المخزن اللي إحنا بنحقن فيه. */
+        const sel = { students: '#studentsList .sd-card', outreach: '#outList .out-row' };
+        const out = {};
+        for (const [view, s2] of Object.entries(sel)) {
+          try { window.KTDiag.go(view); } catch (_) { }
+          if (view === 'outreach') {
+            /* فلاتر الصفحة الافتراضية بتخفي اللي ملوش رقم واتساب صالح: نوسّعها قبل العدّ */
+            for (const [id, val] of [['outStatus', 'all'], ['outGrade', ''], ['outEdu', ''], ['outWa', ''], ['outSent', '']]) {
+              const el = document.getElementById(id); if (el) { el.value = val; el.dispatchEvent(new Event('change', { bubbles: true })); }
+            }
+          }
+          await new Promise(r => setTimeout(r, 600));
+          out[view] = document.querySelectorAll(s2).length;
+        }
+        /* the outreach tabs again, now with a member in state */
+        window.KTDiag.go('outreach');
+        await new Promise(r => setTimeout(r, 400));
+        const tabs = [...document.querySelectorAll('#outTabs .tab')];
+        out.tabs = {};
+        for (const t of tabs) {
+          t.click();
+          const pane = document.getElementById(t.dataset.otab === 'send' ? 'outSendPane' : t.dataset.otab === 'birthdays' ? 'outBirthdayPane' : 'outHistoryPane');
+          out.tabs[t.dataset.otab] = !!pane && !pane.hidden;
+        }
+        st.students.pop();
+        window.KTDiag.go('dashboard'); window.KTDiag.refresh();
+        return out;
+      });
+      const bad = Object.entries(res).filter(([k, v]) => k !== 'tabs' && !(typeof v === 'number' && v > 0)).map(([k, v]) => k + '=' + v);
+      const deadTabs = Object.entries(res.tabs || {}).filter(([, v]) => !v).map(([k]) => k);
+      return { ok: bad.length === 0 && deadTabs.length === 0, detail: JSON.stringify(res) };
+    });
+
     /* I17 across a deferred render: attendance is only rendered when it is opened,
        so its unsaved marks have to survive being deferred. */
     await step('I17', 'attendance keeps its unsaved marks when the screen is deferred', async p => {
