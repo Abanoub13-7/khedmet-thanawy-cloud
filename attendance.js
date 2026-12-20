@@ -166,7 +166,10 @@
     $('attSaveBtn').textContent = saving ? 'جارٍ الحفظ…' : (n ? `حفظ الحضور (${n})` : 'حفظ الحضور');
     $('attDiscardBtn').hidden = n === 0;
     const sc = selected.size;
-    $('attSelectedCount').textContent = sc ? `${sc} محدد` : 'لم يتم تحديد أحد';
+    const hiddenSel = sc - vis.filter(s => selected.has(s.id)).length;
+    $('attSelectedCount').textContent = sc
+      ? `${sc} محدد${hiddenSel > 0 ? ` (${hiddenSel} منهم مش ظاهرين)` : ''}`
+      : 'لم يتم تحديد أحد';
     $('attApplyRow').hidden = sc === 0;
     $('attClearSelection').hidden = sc === 0;
     /* «تحديد كل فصولي»: للخادم متعدد الفصول بس؛ فصل واحد يكفيه تحديد الظاهر،

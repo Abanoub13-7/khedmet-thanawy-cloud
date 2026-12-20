@@ -89,7 +89,8 @@ body.role-test-admin .kt-role-chip{background:#FDE68A;color:#92400E}
   const canExport = () => isAdmin();
   function guardExport() {
     if (canExport()) return true;
-    toast('التصدير لأمين الخدمة بس');
+    /* دور لسه ما اتحمّلش (بداية باردة): فشل مغلق برضه، بس الرسالة ما تظلمش الأمين */
+    toast(me ? 'التصدير لأمين الخدمة بس' : 'لسه بيحمّل، جرّب تاني بعد لحظة');
     return false;
   }
   const label = () => (!me ? '' : me.role === 'admin' ? 'أمين الخدمة' : me.role === 'test_admin' ? 'أمين اختبار (test-lab)' : 'خادم');

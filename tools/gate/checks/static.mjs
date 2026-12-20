@@ -702,10 +702,13 @@ export function runStatic({ updateManifest = false } = {}) {
         && roles.includes('function guardExport()')
         && guardIn('app.js') && guardIn('settings-ui.js') && guardIn('regularity-ui.js')
         && guardIn('birthday-ui.js') && guardIn('meetings-ui.js') && guardIn('qr-attendance.js')
+        && guardIn('drive-backup.js')
+        && (read('drive-backup.js').match(/guardExport\(\)/g) || []).length >= 2
+        && read('drive-backup.js').includes("if (root.KTRole && !root.KTRole.isAdmin()) { card.innerHTML = ''; return; }")
         && (app.match(/guardExport\(\)/g) || []).length >= 2
         && (read('settings-ui.js').match(/guardExport\(\)/g) || []).length >= 2
         && (qr.match(/guardExport\(\)/g) || []).length >= 2,
-        'guardExport must sit in Excel/CSV/people/backup/regularity/birthday/meeting-report/cards paths'));
+        'guardExport must sit in Excel/CSV/people/backup/regularity/birthday/meeting-report/cards/drive paths'));
     r.check('I53', 'photo delete is not rendered for servants and is guarded if planted', () =>
       truthy(qr.includes("s.photo && root.KTRole && root.KTRole.isAdmin()")
         && qr.includes('حذف الصورة لأمين الخدمة بس')

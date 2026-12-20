@@ -383,25 +383,31 @@ export async function runBrowser() {
        and select-my-classes staying inside the assigned scope. */
     await step('I53', 'servant sees no export buttons and guardExport refuses; admin keeps both', async p => {
       await reqSetup(p);
-      const r = await p.evaluate(() => {
+      const r = await p.evaluate(async () => {
         const disp = id => { const e = document.getElementById(id); return e ? getComputedStyle(e).display : 'missing'; };
         window.KTRole.set({ role: 'servant', name: 'خادم اختبار', servantId: 'SV-REQ' });
         const servant = {
           xlsx: disp('exportStudentsXlsxBtn'), csv: disp('exportCsvBtn'), cards: disp('qrCardsBtn'),
           people: disp('dataHubPeopleGroup'), guard: window.KTRole.guardExport(), can: window.KTRole.canExport(),
         };
+        window.KTDrive.render();
+        servant.driveCardEmpty = document.getElementById('driveCard').innerHTML === '';
+        servant.driveShare = await window.KTDrive.share();
         window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        window.KTDrive.render();
         const admin = {
           xlsx: disp('exportStudentsXlsxBtn'), csv: disp('exportCsvBtn'), cards: disp('qrCardsBtn'),
           guard: window.KTRole.guardExport(), can: window.KTRole.canExport(),
+          driveCardEmpty: document.getElementById('driveCard').innerHTML === '',
         };
         return { servant, admin };
       });
       return {
         ok: r.servant.xlsx === 'none' && r.servant.csv === 'none' && r.servant.cards === 'none'
           && r.servant.people === 'none' && r.servant.guard === false && r.servant.can === false
+          && r.servant.driveCardEmpty === true && r.servant.driveShare && r.servant.driveShare.forbidden === true
           && r.admin.xlsx !== 'none' && r.admin.csv !== 'none' && r.admin.cards !== 'none'
-          && r.admin.guard === true && r.admin.can === true,
+          && r.admin.guard === true && r.admin.can === true && r.admin.driveCardEmpty === false,
         detail: JSON.stringify(r),
       };
     });
