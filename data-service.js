@@ -94,11 +94,13 @@
      - next: خريطة التجزئة (JSON) لكل السجلات كما كانت لحظة الالتقاط تمامًا؛ تصبح snap فقط بعد نجاح المعاملة.
        هكذا أي تعديل يحدث أثناء الحفظ يبقى مختلفًا عن snap فيُكتشف ويُحفظ في الحفظ التالي. */
   function computeDiff() {
-    const diff = { puts: {}, dels: {}, count: 0, next: freshSnap() };
+    const diff = { puts: {}, dels: {}, count: 0, next: freshSnap(), skipped: 0 };
     ENTITY_STORES.forEach(n => {
       const cur = diff.next[n]; const puts = []; const dels = [];
       state[n].forEach(r => {
-        if (!r || r.id == null) throw new Error('سجل بلا معرّف في ' + n);
+        /* صف واحد بلا معرّف ما يقفلش التطبيق: بيتخطى في الحفظ وبيتسجل، بدل ما يرمي
+           خطأ في نص التشغيل (حصل 20 ديسمبر 2025 مع صف سجل من غير data.id). */
+        if (!r || r.id == null) { diff.skipped++; try { console.warn('سجل بلا معرّف في ' + n + ' — اتخطى في الحفظ'); } catch (_) { } return; }
         if (cur.has(r.id)) throw new Error('معرّف مكرر في ' + n + ': ' + r.id);
         const j = ser(r); cur.set(r.id, j);
         if (snap[n].get(r.id) !== j) puts.push(structuredClone(r));

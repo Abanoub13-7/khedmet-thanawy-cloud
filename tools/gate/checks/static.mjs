@@ -854,6 +854,14 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I54', 'the function sends invites to the app origin', () =>
     truthy(/INVITE_REDIRECT\s*=\s*"https:\/\/khedmet-thanawy-cloud\.vercel\.app\/"/.test(fnSrc), 'INVITE_REDIRECT is missing or points elsewhere'));
 
+  /* ---- I57: one malformed row never stops the app ---- */
+  const dsSrc = exists('data-service.js') ? read('data-service.js') : '';
+  r.check('I57', 'computeDiff skips a row without an id instead of refusing to start', () =>
+    truthy(dsSrc.includes('diff.skipped++') && !dsSrc.includes("throw new Error('سجل بلا معرّف"),
+      'data-service.js throws again on a row without an id'));
+  r.check('I57', 'the account audit row carries its id inside data', () =>
+    truthy(/data:\s*\{\s*id,\s*kind:\s*"account"/.test(fnSrc), 'the audit writer no longer puts id inside data'));
+
   /* ---- I56: every Edge Function is pinned in supabase/config.toml ---- */
   const fnDirs = exists('supabase/functions') ? readdirSync(path.join(ROOT, 'supabase/functions'), { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name) : [];
   const cfg = exists('supabase/config.toml') ? read('supabase/config.toml') : '';

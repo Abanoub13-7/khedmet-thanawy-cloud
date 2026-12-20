@@ -79,9 +79,11 @@ async function caller(req: Request): Promise<{ uid?: string; email?: string; err
    مينفعش نكمّل: حساب جديد من غير صف سجل = إنشاء بلا حد وبلا أثر. */
 async function audit(action: string, byUid: string, byEmail: string, extra: Record<string, unknown>): Promise<boolean> {
   const id = "acct-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+  /* المعرّف جوه data كمان: kt_pull بيرجّع data بس، والعميل بيرفض صف من غير id.
+     العمود لوحده مش كفاية (ده اللي قفل التطبيق يوم 20 ديسمبر). */
   const { error } = await db.from("kt_auditlog").insert([{
     id,
-    data: { kind: "account", action, byUid, by: byEmail, at: new Date().toISOString(), ...extra },
+    data: { id, kind: "account", action, byUid, by: byEmail, at: new Date().toISOString(), ...extra },
   }]);
   if (error) console.error("kt_auditlog insert failed:", action, error.message);
   return !error;
