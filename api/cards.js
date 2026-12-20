@@ -73,13 +73,10 @@ module.exports = async (req, res) => {
   if (!/^Bearer\s+\S+$/.test(auth)) return res.status(401).json({ error: 'محتاج تسجيل دخول.' });
   const token = auth.replace(/^Bearer\s+/, '').trim();
 
-  let ids = [], mirror = true;
+  let ids = [];
   try {
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
     ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
-    /* نفس اختيار المستخدم في الشاشة: الخيار اللي في الواجهة لازم يوصل للسيرفر،
-       وإلا الملف المطبوع يختلف عن المعاينة على الورق. */
-    if (body.mirror === false) mirror = false;
   } catch (_) { ids = []; }
   const rawCount = ids.length;
   ids = ids.filter(id => /^[A-Za-z0-9_-]{1,64}$/.test(id));
@@ -136,7 +133,9 @@ module.exports = async (req, res) => {
       },
       PlanPDF,
     });
-    const out = api.bytes(students, { mirror });
+    /* ضهر الكارنيه نص ثابت ومتوسط، فكل الضهور متطابقة: مفيش خيار ازدواج في الشاشة
+       ولا في الطلب — خيار ما يقدرش يغيّر الورق أسوأ من مفيش خيار. */
+    const out = api.bytes(students);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'attachment; filename="khedmet-cards.pdf"');
     res.setHeader('Cache-Control', 'no-store');

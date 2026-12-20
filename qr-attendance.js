@@ -539,7 +539,7 @@
         const res = await fetch('/api/cards', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
-          body: JSON.stringify({ ids, mirror: !(opts && opts.mirror === false) }),
+          body: JSON.stringify({ ids }),
         });
         if (!res.ok) {
           let msg = 'تعذر تجهيز الكارنيهات.';
@@ -574,7 +574,6 @@
         <label>الصف<select id="qcGrade"><option value="">كل الصفوف</option>${GRADES.map(g => `<option>${g}</option>`).join('')}</select></label>
         <div class="qc-list-head"><label class="checkbox-label"><input type="checkbox" id="qcAll" checked> تحديد الكل</label><span id="qcCount" class="muted small"></span></div>
         <div id="qcList" class="qc-list"></div>
-        <label class="checkbox-label"><input type="checkbox" id="qcMirror" checked> طباعة على الوشين — اعكس أعمدة الضهر عشان كل كارنيه يطلع ورا نفسه</label>
         <div class="modal-actions wrap"><button type="button" class="secondary-btn" id="qcCancel">إغلاق</button><button type="button" class="secondary-btn" id="qcTest">ورقة معايرة (كارنيه واحد)</button><button type="button" class="primary-btn" id="qcGo">معاينة وتصدير PDF</button></div>`;
       document.body.appendChild(d);
       const render = () => {
@@ -596,8 +595,7 @@
       $('qcGo').addEventListener('click', () => {
         const ids = new Set([...d.querySelectorAll('#qcList input:checked')].map(i => i.value));
         const list = D().students.filter(s => ids.has(s.id)).sort((a, b) => GRADES.indexOf(a.grade) - GRADES.indexOf(b.grade) || String(a.name).localeCompare(b.name, 'ar'));
-        const mirror = !!($('qcMirror') && $('qcMirror').checked);
-        d.close(); previewCards(list, { mirror });
+        d.close(); previewCards(list);
       });
     }
     ensureIds(); d._render(); if (!d.open) d.showModal();

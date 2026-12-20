@@ -71,7 +71,7 @@
     /* الافتراضي بقى حساب الدخول نفسه: إعداد «الخادم المسؤول» اتشال في 2.6.52،
        فقراءته هنا كانت بتفضل على قيمة ما حد بقى بيكتبها. */
     const meSid = (root.KTRole && root.KTRole.get && ((root.KTRole.get() || {}).servantId)) || '';
-    const defBy = (function () { let v = ''; try { v = localStorage.getItem(BY_KEY) || ''; } catch (e) { } if (!v) v = meSid || (st.settings && st.settings.outreachServantId) || ''; return servants.some(x => x.id === v) ? v : (servants.length === 1 ? servants[0].id : ''); })();
+    const defBy = (function () { let v = ''; try { v = localStorage.getItem(BY_KEY) || ''; } catch (e) { } if (!v) v = meSid; return servants.some(x => x.id === v) ? v : (servants.length === 1 ? servants[0].id : ''); })();
     const wa = C ? C.channelStatus(s) : { status: 'missing', label: '' };
     const canWa = wa.status === 'valid' && wa.channel !== 'sms';
     let occSug = []; try { occSug = root.KTCopticUI ? root.KTCopticUI.suggestions() : []; } catch (e) { occSug = []; } let occName = '';

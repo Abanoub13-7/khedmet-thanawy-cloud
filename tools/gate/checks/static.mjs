@@ -1218,11 +1218,15 @@ export function runStatic({ updateManifest = false } = {}) {
       ];
       return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
     });
-    r.check('I70', 'the mirror choice in the UI reaches the server', () => {
+    /* الكارنيه ضهره نص ثابت ومتوسط: كل الضهور متطابقة، فخيار الازدواج ما يقدرش يغيّر
+       الورق. اتشال من الشاشة ومن الطلب — وأي حد يرجّعه لازم يرجع معاه محتوى خاص لكل
+       كارنيه على الضهر الأول. */
+    r.check('I70', 'there is no mirror option left to mislead anyone', () => {
       const parts = [
-        falsy(/mirror:\s*true\s*\}/.test(cardsSrc), 'the server still hardcodes mirror: true'),
-        truthy(/body\.mirror === false/.test(cardsSrc), 'the server ignores the mirror flag'),
-        truthy(/mirror: !\(opts && opts\.mirror === false\)/.test(qrSrc), 'the client does not send its mirror choice'),
+        falsy(/qcMirror/.test(qrSrc), 'the mirror checkbox is back in the cards dialog'),
+        falsy(/mirror\s*:/.test(qrSrc), 'the client sends a mirror flag again'),
+        falsy(/body\.mirror/.test(cardsSrc), 'the server reads a mirror flag again'),
+        falsy(/mirror:\s*true\s*\}/.test(cardsSrc), 'the server hardcodes a mirror flag again'),
       ];
       return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
     });
@@ -1270,7 +1274,7 @@ export function runStatic({ updateManifest = false } = {}) {
     r.check('I71', 'the follow-up dialog defaults to the signed-in account', () => {
       const i = fuSrc.indexOf('const defBy =');
       const block = i < 0 ? '' : fuSrc.slice(Math.max(0, i - 400), i + 300);
-      const ok = /if \(!v\) v = meSid \|\|/.test(block) && block.indexOf('meSid ||') < block.indexOf('outreachServantId');
+      const ok = /if \(!v\) v = meSid;/.test(block) && !/outreachServantId/.test(fuSrc);
       return { ok, detail: ok ? '' : 'the follow-up dialog still defaults from the removed outreachServantId setting' };
     });
   }
