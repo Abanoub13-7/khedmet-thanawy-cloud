@@ -836,6 +836,7 @@ export async function runUnit() {
         const PlanPDF = { kit, COLORS: { navy: '#0D2147', gold: '#C9973A', goldDark: '#8A6212', muted: '#5C677A' }, PAGE_W: 595.28, PAGE_H: 841.89 };
         const csb = makeSandbox({ PlanPDF, KTData: { state: { students: [] } } });
         load(csb, 'qr-gen.js');
+        load(csb, 'cards-render.js');   /* الرسم نفسه بقى هنا */
         load(csb, 'qr-attendance.js');
         const Q = csb.KTQR;
 

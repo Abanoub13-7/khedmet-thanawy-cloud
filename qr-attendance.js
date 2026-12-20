@@ -15,7 +15,6 @@
   const TOKEN_RE = /^[A-Za-z0-9_\-]{16,80}$/;
   const reduced = () => root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
   /* النص السفلي في ضهر الكارنيه: تغييره يكون هنا فقط */
-  const BACK_VERSE = root.KTCardsRender.BACK_VERSE;   /* مصدره cards-render.js */
   const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
 
   /* ---------- الكود ---------- */
@@ -113,7 +112,7 @@
       __cardsApi = root.KTCardsRender.make({
         k: root.PlanPDF.kit, C: root.PlanPDF.COLORS,
         PW: root.PlanPDF.PAGE_W, PH: root.PlanPDF.PAGE_H,
-        BACK_VERSE, matrix, payload, PlanPDF: root.PlanPDF,
+        matrix, payload, PlanPDF: root.PlanPDF,
       });
     }
     return __cardsApi;
