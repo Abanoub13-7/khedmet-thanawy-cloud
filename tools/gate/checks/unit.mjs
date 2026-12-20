@@ -1143,11 +1143,12 @@ export async function runUnit() {
   }
 
 
-  /* ============================================================ I77 the printed badge decodes, end to end
-     Owner's bar: the QR is the foundation — the member must scan the printed card and get into his own
-     page. So this renders the real card PDF, rasterises page 1 at 300 dpi, decodes every card from the
-     image itself, parses each payload with the real scanner logic, and requires the ids to come back in
-     the sheet's order. It does not trust the value that went in. */
+  /* ============================================================ I77 every printed badge decodes
+     Owner's bar: the QR is the foundation — the member must scan the printed card and get into his
+     own page. So this renders the real card PDF, rasterises EVERY page at 300 dpi, decodes every
+     card from the image itself, parses each payload with the real scanner logic, and requires the
+     full count back in sheet order. The two special cards (no token, malformed token) sit on page
+     one on purpose, so their fallback badge is decoded from a real raster too. */
   {
     const runSync = (id, label, fn) => {
       let ok = false, detail = '';
@@ -1159,15 +1160,17 @@ export async function runUnit() {
     const os = await import('node:os');
     const pathmod = await import('node:path');
     const tmp = fs.mkdtempSync(pathmod.join(os.tmpdir(), 'ktqr-'));
-    const students = [];
-    for (let i = 0; i < 10; i++) students.push({ id: 'S' + (100 + i), name: 'مخدوم ' + (i + 1), examToken: 'Tok' + String(i).padStart(2, '0') + 'AbCdEfGhIjKl' });
-    students.push({ id: 'S200', name: 'بلا رمز', examToken: '' });          /* the fallback badge */
-    students.push({ id: 'S201', name: 'رمز ناقص', examToken: 'short' });     /* malformed token */
+    /* أول عشرة = الصفحة الأولى: كارنيه بلا رمز، كارنيه برمز ناقص، و٨ أصحاب رموز.
+       الباقي بيملأ صفحات تانية — والفحص لازم يقراهم كلهم. */
+    const students = [
+      { id: 'S200', name: 'بلا رمز', examToken: '' },
+      { id: 'S201', name: 'رمز ناقص', examToken: 'short' },
+    ];
+    for (let i = 0; i < 18; i++) students.push({ id: 'S' + (100 + i), name: 'مخدوم ' + (i + 3), examToken: 'Tok' + String(i).padStart(2, '0') + 'AbCdEfGhIjKl' });
+    const PER_SHEET = 10;
 
     let built = null, buildErr = '';
     try {
-      /* نفس تحميل api/cards.js بالحرف: الملفات دي بتعرّف قيم على مستوى السكربت،
-         فبنقراها في نطاق دالة ونرجّعها — مش في sandbox. */
       const rd = f => readFileSync(ROOT + '/' + f, 'utf8');
       const PDF_ASSETS = new Function(rd('pdf-assets.js') + ';return PDF_ASSETS;')();
       new Function(rd('pdf.js'))();
@@ -1189,70 +1192,79 @@ export async function runUnit() {
       built = { file, R };
     } catch (e) { buildErr = e && e.message; }
 
-    runSync('I77', 'the card PDF renders', () => built ? truthy(fs.existsSync(built.file), 'no file') : { ok: false, detail: 'build failed: ' + buildErr });
+    runSync('I77', 'the card PDF renders every sheet', () => built ? truthy(fs.existsSync(built.file), 'no file') : { ok: false, detail: 'build failed: ' + buildErr });
 
-    let decoded = null, decodeErr = '';
+    let decoded = null, decodeErr = '', pageCount = 0;
     if (built) {
       try {
-        execFileSync('pdftoppm', ['-r', '300', '-f', '1', '-l', '1', '-png', built.file, pathmod.join(tmp, 'pg')], { stdio: 'pipe' });
-        const png = fs.readdirSync(tmp).filter(f => /^pg-.*\.png$/.test(f))[0];
-        const rawPng = pathmod.join(tmp, png);
-        /* فك الصورة إلى RGBA بالبايثون (PIL موجود) لأن نود مالوش فاكّ PNG */
+        const pdfInfo = execFileSync('pdfinfo', [built.file], { encoding: 'utf8' });
+        pageCount = Number((/Pages:\s*(\d+)/.exec(pdfInfo) || [])[1] || 0);
+        execFileSync('pdftoppm', ['-r', '300', '-png', built.file, pathmod.join(tmp, 'pg')], { stdio: 'pipe' });
+        const pngs = fs.readdirSync(tmp).filter(f => /^pg-.*\.png$/.test(f)).sort();
         const py = pathmod.join(tmp, 'split.py');
         fs.writeFileSync(py, [
           'import json, sys',
           'from PIL import Image',
-          'im = Image.open(sys.argv[1]).convert("RGBA")',
           'mm = 300/25.4',
           'CW, CH = 85.6*mm, 53.98*mm',
           'GX, GY = 6*mm, 4*mm',
           'x0 = (210*mm - (2*CW + GX))/2',
           'y0 = (297*mm - (5*CH + 4*GY))/2',
           'out=[]',
-          'for i in range(12):',
-          '    col=i%2; row=i//2',
-          '    if row>4: break',
-          '    cx = x0 + (1-col)*(CW+GX); cy = y0 + row*(CH+GY)',
-          '    t = im.crop((int(cx)-6, int(cy)-6, int(cx+CW)+6, int(cy+CH)+6))',
-          '    p = sys.argv[2] + "/t%d.raw" % i',
-          '    open(p,"wb").write(t.tobytes())',
-          '    out.append({"i":i,"w":t.size[0],"h":t.size[1],"path":p})',
+          'for pi, path in enumerate(sys.argv[1:]):',
+          '    im = Image.open(path).convert("RGBA")',
+          '    for i in range(10):',
+          '        col=i%2; row=i//2',
+          '        cx = x0 + (1-col)*(CW+GX); cy = y0 + row*(CH+GY)',
+          '        t = im.crop((int(cx)-6, int(cy)-6, int(cx+CW)+6, int(cy+CH)+6))',
+          '        p = "%s/p%d_t%d.raw" % (sys.argv[0].rsplit("/",1)[0], pi+1, i)',
+          '        open(p,"wb").write(t.tobytes())',
+          '        out.append({"page":pi+1,"i":i,"w":t.size[0],"h":t.size[1],"path":p})',
           'print(json.dumps(out))',
         ].join('\n'));
-        const tilesJson = execFileSync('python3', [py, rawPng, tmp], { encoding: 'utf8' });
-        const tiles = JSON.parse(tilesJson);
+        const tiles = JSON.parse(execFileSync('python3', [py, ...pngs.map(f => pathmod.join(tmp, f))], { encoding: 'utf8' }));
         const jsQR = (await import(pathmod.join(ROOT, 'jsqr.js'))).default || (await import(pathmod.join(ROOT, 'jsqr.js')));
         decoded = tiles.map(t => {
           const buf = fs.readFileSync(t.path);
           const data = new Uint8ClampedArray(buf.buffer, buf.byteOffset, buf.length);
           const res = jsQR(data, t.w, t.h, { inversionAttempts: 'attemptBoth' });
-          return { i: t.i, text: res && res.data ? res.data : null };
+          return { page: t.page, i: t.i, text: res && res.data ? res.data : null };
         });
       } catch (e) { decodeErr = e && e.message; }
     }
 
-    runSync('I77', 'every card on the sheet decodes from the printed image', () => {
+    runSync('I77', 'the sheet really does span more than one page', () =>
+      truthy(pageCount >= 4 && students.length > PER_SHEET, 'the fixture no longer reaches a later page (' + pageCount + ' pages)'));
+
+    runSync('I77', 'every card on every page decodes from the printed image', () => {
       if (!decoded) return { ok: false, detail: 'decode failed: ' + (decodeErr || buildErr) };
-      const want = Math.min(students.length, 10);
-      const got = decoded.filter(d => d.text).length;
-      return eq(got, want, 'cards decoded (' + got + '/' + want + ')');
+      /* الكروت على الصفحات الفردية (وش)، والصفحات الزوجية ضهر مالهوش كود */
+      const fronts = decoded.filter(d => d.page % 2 === 1);
+      const got = fronts.filter(d => d.text).length;
+      const perPage = {};
+      fronts.forEach(d => { perPage[d.page] = (perPage[d.page] || 0) + (d.text ? 1 : 0); });
+      return { ok: got === students.length, detail: 'decoded ' + got + ' of ' + students.length + ' — per front page ' + JSON.stringify(perPage) };
     });
 
     runSync('I77', 'what the scanner reads is the payload the sheet was built from, in order', () => {
       if (!decoded || !built) return { ok: false, detail: 'nothing decoded' };
-      const parsed = decoded.filter(d => d.text).map(d => built.R.parseScan(d.text));
+      const fronts = decoded.filter(d => d.page % 2 === 1).sort((a, b) => (a.page - b.page) || (a.i - b.i));
+      const parsed = fronts.filter(d => d.text).map(d => built.R.parseScan(d.text));
       const bad = parsed.filter(p => !p || (!p.id && !p.token));
       if (bad.length) return { ok: false, detail: bad.length + ' payload(s) the scanner refuses' };
-      const ids = parsed.map(p => p.id || students.find(s => s.examToken && p.token === s.examToken).id);
+      const ids = parsed.map(p => p.id || (students.find(s => s.examToken && p.token === s.examToken) || {}).id);
       const want = students.slice(0, ids.length).map(s => s.id);
-      return eq(ids.join(','), want.join(','), 'decoded order');
+      return eq(ids.join(','), want.join(','), 'decoded order across pages');
     });
 
-    runSync('I77', 'the badge with no token decodes to the fallback the scanner accepts', () => {
+    runSync('I77', 'the two special badges decode from the printed page, not from the function', () => {
       if (!decoded || !built) return { ok: false, detail: 'nothing decoded' };
-      const p = built.R.parseScan(built.R.payloadFor(students[10], 'https://app.test/'));
-      return all(eq(built.R.payloadFor(students[10], 'https://app.test/'), 'KT1:S200', 'fallback payload'),
-        truthy(p && p.id === 'S200', 'the scanner refuses the fallback badge'));
+      const fronts = decoded.filter(d => d.page === 1).sort((a, b) => a.i - b.i);
+      const first = fronts[0] && fronts[0].text ? built.R.parseScan(fronts[0].text) : null;
+      const second = fronts[1] && fronts[1].text ? built.R.parseScan(fronts[1].text) : null;
+      return all(
+        truthy(first && first.id === 'S200', 'the tokenless badge did not decode to a readable id: ' + JSON.stringify(first)),
+        truthy(second && second.id === 'S201', 'the malformed-token badge did not fall back: ' + JSON.stringify(second)));
     });
   }
 
