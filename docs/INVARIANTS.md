@@ -164,6 +164,18 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Breaks if:* the mirror default flips, the bleed (2.5 pt) changes on one side only, or the QR is drawn with a different encoder.
 - *Checked by:* the same layout test (assert `bx = PW − cx − CW` for the back) + a payload golden test.
 
+**I30 — The back's gold frame sits 1.6 mm from the trim edge by the owner's decision, not by oversight.**
+- *Why:* the back is his design. A 3 mm safety margin is applied to the front (the QR panel and the bottom caption), but he chose to keep the back exactly as drawn, knowing a cut that drifts about 1.5 mm can shave the outer gold frame. Do not "fix" it: a later agent or editor moving that frame is changing his design, not correcting a mistake.
+- *Enforced by:* `cards-render.js` `drawBack()` — the outer frame at `x + 4.5` / `y + 4.5` (4.5 pt ≈ 1.6 mm) and the inner one at 8 pt.
+- *Breaks if:* anyone moves the back's frames inward without his explicit word, or adds a "safety" inset to page 2 only.
+- *Checked by:* nothing in the gate on purpose — this is a design decision to be preserved, not a property to enforce. Recorded here so a restore or a reprint does not silently change it.
+
+**I31 — The card sheet is rendered by the same code on the server and in the browser.**
+- *Why:* the preview and the file that goes to the print shop must be identical; two renderers drift within a release or two.
+- *Enforced by:* `cards-render.js` (the only drawing code), used by `qr-attendance.js` in the browser and by `api/cards.js` on Vercel, which loads `pdf.js`, `pdf-assets.js`, `qr-gen.js` and `cards-render.js` from the deployed files (`vercel.json` `functions.includeFiles`).
+- *Breaks if:* a second copy of the drawing code appears, the function stops shipping those files (it answered 500 in production until `includeFiles` was added), or the preview is switched to a different renderer.
+- *Checked by:* gate I21/I22 (geometry, read from `qr-attendance.js` + `cards-render.js` together) and a live test that downloads from `/api/cards` and measures the file itself.
+
 ### F. Roles, accounts, and data exposure
 
 **I23 — An account without a profile can read and write nothing.**
