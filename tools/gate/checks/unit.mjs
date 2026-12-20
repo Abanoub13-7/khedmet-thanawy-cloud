@@ -900,6 +900,35 @@ export async function runUnit() {
         /* ---------------------------------------------- I54 account endpoint decisions */
         const { pathToFileURL } = await import('node:url');
         const RULES = await import(pathToFileURL(ROOT + '/supabase/functions/kt-admin-users/rules.js').href);
+
+        /* حذف حساب / إنشاء أمين خدمة: القرارات النقية */
+        await run('I67', 'deleting yourself is refused', () => {
+          const r = RULES.canRemoveAccount({ callerUid: 'u-1', targetUserId: 'u-1', targetRole: 'admin', adminCount: 3 });
+          return { ok: !r.ok && r.status === 400, detail: JSON.stringify(r) };
+        });
+        await run('I67', 'deleting the last admin is refused', () => {
+          const r = RULES.canRemoveAccount({ callerUid: 'u-1', targetUserId: 'u-2', targetRole: 'admin', adminCount: 1 });
+          return { ok: !r.ok && /آخر أمين/.test(r.error), detail: JSON.stringify(r) };
+        });
+        await run('I67', 'another admin can be deleted when more than one exists', () => {
+          const r = RULES.canRemoveAccount({ callerUid: 'u-1', targetUserId: 'u-2', targetRole: 'admin', adminCount: 2 });
+          return { ok: r.ok === true, detail: JSON.stringify(r) };
+        });
+        await run('I67', 'a servant account can always be deleted', () => {
+          const r = RULES.canRemoveAccount({ callerUid: 'u-1', targetUserId: 'u-9', targetRole: 'servant', adminCount: 1 });
+          return { ok: r.ok === true, detail: JSON.stringify(r) };
+        });
+        await run('I67', 'the role can never come from the request body', () => {
+          const bad = RULES.validateCreateAdmin({ email: 'a@b.co', role: 'admin' });
+          const bad2 = RULES.validateCreateAdmin({ email: 'a@b.co', servantId: 'V001' });
+          const good = RULES.validateCreateAdmin({ email: 'a@b.co' });
+          return { ok: !bad.ok && !bad2.ok && good.ok, detail: JSON.stringify({ bad, bad2, good }) };
+        });
+        await run('I67', 'the admin ceiling holds', () => {
+          const at = RULES.canCreateAdmin(RULES.MAX_ADMINS);
+          const under = RULES.canCreateAdmin(RULES.MAX_ADMINS - 1);
+          return { ok: !at.ok && under.ok, detail: JSON.stringify({ max: RULES.MAX_ADMINS, at, under }) };
+        });
         /* كل الشروط لازم تنجح: {ok:false} && {ok:true} بيرجّع التاني، فالدمج هنا صريح. */
         const all = (...rs) => ({ ok: rs.every(x => x.ok), detail: rs.filter(x => !x.ok).map(x => x.detail).filter(Boolean).join(' | ') });
 

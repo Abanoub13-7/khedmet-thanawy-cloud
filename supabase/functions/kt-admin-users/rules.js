@@ -35,6 +35,13 @@ export function isAdminProfile(prof) {
   return !!prof && prof.active === true && prof.role === 'admin';
 }
 
+/* إدارة الحسابات صلاحية زيادة على دور الأمين: أمين من غير can_manage_accounts
+   ما يشوفش كارت الحسابات ولا يقدر يعمل أي عملية حساب. العمود ده ما بيتكتبش من
+   التطبيق أبدًا (مفيش سياسة كتابة على kt_profiles ومفيش أكشن بياخده في الطلب). */
+export function canManageAccounts(prof) {
+  return isAdminProfile(prof) && prof.can_manage_accounts === true;
+}
+
 /* التعطيل للخدام بس: الأمين وحساب الاختبار ما يتعطّلوش من هنا. */
 export function isServantProfile(prof) {
   return !!prof && prof.role === 'servant';
@@ -70,4 +77,49 @@ export function validateDisable(input, callerUid) {
   if (!isUuid(userId)) return { ok: false, error: 'حساب غير صالح.', status: 400 };
   if (userId === String(callerUid || '')) return { ok: false, error: 'مش هتقدر تعطّل حسابك انت.', status: 400 };
   return { ok: true, userId };
+}
+
+/* ---------------- حذف حساب / إنشاء أمين خدمة ---------------- */
+
+/* سقف أمناء الخدمة: 3 (هو + واحد يسلّمه + واحد احتياطي). السبب: جلسة أمين
+   مسروقة تقدر تعمل أمين واحد زيادة على الأكتر قبل ما ترتطم بالسقف، والسقف
+   نفسه ما يمنعش المالك من إنه يرجع — لأن آخر أمين ما ينفعش يتحذف أصلًا. */
+export const MAX_ADMINS = 3;
+
+export function validateRemove(input, callerUid) {
+  const userId = String((input && input.userId) || '').trim();
+  if (!userId) return { ok: false, error: 'مفيش حساب محدد.', status: 400 };
+  if (!isUuid(userId)) return { ok: false, error: 'حساب غير صالح.', status: 400 };
+  if (userId === String(callerUid || '')) return { ok: false, error: 'مش هتقدر تحذف حسابك انت.', status: 400 };
+  return { ok: true, userId };
+}
+
+/* الحذف: مفيش حذف للنفس، ومفيش حذف لآخر أمين خدمة. */
+export function canRemoveAccount({ callerUid, targetUserId, targetRole, adminCount } = {}) {
+  if (!targetUserId) return { ok: false, error: 'مفيش حساب محدد.', status: 400 };
+  if (String(targetUserId) === String(callerUid || '')) return { ok: false, error: 'مش هتقدر تحذف حسابك انت.', status: 400 };
+  if (String(targetRole) === 'admin' && Number(adminCount) <= 1) {
+    return { ok: false, error: 'ده آخر أمين خدمة — ما ينفعش يتحذف، وإلا الخدمة تقفل.', status: 400 };
+  }
+  return { ok: true };
+}
+
+/* إنشاء أمين: الدور جاي من العملية نفسها. أي محاولة تحدد دور في الجسم مرفوضة،
+   فمفيش طريق يخلّي حد يرقّي نفسه أو يرقّي غيره لدور تاني من هنا. */
+export function validateCreateAdmin(input) {
+  const src = input || {};
+  if (Object.prototype.hasOwnProperty.call(src, 'role') || Object.prototype.hasOwnProperty.call(src, 'servantId')) {
+    return { ok: false, error: 'العملية دي بتنشئ أمين خدمة بس؛ مفيش دور أو خادم في الطلب.', status: 400 };
+  }
+  const email = String(src.email || '').trim().toLowerCase();
+  if (!EMAIL_RE.test(email)) return { ok: false, error: 'اكتب إيميل صحيح.', status: 400 };
+  if (email.length > MAX_EMAIL) return { ok: false, error: 'الإيميل طويل أكتر من اللازم.', status: 400 };
+  return { ok: true, email };
+}
+
+export function canCreateAdmin(adminCount, max = MAX_ADMINS) {
+  if (Number(adminCount) >= Number(max)) {
+    return { ok: false, error: 'وصلت لحد أمناء الخدمة (' + max + '). احذف أمين قديم الأول لو محتاج واحد جديد.', status: 400 };
+  }
+  return { ok: true };
 }

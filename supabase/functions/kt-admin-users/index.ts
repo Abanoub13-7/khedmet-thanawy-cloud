@@ -21,6 +21,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   corsOrigin, isActiveServant, isAdminProfile, isServantProfile, isTestServant,
   validateDisable, validateInvite, RATE_LIMIT_PER_HOUR,
+  MAX_ADMINS, canCreateAdmin, canRemoveAccount, validateCreateAdmin, validateRemove,
+  canManageAccounts,
 } from "./rules.js";
 
 const SB_URL = Deno.env.get("SUPABASE_URL")!;
@@ -68,10 +70,13 @@ async function caller(req: Request): Promise<{ uid?: string; email?: string; err
   if (error || !data || !data.user) return { error: ["انتهت الجلسة. سجّل دخولك من جديد.", 401] };
   const uid = data.user.id;
   const { data: prof } = await db.from("kt_profiles")
-    .select("user_id,email,role,active").eq("user_id", uid).maybeSingle();
+    .select("user_id,email,role,active,can_manage_accounts").eq("user_id", uid).maybeSingle();
   if (!prof || prof.active === false) return { error: ["الحساب مش مفعّل.", 403] };
   /* الدور من صف kt_profiles بس — أي دور في جسم الطلب بيتشال في validateCreate. */
   if (!isAdminProfile(prof)) return { error: ["الأمين بس اللي يقدر يدير حسابات الخدام.", 403] };
+  /* صلاحية إدارة الحسابات: أمين من غيرها ما يقدرش يعمل أي عملية حساب — كل الأكشنز
+     هنا عمليات حساب، فالفحص في المكان الواحد ده بيغطيها كلها. */
+  if (!canManageAccounts(prof)) return { error: ["إدارة الحسابات مش متاحة لحسابك.", 403] };
   return { uid, email: prof.email };
 }
 
@@ -271,6 +276,93 @@ async function enable(body: any, uid: string, byEmail: string, json: Reply) {
   return json({ ok: true, userId, unbanned: !unbanErr });
 }
 
+/* عدد أمناء الخدمة الفعّالين دلوقتي — للحماية من حذف آخر أمين ومن تجاوز السقف. */
+async function activeAdminCount(): Promise<number> {
+  const { count } = await db.from("kt_profiles")
+    .select("user_id", { count: "exact", head: true })
+    .eq("role", "admin").eq("active", true);
+  return Number(count || 0);
+}
+
+/* حذف حساب نهائيًا: صف البروفايل + مستخدم الدخول. سجل الخادم وبياناته ما يتلمسوش —
+   الخادم بس بيفقد إنه يدخل. مفيش إيميل بيتبعت هنا. */
+async function remove(body: any, uid: string, byEmail: string, json: Reply) {
+  const v = validateRemove(body, uid);
+  if (!v.ok) return json({ error: v.error }, v.status);
+  const userId = String(v.userId);
+
+  const { data: prof } = await db.from("kt_profiles")
+    .select("user_id,email,role,servant_id,active,display_name").eq("user_id", userId).maybeSingle();
+  if (!prof) return json({ error: "الحساب ده مش موجود." }, 404);
+
+  const gate = canRemoveAccount({ callerUid: uid, targetUserId: userId, targetRole: prof.role, adminCount: await activeAdminCount() });
+  if (!gate.ok) return json({ error: gate.error }, gate.status);
+
+  const meter = await takeRateSlot(uid);
+  if (meter.error) return json({ error: "مقدرناش نتأكد من حد المعدل. جرّب تاني بعد شوية." }, 503);
+  if (meter.limited) return json({ error: "وصلت لحد العمليات في الساعة. استنى شوية وجرب تاني." }, 429);
+
+  const { error: prErr } = await db.from("kt_profiles").delete().eq("user_id", userId);
+  if (prErr) { console.error("kt_profiles delete failed:", prErr.message); return json({ error: "مقدرناش نحذف الحساب. جرّب تاني." }, 500); }
+
+  const { error: auErr } = await db.auth.admin.deleteUser(userId);
+  if (auErr) {
+    /* رجّعنا الصف عشان القائمة تفضل صادقة، ومفيش نص-حذف */
+    const { error: backErr } = await db.from("kt_profiles").insert([prof]);
+    console.error("deleteUser failed:", auErr.message, "restore:", backErr && backErr.message);
+    return json({ error: "مقدرناش نحذف حساب الدخول، فرجّعنا الصف زي ما كان. جرّب تاني." }, 500);
+  }
+
+  /* الحساب راح خلاص: لو السجل وقع مش هنقول إن مفيش حاجة حصلت. */
+  const logged = await audit("account-delete", uid, byEmail, { email: prof.email, userId, role: prof.role, servantId: prof.servant_id || null });
+  if (!logged) console.error("account-delete audit failed for", userId);
+  return json({ ok: true, userId, email: prof.email, role: prof.role, deleted: true, ...(logged ? {} : { warning: "الحساب اتحذف بس السجل ما اتكتبش." }) });
+}
+
+/* إنشاء أمين خدمة: الدور مكتوب هنا (admin) ومش بيتقرا من الطلب أبدًا، والكلمة
+   السر بتوصل بلينك دعوة على إيميله — مفيش كلمة سر بتمر من الأمين. */
+async function createAdmin(body: any, uid: string, byEmail: string, json: Reply) {
+  const v = validateCreateAdmin(body);
+  if (!v.ok) return json({ error: v.error }, v.status);
+  const email = String(v.email);
+
+  const gate = canCreateAdmin(await activeAdminCount(), MAX_ADMINS);
+  if (!gate.ok) return json({ error: gate.error }, gate.status);
+
+  const { data: taken } = await db.from("kt_profiles").select("user_id").eq("email", email).maybeSingle();
+  if (taken) return json({ error: "الإيميل ده مستخدم بالفعل." }, 409);
+
+  const meter = await takeRateSlot(uid);
+  if (meter.error) return json({ error: "مقدرناش نتأكد من حد المعدل. جرّب تاني بعد شوية." }, 503);
+  if (meter.limited) return json({ error: "وصلت لحد إنشاء الحسابات في الساعة. استنى شوية وجرب تاني." }, 429);
+
+  const { data: made, error: invErr } = await db.auth.admin.inviteUserByEmail(email, { redirectTo: INVITE_REDIRECT });
+  if (invErr || !made || !made.user) {
+    const msg = String((invErr && invErr.message) || "");
+    if (/already|exists|registered/i.test(msg)) return json({ error: "الإيميل ده مستخدم بالفعل." }, 409);
+    console.error("create-admin inviteUserByEmail failed:", msg);
+    return json({ error: "مقدرناش نبعت الدعوة. جرّب تاني، ولو اتكرر بلّغ الدعم." }, 502);
+  }
+
+  const { error: prErr } = await db.from("kt_profiles").insert([{
+    user_id: made.user.id, email, role: "admin", servant_id: null, display_name: "أمين خدمة", active: true,
+  }]);
+  if (prErr) {
+    console.error("create-admin profile insert failed:", prErr.message);
+    const { error: delErr } = await db.auth.admin.deleteUser(made.user.id);
+    if (delErr) console.error("create-admin cleanup failed:", delErr.message);
+    return json({ error: "مقدرناش نكمل، ومفيش حاجة اتغيرت. جرّب تاني." }, 500);
+  }
+
+  const logged = await audit("admin-create", uid, byEmail, { email, userId: made.user.id });
+  if (!logged) {
+    await db.from("kt_profiles").delete().eq("user_id", made.user.id);
+    await db.auth.admin.deleteUser(made.user.id);
+    return json({ error: "مقدرناش نسجّل العملية، فالحساب ما اتعملش. جرّب تاني." }, 500);
+  }
+  return json({ ok: true, userId: made.user.id, email, role: "admin", invited: true });
+}
+
 Deno.serve(async (req) => {
   const json = replier(req);
   if (req.method === "OPTIONS") return json({ ok: true });
@@ -286,6 +378,8 @@ Deno.serve(async (req) => {
     switch (String(body.action || "")) {
       case "invite": return await invite(body, who.uid!, who.email!, json);
       case "resend": return await resend(body, who.uid!, who.email!, json);
+      case "remove": return await remove(body, who.uid!, who.email!, json);
+      case "create-admin": return await createAdmin(body, who.uid!, who.email!, json);
       case "disable": return await disable(body, who.uid!, who.email!, json);
       case "enable": return await enable(body, who.uid!, who.email!, json);
       default: return json({ error: "action غير معروف." }, 400);

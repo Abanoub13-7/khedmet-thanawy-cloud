@@ -26,8 +26,13 @@
 
   /* ---------- حسابات الخدام ---------- */
   async function renderAccounts() {
+    /* مش مخفي بالـCSS: الكارت ما بيتبنيش أصلًا لو الحساب مش حامل صلاحية إدارة الحسابات. */
     if (!root.KTRole || !root.KTRole.isAdmin()) return;
+    const me = root.KTRole.get && root.KTRole.get();
+    if (!me || me.canManageAccounts !== true) return;
     const card = ensureCard('teamCard', 'settingsSecAnchor'); if (!card) return;
+    let myUid = '';
+    try { const sess = await root.KTDB.session(); myUid = (sess && sess.user && sess.user.id) || ''; } catch (_) { myUid = ''; }
     let data = null, problem = '';
     if (root.KTRole.get() && root.KTRole.get().legacy) problem = 'شغّل باتش supabase-patch-1.1.0.sql في Supabase الأول عشان الحسابات والأدوار تشتغل.';
     else { try { data = await root.KTDB.adminList(); } catch (e) { problem = 'تعذر تحميل الحسابات: ' + errTxt(e); } }
@@ -41,7 +46,9 @@
       const isAdmin = p.role === 'admin';
       const tag = isAdmin ? '<span class="chip">أمين الخدمة</span>'
         : p.active === false ? '<span class="chip orange">موقوف</span>' : '<span class="chip green">نشط</span>';
-      const acts = isAdmin ? '' : '<span class="acct-actions">' +
+      const acts = isAdmin
+        ? (String(p.userId) === String(myUid) ? '' : '<span class="acct-actions"><button class="mini-btn danger-mini" data-del="' + esc(p.userId) + '" data-nm="' + nm(p) + '">حذف</button></span>')
+        : '<span class="acct-actions">' +
         (p.role === 'servant'
           ? (p.active === false
             ? '<button class="mini-btn" data-enable="' + esc(p.userId) + '" data-nm="' + nm(p) + '">تفعيل</button>'
@@ -50,13 +57,14 @@
         (p.role === 'servant' && p.active !== false
           ? '<button class="mini-btn" data-resend="' + esc(p.userId) + '" data-nm="' + nm(p) + '">إعادة الدعوة</button>'
           : '') +
-        '<button class="mini-btn" data-unlink="' + esc(p.userId) + '" data-nm="' + nm(p) + '">فصل</button></span>';
+        '<button class="mini-btn" data-unlink="' + esc(p.userId) + '" data-nm="' + nm(p) + '">فصل</button>' +
+        (String(p.userId) === String(myUid) ? '' : '<button class="mini-btn danger-mini" data-del="' + esc(p.userId) + '" data-nm="' + nm(p) + '">حذف</button>') + '</span>';
       return '<div class="acct-row"><div class="acct-top"><strong>' + nm(p) + '</strong>' + tag + acts + '</div>' +
         '<span class="acct-mail">' + esc(p.email) + '</span></div>';
     }).join('') : '';
     const picker = id => '<select id="' + id + '"><option value="">— اختار —</option>' +
       free.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('') + '</select>';
-    card.innerHTML = '<div class="acct-head"><h3>حسابات الخدام</h3><button class="primary-btn" id="newAccToggle" type="button">إضافة حساب</button></div>' +
+    card.innerHTML = '<div class="acct-head"><h3>حسابات الخدام</h3><span class="acct-head-actions"><button class="secondary-btn" id="newAdminBtn" type="button">إضافة أمين خدمة</button><button class="primary-btn" id="newAccToggle" type="button">إضافة حساب</button></span></div>' +
       (problem ? '<div class="pi-error">' + esc(problem) + '</div>' : '') +
       (data ? '<div class="acct-list">' + (rows || '<p class="muted small">لا توجد حسابات.</p>') + '</div>' +
         '<div class="acct-form" id="newAccForm" hidden>' +
@@ -128,6 +136,42 @@
       b.disabled = false; b.textContent = label;
       renderAccounts();
     });
+    card.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+      const ok = root.askDialog ? await root.askDialog({
+        title: 'حذف الحساب نهائيًا',
+        message: 'هيتشال حساب دخول «' + b.dataset.nm + '» وصفه من قائمة الحسابات. الخادم نفسه وبياناته (الحضور، المتابعة، المخدومين) ما بيتأثروش — بس مش هيقدر يدخل تاني.',
+        items: ['ده مش هينفع يترجع. لو محتاج توقفه مؤقتًا استخدم «تعطيل».', 'مفيش إيميل بيتبعت للحساب في الحذف.'],
+        okText: 'احذف نهائيًا', cancelText: 'إلغاء', danger: true,
+      }) : false;
+      if (!ok) return;
+      const label = b.textContent;
+      b.disabled = true; b.textContent = 'بيتحذف…';
+      try { await root.KTDB.adminRemoveAccount(b.dataset.del); toast('اتحذف الحساب'); }
+      catch (e) { toast(errTxt(e)); }
+      b.disabled = false; b.textContent = label;
+      renderAccounts();
+    });
+    const na = $('newAdminBtn');
+    if (na) na.onclick = async () => {
+      const email = root.askForm ? await root.askForm({
+        title: 'إضافة أمين خدمة',
+        message: 'الأمين بيشوف ويدير كل حاجة: الحضور، المخدومين، حسابات الخدام، وأمناء الخدمة. اكتب إيميله وهو بيحدد كلمة سره من لينك الدعوة.',
+        fields: [{ name: 'email', label: 'إيميل الأمين', type: 'email', required: true, placeholder: 'name@example.com' }],
+        okText: 'التالي',
+      }) : null;
+      if (!email || !email.email) return;
+      const addr = String(email.email).trim();
+      const sure = await root.askDialog({
+        title: 'تأكيد: هيدخل أمين خدمة',
+        message: '«' + addr + '» هيتعمله حساب أمين خدمة — أعلى صلاحية في التطبيق. اكتب الإيميل صح: الدعوة بتروح عليه، وهو اللي بيحدد كلمة سره.',
+        items: ['أمين الخدمة يقدر يضيف ويحذف حسابات، ويشوف كل البيانات.', 'الحد الأقصى ' + 3 + ' أمناء خدمة.'],
+        okText: 'ابعته الدعوة كأمين', cancelText: 'إلغاء', danger: true,
+      });
+      if (!sure) return;
+      try { const r = await root.KTDB.adminCreateAdmin(addr); toast('اتبعتت دعوة أمين خدمة على ' + (r.email || addr)); }
+      catch (e) { toast(errTxt(e)); }
+      renderAccounts();
+    };
     card.querySelectorAll('[data-unlink]').forEach(b => b.onclick = async () => {
       const ok = root.askDialog ? await root.askDialog({ title: 'فصل الحساب', message: 'هتفصل حساب «' + b.dataset.nm + '». مش هيقدر يدخل تاني لحد ما تربطه من جديد (تسجيلاته القديمة بتفضل).', okText: 'فصل', cancelText: 'إلغاء', danger: true }) : true;
       if (!ok) return;

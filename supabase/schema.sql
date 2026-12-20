@@ -94,7 +94,8 @@ create table public.kt_profiles (
   display_name text default ''::text not null,
   active boolean default true not null,
   created_at timestamp with time zone default now() not null
-);
+,
+    can_manage_accounts boolean default false not null);
 
 create table public.kt_pulse (
   id integer not null,
@@ -1584,7 +1585,8 @@ AS $function$
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
   return (select jsonb_build_object('userId', p.user_id, 'role', p.role, 'servantId', p.servant_id,
-                                    'name', public.kt__actor_name(), 'email', p.email)
+                                    'name', public.kt__actor_name(), 'email', p.email,
+                                    'canManageAccounts', coalesce(p.can_manage_accounts, false))
           from public.kt_profiles p where p.user_id = auth.uid() and p.active);
 end $function$;
 revoke execute on function public.kt_me() from public;

@@ -914,6 +914,79 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });
 
+  /* ---- I67: deleting an account and minting an admin are both bounded ---- */
+  const rulesSrc = exists('supabase/functions/kt-admin-users/rules.js') ? read('supabase/functions/kt-admin-users/rules.js') : '';
+  const fnSrc67 = exists('supabase/functions/kt-admin-users/index.ts') ? read('supabase/functions/kt-admin-users/index.ts') : '';
+  r.check('I67', 'an account can be deleted, and the last admin cannot', () => {
+    const i = fnSrc67.indexOf('async function remove(');
+    const block = i < 0 ? '' : fnSrc67.slice(i, i + 2600);
+    const parts = [
+      truthy(/case "remove"/.test(fnSrc67), 'there is no delete action'),
+      truthy(/canRemoveAccount\(/.test(block), 'delete does not consult the last-admin / self rule'),
+      truthy(/activeAdminCount\(\)/.test(block), 'delete does not count the admins before removing one'),
+      truthy(/validateRemove\(body, uid\)/.test(block), 'delete does not refuse deleting yourself'),
+      truthy(!/inviteUserByEmail/.test(block), 'delete sends an email — it must not'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+  r.check('I67', 'the last-admin and self rules live in the pure rules module', () => {
+    const parts = [
+      truthy(/export function canRemoveAccount/.test(rulesSrc), 'canRemoveAccount is gone'),
+      truthy(/Number\(adminCount\) <= 1/.test(rulesSrc), 'the last-admin rule is gone'),
+      truthy(/مش هتقدر تحذف حسابك انت/.test(rulesSrc), 'the self-delete rule is gone'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+  r.check('I67', 'an admin can only be minted by an explicit action, with a ceiling', () => {
+    const i = fnSrc67.indexOf('async function createAdmin(');
+    const block = i < 0 ? '' : fnSrc67.slice(i, i + 2600);
+    const parts = [
+      truthy(/case "create-admin"/.test(fnSrc67), 'there is no create-admin action'),
+      truthy(/canCreateAdmin\(await activeAdminCount\(\), MAX_ADMINS\)/.test(block), 'the admin ceiling is not enforced before creating one'),
+      truthy(/role: "admin"/.test(block), 'the new profile is not written as an admin'),
+      truthy(!/body\.role/.test(block), 'the role is read from the request body'),
+      truthy(/inviteUserByEmail/.test(block), 'the admin password no longer comes through the invite link'),
+      truthy(/export const MAX_ADMINS = \d+/.test(rulesSrc), 'MAX_ADMINS is gone'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+  r.check('I67', 'the UI confirms both, and names the role being granted', () => {
+    const t = exists('team-ui.js') ? read('team-ui.js') : '';
+    const parts = [
+      truthy(/data-del=/.test(t), 'no delete control on the accounts card'),
+      truthy(/احذف نهائيًا/.test(t) && /danger: true/.test(t), 'delete has no explicit "cannot be undone" confirmation'),
+      truthy(/newAdminBtn/.test(t), 'no "add an admin" control'),
+      truthy(/هيتعمله حساب أمين خدمة/.test(t), 'the admin confirmation does not name the role being granted'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+
+  /* ---- I68: the accounts area is a capability, and only one profile has it ---- */
+  r.check('I68', 'every account action needs the capability, not just the admin role', () => {
+    const i = fnSrc67.indexOf('async function caller(');
+    const block = i < 0 ? '' : fnSrc67.slice(i, i + 1800);
+    const parts = [
+      truthy(/can_manage_accounts/.test(block), 'caller() no longer reads the capability'),
+      truthy(/canManageAccounts\(prof\)/.test(block), 'caller() no longer refuses an admin without the capability'),
+      truthy(/إدارة الحسابات مش متاحة لحسابك/.test(block), 'the refusal message is gone'),
+      truthy(/export function canManageAccounts/.test(rulesSrc), 'canManageAccounts is gone from the rules module'),
+      truthy(/prof\.can_manage_accounts === true/.test(rulesSrc), 'the capability is no longer an exact true'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+  r.check('I68', 'the capability can never be granted from a request body', () =>
+    truthy(!/body\.can_manage_accounts|body\.canManageAccounts/.test(fnSrc67), 'an action reads the capability from the request body'));
+  r.check('I68', 'the column defaults to false and kt_me returns it', () => {
+    const parts = [
+      truthy(/can_manage_accounts boolean default false not null/.test(exists('supabase/schema.sql') ? read('supabase/schema.sql') : ''), 'schema.sql lost the column default'),
+      truthy(/canManageAccounts/.test(exists('supabase/schema.sql') ? read('supabase/schema.sql') : ''), 'kt_me no longer returns the capability'),
+      truthy(exists('supabase/migrations/0007_accounts_capability.sql'), 'migration 0007 is missing'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+  r.check('I68', 'the accounts card is never built without the capability', () =>
+    truthy(/me\.canManageAccounts !== true\) return;/.test(exists('team-ui.js') ? read('team-ui.js') : ''), 'the accounts card no longer checks the capability before it is created'));
+
   /* ---- I66: a card run can never silently drop a student ---- */
   const apiSrc = exists('api/cards.js') ? read('api/cards.js') : '';
   r.check('I66', 'the cards function never truncates the list silently', () => {

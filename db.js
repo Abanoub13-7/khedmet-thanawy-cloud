@@ -542,6 +542,8 @@
     adminDisableAccount: async (userId) => adminFn({ action: 'disable', userId }),
     adminEnableAccount: async (userId) => adminFn({ action: 'enable', userId }),
     adminInviteAccount: async (email, servantId) => adminFn({ action: 'invite', email, servantId }),
-    adminResendInvite: async (userId) => adminFn({ action: 'resend', userId })
+    adminResendInvite: async (userId) => adminFn({ action: 'resend', userId }),
+    adminRemoveAccount: async (userId) => adminFn({ action: 'remove', userId }),
+    adminCreateAdmin: async (email) => adminFn({ action: 'create-admin', email })
   };
 })(typeof window !== 'undefined' ? window : globalThis);
