@@ -73,6 +73,19 @@
     return new KTDBError((fallback || 'حدث خطأ أثناء حفظ البيانات على السيرفر.') + detail, err, code);
   }
 
+  /* نداء دالة الحسابات: رسالة السيرفر العربي بتوصل زي ما هي، مش "خطأ 400". */
+  async function adminFn(body) {
+    const c = await open();
+    let r;
+    try { r = await c.functions.invoke('kt-admin-users', { body }); }
+    catch (e) { throw wrap(e, 'مشكلة في الاتصال بدالة الحسابات.', 'network'); }
+    const msg = r && r.error && r.error.context && r.error.context.error;
+    if (msg) throw new KTDBError(String(msg), r.error, 'server');
+    if (r && r.error) throw wrap(r.error, 'دالة الحسابات (kt-admin-users) مش شغالة. اتأكد إنها اتنشرت في Supabase.', 'server');
+    if (r && r.data && r.data.error) throw new KTDBError(String(r.data.error), null, 'server');
+    return (r && r.data) || {};
+  }
+
   function configProblem() {
     const c = root.KTCloudConfig;
     if (!c || !c.ok()) return 'النسخة السحابية محتاجة إعداد أولًا: حط رابط المشروع والمفتاح العام في ملف cloud-config.js (الخطوات في README-SUPABASE.md).';
@@ -477,6 +490,10 @@
     examReset: async (attemptId) => rpc('kt_exam_reset', { p_attempt_id: attemptId }),
     adminList: async () => rpc('kt_admin_list'),
     adminLink: async (email, servantId) => rpc('kt_admin_link', { p_email: email, p_servant_id: servantId }),
-    adminUnlink: async (userId) => rpc('kt_admin_unlink', { p_user_id: userId })
+    adminUnlink: async (userId) => rpc('kt_admin_unlink', { p_user_id: userId }),
+    /* إنشاء/تعطيل حساب خادم: الدالة kt-admin-users على السيرفر هي اللي بتكلم Auth Admin API.
+       المفتاح الإداري جوه بيئة الدالة بس — المتصفح بيبعت توكن المستخدم وخلاص. */
+    adminCreateAccount: async (email, password, servantId) => adminFn({ action: 'create', email, password, servantId }),
+    adminDisableAccount: async (userId) => adminFn({ action: 'disable', userId })
   };
 })(typeof window !== 'undefined' ? window : globalThis);

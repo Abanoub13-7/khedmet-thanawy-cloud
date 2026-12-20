@@ -34,8 +34,9 @@
     const servants = (st().servants || []).filter(s => s.active !== false).sort((a, b) => KTText.name(a).localeCompare(KTText.name(b), 'ar'));
     const linkedIds = new Set(data ? data.profiles.map(p => p.servantId).filter(Boolean) : []);
     const free = servants.filter(s => !linkedIds.has(s.id));
-    const rows = data ? data.profiles.map(p => '<tr><td dir="ltr" style="text-align:left">' + esc(p.email) + '</td><td>' + (p.role === 'admin' ? 'أمين الخدمة' : p.role === 'test_admin' ? 'أمين اختبار' : 'خادم') + '</td><td>' + esc(p.name || '—') + '</td><td>' +
-      (p.role === 'admin' ? '' : '<button class="mini-btn" data-unlink="' + esc(p.userId) + '" data-nm="' + esc(p.name || p.email) + '">فصل</button>') + '</td></tr>').join('') : '';
+    const rows = data ? data.profiles.map(p => '<tr><td dir="ltr" style="text-align:left">' + esc(p.email) + '</td><td>' + (p.role === 'admin' ? 'أمين الخدمة' : p.role === 'test_admin' ? 'أمين اختبار' : 'خادم') + '</td><td>' + esc(p.name || '—') + (p.active === false ? ' <span class="muted small">(موقوف)</span>' : '') + '</td><td>' +
+      (p.role === 'admin' ? '' : '<button class="mini-btn" data-unlink="' + esc(p.userId) + '" data-nm="' + esc(p.name || p.email) + '">فصل</button>') +
+      (p.role === 'servant' && p.active !== false ? '<button class="mini-btn" data-disable="' + esc(p.userId) + '" data-nm="' + esc(p.name || p.email) + '">تعطيل</button>' : '') + '</td></tr>').join('') : '';
     const unl = data ? data.unlinked.map(u => u.email) : [];
     card.innerHTML = '<div class="card-head"><div><h3>حسابات الخدام</h3><p class="muted small">اربط كل خادم بحسابه من Supabase.</p></div></div>' +
       (problem ? '<div class="pi-error">' + esc(problem) + '</div>' : '') +
@@ -46,7 +47,13 @@
         '<label>الخادم<select id="teamServant"><option value="">— اختار —</option>' + free.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('') + '</select></label></div>' +
         '<div class="btn-row"><button class="primary-btn" id="teamLinkBtn">ربط الحساب</button></div>' +
         (unl.length ? '<p class="muted small">حسابات موجودة في Supabase ومش متربطة لسه: <b dir="ltr">' + esc(unl.join(' ، ')) + '</b></p>' : '') +
-        '<p class="muted small">لو انت كمان خادم وعايز اسمك الحقيقي يظهر على تسجيلك: اربط إيميلك انت بنفسك بخادم (دورك هيفضل أمين الخدمة).</p>' : '');
+        '<p class="muted small">لو انت كمان خادم وعايز اسمك الحقيقي يظهر على تسجيلك: اربط إيميلك انت بنفسك بخادم (دورك هيفضل أمين الخدمة).</p>' +
+        '<h4 class="sub-h">إنشاء حساب خادم جديد</h4>' +
+        '<p class="muted small">للخادم اللي لسه معندوش حساب. الحساب بيتعمل على السيرفر، ومفتاح الإدارة مش موجود في المتصفح.</p>' +
+        '<div class="form-grid"><label>الخادم<select id="newAccServant"><option value="">— اختار —</option>' + free.map(s2 => '<option value="' + esc(s2.id) + '">' + esc(s2.name) + '</option>').join('') + '</select></label>' +
+        '<label>الإيميل<input id="newAccEmail" type="email" dir="ltr" placeholder="name@example.com" autocomplete="off"></label>' +
+        '<label>كلمة السر<input id="newAccPw" type="password" dir="ltr" autocomplete="new-password" placeholder="8 حروف على الأقل"></label></div>' +
+        '<div class="btn-row"><button class="primary-btn" id="newAccBtn">إنشاء الحساب</button></div>' : '');
     const lb = $('teamLinkBtn');
     if (lb) lb.onclick = async () => {
       const email = $('teamEmail').value.trim(), sid = $('teamServant').value;
@@ -55,6 +62,29 @@
       try { await root.KTDB.adminLink(email, sid); toast('اتربط الحساب'); } catch (e) { toast(errTxt(e)); }
       lb.disabled = false; renderAccounts();
     };
+    const cb = $('newAccBtn');
+    if (cb) {
+      const pwIn = $('newAccPw');
+      if (pwIn && root.KTPwEye) root.KTPwEye.attach(pwIn);
+      cb.onclick = async () => {
+        const sid = $('newAccServant').value, email = $('newAccEmail').value.trim(), pw = $('newAccPw').value;
+        if (!sid) { toast('اختار الخادم الأول'); return; }
+        if (!email) { toast('اكتب إيميل الحساب'); return; }
+        if (pw.length < 8 || !/[A-Za-z]/.test(pw) || !/\d/.test(pw)) { toast('كلمة السر لازم 8 حروف على الأقل وفيها حرف ورقم'); return; }
+        const label = cb.textContent;
+        cb.disabled = true; cb.textContent = 'بيتعمل…';
+        try { const r = await root.KTDB.adminCreateAccount(email, pw, sid); toast('اتعمل الحساب: ' + (r.email || email)); }
+        catch (e) { toast(errTxt(e)); }
+        cb.disabled = false; cb.textContent = label;
+        renderAccounts();
+      };
+    }
+    card.querySelectorAll('[data-disable]').forEach(b => b.onclick = async () => {
+      const ok = root.askDialog ? await root.askDialog({ title: 'تعطيل الحساب', message: 'هيتقفل حساب «' + b.dataset.nm + '» ومش هيقدر يشوف أو يعدّل بيانات الخدمة. ترجّعه من لوحة Supabase لو احتجت.', okText: 'تعطيل', cancelText: 'إلغاء', danger: true }) : true;
+      if (!ok) return;
+      try { await root.KTDB.adminDisableAccount(b.dataset.disable); toast('اتعطّل الحساب'); } catch (e) { toast(errTxt(e)); }
+      renderAccounts();
+    });
     card.querySelectorAll('[data-unlink]').forEach(b => b.onclick = async () => {
       const ok = root.askDialog ? await root.askDialog({ title: 'فصل الحساب', message: 'هتفصل حساب «' + b.dataset.nm + '». مش هيقدر يدخل تاني لحد ما تربطه من جديد (تسجيلاته القديمة بتفضل).', okText: 'فصل', cancelText: 'إلغاء', danger: true }) : true;
       if (!ok) return;
