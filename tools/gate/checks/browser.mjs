@@ -590,6 +590,51 @@ export async function runBrowser() {
       };
     });
 
+    /* I210: «تراجع عن الأخير» بحفظ فاشل ما تقولش «تم التراجع» وما تسيبش الحالة متقدّمة */
+    await step('I210', 'undo does not announce an undo that was not saved', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const guard = new Promise(r => setTimeout(() => r({ timeout: true }), 8000));
+        const work = (async () => {
+          const st = window.KTData.state;
+          ['SC6', 'SC7'].forEach((id, i) => {
+            if (!st.students.some(x => x.id === id)) st.students.push({ id, name: 'مخدوم ' + (i + 6), grade: 'أولى ثانوي', active: true, whatsappNumber: '+20101100000' + (6 + i) });
+          });
+          try { window.go('outreach'); } catch (_) { }
+          await wait(300);
+          const studs = ['SC6', 'SC7'].map(id => st.students.find(x => x.id === id));
+          window.KTOutreachUI.startSession({ students: studs, template: 'أهلاً {{name}}' }).catch(() => { });
+          await wait(250);
+          const okBtn = document.getElementById('askOk');
+          if (okBtn) okBtn.click();
+          await wait(350);
+          const sent = document.getElementById('osSent');
+          if (!sent) return { setup: false, toast: (document.getElementById('toast') || {}).textContent || '' };
+          /* مسحة ناجحة واحدة، عشان يبقى فيه حاجة تتراجع */
+          sent.click();
+          await wait(400);
+          const undo = document.getElementById('osUndo');
+          if (!undo) return { setup: false, why: 'no undo button', toast: (document.getElementById('toast') || {}).textContent || '' };
+          const sess = window.KTOutreachUI._state().session;
+          const recsBefore = st.outreach.filter(r => r && r.batchId === sess.batchId).map(r => r.status);
+          const real = window.trySave;
+          window.trySave = async () => false;
+          undo.click();
+          await wait(400);
+          const toastText = (document.getElementById('toast') || {}).textContent || '';
+          const recsAfter = st.outreach.filter(r => r && r.batchId === sess.batchId).map(r => r.status);
+          window.trySave = real;
+          return { setup: true, recsBefore, recsAfter, toastText };
+        })();
+        return Promise.race([work, guard]);
+      });
+      const rolled = JSON.stringify(out.recsBefore) === JSON.stringify(out.recsAfter);
+      return {
+        ok: out.setup === true && out.toastText.includes('تعذر حفظ التراجع') && !out.toastText.includes('تم التراجع') && rolled,
+        detail: JSON.stringify({ setup: out.setup, recs: [out.recsBefore, out.recsAfter], toast: (out.toastText || '').slice(0, 60) }),
+      };
+    });
+
     await step('I30', 'the first-paint splash hands over to the real splash', async p => {
       const res = await p.evaluate(() => ({
         painted: document.documentElement.classList.contains('kt-painted'),

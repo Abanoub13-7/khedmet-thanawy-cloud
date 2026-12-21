@@ -220,10 +220,19 @@
     busy = true;
     try {
       const r = session.queue[j].rec;
+      /* الحالة اللي هنرجع لها لو الحفظ فشل: مفيش «تم التراجع» قبل ما التراجع يتسجل */
+      const prev = { status: r.status, confirmedAt: r.confirmedAt, ended: session.ended, cancelled: session.cancelled, idx: session.idx, blocked: session.blocked };
       O().setStatus(r, 'opened'); delete r.confirmedAt;
       session.ended = false; session.cancelled = false; session.idx = j; session.blocked = false;
+      if (!await persist()) {
+        if (prev.status) O().setStatus(r, prev.status);
+        if (prev.confirmedAt) r.confirmedAt = prev.confirmedAt;
+        session.ended = prev.ended; session.cancelled = prev.cancelled; session.idx = prev.idx; session.blocked = prev.blocked;
+        renderSession();
+        toast('تعذر حفظ التراجع. جرّب تاني.');
+        return;
+      }
       renderSession(); toast('تم التراجع: ' + session.queue[j].student.name);
-      if (!await persist()) toast('تعذر حفظ الحالة على الجهاز. جرّب تاني.');
     } finally { busy = false; }
   }
 
