@@ -125,6 +125,16 @@ migration: drop the triggers, drop the columns, restore `kt_apply` returning `vo
   `conflict: 'deleted'` and shown the same way. Today both of these are silent overwrites.
 
 ### 3.5 QR: a servant device, and the 15 seconds
+
+**Decided 21 Dec 2026 (server half written as migration 0016, not applied).** The card will carry the
+student id and the token; the scanning device hashes the token immediately and keeps only the hash, so
+a servant's device never holds a student's login key. The attendance op carries `th` (the hash), and
+`kt_apply` resolves it server-side, refuses an unknown card or a card belonging to a different
+student, and takes the student id from the resolution so the scope check runs on the real student.
+The 15-second wait is already fixed in 2.7.4: a device that reports itself offline returns at once and
+leaves the work in the queue.
+
+
 - **The token problem.** Two options, and I recommend the first:
   1. **Server-side resolution at upload (no card change).** The scan records `{id, t}`; when the
      batch is applied, `kt__apply` resolves `t` against the students' tokens server-side and rejects

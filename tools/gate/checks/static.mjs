@@ -1968,5 +1968,45 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'older-mark guarded, guard not granted' };
   });
 
+
+  /* ---- 0016: a scanned card is proved to the server, and its key never reaches the device ---- */
+  r.check('I181', 'a scanned card is proved by its token hash before any write, and a wrong card is refused', () => {
+    const apply = latestFnMigration('kt_apply');
+    const hash = latestFnMigration('kt__token_hash');
+    const problems = [];
+    if (!hash) problems.push('no kt__token_hash definition');
+    else if (!/sha256\(convert_to\(p_token, 'UTF8'\)\)/.test(hash.txt)) problems.push('the hash is not sha256 over the token bytes');
+    if (!apply) problems.push('no kt_apply(ops jsonb)');
+    else {
+      const t = apply.txt;
+      if (!/op->>'th'/.test(t)) problems.push('kt_apply never reads a scan hash');
+      if (!/kt__token_hash\(s\.data->>'examToken'\) = op->>'th'/.test(t)) problems.push('the hash is not resolved against the stored token');
+      if (!/الكارنيه ده مش معروف/.test(t)) problems.push('an unknown card is not refused');
+      if (!/الكارنيه مش بتاع المخدوم اللي في السجل/.test(t)) problems.push('a card belonging to another student is not refused');
+      if (!/op := jsonb_set\(op, '\{d,studentId\}', to_jsonb\(scan_sid\)\)/.test(t)) problems.push('the student is not taken from the resolution');
+      if (!/بصمة الكارنيه بتتقبل في الحضور بس/.test(t)) problems.push('a scan hash is accepted on a non-attendance op');
+    }
+    return { ok: !problems.length, detail: problems.join(' | ') || 'scan hash verified before the write' };
+  });
+  r.check('I182', 'the card key never leaves the server: no echo, and the hash helper is not a client API', () => {
+    const apply = latestFnMigration('kt_apply');
+    const problems = [];
+    if (apply) {
+      if (/jsonb_build_object\([^)]*'th'/.test(apply.txt)) problems.push('the report echoes the scan hash');
+      if (/'token'\s*,/.test(apply.txt)) problems.push('the report carries a token field');
+    } else problems.push('no kt_apply(ops jsonb)');
+    let files = [];
+    try { files = readdirSync(path.join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql')).sort(); } catch (_) { }
+    let granted = false, revoked = false;
+    for (const f of files) {
+      const txt = read('supabase/migrations/' + f);
+      if (/grant execute on function public\.kt__token_hash\(text\) to authenticated;/i.test(txt)) granted = true;
+      if (/revoke execute on function public\.kt__token_hash\(text\) from public;/i.test(txt)) revoked = true;
+    }
+    if (!revoked) problems.push('the hash helper is not revoked from public');
+    if (granted) problems.push('the hash helper is granted to clients');
+    return { ok: !problems.length, detail: problems.join(' | ') || 'no echo, not a client API' };
+  });
+
   return r;
 }
