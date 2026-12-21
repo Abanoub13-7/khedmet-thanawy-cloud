@@ -353,11 +353,19 @@
         const diff = (root.KTData && typeof root.KTData.conflictDiff === 'function') ? root.KTData.conflictDiff(r) : [];
         const head = '<b>' + esc(r.label || 'تعديل') + '</b>' +
           (c.who || c.at ? '<span class="cf-who">عدّله ' + esc(c.who || 'حد تاني') + (c.at ? ' · ' + esc(fmtDateTime(c.at)) : '') + '</span>' : '');
-        const table = diff.length
+        /* السبب بيقول شكل التعارض: حقل مختلف، أو نسخة السيرفر فيها حقول مش في نسختك، أو الصف اتغيّر
+           بعد ما شفته وقبل ما تمسحه. التلاتة لازم يتقالوا بكلام مختلف، وإلا المستخدم يقرر وهو مش فاهم. */
+        const why = c.why || '';
+        const note = why === 'missing-keys'
+          ? '<p class="cf-empty">نسخة السيرفر فيها حقول مش موجودة في نسختك — الحفظ هيشيلها، فاتوقف.</p>'
+          : (why === 'edited-after-delete'
+              ? '<p class="cf-empty">الصف اتغيّر بعد آخر نسخة عندك، فما اتمسحش.</p>'
+              : '');
+        const table = note + (diff.length
           ? '<table class="cf-table"><thead><tr><th></th><th>نسختك</th><th>نسخته</th></tr></thead><tbody>' +
             diff.map(x => '<tr><th>' + esc(x.label) + '</th><td class="cf-mine">' + esc(x.mine) + '</td><td class="cf-theirs">' + esc(x.theirs) + '</td></tr>').join('') +
             '</tbody></table>'
-          : '<p class="cf-empty">مفيش حقل ظاهر مختلف — الفرق في قيمة داخلية.</p>';
+          : (note ? '' : '<p class="cf-empty">مفيش حقل ظاهر مختلف — الفرق في قيمة داخلية.</p>'));
         return '<div class="rj-row is-conflict">' +
           '<div class="rj-main">' + head + '<p>' + esc(r.reason || 'حد تاني عدّل نفس الحقل.') + '</p>' + table +
           '<span class="rj-at">' + esc(fmtDateTime(r.at)) + '</span></div>' +

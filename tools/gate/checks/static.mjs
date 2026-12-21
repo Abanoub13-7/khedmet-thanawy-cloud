@@ -1804,5 +1804,84 @@ export function runStatic({ updateManifest = false } = {}) {
   }
 
 
+
+  /* ---- FIX-031: the conflict report is not a read path ----
+     تقرير التعارض بيرجّع بيانات من السيرفر. قبل 0014 كان بيتبني قبل فحص الصلاحية، فحساب مش
+     مربوط أو خادم بره نطاقه أو أمين اختبار كان يقرا صفًا كاملًا بعملية أساسها قديم. الفحوص دي
+     بتقفل الشكل نفسه: الفحص قبل أي صف، والحقول اللي اترجعت هي اللي العملية كتبتها بس. */
+  const latestApplyMigration = () => {
+    let files = [];
+    try { files = readdirSync(path.join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql')).sort(); } catch (_) { }
+    let last = null;
+    for (const f of files) {
+      let txt = '';
+      try { txt = read('supabase/migrations/' + f); } catch (_) { continue; }
+      if (/create or replace function public\.kt_apply\(ops jsonb\)/i.test(txt)) last = { file: f, txt };
+    }
+    return last;
+  };
+  r.check('I172', 'a conflict report is built only after the permission check, and carries only the fields the op wrote', () => {
+    const m = latestApplyMigration();
+    if (!m) return { ok: false, detail: 'no migration defines kt_apply(ops jsonb)' };
+    const t = m.txt;
+    const problems = [];
+    if (!/create or replace function public\.kt__conflict_guard\(/i.test(t)) problems.push('no kt__conflict_guard definition');
+    if (/kt__conflict_guard/.test(t)) {
+      if (!/kt__role\(\)/.test(t)) problems.push('the guard does not check the role');
+      if (!/kt__servant_check\(op, public\.kt__sid\(\)\)/.test(t)) problems.push('the guard does not run the servant scope check');
+    }
+    if (/'server',\s*cur_data/.test(t)) problems.push('the entry still carries the whole server row');
+    if (!/'partial',\s*true/.test(t)) problems.push('the entry is not marked partial');
+    if (!/jsonb_object_keys\(touched\)/.test(t)) problems.push('the server side is not limited to the touched keys');
+    const marks = [];
+    let at = t.indexOf('conflicts := conflicts ||');
+    while (at >= 0) { marks.push(at); at = t.indexOf('conflicts := conflicts ||', at + 1); }
+    if (!marks.length) problems.push('no conflict entry is built at all');
+    marks.forEach((i, n) => {
+      const back = t.slice(Math.max(0, i - 900), i);
+      if (!back.includes('kt__conflict_guard(')) problems.push('conflict entry ' + (n + 1) + ' is built before any permission check');
+    });
+    return { ok: !problems.length, detail: problems.join(' | ') || m.file + ': ' + marks.length + ' entry site(s) guarded' };
+  });
+  r.check('I173', 'attendance is compared by (meetingId, studentId), the key kt__apply merges on', () => {
+    const m = latestApplyMigration();
+    if (!m) return { ok: false, detail: 'no migration defines kt_apply(ops jsonb)' };
+    const t = m.txt;
+    const i = t.indexOf("tbl = 'kt_attendance'");
+    const block = i < 0 ? '' : t.slice(i, i + 700);
+    const parts = [
+      truthy(!!block, 'no attendance branch'),
+      truthy(/data->>''meetingId''\s*=\s*\$\d/.test(block) || /data->>'meetingId'\s*=\s*\$/.test(block), 'the lookup does not match meetingId'),
+      truthy(/data->>''studentId''\s*=\s*\$\d/.test(block) || /data->>'studentId'\s*=\s*\$/.test(block), 'the lookup does not match studentId'),
+      truthy(/or\s*\(data->>/.test(block), 'the pair is not an alternative to the id'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'pair match present' };
+  });
+  r.check('I174', 'a stale base that would drop server keys, or a delete on a stale base, is a conflict — never a silent apply', () => {
+    const m = latestApplyMigration();
+    if (!m) return { ok: false, detail: 'no migration defines kt_apply(ops jsonb)' };
+    const t = m.txt;
+    const parts = [
+      truthy(/missing_keys\s*:=\s*exists/.test(t), 'no missing-key comparison'),
+      truthy(/not\s*\(touched\s*\?\s*k2\)/.test(t), 'the missing-key check does not compare the op keys with the row keys'),
+      truthy(/if differs or missing_keys then/.test(t), 'a missing key does not turn into a conflict'),
+      truthy(/'edited-after-delete'/.test(t), 'a delete on a stale base is not reported'),
+      truthy(/o',\s*''\)\s*=\s*'del'/.test(t), 'no delete branch before the put path'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'key loss and stale delete are conflicts' };
+  });
+  r.check('I175', 'the conflict card diffs only the fields the server sent', () => {
+    const ds = read('data-service.js');
+    const i = ds.indexOf('function conflictDiff(');
+    const block = i < 0 ? '' : ds.slice(i, i + 900);
+    const parts = [
+      truthy(!!block, 'conflictDiff not found'),
+      truthy(/c\.partial\s*\?\s*Object\.keys\(b\)/.test(block), 'a partial server copy is diffed against every key of my copy'),
+      truthy(/partial:\s*!!\(entry && entry\.partial\)/.test(ds), 'the row does not keep the partial flag'),
+      truthy(/why:\s*\(entry && entry\.why\)/.test(ds), 'the row does not keep the reason'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'partial diff' };
+  });
+
   return r;
 }

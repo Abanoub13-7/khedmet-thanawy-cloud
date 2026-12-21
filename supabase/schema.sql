@@ -614,6 +614,49 @@ end $function$;
 revoke execute on function public.kt__apply(ops jsonb, p_stamp boolean) from public;
 grant execute on function public.kt__apply(ops jsonb, p_stamp boolean) to service_role;
 
+-- kt__conflict_guard(op jsonb, tbl text, srv_row jsonb)
+CREATE OR REPLACE FUNCTION public.kt__conflict_guard(op jsonb, tbl text, srv_row jsonb)
+ RETURNS void
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  me_role text;
+  is_test_role boolean;
+begin
+  /* نفس الفحوص اللي kt__apply بيعملها قبل أي كتابة. الغرض: ما نرجّعش صفًا لطرف ما يقدرش يقراه. */
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  me_role := public.kt__role();
+  if me_role is null then raise exception 'حسابك مش متربط بخادم. كلّم أمين الخدمة.'; end if;
+  if me_role not in ('admin', 'servant', 'test_admin') then raise exception 'دور غير معروف'; end if;
+  is_test_role := me_role = 'test_admin';
+
+  if me_role = 'servant' then
+    perform public.kt__servant_check(op, public.kt__sid());
+    return;
+  end if;
+
+  /* عزل المعمل، بنفس ترتيب kt__apply: أمين الاختبار ما يلمسش صفًا حقيقيًا، وغيره ما يلمسش صف اختبار */
+  if is_test_role then
+    if not starts_with(coalesce(op->>'id', ''), 'test-') then
+      raise exception 'سجلات الاختبار لازم الـ id بتاعها يبدأ بـ test-';
+    end if;
+    if srv_row is not null and not public.kt__is_test(op->>'id', srv_row) then
+      raise exception 'حساب الاختبار ما يقدرش يلمس سجل حقيقي';
+    end if;
+  else
+    if starts_with(coalesce(op->>'id', ''), 'test-')
+       or (srv_row is not null and public.kt__is_test(op->>'id', srv_row))
+       or coalesce(op->'d'->'_test' = 'true'::jsonb, false) then
+      raise exception 'سجلات الاختبار مش متاحة للحساب ده';
+    end if;
+  end if;
+end $function$;
+revoke execute on function public.kt__conflict_guard(jsonb, text, jsonb) from public;
+grant execute on function public.kt__conflict_guard(jsonb, text, jsonb) to authenticated;
+grant execute on function public.kt__conflict_guard(jsonb, text, jsonb) to service_role;
+
 -- kt__dist_norm(m jsonb)
 CREATE OR REPLACE FUNCTION public.kt__dist_norm(m jsonb)
  RETURNS jsonb
@@ -1295,8 +1338,10 @@ declare
   cur_data jsonb;
   base bigint;
   touched jsonb;
+  touched_server jsonb;
   k text;
   differs boolean;
+  missing_keys boolean;
   my_mark timestamptz;
   their_mark timestamptz;
 begin
@@ -1307,18 +1352,38 @@ begin
       when 'outreach' then 'kt_outreach'
       else null end;
 
-    /* غير الجداول ذات النسخ (إعدادات/تدقيق/ميتاداتا): تمر زي ما هي */
-    if tbl is null or coalesce(op->>'o','') <> 'put' then
+    if tbl is null then
       keep := keep || jsonb_build_array(op);
       continue;
     end if;
 
-    execute format('select rev, data from public.%I where id = $1', tbl)
-      into cur_rev, cur_data using (op->>'id');
+    /* حذف: أساس قديم معناه الصف اتغيّر بعد ما المستخدم شافه — ما يتمسحش بصمت */
+    if coalesce(op->>'o','') = 'del' then
+      execute format('select rev, data from public.%I where id = $1', tbl) into cur_rev, cur_data using (op->>'id');
+      if cur_rev is not null and op->'baseRev' is not null and jsonb_typeof(op->'baseRev') <> 'null' then
+        begin base := (op->>'baseRev')::bigint; exception when others then base := null; end;
+        if base is not null and base < cur_rev then
+          perform public.kt__conflict_guard(op, tbl, cur_data);
+          conflicts := conflicts || jsonb_build_array(jsonb_build_object(
+            'store', op->>'s', 'id', op->>'id', 'rev', cur_rev, 'why', 'edited-after-delete',
+            'partial', true, 'fields', '[]'::jsonb, 'server', jsonb_build_object(),
+            'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')));
+          continue;
+        end if;
+      end if;
+      keep := keep || jsonb_build_array(op);
+      continue;
+    end if;
 
-    /* وقت الضغطة: العلامة الأقدم بتتجاهل، لأن الحضور حالة بتفوز بأحدث وقت حدث مش بأحدث رفع.
-       القيمة غير المقروءة = مفيش علامة: ما ينفعش حقل بايظ يوقّع الحفظ كله. */
+    if coalesce(op->>'o','') <> 'put' then
+      keep := keep || jsonb_build_array(op);
+      continue;
+    end if;
+
+    /* الحضور بيتدمج بـ(الاجتماع، المخدوم) في kt__apply، فالمقارنة لازم تكون بنفس المفتاح */
     if tbl = 'kt_attendance' then
+      execute format('select rev, data from public.%I where id = $1 or (data->>''meetingId'' = $2 and data->>''studentId'' = $3) order by rev desc limit 1', tbl)
+        into cur_rev, cur_data using (op->>'id'), (op->'d'->>'meetingId'), (op->'d'->>'studentId');
       begin
         my_mark := (op->>'markedAt')::timestamptz;
       exception when others then
@@ -1334,16 +1399,16 @@ begin
           'store', op->>'s', 'id', op->>'id', 'mine', op->>'markedAt', 'theirs', their_mark, 'why', 'older-mark'));
         continue;
       end if;
+    else
+      execute format('select rev, data from public.%I where id = $1', tbl) into cur_rev, cur_data using (op->>'id');
     end if;
 
-    /* مفيش أساس: العميل ده ما بيدّعيش حاجة، فبيتصرّف زي النهارده بالحرف */
     if op->'baseRev' is null or jsonb_typeof(op->'baseRev') = 'null' then
       blind := blind || jsonb_build_array(jsonb_build_object('store', op->>'s', 'id', op->>'id'));
       keep := keep || jsonb_build_array(op);
       continue;
     end if;
 
-    /* أساس مش رقم = مفيش أساس: عميل بايظ أو نسخة قديمة، والحفظ بيمشي زي النهارده */
     begin
       base := (op->>'baseRev')::bigint;
     exception when others then
@@ -1360,17 +1425,27 @@ begin
     end if;
 
     /* أساس أقدم: لو الحقول اللي بيكتبها ما اتغيّرتش على السيرفر، ده دمج حقل بحقل ويمرّ */
-    differs := false;
     touched := coalesce(op->'d', '{}'::jsonb);
+    differs := false;
     for k in select jsonb_object_keys(touched) loop
       if coalesce(cur_data->k, 'null'::jsonb) is distinct from touched->k then differs := true; exit; end if;
     end loop;
+    /* الاستبدال الكامل بيمسح أي مفتاح مش موجود في العملية: لو الصف على السيرفر فيه مفاتيح
+       العملية مش شايلها، ده مش دمج — ده فقد مفتاح، ولازم يبقى تعارض. */
+    missing_keys := exists (select 1 from jsonb_object_keys(cur_data) k2 where not (touched ? k2));
 
-    if differs then
-      /* ما بنكتبش: بنرجّع نسخة السيرفر كاملة عشان الشاشة تعرضها جنب نسخة المستخدم */
+    if differs or missing_keys then
+      /* الصلاحية قبل أي بيانات: من غير كده العميل يقرا صفًا ما يقدرش يقراه */
+      perform public.kt__conflict_guard(op, tbl, cur_data);
+      select coalesce(jsonb_object_agg(k3, cur_data->k3), '{}'::jsonb) into touched_server
+        from jsonb_object_keys(touched) k3;
       conflicts := conflicts || jsonb_build_array(jsonb_build_object(
         'store', op->>'s', 'id', op->>'id', 'rev', cur_rev,
-        'server', cur_data, 'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')));
+        'why', case when differs then 'field' else 'missing-keys' end,
+        'partial', true,
+        'fields', (select coalesce(jsonb_agg(k4), '[]'::jsonb) from jsonb_object_keys(touched) k4),
+        'server', touched_server,
+        'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')));
       continue;
     end if;
     keep := keep || jsonb_build_array(op);
