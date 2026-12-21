@@ -61,12 +61,18 @@ export function compare(v) {
 function main() {
   const problems = [];
   const modes = HEAD_ONLY ? [['HEAD', true]] : [['الشغّال', false], ['HEAD', true]];
+  const seen = {};
   for (const [label, fromHead] of modes) {
     const v = versionsOf(rel => readAt(rel, fromHead));
     if (fromHead && !v.APP_VERSION) continue;        /* مفيش HEAD بعد */
+    seen[label] = norm(v.APP_VERSION);
     const p = compare(v);
     if (p.length) problems.push(label + ': ' + p.join(' | '));
   }
+  /* الشغّال وHEAD لازم يقولوا نفس الإصدار: كوميت بإصدار قديم وشجرة أحدث هو بالظبط
+     اللي حصل لما ذاكرة الـstat خبّت ملفات الإصدار عن git add. */
+  const w = seen['الشغّال'], h = seen['HEAD'];
+  if (w && h && w !== h) problems.push('HEAD عند ' + h + ' والشغّال عند ' + w + ' — الكوميت ناقص ملفات الإصدار');
   if (problems.length) {
     console.error('VERSION NOT UNIFIED — الدفع مرفوض:\n' + problems.join('\n'));
     process.exit(1);
