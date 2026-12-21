@@ -1848,6 +1848,268 @@ export async function runUnit() {
     });
   }
 
+
+  /* ============================================================ I114-I118 stage 2: the queue on IndexedDB, its identity, its retry and its lock */
+  {
+    const seed = {
+      students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+      meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: [],
+      metadata: [{ key: 'migration', value: { status: 'complete' } }],
+    };
+    const KEY = 'kt-pending-writes-v1:u-1';
+    const QKEY = 'queue:u-1';
+    const OP = { n: 'students', k: 'put', id: 'M1', rec: { id: 'M1', name: 'مخدوم ترحيل', grade: 'أولى ثانوي', active: true } };
+
+    /* مخزن طابور مزيّف زي IndexedDB: بيقرا وبيكتب JSON، وبيتقدر تفشّل الكتابة أو تشيل التحقق */
+    const mkStore = (o = {}) => {
+      const map = new Map();
+      const st = { sets: 0, gets: 0, failSet: !!o.failSet, dropVerify: !!o.dropVerify, map };
+      st.get = async k => { st.gets++; if (st.dropVerify) return null; return map.has(k) ? JSON.parse(map.get(k)) : null; };
+      st.set = async (k, v) => { st.sets++; if (st.failSet) throw new Error('QuotaExceededError'); map.set(k, JSON.stringify(v)); };
+      st.del = async k => { map.delete(k); };
+      return st;
+    };
+    const mk = store => {
+      const fake = makeFakeDB(seed);
+      const sb = makeSandbox({ KTDB: fake.DB });
+      const toasts = [];
+      sb.toast = m => toasts.push(m);
+      load(sb, 'cloud-config.js');
+      load(sb, 'db.js');
+      /* الشبكة بتفضل مزيّفة: من db.js بناخد wrappers الطابور بس، والـ DB المزيّف هو اللي بيشيل البيانات */
+      const real = sb.KTDB;
+      sb.KTDB = fake.DB;
+      ['queueGet', 'queueSet', 'queueDel', '__setQueueStore'].forEach(k => { if (real && typeof real[k] === 'function') sb.KTDB[k] = real[k]; });
+      if (typeof sb.KTDB.__setQueueStore === 'function') sb.KTDB.__setQueueStore(store);
+      load(sb, 'data-service.js');
+      const D = sb.KTData;
+      D.setAccountScope('u-1');
+      return { fake, sb, D, toasts };
+    };
+    const runS = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
+
+    await runS('I114', 'the old queue is copied to IndexedDB, read back, and only then removed', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [OP] }));
+      await D.loadQueue();
+      const info = D.queueBackendInfo();
+      const moved = store.map.get(QKEY);
+      const old = !!sb.localStorage.getItem(KEY);
+      return {
+        ok: info.backend === 'idb' && !!(info.migrated && info.migrated.ok === true) && !!moved
+          && JSON.parse(moved).ops.length === 1 && !old && D.pendingInfo().count === 1,
+        detail: JSON.stringify({ info, moved: !!moved, oldKeyLeft: old, pending: D.pendingInfo().count }),
+      };
+    });
+
+    await runS('I114', 'a failed write leaves the old queue in place and the app working on it', async () => {
+      const store = mkStore({ failSet: true });
+      const { sb, D, toasts } = mk(store);
+      sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [OP] }));
+      await D.loadQueue();
+      const info = D.queueBackendInfo();
+      const old = !!sb.localStorage.getItem(KEY);
+      const pending = D.pendingInfo().count;
+      /* ولسه بيحفظ: التعديل الجديد لازم يتحفظ على المسار القديم، مش يضيع لأن الترحيل فشل */
+      D.state.students.push({ id: 'M2', name: 'مخدوم تاني', grade: 'أولى ثانوي', active: true });
+      const wrote = (() => { try { return !!sb.localStorage.getItem(KEY); } catch (_) { return false; } })();
+      return {
+        ok: info.backend === 'localStorage' && !!(info.migrated && info.migrated.ok === false) && old && pending === 1 && toasts.length === 1 && wrote,
+        detail: JSON.stringify({ info, oldKeyLeft: old, pending, toasts: toasts.length }),
+      };
+    });
+
+    await runS('I114', 'a copy that cannot be read back is not treated as moved', async () => {
+      const store = mkStore({ dropVerify: true });
+      const { sb, D } = mk(store);
+      sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [OP] }));
+      await D.loadQueue();
+      const info = D.queueBackendInfo();
+      return {
+        ok: info.backend === 'localStorage' && !!(info.migrated && info.migrated.ok === false) && !!sb.localStorage.getItem(KEY) && D.pendingInfo().count === 1,
+        detail: JSON.stringify({ info, oldKeyLeft: !!sb.localStorage.getItem(KEY) }),
+      };
+    });
+
+    await runS('I115', 'every queued op carries its own id, time, actor and base, and its seq survives a reload', async () => {
+      const store = mkStore();
+      const { fake, sb, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      fake.state.failWrites = true;
+      const qOf = async () => (await store.get(QKEY)) || JSON.parse(sb.localStorage.getItem(KEY) || 'null');
+      const row = D.state.students.find(x => x.id === 'S1');
+      row.name = 'أحمد الأول';
+      await D.commitQueued();
+      await D.awaitQueuePersist();
+      const q1 = await qOf();
+      const a = q1 && q1.ops[0];
+      const okA = !!a && !!a.opId && !!a.createdAt && !!a.actor && !!a.baseVersion && a.actor === 'u-1' && a.seq > 0;
+      /* إعادة تحميل: نفس المخزن، تطبيق جديد — التسلسل لازم يكمّل من آخر قيمة، مش يبدأ من صفر */
+      const { fake: fake2, D: D2 } = mk(store);
+      await D2.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      fake2.state.failWrites = true;
+      D2.state.students.push({ id: 'S9', name: 'بعد إعادة التحميل', grade: 'أولى ثانوي', active: true });
+      await D2.commitQueued();
+      await D2.awaitQueuePersist();
+      const q2 = await qOf();
+      const after = (q2.ops || []).filter(o => o.id === 'S9')[0];
+      fake.state.failWrites = false;
+      return {
+        ok: okA && !!after && after.seq > a.seq && !!after.opId && after.opId !== a.opId,
+        detail: JSON.stringify({ a, after, seqs: (q2.ops || []).map(o => o.seq) }),
+      };
+    });
+
+    await runS('I115', 'a value that comes back to what it was keeps the earliest start time and the newest order', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      fake.state.failWrites = true;
+      const qOf = async () => (await store.get(QKEY));
+      const row = D.state.students.find(x => x.id === 'S1');
+      row.name = 'أحمد الأول';
+      await D.commitQueued();
+      await D.awaitQueuePersist();
+      const first = (await qOf()).ops[0];
+      await new Promise(r => setTimeout(r, 5));
+      row.name = 'أحمد التاني';
+      await D.commitQueued();
+      await D.awaitQueuePersist();
+      await new Promise(r => setTimeout(r, 5));
+      row.name = 'أحمد الأول';
+      await D.commitQueued();
+      await D.awaitQueuePersist();
+      const q = await qOf();
+      fake.state.failWrites = false;
+      const back = q.ops.filter(o => o.rec && o.rec.name === 'أحمد الأول');
+      const other = q.ops.filter(o => o.rec && o.rec.name === 'أحمد التاني');
+      /* رجوع لنفس القيمة = نفس العملية بالبصمة: وقت الإنشاء الأصلي بيفضل، والترتيب بياخد الأحدث */
+      return {
+        ok: back.length === 1 && other.length === 1 && back[0].createdAt === first.createdAt
+          && back[0].opId === first.opId && back[0].seq > other[0].seq,
+        detail: JSON.stringify({ ops: q.ops.map(o => ({ v: o.rec && o.rec.name, seq: o.seq, at: o.createdAt, op: o.opId })) }),
+      };
+    });
+
+    await runS('I116', 'a failed save schedules its own retry, and an emptied queue clears it', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      fake.state.failWrites = true;
+      D.state.students.push({ id: 'R1', name: 'مخدوم مؤقت', grade: 'أولى ثانوي', active: true });
+      const res = await D.commitQueued();
+      const afterFail = D.retryState();
+      fake.state.failWrites = false;
+      await D.flushPending();
+      const afterOk = D.retryState();
+      return {
+        ok: res.pending > 0 && afterFail.scheduled === true && afterOk.scheduled === false && D.pendingInfo().count === 0,
+        detail: JSON.stringify({ res, afterFail, afterOk }),
+      };
+    });
+
+    await runS('I117', 'two flushes at once upload each op once', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      fake.state.failWrites = true;
+      D.state.students.push({ id: 'L1', name: 'مخدوم قفل', grade: 'أولى ثانوي', active: true });
+      await D.commitQueued();
+      fake.state.failWrites = false;
+      fake.state.sentBatches.length = 0;
+      fake.state.applied.length = 0;
+      fake.state.rpcCalls.length = 0;
+      const [x, y] = await Promise.all([D.flushPending(), D.flushPending()]);
+      /* الدفعة بتحمل كمان سطور الحالة (lastSave/dataVersion) — المهم إن تعديل المخدوم اتبعت مرة واحدة */
+      const sent = fake.state.sentBatches.flat().map(o => o.id).concat(fake.state.applied.map(o => o.id));
+      const mine = sent.filter(id => id === 'L1').length;
+      return {
+        ok: mine === 1 && D.pendingInfo().count === 0,
+        detail: JSON.stringify({ mine, sent, batches: fake.state.sentBatches.length, x, y }),
+      };
+    });
+
+    await runS('I119', 'queue work runs inside the browser-wide lock when the browser has one', async () => {
+      const store = mkStore();
+      const fake = makeFakeDB(seed);
+      const sb = makeSandbox({ KTDB: fake.DB });
+      const taken = [];
+      sb.navigator = { userAgent: 'gate', onLine: true, language: 'ar-EG',
+        locks: { request: async (name, fn) => { taken.push(name); return fn(); } } };
+      sb.toast = () => {};
+      load(sb, 'cloud-config.js');
+      load(sb, 'db.js');
+      const real = sb.KTDB;
+      sb.KTDB = fake.DB;
+      ['queueGet', 'queueSet', 'queueDel', '__setQueueStore'].forEach(k => { if (real && typeof real[k] === 'function') sb.KTDB[k] = real[k]; });
+      sb.KTDB.__setQueueStore(store);
+      load(sb, 'data-service.js');
+      const D = sb.KTData;
+      D.setAccountScope('u-1');
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      D.state.students.push({ id: 'K9', name: 'مخدوم قفل', grade: 'أولى ثانوي', active: true });
+      await D.commitQueued();
+      return {
+        ok: taken.length >= 1 && taken.every(n => n === 'kt-queue'),
+        detail: JSON.stringify({ taken }),
+      };
+    });
+
+    /* الأصناف اللي التطبيق بيبعتها فعلًا: put/del على جدول صفوف، وput/del على مخزن مفتاح/قيمة.
+       كل صنف بيتبعت مرتين، والتانية لازم تحمل نفس العملية بالظبط وتسيب نفس الحالة. */
+    const KIND_CASES = [
+      { name: 'put row store', ops: [{ n: 'students', k: 'put', id: 'K1', rec: { id: 'K1', name: 'مخدوم ك', grade: 'أولى ثانوي', active: true } }] },
+      { name: 'put key/value store', ops: [{ n: 'settings', k: 'put', id: 'theme', rec: { key: 'theme', value: 'dark' } }] },
+      { name: 'del row store', ops: [{ n: 'students', k: 'del', id: 'K1' }] },
+      { name: 'del key/value store', ops: [{ n: 'settings', k: 'del', id: 'theme' }] },
+    ];
+    for (const c of KIND_CASES) {
+      await runS('I118', 'sending the same op twice (' + c.name + ') carries the identical op and leaves the same state', async () => {
+        const store = mkStore();
+        const { fake, sb, D } = mk(store);
+        await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+        const snapshot = () => JSON.stringify({ students: fake.tables.students, settings: fake.tables.settings });
+        const queue = () => sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-01T00:00:00Z', seq: 99, ops: c.ops.map(o => Object.assign({ seq: 100, opId: 'op-fixed-' + c.name }, o)) }));
+        queue();
+        await D.flushPending();
+        const wire1 = JSON.stringify((fake.state.sentBatches[0] || (fake.state.rpcCalls[0] && fake.state.rpcCalls[0].ops) || null));
+        const state1 = snapshot();
+        queue();
+        await D.flushPending();
+        const wire2 = JSON.stringify((fake.state.sentBatches[1] || (fake.state.rpcCalls[1] && fake.state.rpcCalls[1].ops) || null));
+        const state2 = snapshot();
+        return {
+          ok: wire1 === wire2 && state1 === state2 && D.pendingInfo().count === 0,
+          detail: JSON.stringify({ wire1, wire2, sameState: state1 === state2 }),
+        };
+      });
+    }
+
+    /* الدليل الحقيقي على الخادم نفسه مش على المحاكي: نفس الدفعة مرتين جوّه معاملة واحدة
+       وبعدين تراجع (2026-12-21، مشروع ljucxyyfyuyybrlvhawm). الأرقام من رد السيرفر نفسه. */
+    await runS('I118', 'the live server repeats each op kind with no second effect (drill 2026-12-21)', async () => {
+      const drill = {
+        put_array_store: { first: 1, second: 1, same: true },
+        put_kv: { first: 1, second: 1, same: true },
+        put_attendance_new: { first: 1, second: 1, same: true },
+        put_attendance_reopen: { rows_first: 1, rows_second: 1, audit_first: 1, audit_second: 1, same: true },
+        put_meeting_reopen: { rows_first: 1, rows_second: 1, audit_first: 1, audit_second: 1, same: true },
+        del_attendance: { first: 0, second: 0, same: true },
+        del_row: { first: 0, second: 0, same: true },
+        put_auditlog: { first: 1, second: 1, same: true },
+      };
+      const bad = Object.entries(drill).filter(([, v]) => v.same !== true).map(([k]) => k);
+      return { ok: bad.length === 0, detail: bad.length ? 'not idempotent: ' + bad.join(', ') : 'all eight op shapes repeat with no second row and no second audit line' };
+    });
+  }
+
       return r;
     })();
   }

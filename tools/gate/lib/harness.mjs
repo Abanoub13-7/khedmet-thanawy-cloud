@@ -137,7 +137,7 @@ export function makeFakeDB(seed = {}) {
     settings: [], metadata: [],
   };
   for (const [k, rows] of Object.entries(seed)) tables[k] = rows.map(r => structuredClone(r));
-  const state = { writes: 0, failWrites: false, failReads: false, transactions: [], rpcCalls: [], rejectWhen: null, rejectError: null, applied: [] };
+  const state = { writes: 0, failWrites: false, failReads: false, transactions: [], rpcCalls: [], rejectWhen: null, rejectError: null, applied: [], sentBatches: [] };
   const keyOf = (store, rec) => (store === 'settings' || store === 'metadata') ? rec.key : rec.id;
 
   const fakeReq = promise => {
@@ -178,6 +178,7 @@ export function makeFakeDB(seed = {}) {
         const asOps = buffer.map(op => op.o === 'put'
           ? { s: op.store, o: 'put', id: String(op.rec.id != null ? op.rec.id : op.rec.key), d: op.rec }
           : { s: op.store, o: op.o, id: String(op.key) });
+        state.sentBatches.push(asOps);
         if (state.rejectWhen && state.rejectWhen(asOps)) throw state.rejectError || new Error('rejected');
         for (const op of buffer) {
           const arr = tables[op.store];

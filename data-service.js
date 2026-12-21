@@ -205,6 +205,7 @@
     } catch (_) { return { count: 0, at: null, corrupt: true, empty: false, copies }; }
   }
   function dropPending() {
+    if (queueBackend === 'idb') { queueCache = null; try { persistQueue(); } catch (_) { } }
     try {
       localStorage.removeItem(pendingKey()); localStorage.removeItem(PENDING_KEY_BASE);
       localStorage.removeItem(rejectedKey()); localStorage.removeItem(REJECTED_KEY_BASE);
@@ -301,7 +302,54 @@
     notifyPending();
     return true;
   }
+  /* ---------- مخزن الطابور: IndexedDB أولًا، وlocalStorage مسار احتياطي ----------
+     القراءة متزامنة من نسخة في الذاكرة، والكتابة بتتكتب على IDB بالخلفية.
+     لو IDB مش متاح أو الترحيل فشل، الطابور بيفضل على localStorage زي قبل كده — التطبيق ما بيقفش. */
+  let queueCache = null, queueBackend = 'localStorage', queueMigrated = null, migrateNotified = false;
+  let persistChain = Promise.resolve();
+  const queueKey = () => 'queue:' + (accountScope || 'unbound');
+  const idbQueue = () => !!(root.KTDB && typeof root.KTDB.queueGet === 'function' && typeof root.KTDB.queueSet === 'function');
+
+  function adoptQueue(o) {
+    if (!o || !Array.isArray(o.ops)) return null;
+    opSeq = Math.max(opSeq, Number(o.seq) || 0, ...o.ops.map(x => Number(x && x.seq) || 0));
+    if (!o.ops.length) return null;
+    return Object.assign({}, o, { ops: normalizeOps(o.ops, o.at) });
+  }
+
+  /* أول قراءة بعد فتح التطبيق: IDB، وإلا ترحيل من localStorage، وإلا المسار القديم */
+  async function loadQueue() {
+    if (!idbQueue()) { queueBackend = 'localStorage'; return null; }
+    let stored = null;
+    try { stored = await root.KTDB.queueGet(queueKey()); } catch (_) { stored = null; }
+    if (stored && Array.isArray(stored.ops)) { queueCache = adoptQueue(stored); queueBackend = 'idb'; return queueCache; }
+    /* مفيش حاجة في IDB: ننقل الطابور القديم مرة واحدة، وما نمسحش الأصل قبل ما نتأكد من الكتابة */
+    let raw = null;
+    try { raw = localStorage.getItem(pendingKey()); } catch (_) { raw = null; }
+    let parsed = null;
+    try { parsed = raw ? JSON.parse(raw) : null; } catch (_) { parsed = null; }
+    if (!parsed || !Array.isArray(parsed.ops)) { queueCache = null; queueBackend = 'idb'; return null; }
+    try {
+      await root.KTDB.queueSet(queueKey(), parsed);
+      const check = await root.KTDB.queueGet(queueKey());
+      if (!check || !Array.isArray(check.ops)) throw new Error('verify-failed');
+      try { localStorage.removeItem(pendingKey()); } catch (_) { }
+      queueCache = adoptQueue(parsed); queueBackend = 'idb';
+      queueMigrated = { ok: true, ops: parsed.ops.length };
+    } catch (e) {
+      /* فشل الترحيل: الطابور القديم بيفضل شغال زي ما هو، وما بنمسحش حاجة */
+      queueCache = adoptQueue(parsed); queueBackend = 'localStorage';
+      queueMigrated = { ok: false, reason: String((e && e.message) || e), ops: parsed.ops.length };
+      if (!migrateNotified) {
+        migrateNotified = true;
+        try { if (root.toast) root.toast('تعذر نقل التعديلات المعلقة لتخزين الجهاز الجديد — لسه محفوظة زي ما هي.'); } catch (_) { }
+      }
+    }
+    return queueCache;
+  }
+
   function readPending() {
+    if (queueBackend === 'idb') return queueCache && queueCache.ops && queueCache.ops.length ? queueCache : null;
     let raw;
     try { raw = localStorage.getItem(pendingKey()); } catch (_) { return null; }
     if (!raw) return null;
@@ -310,14 +358,44 @@
       if (!o || !Array.isArray(o.ops)) throw new Error('shape');
       /* التسلسل بيكمل من آخر قيمة محفوظة، مش من صفر بعد كل إعادة تحميل */
       opSeq = Math.max(opSeq, Number(o.seq) || 0, ...o.ops.map(x => Number(x && x.seq) || 0));
-      return o.ops.length ? o : null;
+      if (!o.ops.length) return null;
+      return Object.assign({}, o, { ops: normalizeOps(o.ops, o.at) });
     } catch (e) { quarantinePending(raw, e && e.message); return null; }
   }
+
+  /* الكتابة على IDB بالخلفية، وبنتابع فشلها زي فشل localStorage بالظبط */
+  function persistQueue() {
+    const key = queueKey(), value = queueCache;
+    persistChain = persistChain.then(async () => {
+      try {
+        if (value) await root.KTDB.queueSet(key, value); else await root.KTDB.queueDel(key);
+        pendingStoreFailed = false;
+      } catch (e) {
+        pendingStoreFailed = true;
+        try { console.warn('[data-service] تعذر حفظ الطابور في IndexedDB:', e && e.message); } catch (_) { }
+        if (!pendingStoreFailedNotified) {
+          pendingStoreFailedNotified = true;
+          try { if (root.toast) root.toast('مفيش مساحة على الجهاز لحفظ التعديلات المؤقتة. لو قفلت التطبيق قبل ما النت يرجع، التعديلات هتضيع.'); } catch (_) { }
+        }
+      }
+      notifyPending();
+    }).catch(() => { });
+    return persistChain;
+  }
+  function awaitQueuePersist() { return persistChain; }
+  function queueBackendInfo() { return { backend: queueBackend, migrated: queueMigrated }; }
   let pendingStoreFailed = false, pendingStoreFailedNotified = false;
   function writePending(o) {
     if (o) o = Object.assign({}, o, { seq: Math.max(opSeq, Number(o.seq) || 0) });
+    else clearRetry();                       /* الطابور فضى: مفيش داعي لمحاولة مجدولة */
     /* طابور تالف ما اتحفظش نسخة منه: الكتابة فوقه بتمسح البايتات الأصلية، فبنرفض لحد ما المستخدم يقرر */
     if (o && corruptBlocked) { pendingStoreFailed = true; notifyPending(); return; }
+    if (queueBackend === 'idb') {
+      queueCache = o || null;
+      persistQueue();
+      notifyPending();
+      return;
+    }
     try { if (!o) localStorage.removeItem(pendingKey()); else localStorage.setItem(pendingKey(), JSON.stringify(o)); pendingStoreFailed = false; }
     catch (e) {
       /* مساحة المتصفح ممتلئة أو التخزين ممنوع: الطابور في الذاكرة بس، ولو الصفحة اتقفلت الشغل يضيع.
@@ -375,13 +453,54 @@
   /* دمج الطابور القديم مع الجديد: بنفصل بالبصمة (المفتاح + القيمة)، والترتيب بالتسلسل.
      الدمج بالمفتاح وحده كان بيبلع قيمة أحدث لنفس الصف جت من نافذة تانية (مراجعة Muse REV-033):
      عمليتان مختلفتان لنفس الصف بتفضلان مع بعض، والأحدث تسلسلًا بيتبعت الأخير فيفوز على السيرفر. */
+  /* هوية العملية: كل عملية ليها opId ثابت، ووقت إنشائها، والحساب اللي عملها، والأساس اللي اتبنت عليه.
+     الأساس بصمة للصف وقت التعديل — بيسجّل إيه اللي العملية اتبنت عليه، ومش بديل عن رقم نسخة من السيرفر. */
+  let opIdCounter = 0;
+  function newOpId() {
+    opIdCounter++;
+    return 'op-' + Date.now().toString(36) + '-' + opIdCounter.toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  }
+  function hashStr(str) {
+    let h = 5381;
+    for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
+  function baseVersionFor(o) {
+    if (!o || !o.n || !o.id) return 'none';
+    const arr = state[o.n];
+    const row = Array.isArray(arr) ? arr.find(x => x && x.id === o.id) : null;
+    if (!row) return 'absent';
+    try { return hashStr(ser(row)); } catch (_) { return 'unhashable'; }
+  }
+  /* عمليات قديمة اتكتبت قبل الهوية: بنكمّلها مرة واحدة عشان ما يبقاش فيه نص الطابور بلا هوية */
+  function normalizeOps(ops, at) {
+    return (ops || []).map(o => {
+      if (!o || !o.n) return o;
+      if (o.opId && o.createdAt && o.actor && o.baseVersion) return o;
+      return Object.assign({}, o, {
+        opId: o.opId || newOpId(),
+        createdAt: o.createdAt || at || nowIso(),
+        actor: o.actor || (accountScope || 'anon'),
+        baseVersion: o.baseVersion || 'unknown',
+      });
+    });
+  }
   function mergeOps(oldOps, newOps) {
     const map = new Map();
     const put = (o, stamp) => {
       if (!o || !o.n) return;
       const k = opPrint(o);
-      if (map.has(k) && !stamp) return;
-      map.set(k, stamp ? Object.assign({}, o, { seq: ++opSeq }) : o);
+      const prev = map.get(k);
+      if (prev && !stamp) return;
+      if (!stamp) { map.set(k, o); return; }
+      /* نفس الصف اتعدل تاني: القيمة الأحدث بتفوز، لكن وقت الإنشاء الأقدم بيفضل — ده اللي بيقول التعديل مستني من إمتى */
+      map.set(k, Object.assign({}, o, {
+        seq: ++opSeq,
+        opId: (prev && prev.opId) || o.opId || newOpId(),
+        createdAt: (prev && prev.createdAt) || o.createdAt || nowIso(),
+        actor: o.actor || (prev && prev.actor) || (accountScope || 'anon'),
+        baseVersion: (prev && prev.baseVersion) || o.baseVersion || baseVersionFor(o),
+      }));
     };
     (oldOps || []).forEach(o => put(o, false));
     (newOps || []).forEach(o => put(o, true));
@@ -427,7 +546,7 @@
       rejected: rj.length, rejectedDropped: readDropped(),
       lastRejected: last ? { label: last.label || opLabel(last.op), reason: last.reason, at: last.at } : null,
       corrupt: corruptInfo, corruptKeys: corruptKeys(), blocked: corruptBlocked, legacy: legacyPending(),
-      snapshot: snapshotState
+      snapshot: snapshotState, backend: queueBackend, migrated: queueMigrated
     };
   }
   function notifyPending() {
@@ -659,8 +778,43 @@
     return { good: l.good.concat(r.good), bad: l.bad.concat(r.bad), aborted: r.aborted, error: r.error };
   }
 
+  /* ---------- قفل بين التبويبات، وإعادة محاولة مجدولة ----------
+     القفل: Web Locks لو موجودة، وإلا قفل في الذاكرة — عشان تبويبين ما يرفعوش نفس الطابور في نفس اللحظة. */
+  let lockBusy = false, lockDepth = 0;
+  async function withQueueLock(fn) {
+    /* إعادة الدخول: commitQueued بينده flushPending جواه، فما ينفعش يستنى القفل اللي هو ماسكه */
+    if (lockDepth > 0) { lockDepth++; try { return await fn(); } finally { lockDepth--; } }
+    const locks = root.navigator && root.navigator.locks;
+    if (locks && typeof locks.request === 'function') {
+      try { return await locks.request('kt-queue', async () => { lockDepth = 1; try { return await fn(); } finally { lockDepth = 0; } }); } catch (_) { /* نكمّل بالقفل المحلي */ }
+    }
+    if (lockBusy) { await new Promise(r => setTimeout(r, 150)); return withQueueLock(fn); }
+    lockBusy = true; lockDepth = 1;
+    try { return await fn(); } finally { lockBusy = false; lockDepth = 0; }
+  }
+
+  const BACKOFF_MS = [2000, 5000, 15000, 60000, 300000];
+  let retryTimer = null, retryTries = 0;
+  function retryState() { return { scheduled: !!retryTimer, tries: retryTries }; }
+  function clearRetry() { if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; } retryTries = 0; }
+  /* إعادة المحاولة بتبدأ من حدث online، لكن ما تقفش عليه: مؤقت بيكمل لوحده ما دام فيه معلّق */
+  function scheduleRetry() {
+    if (retryTimer) return;
+    const wait = BACKOFF_MS[Math.min(retryTries, BACKOFF_MS.length - 1)];
+    retryTimer = setTimeout(async () => {
+      retryTimer = null;
+      if (!readPending()) { retryTries = 0; return; }
+      let r = null;
+      try { r = await flushPending(); } catch (_) { r = null; }
+      if (r && r.kind === 'auth') { retryTries = 0; return; }      /* مستني دخول: التكرار ما بيفيدش */
+      if (readPending()) { retryTries++; scheduleRetry(); } else { retryTries = 0; }
+    }, wait);
+    if (retryTimer && typeof retryTimer.unref === 'function') retryTimer.unref();   /* ما يمسكش العملية مفتوحة */
+  }
+
   /* يحفظ، ولو فشل بيحفظ الشغل في الطابور بدل ما يرميه. ما بيرميش خطأً على فشل الشبكة. */
-  async function commitQueued() {
+  function commitQueued() { return withQueueLock(commitQueuedInner); }
+  async function commitQueuedInner() {
     /* ١) التعديل الجديد يتسجل في الطابور قبل أي محاولة إرسال، مدموجًا مع اللي قبله.
           (قبل كده كان بيبعت القديم الأول، وإعادة تطبيقه على الذاكرة كانت بترجّع الصف لقيمة أقدم.) */
     const diff = computeDiff();
@@ -691,6 +845,7 @@
       const p = readPending();
       notifyPending();
       if (pendingStoreFailed) return { ok: false, notStored: true, kind: 'storage', written: 0, pending: p ? p.ops.length : 0, error: e };
+      if (kind !== 'auth' && p && p.ops.length) scheduleRetry();     /* فيه معلّق: نعيد المحاولة لوحده */
       return { ok: false, written: 0, pending: p ? p.ops.length : 0, kind, error: e, reason: serverReason(e) };
     }
   }
@@ -702,7 +857,8 @@
     /* kind:'storage' بيغلب: أهم حاجة إن الشغل مش على الجهاز، مش سبب فشل السيرفر */
     return Object.assign({}, r, { ok: false, notStored: true, kind: 'storage' });
   }
-  async function flushPending() {
+  function flushPending() { return withQueueLock(flushPendingInner); }
+  async function flushPendingInner() {
     const p = readPending();
     if (!p) return withStorage({ ok: true, written: 0, pending: 0, rejected: 0 });
     opsToState(p.ops);                        // بس للصفوف اللي ملهاش تعديل محلي أحدث
@@ -931,6 +1087,8 @@
     const info = { source: 'indexeddb', migration: null, warnings: [] };
     try { await DB.open(); }
     catch (e) { throw e; }
+    /* الطابور بيتقرا من IDB قبل أي قراءة أو إرسال، والترحيل من localStorage بيحصل هنا مرة واحدة */
+    try { await loadQueue(); } catch (_) { queueBackend = 'localStorage'; }
     const mig = await DB.getMeta('migration');
     const status = mig && mig.status;
 
@@ -1081,7 +1239,7 @@
 
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
-    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
+    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,

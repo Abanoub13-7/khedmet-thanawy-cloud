@@ -396,6 +396,13 @@
   const snapGet = async k => (snapStore ? snapStore.get(k) : localGet(k));
   const snapSet = async (k, v) => (snapStore ? snapStore.set(k, v) : localSet(k, v));
   function __setSnapshotStore(s) { snapStore = s || null; }
+
+  /* ---------- مخزن الطابور (IndexedDB): الطابور ما يعتمدش على localStorage ---------- */
+  let queueStore = null;
+  const qGet = async k => (queueStore ? queueStore.get(k) : localGet(k));
+  const qSet = async (k, v) => (queueStore ? queueStore.set(k, v) : localSet(k, v));
+  const qDel = async k => (queueStore ? queueStore.del(k) : localDel(k));
+  function __setQueueStore(s) { queueStore = s || null; }
   const SNAP_MAX_BYTES = 4 * 1024 * 1024;
   const snapBytes = json => { try { return new TextEncoder().encode(json).length; } catch (_) { return json.length * 2; } };
   /* الشكل جزء من الصلاحية: لقطة فيها students كنص أو مخزن ناقص مش «لقطة»، والاحتياطي هو اللي يتستخدم */
@@ -493,6 +500,10 @@
     const d = await localDb();
     return new Promise((res, rej) => { const q = d.transaction('kv').objectStore('kv').get(key); q.onsuccess = () => { d.close(); res(q.result); }; q.onerror = () => { d.close(); rej(q.error); }; });
   }
+  async function localDel(key) {
+    const d = await localDb();
+    return new Promise((res, rej) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').delete(key); t.oncomplete = () => { d.close(); res(); }; t.onerror = () => { d.close(); rej(t.error); }; });
+  }
   async function localSet(key, value) {
     const d = await localDb();
     return new Promise((res, rej) => { const t = d.transaction('kv', 'readwrite'); t.objectStore('kv').put(value, key); t.oncomplete = () => { d.close(); res(); }; t.onerror = () => { d.close(); rej(t.error); }; });
@@ -576,6 +587,7 @@
   root.KTDB = {
     DB_NAME, DB_VERSION, STORES, STORE_NAMES, KTDBError,
     SERVANT_STRIP_FIELDS, SERVANT_SETTINGS_KEYS, stripForRole, snapshotSave, snapshotLoad, snapshotInfo, invalidateWarm, warmFresh, lastPullAt: () => lastPullMs, __setSnapshotStore,
+    queueGet: qGet, queueSet: qSet, queueDel: qDel, __setQueueStore,
     open, close, transaction, reqP, destroy, estimate, countsAll,
     getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta, getMetaAnywhere, startWarmPull,
     /* تنفيذ دفعة عمليات جاهزة (بنستخدمها لعزل عملية مرفوضة عن الطابور) */
