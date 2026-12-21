@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.9.1-cloud",
+  "version": "v1-2.9.2-cloud",
   "files": {
-    "index.html": "c2a49470f24c04fa6112018f7ff0d99ab2f57a9a6b584a1c125284c9b7a9644e",
+    "index.html": "1b1674652e27ed79f6b04c77d087b4402142915d2a9136fdfcb8f06c2b8a28cc",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
     "cloud-auth.js": "e2aa85280f2999215c60d9e9a6c740f60e35eea9cb1095b1114744a353b4be5f",
@@ -55,9 +55,9 @@
     "birthday.css": "60bebb2e2410a88709efa29305232b82b2018e287eae260f3b600e03cb840a2f",
     "design-system.css": "033881475807d2afc3e386e6243979420e51b098e914ef84e8efb14690ad3b54",
     "shell.js": "5fadac29fad8ac37db1e726c517f4e3093a3dc2af9ed2e1f69c2be7e92a36146",
-    "backup-service.js": "c5bb66f649eed7f1fa792bed61430ab894fb247c82555ca2344ee9ca56ea31ef",
+    "backup-service.js": "7b3b699362d88e9afafb55d8e6d8fce0ce10f333c41b34fb58cbbaf9614436c6",
     "app.js": "7c2f3714de83feee6c9c8d52fe75bacecaeb551727cc0c57b2f54c26cb09dd99",
-    "attendance.js": "757c0a1fcf8c3e5f60d2d749326e38031ed210d638b90ec63854bba6539f944f",
+    "attendance.js": "9b90de7b422f4a90099fa71286d6a913a9bb57d0810183555e54cb60780d6f57",
     "jsqr.js": "9fe288a770b80532943291c7f756ad0df4e8e98ad52403f8dd3848260838d090",
     "qr-gen.js": "aa988519e3865ea3aa6b0b133f3b82e515ebf83e163294189b9bc134e7a2537f",
     "pico.js": "5993498edeb3c58b802a0f6d9057964fbb9265431ad71fdd6e8c68da2f78262e",
@@ -90,6 +90,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "eac8ae8d8456a9ffd80c9f32b6ba9a7a518afebab5abf79fff5a11eb5ed206a8"
+    "service-worker.js": "a6cdc87fc4db5ed5f67a5739ed6461ff84e7e0437d24da478580b4806f3a38bf"
   }
 }

@@ -1478,6 +1478,58 @@ export async function runBrowser() {
       };
     });
 
+    /* I228: علامة حضور معلّقة (لسه ما اتحفظتش) ترجع بعد إعادة فتح الاجتماع، والشاشة تقول إنها
+       رجعت من مسودة — مش ترجع في الخفاء */
+    await step('I228', 'attendance marks not yet saved come back from the draft, and the screen says so', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        window.KTData.setAccountScope('gate-account');
+        window.KTDrafts.clearAll();
+        const prevRole = window.KTRole.get();
+        window.KTRole.set({ role: 'admin', name: 'أمين', canManageAccounts: true });
+        const st = window.KTData.state;
+        const keep = { students: st.students, meetings: st.meetings, attendance: st.attendance };
+        const y = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        st.students = [
+          { id: 'SA1', name: 'مخدوم حضور', grade: 'أولى ثانوي', active: true },
+          { id: 'SA2', name: 'مخدوم تاني', grade: 'أولى ثانوي', active: true },
+        ];
+        st.meetings = [{ id: 'MA1', date: y, slot: y, name: 'اجتماع الفحص', grade: 'أولى ثانوي', type: 'weekly', status: 'completed', lifecycle: 'preparing', startTime: '18:00', endTime: '20:00', notes: '', segments: [], classAssignments: [] }];
+        st.attendance = [];
+        const restore = () => { st.students = keep.students; st.meetings = keep.meetings; st.attendance = keep.attendance; window.KTRole.set(prevRole); window.KTDrafts.clearAll(); };
+        window.KTAttendance.setMeeting('MA1');
+        window.KTDiag.go('attendance');
+        const gs = document.getElementById('attendanceGrade'); if (gs) gs.value = 'أولى ثانوي';
+        const ed = document.getElementById('attendanceEducation'); if (ed) ed.value = '';
+        window.KTAttendance.render();
+        await wait(120);
+        const row = document.querySelector('#attendanceRoster .att-row');
+        if (!row) { const box = document.getElementById('attendanceRoster'); const t = box ? box.textContent.slice(0, 50) : 'no box'; restore(); return { err: 'no roster row', box: t }; }
+        const sid = row.dataset.sid;
+        const btn = row.querySelector('[data-st="present"]');
+        if (!btn) { restore(); return { err: 'no present button' }; }
+        btn.click();
+        await wait(80);
+        window.KTDrafts.flush();
+        const draft = window.KTDrafts.value('attendance', 'MA1');
+        window.KTAttendance.setMeeting(null);
+        window.KTAttendance.setMeeting('MA1');
+        window.KTAttendance.render();
+        await wait(150);
+        const after = document.querySelector('#attendanceRoster .att-row[data-sid="' + sid + '"]');
+        const pressed = after ? after.querySelector('[data-st="present"]').getAttribute('aria-pressed') : '';
+        const note = document.getElementById('attDraftNote');
+        const res = { draft: !!draft, marks: draft && draft.marks, pressed, noteShown: !!(note && !note.hidden), noteText: note ? note.textContent : '' };
+        window.KTAttendance.setMeeting(null);
+        restore();
+        return res;
+      });
+      return {
+        ok: out.draft === true && out.pressed === 'true' && out.noteShown === true && /مسودة/.test(out.noteText || ''),
+        detail: JSON.stringify({ draft: out.draft, pressed: out.pressed, noteShown: out.noteShown, note: (out.noteText || '').slice(0, 50), err: out.err, box: out.box }),
+      };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
