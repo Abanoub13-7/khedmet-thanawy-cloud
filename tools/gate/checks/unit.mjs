@@ -300,21 +300,23 @@ export async function runUnit() {
         };
       });
 
-      await run('I43', 'bisection isolates one bad op in 32 and keeps the order', async () => {
+      await run('I43', 'bisection isolates one bad op in 128 and keeps the order', async () => {
         resetQueues();
-        const ids = Array.from({ length: 32 }, (_, i) => 'S-' + String(i + 1).padStart(2, '0'));
+        /* 128 مش 32: سقف العزل القديم (6) كان بيحكم على دفعة فيها لحد 64 عملية من غير تجربة،
+           وبحجم 32 ما كانش فيه أي فحص بيمسك رجوع السقف ده (مراجعة Muse REV-033، البند 8). */
+        const ids = Array.from({ length: 128 }, (_, i) => 'S-' + String(i + 1).padStart(2, '0'));
         mkQueue(ids.map(stu));
         fake.state.rejectWhen = ops => ops.some(o => o.id === 'S-31');
         fake.state.rejectError = rejectErr('مش مسموح لك تسجل حضور المخدوم ده');
         const r = await D.flushPending();
-        const applied = fake.state.applied.map(o => o.id).filter(id => /^S-[0-9]{2}$/.test(id));
+        const applied = fake.state.applied.map(o => o.id).filter(id => /^S-[0-9]{2,3}$/.test(id));
         const rej = D.rejectedInfo();
         const calls = fake.state.rpcCalls.length;
         fake.state.rejectWhen = null;
         const expected = ids.filter(id => id !== 'S-31');
-        /* الفحص الخطي كان هيبقى 32 نداء؛ البحث الثنائي حوالي 2*log2(32) */
+        /* الفحص الخطي كان هيبقى 128 نداء؛ البحث الثنائي حوالي 2*log2(128) = 14 */
         return {
-          ok: !r.ok && r.kind === 'permanent' && r.rejected === 1 && rej.length === 1 && rej[0].recId === 'S-31' && JSON.stringify(applied) === JSON.stringify(expected) && calls <= 14,
+          ok: !r.ok && r.kind === 'permanent' && r.rejected === 1 && rej.length === 1 && rej[0].recId === 'S-31' && JSON.stringify(applied) === JSON.stringify(expected) && calls <= 24,
           detail: JSON.stringify({ applied: applied.length, calls, rej: rej.map(x => x.recId) }),
         };
       });
@@ -477,6 +479,155 @@ export async function runUnit() {
         const r = await D.commitQueued();
         fake.state.failWrites = false;
         return { ok: r.ok === false && r.kind === 'transient' && r.pending === 1 && D.rejectedInfo().length === 0, detail: JSON.stringify({ ok: r.ok, kind: r.kind, pending: r.pending }) };
+      });
+
+      /* ==================== REV-033 (FIX-016): what the review found after stage 0
+         كل فحص هنا بياخد قاعدة وذاكرة نضيفة: الحالة المشتركة كانت بتسرب عمليات بين الفحوص. */
+      const freshD = async () => {
+        const f = makeFakeDB(seed);
+        const s2 = makeSandbox({ KTDB: f.DB });
+        load(s2, 'data-service.js');
+        await s2.KTData.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+        s2.KTData.setAccountScope('u-1');
+        return { f, s2, D2: s2.KTData, K: 'kt-pending-writes-v1:u-1' };
+      };
+      const qops = (s2, K) => JSON.parse(s2.localStorage.getItem(K) || '{"ops":[]}').ops;
+      await run('I85', 'a network drop during isolation does not turn good ops into refusals', async () => {
+        const { f, s2, D2, K } = await freshD();
+        s2.localStorage.setItem(K, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [stu('S-G1'), stu('S-BAD'), stu('S-G2'), stu('S-G3')] }));
+        let first = true;
+        f.state.rejectWhen = () => {
+          if (first) { first = false; f.state.failWrites = true; return true; }   /* رفض دائم، وبعدها النت يقطع */
+          return false;
+        };
+        f.state.rejectError = rejectErr('مش مسموح');
+        const r = await D2.flushPending();
+        f.state.rejectWhen = null; f.state.failWrites = false;
+        const rej = D2.rejectedInfo();
+        const q = qops(s2, K).map(o => o.id).sort();
+        const badInMemory = !!D2.state.students.find(x => x.id === 'S-BAD');
+        return { ok: rej.length === 0 && r.kind === 'transient' && q.length === 4 && badInMemory, detail: JSON.stringify({ kind: r.kind, rej: rej.length, q, badInMemory }) };
+      });
+
+      await run('I85', 'a drop at the single-op level inside isolation also stops the judgement', async () => {
+        const { f, s2, D2, K } = await freshD();
+        s2.localStorage.setItem(K, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [stu('S-BAD3')] }));
+        let n = 0;
+        f.state.rejectWhen = ops => {
+          n++;
+          if (n >= 2) { f.state.failWrites = true; return false; }   /* أول محاولة: رفض دائم. المحاولة الفردية: النت قطع */
+          return ops.some(o => o.id === 'S-BAD3');
+        };
+        f.state.rejectError = rejectErr('مش مسموح');
+        const r = await D2.flushPending();
+        f.state.rejectWhen = null; f.state.failWrites = false;
+        const rej = D2.rejectedInfo();
+        const q = qops(s2, K).map(o => o.id);
+        return { ok: rej.length === 0 && r.kind === 'transient' && q.length === 1, detail: JSON.stringify({ kind: r.kind, rej: rej.length, q }) };
+      });
+
+      await run('I86', 'a newer op for the same row from another window survives an older save', async () => {
+        const { s2, D2, K } = await freshD();
+        const st = D2.state.students.find(x => x.id === 'S1');
+        st.name = 'نسخة أولى';
+        s2.localStorage.setItem(K, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [
+          { n: 'students', k: 'put', id: 'S1', rec: { id: 'S1', name: 'نسخة أحدث', grade: st.grade, active: true }, seq: 9 },
+        ] }));
+        const r = await D2.commitQueued();
+        const left = qops(s2, K);
+        return { ok: r.ok === true && left.length === 1 && left[0].rec && left[0].rec.name === 'نسخة أحدث', detail: JSON.stringify({ ok: r.ok, left: left.map(o => o.rec && o.rec.name) }) };
+      });
+
+      await run('I87', 'an op added during isolation is not written over', async () => {
+        const { f, s2, D2, K } = await freshD();
+        s2.localStorage.setItem(K, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [stu('S-P1'), stu('S-BAD2')] }));
+        let injected = false;
+        f.state.rejectWhen = ops => {
+          if (!injected) {
+            injected = true;
+            const cur = qops(s2, K);
+            cur.push({ n: 'students', k: 'put', id: 'S-LATE', rec: { id: 'S-LATE', name: 'جه أثناء العزل', grade: 'أولى ثانوي', active: true }, seq: 77 });
+            s2.localStorage.setItem(K, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: cur }));
+          }
+          return ops.some(o => o.id === 'S-BAD2');
+        };
+        f.state.rejectError = rejectErr('مش مسموح');
+        await D2.flushPending();
+        f.state.rejectWhen = null;
+        const left = qops(s2, K).map(o => o.id);
+        return { ok: left.includes('S-LATE') && D2.rejectedInfo().some(x => x.recId === 'S-BAD2'), detail: JSON.stringify({ left, rej: D2.rejectedInfo().map(x => x.recId) }) };
+      });
+
+      await run('I88', 'a queue that cannot be stored is a failure, and the flag clears after a real save', async () => {
+        const { f, s2, D2 } = await freshD();
+        const orig = s2.localStorage.setItem;
+        s2.localStorage.setItem = (k, v) => { if (String(k).indexOf('kt-pending-writes-v1') === 0) throw new Error('QuotaExceededError'); return orig(k, v); };
+        f.state.failWrites = true;
+        D2.state.students.push({ id: 'S-QS', name: 'بدون مساحة', grade: 'أولى ثانوي', active: true });
+        const r = await D2.commitQueued();
+        f.state.failWrites = false;
+        s2.localStorage.setItem = orig;
+        const afterFail = D2.pendingInfo().notStored;
+        D2.state.students.push({ id: 'S-QS2', name: 'مساحة رجعت', grade: 'أولى ثانوي', active: true });
+        await D2.commitQueued();
+        const afterOk = D2.pendingInfo().notStored;
+        return { ok: r.ok === false && r.notStored === true && afterFail === true && afterOk === false, detail: JSON.stringify({ ok: r.ok, notStored: r.notStored, afterFail, afterOk }) };
+      });
+
+      await run('I89', 'the in-memory rejected list does not follow the device to another account', async () => {
+        const { f, s2, D2, K } = await freshD();
+        const orig = s2.localStorage.setItem;
+        s2.localStorage.setItem = (k, v) => { if (String(k).indexOf('kt-rejected-writes-v1') === 0) throw new Error('QuotaExceededError'); return orig(k, v); };
+        s2.localStorage.setItem(K, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [stu('S-RJ')] }));
+        f.state.rejectWhen = () => true;
+        f.state.rejectError = rejectErr('غير صالح');
+        await D2.flushPending();
+        f.state.rejectWhen = null;
+        s2.localStorage.setItem = orig;
+        const mine = D2.rejectedInfo().length;
+        D2.setAccountScope('u-2');
+        const other = D2.rejectedInfo().length;
+        const otherPending = D2.pendingInfo().rejected;
+        D2.setAccountScope('u-1');
+        return { ok: mine === 1 && other === 0 && otherPending === 0, detail: JSON.stringify({ mine, other, otherPending }) };
+      });
+
+      await run('I90', 'a corrupt queue with no room for a copy is never overwritten, and is reported', async () => {
+        const { s2, D2, K } = await freshD();
+        s2.localStorage.setItem(K, '{ تالف');
+        const orig = s2.localStorage.setItem;
+        s2.localStorage.setItem = (k, v) => { if (String(k).indexOf(':corrupt:') > 0) throw new Error('QuotaExceededError'); return orig(k, v); };
+        const info = D2.pendingInfo();
+        const blocked = info.blocked;
+        const kept = !!(info.corrupt && info.corrupt.keptInPlace);
+        D2.state.students.push({ id: 'S-NW', name: 'جديد', grade: 'أولى ثانوي', active: true });
+        const r = await D2.commitQueued();
+        s2.localStorage.setItem = orig;
+        const stillRaw = s2.localStorage.getItem(K);
+        D2.clearCorrupt(D2.corruptKeys());
+        return { ok: kept && blocked === true && stillRaw === '{ تالف' && r.notStored === true, detail: JSON.stringify({ kept, blocked, stillRaw, r: { ok: r.ok, notStored: r.notStored } }) };
+      });
+
+      await run('I90', 'the corrupt copy is still reported after a reload', async () => {
+        const { f, s2, D2, K } = await freshD();
+        s2.localStorage.setItem(K, '{ تالف');
+        D2.pendingInfo();                                   /* بتتقرا وتتنقل جانبًا */
+        const keys = D2.corruptKeys();
+        const sb2 = makeSandbox({ KTDB: f.DB, localStorage: s2.localStorage });
+        load(sb2, 'data-service.js');
+        sb2.KTData.setAccountScope('u-1');
+        const seen = sb2.KTData.pendingInfo().corruptKeys.length;
+        const exported = keys.length ? sb2.KTData.readCorrupt(keys[0]) : null;
+        D2.clearCorrupt(D2.corruptKeys());
+        return { ok: keys.length === 1 && seen === 1 && exported === '{ تالف', detail: JSON.stringify({ keys: keys.length, seen, exported }) };
+      });
+
+      await run('I91', 'an empty legacy queue is empty, not corrupt', async () => {
+        const { s2, D2 } = await freshD();
+        s2.localStorage.setItem('kt-pending-writes-v1', JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [] }));
+        const seen = D2.pendingInfo().legacy;
+        s2.localStorage.removeItem('kt-pending-writes-v1');
+        return { ok: !!seen && seen.count === 0 && seen.corrupt === false && seen.empty === true, detail: JSON.stringify(seen) };
       });
 
       await run('I3', 'replay is idempotent (same row, same value)', async () => {

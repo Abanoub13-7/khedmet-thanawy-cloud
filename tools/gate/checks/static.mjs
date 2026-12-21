@@ -787,6 +787,8 @@ export function runStatic({ updateManifest = false } = {}) {
       ['birthday-ui.js', 'print', 'root.print()', 'guarded', 1, 'birthday print'],
       ['birthday-ui.js', 'showPdfPreview', "showPdfPreview('تقرير أعياد الميلاد'", 'guarded', 1, 'birthday preview'],
       ['settings-ui.js', 'download', 'خدمة-ثانوي-${name}', 'guarded', 1, 'people JSON'],
+      ['settings-ui.js', 'download', 'root.download(name, text', 'guarded', 1, 'queue export: corrupt copy or the old unbound queue'],
+      ['settings-ui.js', 'aDownload', 'a.download = name', 'guarded', 1, 'queue export fallback link (same guard as the download above)'],
       ['settings-ui.js', 'triggerDownload', 'نسخة-أمان', 'guarded', 1, 'safety-copy full backup before restore'],
       ['settings-ui.js', 'exportDownload', 'KTBackup.exportDownload()', 'guarded', 1, 'full backup'],
       ['face-crop.js', 'fetch', 'facefinder.bin', 'excepted', 1, 'static asset read, no export'],

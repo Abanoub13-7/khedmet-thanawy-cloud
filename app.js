@@ -497,6 +497,8 @@ async function trySave(){
     /* الحفظ بيمر على الطابور المحلي: لو النت قطع، الشغل بيتحفظ على الجهاز وبيتبعت لوحده بعدين.
        ولو السيرفر رفض أو الجلسة انتهت، الرسالة بتقول ده — مش «مستني النت» زي الأول. */
     const r = await KTData.commitQueued();
+    /* الطابور نفسه ما اتكتبش على الجهاز: ده فشل حقيقي، وبيتقري قبل أي رسالة تانية */
+    if (r && r.notStored) { toast('مفيش مساحة على الجهاز لحفظ التعديلات — التعديل مش محفوظ، جرّب تفضّي مساحة.'); return false; }
     if (r && r.ok === false) {
       if (r.kind === 'auth') { toast('انتهت الجلسة — التعديلات محفوظة على الجهاز، سجّل دخولك تاني عشان تترفع.'); return true; }
       if (r.kind === 'permanent') { toast('السيرفر رفض ' + (r.rejected || 1) + ' تعديل — السبب ظاهر في الإعدادات، والباقي محفوظ على الجهاز.'); return true; }
@@ -504,7 +506,6 @@ async function trySave(){
       return true;
     }
     if (r && r.pending) { toast('اتسجل على الجهاز — مستني النت يرجعل يترفع (' + r.pending + ')'); return true; }
-    /* الطابور نفسه ما اتكتبش على الجهاز (مساحة/منع تخزين): ده فشل حقيقي، مش حفظ */
     const info = (typeof KTData.pendingInfo === 'function') ? KTData.pendingInfo() : null;
     if (info && info.notStored) { toast('مفيش مساحة على الجهاز لحفظ التعديلات المؤقتة — التعديل مش محفوظ.'); return false; }
     return true;

@@ -54,29 +54,55 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Breaks if:* a new save path bypasses `trySave`, `ok` is returned true on a failure, or the toast is treated as the state.
 - *Checked by:* unit checks I84 (a refusal during a normal save, a transient failure), browser check on the bar text.
 
-**I54 — An external change never erases the pending trace, and a successful save clears only what it sent.**
+**I60 — An external change never erases the pending trace, and a successful save clears only what it sent.**
 - *Why:* a change from another window used to call `reload()`, which dropped the queued work from memory; the next successful save then sent nothing and cleared a queue that had never been uploaded (FIX-015 stage 0, the silent loss).
 - *Enforced by:* `KTData.reconcile()` on external change (read the database, put the pending ops back on top, then flush); `doCommit` returns the ops it sent and `clearSentOps()` removes only those, matched by `(store,id)`.
 - *Breaks if:* the external-change handler goes back to `reload()`, or a success path clears the whole key again.
 - *Checked by:* unit checks I81 (external reload then a successful save keeps the unsent op; reconcile uploads it).
 
-**I55 — The queue's order survives a reload, and a corrupted queue is reported, never overwritten.**
+**I61 — The queue's order survives a reload, and a corrupted queue is reported, never overwritten.**
 - *Why:* `seq` restarted at 0 on every load, so a reload broke dependency order; and a queue whose JSON was damaged read as "nothing pending" and was overwritten by the next write — both silent.
 - *Enforced by:* the stored queue carries `seq`, and `opSeq` resumes from the largest stored value; `readPending()` distinguishes absent from damaged, moves the damaged bytes to `<key>:corrupt:<time>`, keeps them, and tells the user once.
 - *Breaks if:* `seq` is dropped from the stored shape, or the parse error is swallowed again.
 - *Checked by:* unit check I83 (corrupt payload reported, bytes kept aside, still there after a later write).
 
-**I56 — A queue with no account is reported, never uploaded and never migrated.**
+**I62 — A queue with no account is reported, never uploaded and never migrated.**
 - *Why:* on a shared device the old unbound queue used to migrate to whichever account signed in next, which uploads one servant's work as another's.
 - *Enforced by:* no migration in `setAccountScope`; `pendingInfo().legacy` exposes it, and the settings card names it without offering to send it.
 - *Breaks if:* a migration or a flush of the legacy key is added.
 - *Checked by:* unit check I82 (unbound queue reported, not migrated, not uploaded).
 
-**I57 — Isolation reaches single operations before anything is called rejected, and a refused-list write failure is reported.**
+**I63 — Isolation reaches single operations before anything is called rejected, and a refused-list write failure is reported.**
 - *Why:* the fixed depth cap of 6 declared chunks of up to 64 ops rejected without ever trying them, and a failed write of the rejected list was swallowed — both lose work quietly.
 - *Enforced by:* `isolateRejected` computes its cap from the batch size (`ceil(log2 n)+1`) and always tries a single op alone; `writeRejected` sets a flag and tells the user once when storage refuses, keeping the list in memory for the session.
 - *Breaks if:* the cap becomes a constant again, or the storage failure is swallowed.
 - *Checked by:* unit check I43 (one bad op in 32 is isolated, the other 31 land, call count stays logarithmic).
+
+**I64 — Isolation never judges an operation it did not try, and never turns a network drop into a refusal.**
+- *Why:* an error during isolation used to be read as "the server refuses this op", so a connection drop in the middle of isolating one bad op sent every good op to the rejected list and reverted them out of memory (Muse REV-033, item 1).
+- *Enforced by:* `trySend()` classifies every failure; `isolateRejected` parks an op only when the classification is `permanent`, and otherwise returns `aborted` with the kind, leaving everything unjudged in the queue.
+- *Breaks if:* isolation catches an error without classifying it, or the cap decides without trying single ops.
+- *Checked by:* unit checks I85 (a drop during isolation, at the batch and at the single-op level) and I43 (one bad op in 128, the other 127 land).
+
+**I65 — A queue entry is cleared only when the exact operation that was sent is the one on the device.**
+- *Why:* clearing by key alone deleted a newer value for the same row that another window had queued (REV-033, item 2).
+- *Enforced by:* ops are merged and cleared by their print (key + kind + value); two different values for one row coexist, ordered by `seq`, so the newer one is sent last and wins on the server.
+- *Checked by:* unit check I86.
+
+**I66 — The queue is re-read before it is written, so work added during a flush survives.**
+- *Why:* the permanent path wrote back a snapshot taken at function entry, dropping anything another window had queued meanwhile (REV-033, item 3).
+- *Enforced by:* `withCurrentQueue()` re-reads storage and merges before every queue write; judged ops are filtered out by print so they do not come back.
+- *Checked by:* unit check I87.
+
+**I67 — A queue that cannot be stored is a failure, and its flags do not stick.**
+- *Why:* a failed queue write returned `pending:0, transient`, so the app said "saved on the device (0)" and returned success; and `notStored` stayed true after a later real save (REV-033, item 4).
+- *Enforced by:* `commitQueued` returns `{ok:false, notStored:true, kind:'storage'}` when the queue write failed; `trySave` reads that first and returns false; the flag clears when the queue is genuinely empty; the save bar has its own "not on the device" state.
+- *Checked by:* unit check I88.
+
+**I68 — Nothing cached in memory outlives the account it belongs to.**
+- *Why:* the in-memory rejected list, the corrupt-queue state and the storage flags were module state, so after an account switch the second account saw the first one's refused edits (REV-033, item 5).
+- *Enforced by:* `setAccountScope` clears the rejected memory, the corrupt state, `corruptBlocked` and the storage flags on every scope change.
+- *Checked by:* unit check I89.
 
 ### B. Service worker and cache
 

@@ -17,9 +17,19 @@
     const box = ensure(); if (!box) return;
     const n = (info && info.count) || 0;
     const rj = (info && info.rejected) || 0;
-    box.hidden = !n && !rj;
-    box.className = 'save-state' + (rj ? ' is-rejected' : n ? ' is-waiting' : '');
-    if (!n && !rj) { box.innerHTML = ''; return; }
+    const notStored = !!(info && info.notStored);
+    const corrupt = ((info && info.corruptKeys) || []).length + (info && info.corrupt ? 1 : 0);
+    box.hidden = !n && !rj && !corrupt;
+    box.className = 'save-state' + (rj || corrupt ? ' is-rejected' : n ? ' is-waiting' : '');
+    if (!n && !rj && !corrupt) { box.innerHTML = ''; return; }
+    if (!rj && corrupt) {
+      box.innerHTML = '<span class="ss-dot" aria-hidden="true"></span>' +
+        '<span class="ss-txt">فيه طابور تالف محفوظ على الجهاز</span>' +
+        '<button type="button" class="ss-retry" id="ssOpen">شوف التفاصيل</button>';
+      const o = $('ssOpen');
+      if (o) o.onclick = () => { try { root.go && root.go('settings'); } catch (_) { } };
+      return;
+    }
     if (rj) {
       box.innerHTML = '<span class="ss-dot" aria-hidden="true"></span>' +
         '<span class="ss-txt">السيرفر رفض ' + rj + (rj === 1 ? ' تعديل' : ' تعديلات') + (n ? ' — و' + n + ' لسه مستني' : '') + '</span>' +
@@ -29,7 +39,7 @@
       return;
     }
     box.innerHTML = '<span class="ss-dot" aria-hidden="true"></span>' +
-      '<span class="ss-txt">مستني النت — ' + n + ' تعديل محفوظ على الجهاز</span>' +
+      '<span class="ss-txt">' + (notStored ? 'مش محفوظ على الجهاز — ' + n + ' تعديل في الذاكرة بس' : 'مستني النت — ' + n + ' تعديل محفوظ على الجهاز') + '</span>' +
       '<button type="button" class="ss-retry" id="ssRetry">حاول الآن</button>';
     const b = $('ssRetry');
     if (b) b.onclick = retry;

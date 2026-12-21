@@ -277,7 +277,7 @@ settings  { segmentTemplate, weeklyStart, regularitySettings, exams[], contests[
 - Key: `kt-pending-writes-v1:<auth user id>` (legacy unscoped key migrated once).
 - Shape: `{at, ops[], error, tries}`; ops carry a `seq`.
 - Flushed on: app open, `online` event, "try now" button, visibility change (paint only).
-- Cleared on: successful commit, **sign-out** (`dropPending`).
+- Cleared on: a successful commit clears only the ops it actually sent (same key and same value); **sign-out and account switch freeze it** under its account and resume when the same account signs in again (invariant I1).
 - If `localStorage` is full, the queue lives in memory only and the user is warned once.
 
 ### 6.4 Cross-device and cross-tab
@@ -377,9 +377,9 @@ Email + password against Supabase Auth, created manually in the Supabase dashboa
 
 **12.2 One rejected op poisons the whole offline queue** — `kt_apply` is atomic per batch and `commitQueued` treats *every* error as "offline" (`data-service.js:270`). A permanently rejected op (out-of-scope student, locked meeting, `no_profile`) stays in the queue and makes every later flush fail, so valid work is never uploaded and the user only sees "waiting for network". There is no dead-letter path and no error surfacing beyond the counter.
 
-**12.3 The pending queue's ordering does not survive a reload** — `opSeq` (`data-service.js:175`) is module state and restarts at 1 on reload, while queued ops keep their old `seq`. `mergeOps` then sorts new ops *before* older queued ones for the same row.
+**12.3 Ordering survives a reload** (fixed in 2.6.75, FIX-015 stage 0) — the queue stores its `seq` and `opSeq` resumes from the largest stored value, so a reload no longer restarts ordering at 1.
 
-**12.4 Sign-out deletes unsent work by design** — `dropPending()` on `SIGNED_OUT` (`cloud-auth.js:173`). That is the invariant ("sign-out must clear the queue"), but a servant who signs out with a full queue loses it with no warning beyond the toast.
+**12.4 Sign-out freezes unsent work** (fixed in 2.6.75, FIX-015 stage 0) — `dropPending()` is no longer called on `SIGNED_OUT`, an account switch or a sign-in. The queue stays under its account-suffixed key, is never migrated to the next account, and the sign-out dialog names how many edits are still unsent (invariant I1).
 
 **12.5 The service worker version is a single manual constant** — every precached file change needs `VERSION` bumped; nothing enforces it. Miss it and the deploy is invisible (assets cache-first), or you get one skewed load (new HTML, old JS). Also: the `SHELL` list must stay exactly in sync with what `index.html` loads and with the files in the repo — a missing file aborts the install, a stale entry 404s and aborts it too.
 
