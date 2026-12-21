@@ -392,7 +392,10 @@
     const cause = (e && e.cause) || null;
     const pg = String((cause && (cause.code || cause.status)) || '');
     const text = String((cause && cause.message) || (e && e.message) || '');
-    if (code === 'auth' || pg === '401' || pg === '403') return 'auth';
+    /* PGRST301/PGRST302 = توكن منتهي أو توقيع غلط: جلسة، مش رفض ولا «مستني النت».
+       الشكل ده اتأكد على السيرفر الحقيقي (21 ديسمبر، FIX-016): توكن منتهي بيرجع PGRST301. */
+    if (code === 'auth' || pg === '401' || pg === '403' || pg === 'PGRST301' || pg === 'PGRST302') return 'auth';
+    if (Number(cause && cause.status) === 401 || Number(cause && cause.status) === 403) return 'auth';
     if (code === 'network' || code === 'tx' || code === 'tx_failed') return 'transient';
     if (pg === 'P0001' || pg === '42501' || pg === '23505' || pg === '23514' || pg === '23503') return 'permanent';
     if (code === 'constraint') return 'permanent';

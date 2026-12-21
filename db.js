@@ -66,7 +66,9 @@
   function wrap(err, fallback, code) {
     if (err instanceof KTDBError) return err;
     const msg = err && err.message ? String(err.message) : '';
-    if (code === 'auth' || /jwt|token|authenticated|401|403/i.test(msg)) return new KTDBError('انتهت الجلسة أو مفيش صلاحية. سجّل دخولك من جديد.', err, 'auth');
+    /* PGRST301/PGRST302 هي أخطاء التوكن في PostgREST (منتهي/توقيع غلط)، وشكلها الحقيقي
+       اتأكد على السيرفر في 21 ديسمبر (FIX-016): من غيرها كانت الجلسة المنتهية تتقرا «مستني النت». */
+    if (code === 'auth' || /jwt|token|authenticated|401|403|PGRST30[12]/i.test(msg + ' ' + String((err && err.code) || ''))) return new KTDBError('انتهت الجلسة أو مفيش صلاحية. سجّل دخولك من جديد.', err, 'auth');
     if (/fetch|network|Failed to fetch|NetworkError|timeout/i.test(msg)) return new KTDBError('مفيش اتصال بالسيرفر. اتأكد من النت وحاول تاني.', err, 'network');
     if (/duplicate key|23505/.test(msg)) return new KTDBError('تعذر الحفظ بسبب سجل مكرر أو متعارض. لم يتم تغيير أي بيانات.', err, 'constraint');
     const detail = msg && code !== 'tx' ? ' [' + msg.slice(0, 140) + ']' : '';

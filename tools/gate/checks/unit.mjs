@@ -630,6 +630,19 @@ export async function runUnit() {
         return { ok: !!seen && seen.count === 0 && seen.corrupt === false && seen.empty === true, detail: JSON.stringify(seen) };
       });
 
+      await run('I92', 'the classification matches the shapes the live server actually returns', async () => {
+        /* الأشكال دي متسجلة من السيرفر الحقيقي (21 ديسمبر، FIX-016)، مش من التخمين:
+           توكن منتهي/توقيع غلط = PGRST301، من غير جلسة = 42501 على kt_apply،
+           ورفض الدالة نفسها = P0001 برسالة عربية. */
+        const expired = D.classifySaveError({ code: 'server', message: 'السيرفر رفض العملية. [No suitable key or wrong key type]', cause: { code: 'PGRST301', message: 'No suitable key or wrong key type' } });
+        const expired2 = D.classifySaveError({ code: 'server', message: 'x', cause: { code: 'PGRST302', message: 'JWT expired' } });
+        const noGrant = D.classifySaveError({ code: 'server', message: 'السيرفر رفض العملية. [permission denied for function kt_apply]', cause: { code: '42501', message: 'permission denied for function kt_apply' } });
+        const refused = D.classifySaveError({ code: 'server', message: 'السيرفر رفض العملية. [المخدوم مُنهى]', cause: { code: 'P0001', message: 'المخدوم مُنهى' } });
+        const offline = D.classifySaveError({ code: 'network', message: 'Failed to fetch' });
+        return { ok: expired === 'auth' && expired2 === 'auth' && noGrant === 'permanent' && refused === 'permanent' && offline === 'transient',
+                 detail: JSON.stringify({ expired, expired2, noGrant, refused, offline }) };
+      });
+
       await run('I3', 'replay is idempotent (same row, same value)', async () => {
         await D.commitQueued();
         const first = fake.tables.students.length;
