@@ -91,9 +91,22 @@
     return q ? scope.filter(s => normAr(s.name).includes(q)) : scope;
   }
 
+  /* ---------- مسودة الحضور (drafts.js) ----------
+     الشاشة دي اللي الخادم واقف بيها وسط الناس: العلامات المعلّقة كانت في الذاكرة بس، فقفل
+     التطبيق أو إعادة تحميل الصفحة في النص كان بيضيّع التسجيل كله. المسودة مربوطة بالحساب
+     وبالاجتماع، وبتحمل بصمة المحفوظ وقت الكتابة: لو حد تاني حفظ في النص، الحفظ بيسأل الأول. */
+  const draftHash = saved => JSON.stringify([...saved.entries()].map(([k, v]) => [String(k), String(v || '')]).sort((a, b) => a[0].localeCompare(b[0])));
+  function draftSave(saved) {
+    if (!root.KTDrafts || !meetingId) return;
+    if (!pending.size) { root.KTDrafts.clear('attendance', meetingId); return; }
+    const marks = {};
+    pending.forEach((st, sid) => { marks[sid] = st; });
+    root.KTDrafts.setKeepingBase('attendance', meetingId, { marks, meeting: meetingId }, draftHash(saved));
+  }
   function setStatus(sid, st, saved) {
     const base = saved.get(sid) || '';
     if (st === base) pending.delete(sid); else pending.set(sid, st);
+    draftSave(saved);
   }
 
   /* ---------- الرسم ---------- */
@@ -127,9 +140,27 @@
     </div>`;
   }
 
+  let draftNote = '';            /* اللي اترجع من المسودة: بيتقال على الشاشة، مش بيتخبى */
+  let draftBase = null;
+  function restoreDraft(mid, saved) {
+    if (!root.KTDrafts || !mid) return;
+    const d = root.KTDrafts.value('attendance', mid);
+    if (!d || !d.marks) return;
+    let n = 0;
+    Object.keys(d.marks).forEach(sid => { const st = d.marks[sid]; if (st !== (saved.get(sid) || '')) { pending.set(sid, st); n++; } });
+    draftBase = (d.base && d.base.hash) || null;
+    if (n) draftNote = 'رجّعت ' + n + ' علامة كنت مسجلها ولسه ما اتحفظتش (من مسودة على الجهاز). راجعها واضغط «حفظ الحضور».';
+  }
+  function renderDraftNote() {
+    const el = $('attDraftNote'); if (!el) return;
+    if (!draftNote) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false; el.textContent = draftNote;
+  }
+
   function renderRoster() {
     const m = meetingById(meetingId);
     const saved = savedMap();
+    renderDraftNote();
     const scope = m ? scopeStudents(saved) : [];
     const vis = visibleStudents(scope);
     lastVisible = vis;
@@ -236,6 +267,11 @@
     if (!m) { toast('اختر اجتماعًا أولًا'); return; }
     if (!guard()) return;
     if (!pending.size) { toast('لا توجد تغييرات للحفظ'); return; }
+    if (draftBase && draftBase !== draftHash(savedMap())) {
+      const go = await askDialog({ title: 'الحضور اتغيّر بعد المسودة', message: 'في علامات محفوظة اتغيّرت بعد ما المسودة دي اتكتبت (حد تاني سجّل حضور في الاجتماع ده). الحفظ هيكتب فوقها باللي عندك.', okText: 'اكتب اللي عندي', cancelText: 'رجعني أراجع', danger: true });
+      if (!go) return;
+      draftBase = null;
+    }
     saving = true; refreshChrome();
     const snapshot = new Map(pending);
     try {
@@ -261,12 +297,18 @@
       const queued = (root.KTData && KTData.pendingInfo) ? KTData.pendingInfo().count : 0;
       snapshot.forEach((_, sid) => { if (pending.get(sid) === snapshot.get(sid)) pending.delete(sid); });
       selected.clear();
+      draftNote = ''; draftBase = null;
+      if (root.KTDrafts) { if (pending.size) draftSave(savedMap()); else root.KTDrafts.clear('attendance', m.id); }
       toast(queued ? `الحضور محفوظ على الجهاز (${up} حالة) ومستني النت يترفع` : `تم حفظ الحضور: ${up} حالة${del ? ' و' + del + ' مسح' : ''} في «${m.name}»`);
       refreshAll();
     } finally { saving = false; refreshChrome(); }
   }
 
-  function discard() { pending.clear(); renderRoster(); }
+  function discard() {
+    pending.clear(); draftNote = ''; draftBase = null;
+    if (root.KTDrafts && meetingId) root.KTDrafts.clear('attendance', meetingId);
+    renderRoster();
+  }
 
   async function createExtraMeeting() {
     const date = $('extraMeetingDate').value, name = $('extraMeetingName').value.replace(/\s+/g, ' ').trim();
@@ -286,8 +328,9 @@
       const ok = await askDialog({ title: 'تغييرات غير محفوظة', message: `لديك ${pending.size} تغيير غير محفوظ في كشف الحضور. هل تريد تجاهلها والانتقال لاجتماع آخر؟`, okText: 'تجاهل وانتقل', cancelText: 'البقاء', danger: true });
       if (!ok) { $('meetingSelect').value = meetingId || ''; return false; }
     }
-    if (id !== meetingId) { pending.clear(); selected.clear(); }
+    if (id !== meetingId) { pending.clear(); selected.clear(); draftNote = ''; draftBase = null; }
     meetingId = id;
+    if (id) restoreDraft(id, savedMap());
     const m = meetingById(id);
     if (m && m.type !== 'weekly' && m.grade && GRADES.includes(m.grade)) $('attendanceGrade').value = m.grade;
     renderMeetingSelect(); renderRoster();
@@ -349,7 +392,7 @@
       if (pending.size && meetingId && !meetingById(meetingId)) { pending.clear(); selected.clear(); }
       renderMeetingSelect(); renderRoster();
     },
-    setMeeting(id) { if (id !== meetingId) { pending.clear(); selected.clear(); } meetingId = id; },
+    setMeeting(id) { if (id !== meetingId) { pending.clear(); selected.clear(); draftNote = ''; draftBase = null; } meetingId = id; if (id) restoreDraft(id, savedMap()); },
     hasPending: () => pending.size > 0,
     pendingCount: () => pending.size,
     discardPending(id) { if (!id || id === meetingId) { pending.clear(); selected.clear(); } },
