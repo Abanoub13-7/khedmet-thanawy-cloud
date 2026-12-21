@@ -654,7 +654,6 @@ begin
   end if;
 end $function$;
 revoke execute on function public.kt__conflict_guard(jsonb, text, jsonb) from public;
-grant execute on function public.kt__conflict_guard(jsonb, text, jsonb) to authenticated;
 grant execute on function public.kt__conflict_guard(jsonb, text, jsonb) to service_role;
 
 -- kt__dist_norm(m jsonb)
@@ -712,6 +711,25 @@ begin
 end $function$;
 revoke execute on function public.kt__finalize_expired(p_exam_id text, p_student_id text) from public;
 grant execute on function public.kt__finalize_expired(p_exam_id text, p_student_id text) to service_role;
+
+-- kt__hidden_fields(p_tbl text, p_role text)
+CREATE OR REPLACE FUNCTION public.kt__hidden_fields(p_tbl text, p_role text)
+ RETURNS text[]
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  /* الحقول اللي الدور ده مش من حقه يقراها في الجدول ده. التعريف الوحيد: kt_pull بيشيلها
+     عند التحميل، وkt_apply بيستثنيها من تقرير التعارض. */
+  select case
+    when p_role in ('admin', 'test_admin') then array[]::text[]
+    when p_tbl = 'kt_students' then array['examToken','photo','address','notes','additionalPhones','legacyPhone','legacyPhoneOwner','birthDateLegacy']
+    when p_tbl = 'kt_servants' then array['phone','notes','photo']
+    else array[]::text[]
+  end
+$function$;
+revoke execute on function public.kt__hidden_fields(text, text) from public;
+grant execute on function public.kt__hidden_fields(text, text) to service_role;
 
 -- kt__is_test(p_id text, p_data jsonb)
 CREATE OR REPLACE FUNCTION public.kt__is_test(p_id text, p_data jsonb)
@@ -1344,7 +1362,11 @@ declare
   missing_keys boolean;
   my_mark timestamptz;
   their_mark timestamptz;
+  me_role text;
+  hidden text[];
+  n_read integer;
 begin
+  me_role := public.kt__role();
   for op in select * from jsonb_array_elements(ops) loop
     tbl := case op->>'s'
       when 'servants' then 'kt_servants' when 'students' then 'kt_students'
@@ -1366,7 +1388,7 @@ begin
           perform public.kt__conflict_guard(op, tbl, cur_data);
           conflicts := conflicts || jsonb_build_array(jsonb_build_object(
             'store', op->>'s', 'id', op->>'id', 'rev', cur_rev, 'why', 'edited-after-delete',
-            'partial', true, 'fields', '[]'::jsonb, 'server', jsonb_build_object(),
+            'partial', true, 'readable', 0, 'fields', '[]'::jsonb, 'server', jsonb_build_object(),
             'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')));
           continue;
         end if;
@@ -1390,11 +1412,14 @@ begin
         my_mark := null;
       end;
       begin
-        their_mark := coalesce((cur_data->>'markedAt')::timestamptz, (select marked_at from public.kt_attendance where id = op->>'id'));
+        /* الصف المطابق ممكن يكون بـid تاني (الدمج بالزوج)، فالرجوع للعمود لازم يبقى على الصف المطابق نفسه */
+        their_mark := coalesce((cur_data->>'markedAt')::timestamptz, (select marked_at from public.kt_attendance where id = coalesce(cur_data->>'id', op->>'id')));
       exception when others then
         their_mark := null;
       end;
       if my_mark is not null and their_mark is not null and my_mark < their_mark then
+        /* نفس الفحص قبل أي بيانات: وقت العلامة المحفوظة على السيرفر معلومة عن الصف */
+        perform public.kt__conflict_guard(op, tbl, cur_data);
         ignored := ignored || jsonb_build_array(jsonb_build_object(
           'store', op->>'s', 'id', op->>'id', 'mine', op->>'markedAt', 'theirs', their_mark, 'why', 'older-mark'));
         continue;
@@ -1424,27 +1449,37 @@ begin
       continue;
     end if;
 
-    /* أساس أقدم: لو الحقول اللي بيكتبها ما اتغيّرتش على السيرفر، ده دمج حقل بحقل ويمرّ */
+    /* السؤال مش «العملية بتكتب إيه» لكن «الدور ده يقرا إيه». الحقول المحجوبة عن الدور
+       (kt__hidden_fields، نفس اللي kt_pull بيشيلها) ما بتدخلش المقارنة أصلًا: مش بتعمل
+       تعارض، ومش بترجع بقيمتها، وما ينفعش تتسأل عنها لتخمين قيمتها. */
+    hidden := public.kt__hidden_fields(tbl, coalesce(me_role, ''));
     touched := coalesce(op->'d', '{}'::jsonb);
     differs := false;
     for k in select jsonb_object_keys(touched) loop
+      if k = any(hidden) then continue; end if;
       if coalesce(cur_data->k, 'null'::jsonb) is distinct from touched->k then differs := true; exit; end if;
     end loop;
     /* الاستبدال الكامل بيمسح أي مفتاح مش موجود في العملية: لو الصف على السيرفر فيه مفاتيح
-       العملية مش شايلها، ده مش دمج — ده فقد مفتاح، ولازم يبقى تعارض. */
-    missing_keys := exists (select 1 from jsonb_object_keys(cur_data) k2 where not (touched ? k2));
+       العملية مش شايلها، ده مش دمج — ده فقد مفتاح، ولازم يبقى تعارض. الحقول المحجوبة مستثناة:
+       مش من حق الدور يشوفها، والـtrigger بيرجّعها من المخزّن في أي حال. */
+    missing_keys := exists (select 1 from jsonb_object_keys(cur_data) k2
+                             where not (k2 = any(hidden)) and not (touched ? k2));
 
     if differs or missing_keys then
       /* الصلاحية قبل أي بيانات: من غير كده العميل يقرا صفًا ما يقدرش يقراه */
       perform public.kt__conflict_guard(op, tbl, cur_data);
       select coalesce(jsonb_object_agg(k3, cur_data->k3), '{}'::jsonb) into touched_server
-        from jsonb_object_keys(touched) k3;
+        from jsonb_object_keys(touched) k3
+       where not (k3 = any(hidden));
+      select count(*) into n_read from jsonb_object_keys(touched) k4 where not (k4 = any(hidden));
       conflicts := conflicts || jsonb_build_array(jsonb_build_object(
         'store', op->>'s', 'id', op->>'id', 'rev', cur_rev,
         'why', case when differs then 'field' else 'missing-keys' end,
         'partial', true,
-        'fields', (select coalesce(jsonb_agg(k4), '[]'::jsonb) from jsonb_object_keys(touched) k4),
+        'fields', (select coalesce(jsonb_agg(k4), '[]'::jsonb) from jsonb_object_keys(touched) k4
+                    where not (k4 = any(hidden))),
         'server', touched_server,
+        'readable', n_read,
         'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')));
       continue;
     end if;
@@ -1861,10 +1896,7 @@ CREATE OR REPLACE FUNCTION public.kt_pull()
 AS $function$
 declare
   r text; sid text; grades text[];
-  strip_student text[] := array[
-    'examToken','photo','address','notes',
-    'additionalPhones','legacyPhone','legacyPhoneOwner','birthDateLegacy'
-  ];
+  strip_student text[] := public.kt__hidden_fields('kt_students', 'servant');
   settings_read text[] := array[
     'followupTemplate','outreachQueue','outreachLastTemplate','outreachServantId',
     'birthdayTemplates','birthdayDefaultTemplateId',
@@ -1907,7 +1939,7 @@ begin
   grades := public.kt__my_grades(sid);
 
   return jsonb_build_object(
-    'servants',   (select coalesce(jsonb_agg((x.data - 'phone' - 'notes' - 'photo') order by x.id), '[]'::jsonb) from public.kt_servants x where not public.kt__is_test(x.id, x.data)),
+    'servants',   (select coalesce(jsonb_agg((x.data - public.kt__hidden_fields('kt_servants', 'servant')) order by x.id), '[]'::jsonb) from public.kt_servants x where not public.kt__is_test(x.id, x.data)),
     'students',   (select coalesce(jsonb_agg((x.data - strip_student) order by x.id), '[]'::jsonb)
                      from public.kt_students x
                     where (x.data->>'grade') = any(grades)
