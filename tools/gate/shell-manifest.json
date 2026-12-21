@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.7.6-cloud",
+  "version": "v1-2.7.7-cloud",
   "files": {
-    "index.html": "4d866218e522348166badfe40d82f11e55375b97beec0997b0695d9bc99561af",
+    "index.html": "3d6c5961395daa58152bd226b77f04d4c3b2ebb7c1d7f071cb9ffba516ad599c",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
     "cloud-auth.js": "e2aa85280f2999215c60d9e9a6c740f60e35eea9cb1095b1114744a353b4be5f",
@@ -54,7 +54,7 @@
     "birthday.css": "60bebb2e2410a88709efa29305232b82b2018e287eae260f3b600e03cb840a2f",
     "design-system.css": "033881475807d2afc3e386e6243979420e51b098e914ef84e8efb14690ad3b54",
     "shell.js": "5fadac29fad8ac37db1e726c517f4e3093a3dc2af9ed2e1f69c2be7e92a36146",
-    "backup-service.js": "c56e8e81979120a857bc7c299106987e6d950eb8cd7598709264bc3df531638f",
+    "backup-service.js": "4e980ab7ed3058abad8d30808a0d85d9a89c59cdcb69a4d661a0ca7985c0b2c4",
     "app.js": "5d2a350a7c366678f4b34d788f04f3aa6ff11ba6e149b7f3805c6c73ac9c3c3d",
     "attendance.js": "757c0a1fcf8c3e5f60d2d749326e38031ed210d638b90ec63854bba6539f944f",
     "jsqr.js": "9fe288a770b80532943291c7f756ad0df4e8e98ad52403f8dd3848260838d090",
@@ -62,7 +62,7 @@
     "pico.js": "5993498edeb3c58b802a0f6d9057964fbb9265431ad71fdd6e8c68da2f78262e",
     "resume.js": "c6add65f83260695193a0c713c906fa1497c0b975d8852ca77ff440a50686abd",
     "face-crop.js": "96875978b15f5c2aee400151053cc002dce570b4718bbdb769488cce4450af2d",
-    "cards-render.js": "6389b84381b2469203fefcf4cdb52791b62ab752638cb56690ae5ce9c10ea8cb",
+    "cards-render.js": "a43abd5613f81dbec600a5cc3701f688819c58208760e2885b99af2cb4a6fab7",
     "qr-attendance.js": "3ff37e0513452cb89904afbc0d6d7c532a498452aa7d337c95f92cc66b1d9db9",
     "students-ui.js": "133663f65a675ab16d61b3124e111ee2f21f0b866ca44d26b050e02d370b7263",
     "plan.js": "3731f4965bd47900b37dba62899f81ff6b15fa85ebc3a586841bea140f2d6081",
@@ -89,6 +89,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "57de3fd11701fa3b443fff11fbfb7d2dc578bb70953e9b4254211469ba6caf4b"
+    "service-worker.js": "fb46024c2cbefc5427191e0c48059c3e7c3ae42d6269075ad52ca86c90b01b54"
   }
 }

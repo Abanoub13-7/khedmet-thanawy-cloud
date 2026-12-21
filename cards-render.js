@@ -171,8 +171,11 @@
     const obj = s && typeof s === 'object';
     const id = obj ? s.id : s;
     const tok = obj ? s.examToken : '';
+    /* الكارت بيشيل الاتنين: الرمز السري وid المخدوم. الـid هو اللي بيخلّي جهاز الخادم يعرف
+       مين صاحب الكارت من غير ما يقرا الرمز، فالمسح بيشتغل والنت قاطع. الكروت المطبوعة قبل
+       كده شايلة الرمز لوحده، والماسح لازم يقبل الشكلين. */
     if (tok && TOKEN_RE.test(String(tok))) {
-      try { return new URL('student.html#t=' + tok, base).href; } catch (_) { /* يسقط للاحتياطي */ }
+      try { return new URL('student.html#t=' + tok + (id ? '&s=' + encodeURIComponent(String(id)) : ''), base).href; } catch (_) { /* يسقط للاحتياطي */ }
     }
     return PREFIX + id;
   }
@@ -184,8 +187,13 @@
       const id = t.slice(PREFIX.length).trim();
       return /^[A-Za-z0-9_\-]{1,64}$/.test(id) ? { id } : null;
     }
+    /* الشكل الجديد: الرمز وid المخدوم. الشكل القديم (كروت مطبوعة قبل التغيير): الرمز لوحده. */
+    const both = /student\.html#t=([A-Za-z0-9_\-]{16,80})&s=([A-Za-z0-9_\-]{1,64})\s*$/.exec(t);
+    if (both) return { token: both[1], id: both[2] };
     const m = /student\.html#t=([A-Za-z0-9_\-]{16,80})\s*$/.exec(t);
     if (m) return { token: m[1] };
+    const only = /student\.html#s=([A-Za-z0-9_\-]{1,64})\s*$/.exec(t);
+    if (only) return { id: only[1] };
     return null;
   }
   return { make, BACK_VERSE, PREFIX, TOKEN_RE, payloadFor, parseScan };
