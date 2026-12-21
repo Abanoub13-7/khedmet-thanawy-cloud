@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.7.9-cloud">
+  <meta name="kt-version" content="v1-2.8.0-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -588,6 +588,7 @@
       <section class="dh-section" id="dataHubSection" aria-label="البيانات والنسخ الاحتياطي">
         <div id="dataHubStatus" class="dh-status" aria-live="polite"></div>
         <div class="panel data-panel" id="rejectedCard" hidden></div>
+        <div class="panel data-panel" id="draftsCard" hidden></div>
 
         <div class="dh-group dh-full" id="dataHubBackupGroup">
           <div class="dh-gh"><span class="dh-badge" aria-hidden="true">أ</span><h4>نسخة كاملة</h4></div>
@@ -649,7 +650,7 @@
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg></div><div><h3>تثبيت التطبيق</h3><p id="installHint">ثبّته على الموبايل من نفس الرابط.</p></div><button id="installBtn" class="primary-btn install-trigger" type="button" hidden>تثبيت</button>
       </div>
       <div class="panel info-card"><h3>حالة التخزين</h3><dl class="info-list" id="storageInfo"></dl></div>
-      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.7.9 · Supabase + PWA</div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.8.0 · Supabase + PWA</div>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>
@@ -862,6 +863,7 @@
   <script defer src="cloud-config.js"></script>
   <script defer src="db.js"></script>
   <script defer src="data-service.js"></script>
+  <script defer src="drafts.js"></script>
   <script defer src="cloud-auth.js"></script>
   <script defer src="invite.js"></script>
   <script defer src="roles.js"></script>

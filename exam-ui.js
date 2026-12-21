@@ -19,20 +19,14 @@
   /* ---------- مسودة تلقائية (على الجهاز) ----------
      كل تعديل في شاشة الإنشاء بيتخزن فورًا في localStorage، فالخروج أو الريفريش مش بيضيع شغله.
      المسودة بتتمسح بس لما يحفظ الامتحان بنجاح أو يدوس «حذف المسودة» بنفسه. */
-  const DK = 'kt_exam_draft_';
-  const draftKey = id => DK + (id || 'new');
-  function persistDraft() { try { if (draft) localStorage.setItem(draftKey(draft.id), JSON.stringify(draft)); } catch (_) {} }
-  function loadDraft(id) { try { const s = localStorage.getItem(draftKey(id)); return s ? JSON.parse(s) : null; } catch (_) { return null; } }
-  function clearDraft(id) { try { localStorage.removeItem(draftKey(id)); } catch (_) {} }
-  function anyDraft() {
-    try {
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.indexOf(DK) === 0) { const d = loadDraft(k.slice(DK.length)); if (d) return d; }
-      }
-    } catch (_) {}
-    return null;
-  }
+  /* مسودة الامتحان بقت على مخزن المسودات الواحد (drafts.js): مفتاحها فيه الحساب، وبتفضل بعد
+     تسجيل الخروج، وبتتمسح بحفظ ناجح أو بقرار المستخدم. مفيش مخزن تاني جانبها. */
+  const DK = 'kt_exam_draft_';                 /* للمسودات القديمة بس: بتتنقل أول قراءة */
+  const DR = () => (root.KTDrafts || null);
+  function persistDraft() { if (draft && DR()) DR().set('exam', draft.id, draft); }
+  function loadDraft(id) { return DR() ? DR().examValue(id) : null; }
+  function clearDraft(id) { if (DR()) DR().clear('exam', id); }
+  function anyDraft() { const n = DR() ? DR().newest('exam') : null; return n ? n.value : null; }
 
   /* ---------- لصق ذكي للأسئلة ----------
      بيفهم: رقم السؤال (1) أو ١- أو سؤال 3:)، الاختيارات بحروف (أ- ب- ج- أو a) b))، وسطر الإجابة («الصح: ج، كرسي» أو «الإجابة: ب»).

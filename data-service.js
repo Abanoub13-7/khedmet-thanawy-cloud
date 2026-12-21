@@ -299,6 +299,7 @@
      أي دالة async بتقرا أو بتكتب الطابور: بتاخد تذكرة مرة واحدة على الدخول (الجيل + المفاتيح)،
      وبعد كل await بتتأكد إن الجيل ما اتغيّرش قبل أي كتابة أو تخزين في الكاش. لو اتغيّر، العملية
      بتترفض بالكامل — مش بتكتب شغل حساب تحت حساب تاني. */
+  function accountScopeId() { return accountScope; }
   function scopeTicket() { return { gen: scopeGen, scope: accountScope, qKey: queueKey(), pKey: pendingKey() }; }
   function scopeStill(t) { return !!t && t.gen === scopeGen && t.scope === accountScope; }
   function staleScope() { const e = new Error('scope-changed'); e.staleScope = true; return e; }
@@ -1877,6 +1878,7 @@
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
     state, init, reload, reconcile, commit, commitOrRollback, commitQueued, queueScan, flushPending, pendingInfo,
+    accountScopeId,
     noteScanHash, dropScanHash, scanHashOf, scanSeen, pruneScanHashes, rejectionFor, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp,
     onExternalChange: fn => { externalHandler = fn; },
