@@ -73,7 +73,24 @@ touches the queue fails the check.
 The behavioural checks switch the account at one named await boundary each and assert zero effect on
 the other account and that A's ops stay in A's record: I151 (first read), I153 (merge write), I154
 (verify read), I155 (persist classification, including where the quarantine copy is written), I157
-(the deferred clear), I158 (the send, with a permanent rejection).
+(the deferred clear), I158 (the send, with a permanent rejection), I159 (the snapshot boot, during
+its queue load) and I160 (the boot in `init`, before its pending send).
+
+The discovery covers functions however they are declared (`function`, `async function`,
+`const x = async`) and treats a queue *read* or a corruption/storage/loaded flag as touching the
+queue, not only a write. The allow list has one entry: `scheduleRetry`, whose only queue touch is a
+call to `flushPending`, which takes its own ticket — and the check verifies that property of the
+body rather than trusting the sentence. Functions that are simply synchronous (`scopeTicket`,
+`readPending`, `writePending`, `setAccountScope`, `dropPending`) are excluded because the check
+proves their body contains no `await`, so no scope switch can happen inside them; if one of them
+grows an await the check fails and says its exclusion no longer holds.
+
+`tools/gate/check-version-unified.mjs` (installed as a pre-push hook by
+`tools/gate/install-hooks.sh`) reads the four version sources from the working tree and from `HEAD`
+and refuses a push whose versions disagree. It exists because a commit went out with `VERSION` still
+at the previous number: this filesystem's stat cache hid the bumped files from `git status`, so the
+version gate has to read the files, not the index. I161 proves it fails on a stale service-worker
+version, a stale about line and a missing `APP_VERSION`.
 
 ## A note on the shape of these decisions
 
