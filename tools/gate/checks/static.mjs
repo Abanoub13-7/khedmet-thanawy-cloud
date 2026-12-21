@@ -175,6 +175,20 @@ export function runStatic({ updateManifest = false } = {}) {
     const stamp = ds.includes("saveSnapshot('pull')") && ds.includes('lastPullAt()');
     return { ok: ttl && stamp, detail: JSON.stringify({ ttl, stamp }) };
   });
+  r.check('I135', 'clearCorrupt settles the block before it returns', () => {
+    /* القفل لازم يتظبط في كل نداء، قبل أي return — وإلا يرجع معلّق على حالة قديمة (I69) */
+    const ds = read('data-service.js');
+    const i = ds.indexOf('function clearCorrupt(');
+    const body = i >= 0 ? ds.slice(i, ds.indexOf('\n  }', i)) : '';
+    const settle = body.indexOf('corruptBlocked =');
+    const notify = body.indexOf('notifyPending()');
+    const ret = body.indexOf('return ');
+    return {
+      ok: !!body && settle > 0 && notify > 0 && ret > settle && ret > notify,
+      detail: JSON.stringify({ settle, notify, ret }),
+    };
+  });
+
   r.check('I134', 'no queue bytes are removed anywhere but the gate', () => {
     /* البديل عن «جربت ولقيت»: الفحص بيدوّر على عملية الحذف نفسها في الملف كله.
        مسموح: اللي جوّه releaseQueueBytes نفسها. مسموح كمان مفتاحين مش بايتات (عدّاد اللمّات، ومفتاح فاضي). */

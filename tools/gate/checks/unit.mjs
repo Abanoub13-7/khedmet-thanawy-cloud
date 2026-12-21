@@ -2362,11 +2362,28 @@ export async function runUnit() {
       };
     });
 
+    await runS('I132', 'no byte is deleted without a reason and a proof', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('M1', '2026-01-01T00:00:00Z', 1)] });
+      sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-02T00:00:00Z', seq: 2, ops: [qop('M2', '2026-01-02T00:00:00Z', 2)] }));
+      await D.loadQueue();
+      D.dropPending();
+      D.dropPending({ userAsked: true });
+      await D.awaitQueuePersist();
+      const log = D.queueDeletionLog();
+      const bad = log.filter(r => r.ok && !r.reason);
+      const refusals = log.filter(r => !r.ok && r.why === 'no-proof');
+      return {
+        ok: bad.length === 0 && refusals.length >= 1 && log.every(r => typeof r.ok === 'boolean' && typeof r.reason === 'string'),
+        detail: JSON.stringify({ entries: log.length, bad: bad.length, refusals: refusals.length }),
+      };
+    });
+
     await runS('I133', 'a quarantined copy is queue bytes too: it leaves only when the user asks', async () => {
       const store = mkStore();
       const { sb, D } = mk(store);
       await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('M1', '2026-01-01T00:00:00Z', 1)] });
-      /* نسخة محجوزة من طابور تالف، زي اللي بيحصل في quarantinePending */
       sb.localStorage.setItem(KEY + ':corrupt:2026-01-01T00-00-00-000Z', '{"ops":[{"n":"students","k":"put","id":"M7"');
       await D.loadQueue();
       const bare = D.clearCorrupt(null);
@@ -2382,21 +2399,25 @@ export async function runUnit() {
       };
     });
 
-    await runS('I132', 'no byte is deleted without a reason and a proof', async () => {
+    await runS('I136', 'clearing the side copies leaves the block pointing at what is still there', async () => {
       const store = mkStore();
       const { sb, D } = mk(store);
       await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('M1', '2026-01-01T00:00:00Z', 1)] });
-      sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-02T00:00:00Z', seq: 2, ops: [qop('M2', '2026-01-02T00:00:00Z', 2)] }));
+      /* نسخة محجوزة جانبًا، وبايتات تالفة لسه في مكانها تحت مفتاح الطابور */
+      sb.localStorage.setItem(KEY + ':corrupt:2026-01-01T00-00-00-000Z', '{"ops":[{"n":"students"');
       await D.loadQueue();
-      D.dropPending();
-      D.dropPending({ userAsked: true });
-      await D.awaitQueuePersist();
-      const log = D.queueDeletionLog();
-      const bad = log.filter(r => r.ok && !r.reason);
-      const refusals = log.filter(r => !r.ok && r.why === 'no-proof');
+      sb.localStorage.setItem(KEY, '{"ops": [ {"n": "students", "k": "put" ');
+      /* المستخدم مسح النسخ المحجوزة: البايتات التالفة لسه مكانها، فالقفل لازم يفضل مقفول */
+      D.clearCorrupt(null, { userAsked: true });
+      const after = D.pendingInfo();
+      const copyGone = !sb.localStorage.getItem(KEY + ':corrupt:2026-01-01T00-00-00-000Z');
+      const stillThere = !!sb.localStorage.getItem(KEY);
+      /* وبعد ما البايتات نفسها تتشال، القفل لازم يتفتح في نفس النداء */
+      D.discardCorruptInPlace();
+      const settled = D.pendingInfo();
       return {
-        ok: bad.length === 0 && refusals.length >= 1 && log.every(r => typeof r.ok === 'boolean' && typeof r.reason === 'string'),
-        detail: JSON.stringify({ entries: log.length, bad: bad.length, refusals: refusals.length, last: log.slice(-2) }),
+        ok: copyGone && stillThere && after.blocked === true && settled.blocked === false && settled.corrupt === null,
+        detail: JSON.stringify({ copyGone, stillThere, afterBlocked: after.blocked, settledBlocked: settled.blocked, corrupt: settled.corrupt }),
       };
     });
 

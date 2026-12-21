@@ -106,7 +106,7 @@ An invariant is violated by *any* change that makes it false, including changes 
 
 **I69 — Cleaning up a corrupt queue never stops saving and never deletes a healthy queue.**
 - *Why:* clearing the side copies re-armed the "blocked" state whenever any payload sat under the queue key, so a routine cleanup made the next save fail and offered a delete button that removed a healthy queue (Muse REV-035, blocking).
-- *Enforced by:* the block is re-armed only when the payload actually fails to parse as a queue (`queueLooksCorrupt`); `discardCorruptInPlace` verifies before deleting and refuses otherwise; `readCorrupt`/`clearCorrupt` refuse keys outside this account's scope (and the unbound queue's own copies); legacy corrupt copies are reported and reachable even when no legacy queue is left.
+- *Enforced by:* `clearCorrupt` settles the block on every call - re-armed when the payload under the queue key still fails to parse as a queue (`queueLooksCorrupt`), cleared when it parses - and does so before it returns, whether or not any side copy was removed; removing the side copies is what needs the user's explicit request, and it goes through `releaseQueueBytes` like every other queue byte; `discardCorruptInPlace` verifies before deleting and refuses otherwise; `readCorrupt`/`clearCorrupt` refuse keys outside this account's scope (and the unbound queue's own copies); legacy corrupt copies are reported and reachable even when no legacy queue is left.
 - *Breaks if:* a raw payload is treated as corrupt because it exists, or a delete path runs without the parse check or the scope check.
 - *Checked by:* unit checks I97 (cleanup with a healthy queue), I98 (out-of-scope keys refused), I99 (legacy copies reachable), each proven by mutation.
 

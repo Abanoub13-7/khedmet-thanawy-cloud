@@ -313,15 +313,17 @@
     /* نسخ الطابور التالفة هي بايتات طابور محفوظة — بتخرج من نفس البوابة زي أي بايت تاني،
        ومش بتتمسح غير لما المستخدم يطلب (وممكن ينزّلها الأول من الإعدادات). */
     wanted.filter(keyInScope).forEach(k => releaseQueueBytes({ store: 'ls', key: k }, { reason: 'corrupt-copy', userAsked }));
-    if (!userAsked) return { removed: false, why: 'no-proof' };
-    return { removed: true };
-    /* القفل بيرجع بس لو اللي في مكانه تالف فعلًا. طابور سليم مالوش دعوة بالقفل ده */
+    /* حالة القفل بتتظبط في كل نداء، سواء اتمسح حاجة أو لأ (I69): القفل بيشاور على اللي
+       في مكانه دلوقتي. لو البايتات التالفة لسه مكانها → مقفول، ولو اللي في المكان سليم → مفتوح.
+       ده لازم يحصل قبل أي return، وإلا القفل يفضل معلّق على حالة قديمة. */
     let raw = null;
     try { raw = localStorage.getItem(pendingKey()); } catch (_) { }
     if (queueLooksCorrupt(raw)) { corruptBlocked = true; corruptInfo = Object.assign({}, corruptInfo || {}, { keptInPlace: true }); }
     else { corruptBlocked = false; corruptInfo = null; corruptNotified = false; }
     notifyPending();
+    return { removed: userAsked && wanted.length > 0, why: userAsked ? '' : 'no-proof', blocked: corruptBlocked };
   }
+
   /* البايتات التالفة اللي في مكانها: تنزيلها ومسحها — والمسح هو اللي بيرفع القفل */
   function blockedRaw() { try { return localStorage.getItem(pendingKey()); } catch (_) { return null; } }
   function discardCorruptInPlace() {
