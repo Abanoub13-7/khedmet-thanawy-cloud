@@ -238,6 +238,26 @@ export async function runUnit() {
         return { ok: res.pending > 0 && !!raw, detail: 'pending=' + res.pending + ' key=' + !!raw };
       });
 
+      await run('I180', 'a save with the device offline returns at once, sends nothing, and keeps the work on the device', async () => {
+        /* المسح بيعمل حفظ لكل مسحة. لو الجهاز بيقول إنه مش متصل، ما ينفعش نستنى مهلة الشبكة
+           (15 ثانية) لكل مسحة — الشغل يتكتب على الجهاز ويرجع فورًا. */
+        sb.navigator.onLine = false;
+        const rpcBefore = fake.state.rpcCalls.length;
+        D.state.students.push({ id: 'S-OFF', name: 'مارينا', grade: 'تانية ثانوي', active: true });
+        const t0 = Date.now();
+        const res = await D.commitQueued();
+        const ms = Date.now() - t0;
+        const pending = (D.pendingInfo() || {}).count || 0;
+        const flushed = await D.flushPending();
+        const rpcAfter = fake.state.rpcCalls.length;
+        sb.navigator.onLine = true;
+        return {
+          ok: res.ok === true && res.offline === true && pending > 0 && ms < 100 && rpcAfter === rpcBefore
+            && flushed.offline === true && flushed.pending > 0,
+          detail: JSON.stringify({ ms, pending, rpc: rpcAfter - rpcBefore, res, flushed }),
+        };
+      });
+
       await run('I17', 'flush uploads the queued work', async () => {
         const res = await D.flushPending();
         const gone = !sb.localStorage.getItem('kt-pending-writes-v1:u-1');

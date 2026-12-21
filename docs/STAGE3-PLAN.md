@@ -144,6 +144,13 @@ migration: drop the triggers, drop the columns, restore `kt_apply` returning `vo
 - Drafts are local only, never uploaded, and dropped on sign-out with the queue's own rules (nothing
   deleted without the user's request or a verified copy).
 
+### 3.7 Open polish items (recorded, not built)
+
+- **A refused save should reopen the edit with the user's text.** Today the dialog closes and the typed
+  text lives only in the rejected list, where the user has to find it. Better: after a refusal, reopen
+  the form with their values and the server's reason beside the field in dispute. Recorded 21 Dec 2026
+  on the owner's instruction — polish, not a defect, and not to be built until the stage closes.
+
 ## 4. What I need from the owner before writing code
 
 1. Go-ahead for the migration, and a window: it changes `kt_apply`'s return type and adds triggers to
