@@ -85,6 +85,7 @@
     snap = snapshotFromState();
     const ls = await DB.getMeta('lastSave');
     lastSaveAt = ls || null;
+    try { await saveSnapshot(); } catch (_) { /* اللقطة مش حرجة للمسار العادي */ }
     return state;
   }
 
@@ -148,6 +149,7 @@
     }
     lastSaveAt = stamp;
     notifyOthers();
+    try { await saveSnapshot(); } catch (_) { /* اللقطة مش حرجة للمسار العادي */ }
     return { written: diff.count, sent: diffToOps(diff) };
   }
 
@@ -424,7 +426,8 @@
       count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, notStored: pendingStoreFailed,
       rejected: rj.length, rejectedDropped: readDropped(),
       lastRejected: last ? { label: last.label || opLabel(last.op), reason: last.reason, at: last.at } : null,
-      corrupt: corruptInfo, corruptKeys: corruptKeys(), blocked: corruptBlocked, legacy: legacyPending()
+      corrupt: corruptInfo, corruptKeys: corruptKeys(), blocked: corruptBlocked, legacy: legacyPending(),
+      snapshot: snapshotState
     };
   }
   function notifyPending() {
@@ -776,13 +779,69 @@
     try { return await flushPending(); } catch (e) { return { ok: false, pending: p.ops.length, error: e }; }
   }
 
+  /* ---------- لقطة آخر مزامنة (الفتح البارد بدون إنترنت) ---------- */
+  let snapshotState = null;    /* {at, role, appVersion, dataVersion, counts, which} */
+  function currentRole() {
+    try { const me = root.KTRole && root.KTRole.get ? root.KTRole.get() : null; return me && me.role ? String(me.role) : ''; } catch (_) { return ''; }
+  }
+  function snapshotData() {
+    return {
+      students: state.students, meetings: state.meetings, attendance: state.attendance,
+      servants: state.servants, auditLog: state.auditLog, outreach: state.outreach, settings: state.settings,
+    };
+  }
+  /* بتتكتب بعد كل سحب ناجح وبعد كل حفظ ناجح: الحالي بيتنقل للاحتياطي قبل الكتابة */
+  async function saveSnapshot() {
+    const uid = accountScope, role = currentRole();
+    if (!uid || !role) return { ok: false, reason: 'no-context' };
+    if (!root.KTDB || typeof root.KTDB.snapshotSave !== 'function') return { ok: false, reason: 'unsupported' };
+    const raw = snapshotData();
+    const data = (typeof root.KTDB.stripForRole === 'function') ? root.KTDB.stripForRole(role, raw) : raw;
+    const counts = {};
+    ENTITY_STORES.forEach(n => { counts[n] = (data[n] || []).length; });
+    const at = nowIso();
+    let me = null;
+    try { me = root.KTRole && root.KTRole.get ? root.KTRole.get() : null; } catch (_) { me = null; }
+    const r = await root.KTDB.snapshotSave({
+      uid, role, me: me || null, at, appVersion: (root.KT_VERSION || (root.KTCloudConfig && root.KTCloudConfig.version) || ''),
+      dataVersion: hooks.dataVersion, counts, data,
+    });
+    if (r && r.ok) snapshotState = { at, role, appVersion: '', dataVersion: hooks.dataVersion, counts, which: 'current' };
+    return r;
+  }
+  /* الفتح من اللقطة: الذاكرة بتبني منها، واللقطة بتبقى معروفة للمستخدم بتاريخها */
+  function openFromSnapshot(rec) {
+    if (!rec || !rec.data) return false;
+    assignState(rec.data);
+    snap = snapshotFromState();
+    lastSaveAt = rec.at || null;
+    snapshotState = { at: rec.at || null, role: rec.role || '', appVersion: rec.appVersion || '', dataVersion: rec.dataVersion, counts: rec.counts || null, which: rec.which || '' };
+    return true;
+  }
+  function snapshotNow() { return snapshotState; }
+
+  /* مسح الطابور القديم غير المربوط ونسخه التالفة — دالة واحدة تستخدمها الإعدادات والفحص */
+  function clearLegacyQueue() {
+    const copies = legacyCorruptKeys();
+    let hadRaw = false;
+    try { hadRaw = !!localStorage.getItem(PENDING_KEY_BASE); localStorage.removeItem(PENDING_KEY_BASE); } catch (_) { }
+    copies.forEach(k => { try { localStorage.removeItem(k); } catch (_) { } });
+    notifyPending();
+    return { hadRaw, copies: copies.length };
+  }
+
   /* ---------- التزامن بين تبويبات المتصفح ---------- */
   function notifyOthers() { try { if (channel) channel.postMessage({ type: 'changed', at: Date.now() }); } catch (_) { /* تجاهل */ } }
   function setupChannel() {
     try {
       if (typeof BroadcastChannel === 'undefined' || channel) return;
       channel = new BroadcastChannel(CHANNEL);
-      channel.onmessage = ev => { if (ev.data && ev.data.type === 'changed' && externalHandler) externalHandler(); };
+      channel.onmessage = ev => {
+        if (!ev.data || ev.data.type !== 'changed') return;
+        /* تعديل خارجي = النسخة الدافئة بقت قديمة، حتى لو التوقيت لسه ما خلصش */
+        try { if (root.KTDB && root.KTDB.invalidateWarm) root.KTDB.invalidateWarm(); } catch (_) { }
+        if (externalHandler) externalHandler();
+      };
     } catch (_) { channel = null; }
   }
 
@@ -991,7 +1050,7 @@
 
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
-    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
+    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, snapshotNow, saveSnapshot, openFromSnapshot, clearLegacyQueue, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,

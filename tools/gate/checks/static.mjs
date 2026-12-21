@@ -149,6 +149,22 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: calls === 0, detail: 'dropPending() calls left in cloud-auth.js: ' + calls };
   });
 
+  /* ---- stage 1: the offline branch opens from the snapshot before any pull ---- */
+  r.check('I103', 'the offline boot reads the snapshot and opens from it', () => {
+    const auth = read('cloud-auth.js');
+    const i = auth.indexOf('snapshotLoad(bootUid)');
+    const j = auth.indexOf('openFromSnapshot', i);
+    const k = auth.indexOf('origInit(hooks)', i);
+    return { ok: i > 0 && j > i && k > j, detail: i > 0 ? '' : 'cloud-auth.js never reads a snapshot on the offline path' };
+  });
+  r.check('I103', 'the update button refuses to clear caches while offline', () => {
+    const html = read('index.html');
+    const i = html.indexOf("btn.addEventListener('click'");
+    const near = i >= 0 ? html.slice(i, i + 700) : '';
+    const guarded = /navigator\.onLine===false/.test(near) && near.indexOf('onLine') < near.indexOf('caches.delete');
+    return { ok: guarded, detail: guarded ? '' : 'the update button clears caches offline' };
+  });
+
   /* ---- REV-034: deleting a stored queue is as guarded as exporting it ---- */
   r.check('I96', 'every corrupt/legacy queue delete path is behind guardExport', () => {
     const src = read('settings-ui.js');
@@ -209,8 +225,9 @@ export function runStatic({ updateManifest = false } = {}) {
     truthy(dbjs.includes("pull: response has none of the expected stores"), 'empty-response guard'));
   r.check('I33', 'an all-empty pull cannot wipe the screen when the app holds data', () =>
     truthy(dsjs.includes('ktEmptyPull') && /if \(had && empty\) throw emptyPullError\(\);/.test(dsjs), 'reload empty guard'));
-  r.check('I33', 'state is only assigned through the guarded reload', () =>
-    truthy((dsjs.match(/assignState\(/g) || []).length === 2, 'assignState used once, inside reload'));
+  r.check('I33', 'state is only assigned through the guarded reload or the snapshot open', () =>
+    truthy((dsjs.match(/assignState\(/g) || []).length === 3, 'assignState must appear exactly in reload and openFromSnapshot')
+      && truthy(/function openFromSnapshot\(rec\)[\s\S]{0,400}assignState\(rec\.data\)/.test(dsjs), 'openFromSnapshot assigns the snapshot'));
 
   /* ---- I35: the boot reads are one round trip, not three ---- */
   r.check('I35', 'a warm pull exists and is started before the profile check', () => {
@@ -224,14 +241,14 @@ export function runStatic({ updateManifest = false } = {}) {
     const dbj = read('db.js');
     const pull = /const d = warmData \|\| await \(warmPromise \|\| rpc\('kt_pull'\)\)/.test(dbj);
     const meta = dbj.includes('warmData') && dbj.includes('Object.prototype.hasOwnProperty.call(bag, key)');
-    const store = /KV_STORES\[store\] && warmData && warmData\[store\]/.test(dbj);
+    const store = /KV_STORES\[store\] && warmFresh\(\) && warmData\[store\]/.test(dbj);
     return truthy(pull && meta && store, 'pull/meta/store reuse');
   });
   r.check('I35', 'a write drops the warm snapshot so nothing stale is served', () => {
     const dbj = read('db.js');
     const at = dbj.indexOf('function markOwn(');
     const body = at >= 0 ? dbj.slice(at, at + 400) : '';
-    return truthy(body.includes('warmData = null') && body.includes('warmPromise = null'), 'markOwn clears the warm pull');
+    return truthy(body.includes('invalidateWarm()'), 'markOwn clears the warm pull');
   });
 
   /* ---- I38: the version is visible on the splash and in settings ---- */

@@ -1,7 +1,7 @@
 /* tools/gate/checks/unit.mjs — L2: the pure logic, loaded exactly as the browser loads it. */
 import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs';
-import { ROOT, createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
+import { ROOT, read, createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
 
 const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
 const past = '2020-01-03';
@@ -735,6 +735,20 @@ export async function runUnit() {
         return { ok: read === null && stillThere === '{ تالف لحساب تاني' && nowRead === '{ تالف لحساب تاني', detail: JSON.stringify({ read, stillThere: !!stillThere, nowRead: !!nowRead }) };
       });
 
+      await run('I104', 'deleting the legacy queue from settings removes it and its copies, and nothing else', async () => {
+        const { s2, D2, K } = await freshD();
+        s2.localStorage.setItem('kt-pending-writes-v1', JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [stu('S-LEG')] }));
+        s2.localStorage.setItem('kt-pending-writes-v1:corrupt:2026-01-01', '{ قديم تالف');
+        /* حاجة الحساب الحالي لازم تفضل مكانها */
+        s2.localStorage.setItem(K, JSON.stringify({ at: '2026-01-02T00:00:00Z', ops: [stu('S-KEEP')] }));
+        const before = { legacy: !!s2.localStorage.getItem('kt-pending-writes-v1'), copy: !!s2.localStorage.getItem('kt-pending-writes-v1:corrupt:2026-01-01'), mine: !!s2.localStorage.getItem(K) };
+        const gone = D2.clearLegacyQueue();
+        const after = { legacy: !!s2.localStorage.getItem('kt-pending-writes-v1'), copy: !!s2.localStorage.getItem('kt-pending-writes-v1:corrupt:2026-01-01'), mine: !!s2.localStorage.getItem(K) };
+        return { ok: before.legacy && before.copy && before.mine && gone.hadRaw === true && gone.copies === 1
+                     && !after.legacy && !after.copy && after.mine,
+                 detail: JSON.stringify({ gone, after }) };
+      });
+
       await run('I99', 'legacy corrupt copies are reachable even with no legacy queue left', async () => {
         const { s2, D2 } = await freshD();
         s2.localStorage.setItem('kt-pending-writes-v1:corrupt:2026-01-01', '{ قديم تالف');
@@ -752,6 +766,62 @@ export async function runUnit() {
         await D.commitQueued();
         return eq(fake.tables.students.length, first, 'row count after a repeated commit');
       });
+
+  /* ============================================================ snapshot (stage 1) */
+  {
+    const snapSb = makeSandbox({});
+    load(snapSb, 'db.js');
+    const K = snapSb.KTDB;
+    const store = new Map();
+    K.__setSnapshotStore({ get: async k => (store.has(k) ? store.get(k) : null), set: async (k, v) => { store.set(k, v); } });
+    const rec = (uid, role, extra) => Object.assign({ uid, role, me: { role }, at: '2026-01-01T00:00:00Z', appVersion: 'v1', dataVersion: 7, counts: {}, data: { students: [{ id: 'S1', name: 'أحمد' }], settings: {} } }, extra || {});
+
+    r.check('I100', 'the client strip lists and the server function agree in both directions', () => {
+      const sql = read('supabase/schema.sql');
+      const grab = name => {
+        const m = new RegExp(name + "\\s+text\\[\\]\\s*:=\\s*array\\[([\\s\\S]*?)\\]", 'm').exec(sql);
+        return m ? (m[1].match(/'([^']+)'/g) || []).map(x => x.replace(/'/g, '')) : null;
+      };
+      const serverStrip = grab('strip_student'), serverSettings = grab('settings_read');
+      const clientStrip = Array.from(K.SERVANT_STRIP_FIELDS), clientSettings = Array.from(K.SERVANT_SETTINGS_KEYS);
+      const diff = (a, b) => a.filter(x => !b.includes(x)).concat(b.filter(x => !a.includes(x)));
+      if (!serverStrip || !serverSettings) return { ok: false, detail: 'could not read strip_student/settings_read from supabase/schema.sql' };
+      const d1 = diff(clientStrip, serverStrip), d2 = diff(clientSettings, serverSettings);
+      return { ok: !d1.length && !d2.length, detail: JSON.stringify({ strip: d1, settings: d2 }) };
+    });
+
+    const runS = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+    };
+
+    await runS('I101', 'a snapshot is bound to its account, keeps a previous copy, and is capped', async () => {
+        store.clear();
+        const a = await K.snapshotSave(rec('u-1', 'servant'));
+        const b = await K.snapshotSave(rec('u-1', 'servant', { at: '2026-01-02T00:00:00Z' }));
+        const cur = await K.snapshotLoad('u-1');
+        store.delete('snapshot:u-1');
+        const prev = await K.snapshotLoad('u-1');
+        /* حساب تاني ما يشوفش لقطة غيره، ولقطة بدور غلط ما تتقبلش */
+        const other = await K.snapshotLoad('u-2');
+        const big = await K.snapshotSave(rec('u-3', 'servant', { data: { students: [{ id: 'X', name: 'x'.repeat(5 * 1024 * 1024) }] } }));
+        return { ok: a.ok && b.ok && cur.which === 'current' && prev.which === 'prev' && prev.rec.at === '2026-01-01T00:00:00Z'
+                     && !other.rec && big.ok === false && big.reason === 'too-big',
+                 detail: JSON.stringify({ cur: cur.which, prev: prev.which, prevAt: prev.rec && prev.rec.at, other: !!other.rec, big: big.reason }) };
+      });
+
+      await runS('I101', 'a servant snapshot carries none of the stripped fields, and an admin one keeps them', async () => {
+        const raw = { students: [{ id: 'S1', name: 'أحمد', grade: 'أولى', examToken: 'TKN', photo: 'data:image', address: 'ش', notes: 'ملاحظة', additionalPhones: ['1'], legacyPhone: '2', legacyPhoneOwner: '3', birthDateLegacy: '4' }], settings: { followupTemplate: 'x', secretKey: 'y' } };
+        const srv = K.stripForRole('servant', raw), adm = K.stripForRole('admin', raw);
+        const flat = JSON.stringify(srv);
+        const leaked = K.SERVANT_STRIP_FIELDS.filter(f => flat.includes('"' + f + '"') || flat.includes(f + '"'));
+        const keptForAdmin = K.SERVANT_STRIP_FIELDS.every(f => JSON.stringify(adm).includes('"' + f + '"'));
+        const settingsLeak = Object.keys(srv.settings).filter(k => !K.SERVANT_SETTINGS_KEYS.includes(k));
+        return { ok: !leaked.length && keptForAdmin && !settingsLeak.length, detail: JSON.stringify({ leaked, keptForAdmin, settingsLeak }) };
+    });
+  }
 
   /* ============================================================ backup / restore
      السيرفر (kt__apply) بيختم صفوف kt_auditlog و kt_outreach (وكذلك الحضور لما الحالة تتغيّر)

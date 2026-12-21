@@ -9,10 +9,18 @@
   const say = m => { try { if (root.toast) root.toast(m); } catch (e) { /* لا شيء */ } };
   let wasOnline = navigator.onLine !== false;
 
+  /* الشارة مش زينة: بتقول تاريخ آخر مزامنة وعدد اللي مستني، عشان اللي شغال يشوفهم وهو شغال */
+  function badgeText() {
+    let at = '', n = 0;
+    try { const info = root.KTData && root.KTData.pendingInfo ? root.KTData.pendingInfo() : null; n = (info && info.count) || 0; at = (info && info.snapshot && info.snapshot.at) || ''; } catch (_) { }
+    let when = '';
+    if (at) { try { when = new Date(at).toLocaleString('ar-EG', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (_) { when = String(at).slice(0, 16); } }
+    return 'بدون إنترنت' + (when ? ' · آخر مزامنة ' + when : '') + (n ? ' · ' + n + ' معلّق' : '');
+  }
   function paint(first) {
     const on = navigator.onLine !== false;
     document.body.classList.toggle('is-offline', !on);
-    const b = $('offlineBadge'); if (b) b.hidden = on;
+    const b = $('offlineBadge'); if (b) { b.hidden = on; const t = b.querySelector('span'); if (t && !on) t.textContent = badgeText(); }
     if (!first && on !== wasOnline) say(on ? 'رجع الإنترنت.' : 'مفيش إنترنت. البيانات مش هتظهر لحد ما الاتصال يرجع.');
     wasOnline = on;
   }

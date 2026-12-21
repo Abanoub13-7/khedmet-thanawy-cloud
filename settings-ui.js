@@ -393,8 +393,9 @@
         okText: 'امسحها', cancelText: 'رجوع', danger: true,
       });
       if (!ok) return;
-      root.KTData.discardCorruptInPlace();
-      toast('اتمسحت البايتات التالفة');
+      /* لو البايتات مش تالفة الدالة بترفض المسح — والتوست لازم يقول اللي حصل فعلًا */
+      const removed = root.KTData.discardCorruptInPlace();
+      toast(removed ? 'اتمسحت البايتات التالفة' : 'الطابور سليم — ممسحناهوش');
       renderRejectedCard();
       return;
     }
@@ -434,9 +435,8 @@
         okText: 'امسحه', cancelText: 'رجوع', danger: true,
       });
       if (!ok) return;
-      try { localStorage.removeItem('kt-pending-writes-v1'); } catch (_) { }
-      copyKeys.forEach(k => { try { localStorage.removeItem(k); } catch (_) { } });
-      toast('اتمسح الشغل القديم');
+      const gone = root.KTData.clearLegacyQueue();
+      toast(gone.hadRaw || gone.copies ? 'اتمسح الشغل القديم' : 'مفيش شغل قديم يتمسح');
       renderRejectedCard();
       return;
     }

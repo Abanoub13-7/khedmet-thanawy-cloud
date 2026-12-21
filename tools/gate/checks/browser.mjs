@@ -214,6 +214,39 @@ export async function runBrowser() {
       return { ok: /2/.test(txt) && /ما اترفعش/.test(txt) && /بنفس الحساب/.test(txt), detail: JSON.stringify({ txt: txt.slice(0, 140) }) };
     });
 
+    /* stage 1: a snapshot has to put real rows on the screen, not a frame */
+    await step('I102', 'a snapshot opens the app on real rows, per role', async p => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const out = await p.evaluate(async () => {
+        const names = ['سناب مينا', 'سناب مارينا', 'سناب بطرس'];
+        const rec = {
+          uid: 'u-snap', role: 'admin', me: { role: 'admin', name: 'أمين' }, at: new Date().toISOString(),
+          appVersion: 'gate', dataVersion: 7, counts: { students: names.length },
+          data: {
+            students: names.map((n, i) => ({ id: 'SNAP-' + i, name: n, grade: 'أولى ثانوي', active: true })),
+            meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {},
+          },
+        };
+        await window.KTDB.snapshotSave(rec);
+        const loaded = await window.KTDB.snapshotLoad('u-snap');
+        const opened = window.KTData.openFromSnapshot(Object.assign({ which: loaded.which }, loaded.rec));
+        if (window.refreshAll) window.refreshAll();
+        await new Promise(r => setTimeout(r, 400));
+        const shown = window.KTData.state.students.filter(x => /^SNAP-/.test(x.id)).map(x => x.name);
+        /* الشاشة نفسها لازم تعرض الصفوف */
+        let rendered = '';
+        try { window.go && window.go('students'); await new Promise(r => setTimeout(r, 400)); rendered = document.body.textContent || ''; } catch (_) { }
+        const visible = names.filter(n => rendered.includes(n));
+        const persisted = !!loaded.rec && loaded.which === 'current';
+        return { opened, shown, visible, persisted };
+      });
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      return { ok: out.opened === true && out.persisted && out.shown.length === 3 && out.visible.length === 3,
+               detail: JSON.stringify({ opened: out.opened, persisted: out.persisted, shown: out.shown.length, visible: out.visible.length }) };
+    });
+
     await step('I30', 'the first-paint splash hands over to the real splash', async p => {
       const res = await p.evaluate(() => ({
         painted: document.documentElement.classList.contains('kt-painted'),

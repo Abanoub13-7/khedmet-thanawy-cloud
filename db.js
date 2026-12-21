@@ -191,7 +191,7 @@
   async function selectAll(store) {
     if (myRole && myRole !== 'admin') return pulledStore(store);
     /* الـ metadata موجودة جوّه السحب المبكر: نقراها من هناك بدل رحلة تانية */
-    if (KV_STORES[store] && warmData && warmData[store] && typeof warmData[store] === 'object') {
+    if (KV_STORES[store] && warmFresh() && warmData[store] && typeof warmData[store] === 'object') {
       return Object.keys(warmData[store]).map(k => ({ key: k, value: warmData[store][k] }));
     }
     const c = await open();
@@ -219,9 +219,13 @@
      بالتوازي مع فحص الحساب. الرد مربوط بالجلسة (JWT) مش بنتيجة kt_me،
      فحجب بيانات الخادم (servant strip) بيفضل زي ما هو بالحرف. */
   let warmPromise = null, warmData = null;
+  let warmAt = 0;
+  const WARM_TTL_MS = 120000;   /* دقيقتين: الإبطال عند التعديل الخارجي هو الحماية الحقيقية، مش التوقيت */
+  function warmFresh() { return !!warmData && (Date.now() - warmAt) < WARM_TTL_MS; }
+  function invalidateWarm() { warmData = null; warmPromise = null; warmAt = 0; pullCache = null; }
   function startWarmPull() {
     if (!warmPromise && !warmData) {
-      warmPromise = rpc('kt_pull').then(d => { warmData = d; warmPromise = null; return d; })
+      warmPromise = rpc('kt_pull').then(d => { warmData = d; warmAt = Date.now(); warmPromise = null; return d; })
         .catch(e => { warmPromise = null; throw e; });
     }
     return warmPromise || Promise.resolve(warmData);
@@ -249,7 +253,7 @@
 
   /* ---------- كتابة ذرية ---------- */
   const ownWriteAt = {};   /* جدول → وقت آخر كتابة منا (لتجاهل صدى المزامنة) */
-  function markOwn(buffer) { buffer.forEach(op => { ownWriteAt[STORE_TABLE[op.s]] = Date.now(); }); ownWriteAt.kt_pulse = Date.now(); pullCache = null; warmData = null; warmPromise = null; }
+  function markOwn(buffer) { buffer.forEach(op => { ownWriteAt[STORE_TABLE[op.s]] = Date.now(); }); ownWriteAt.kt_pulse = Date.now(); invalidateWarm(); }
 
   /* عميل staging (نطاق فيه staging): الكتابة لحساب الاختبار بس، عشان محدش
      يجرّب على بيانات حقيقية من نسخة التجربة. العزل نفسه على السيرفر. */
@@ -374,6 +378,73 @@
   /* نسخة الأمان (فيها كل الصور) بتتخزن على الجهاز بس، مش على السحابة:
      لو اتخزنت في kt_metadata كل خادم هيحمّلها مع كل مزامنة وهتضاعف حجم القاعدة. */
   const LOCAL_META = { safetyBackup: true };
+
+  /* ---------- لقطة آخر مزامنة: أساس الفتح البارد بدون إنترنت ----------
+     المصدر المعلن لقوايم الحجب هو ده. بوابة I100 بتقارنه بحقول kt_pull في supabase/schema.sql
+     في الاتجاهين، فأي تغيير في السيرفر بيفشل البوابة بدل ما يسرّب حقل للقطة خادم. */
+  const SERVANT_STRIP_FIELDS = ['examToken', 'photo', 'address', 'notes', 'additionalPhones', 'legacyPhone', 'legacyPhoneOwner', 'birthDateLegacy'];
+  const SERVANT_SETTINGS_KEYS = ['followupTemplate', 'outreachQueue', 'outreachLastTemplate', 'outreachServantId',
+    'birthdayTemplates', 'birthdayDefaultTemplateId', 'groupMsgs', 'groupSent', 'customOccasions', 'showSaints',
+    'weeklyStart', 'regularitySettings', 'segmentTemplate'];
+  const SNAP_KEY = uid => 'snapshot:' + String(uid);
+  /* مخزن اللقطة: IndexedDB في التطبيق، وبيتبدل في الفحوص بمخزن في الذاكرة */
+  let snapStore = null;
+  const snapGet = async k => (snapStore ? snapStore.get(k) : localGet(k));
+  const snapSet = async (k, v) => (snapStore ? snapStore.set(k, v) : localSet(k, v));
+  function __setSnapshotStore(s) { snapStore = s || null; }
+  const SNAP_MAX_BYTES = 4 * 1024 * 1024;
+  const snapBytes = json => { try { return new TextEncoder().encode(json).length; } catch (_) { return json.length * 2; } };
+  const snapGood = (r, uid) => !!(r && String(r.uid) === String(uid) && r.role && r.data && typeof r.data === 'object');
+
+  /* الحجب بيحصل على العميل كمان، مش بس على السيرفر: الطبقتين مستقلتين عن بعض */
+  function stripForRole(role, data) {
+    const out = Object.assign({}, data || {});
+    if (String(role) === 'admin') return out;
+    if (Array.isArray(out.students)) {
+      out.students = out.students.map(r => {
+        if (!r || typeof r !== 'object') return r;
+        const c = Object.assign({}, r);
+        SERVANT_STRIP_FIELDS.forEach(f => { delete c[f]; });
+        return c;
+      });
+    }
+    if (out.settings && typeof out.settings === 'object') {
+      const keep = {};
+      SERVANT_SETTINGS_KEYS.forEach(k => { if (Object.prototype.hasOwnProperty.call(out.settings, k)) keep[k] = out.settings[k]; });
+      out.settings = keep;
+    }
+    return out;
+  }
+
+  async function snapshotSave(rec) {
+    if (!rec || !rec.uid) return { ok: false, reason: 'no-uid' };
+    const key = SNAP_KEY(rec.uid);
+    let json = '';
+    try { json = JSON.stringify(rec); } catch (e) { return { ok: false, reason: 'serialize' }; }
+    const bytes = snapBytes(json);
+    if (bytes > SNAP_MAX_BYTES) return { ok: false, reason: 'too-big', bytes };
+    try {
+      const cur = await snapGet(key);
+      if (cur) await snapSet(key + ':prev', cur);      /* الاحتياطي بيتحفظ قبل الكتابة الجديدة */
+      await snapSet(key, rec);
+      return { ok: true, bytes };
+    } catch (e) { return { ok: false, reason: 'storage', error: e }; }
+  }
+  /* الحالي، ولو مش مقروء أو ضاع، الاحتياطي — بنفس الحساب والدور */
+  async function snapshotLoad(uid) {
+    if (!uid) return { rec: null, which: '' };
+    let cur = null;
+    try { cur = await snapGet(SNAP_KEY(uid)); } catch (_) { cur = null; }
+    if (snapGood(cur, uid)) return { rec: cur, which: 'current' };
+    let prev = null;
+    try { prev = await snapGet(SNAP_KEY(uid) + ':prev'); } catch (_) { prev = null; }
+    if (snapGood(prev, uid)) return { rec: prev, which: 'prev' };
+    return { rec: null, which: '' };
+  }
+  async function snapshotInfo(uid) {
+    const r = await snapshotLoad(uid);
+    return r.rec ? { at: r.rec.at, role: r.rec.role, appVersion: r.rec.appVersion, dataVersion: r.rec.dataVersion, counts: r.rec.counts || null, which: r.which } : null;
+  }
   function localDb() {
     return new Promise((res, rej) => {
       const r = indexedDB.open('khedmet-thanawy-cloud-local', 1);
@@ -467,6 +538,7 @@
 
   root.KTDB = {
     DB_NAME, DB_VERSION, STORES, STORE_NAMES, KTDBError,
+    SERVANT_STRIP_FIELDS, SERVANT_SETTINGS_KEYS, stripForRole, snapshotSave, snapshotLoad, snapshotInfo, invalidateWarm, warmFresh, __setSnapshotStore,
     open, close, transaction, reqP, destroy, estimate, countsAll,
     getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta, getMetaAnywhere, startWarmPull,
     /* تنفيذ دفعة عمليات جاهزة (بنستخدمها لعزل عملية مرفوضة عن الطابور) */

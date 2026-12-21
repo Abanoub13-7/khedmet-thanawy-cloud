@@ -176,6 +176,8 @@
 
     let sess = null, sessErr = null, offlineMode = false;
     try { sess = await withTimeout(root.KTDB.session(), 9000, 'مفيش رد من السيرفر'); } catch (e) { sessErr = e; sess = null; }
+    /* جلسة منتهية = مفيش جلسة. الدخول الجديد محتاج نت بطبيعته، فما نبنish التطبيق على توكن ميت */
+    if (sess && sess.expires_at && (Number(sess.expires_at) * 1000) < Date.now()) sess = null;
     if (!sess) {
       /* مفيش جلسة = مفيش هوية. الكاش لوحده ما بيدخلش حد التطبيق.
          لكن لو السؤال نفسه ما وصلش (شبكة واقفة)، ده عطل مش «سجّل دخول»: نقولها. */
@@ -213,6 +215,12 @@
       /* النت قطع بعد ما التطبيق فتح: نكمل بالملف المحفوظ بدل شاشة الخطأ */
       const cached = offline ? cachedFor(sess && sess.user && sess.user.id) : null;
       if (cached) { offlineMode = true; me = cached; }
+      else if (offline && root.KTDB && typeof root.KTDB.snapshotLoad === 'function') {
+        /* مفيش ملف محفوظ في الكاش، بس فيه لقطة للحساب ده: دورها هو اللي يفتح التطبيق */
+        const snap = await root.KTDB.snapshotLoad(sess && sess.user ? sess.user.id : '');
+        if (snap && snap.rec && snap.rec.me && snap.rec.me.role) { offlineMode = true; me = snap.rec.me; }
+        else { showGate('config', 'مفيش اتصال بالسيرفر. اتأكد من النت. ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام، رجّعه من لوحة Supabase وبعدها اضغط «حاول تاني».'); throw e; }
+      }
       else {
         showGate('config', offline
           ? 'مفيش اتصال بالسيرفر. اتأكد من النت. ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام، رجّعه من لوحة Supabase وبعدها اضغط «حاول تاني».'
@@ -240,6 +248,23 @@
       const scopeId = (sess && sess.user && sess.user.id) || readScope();
       if (root.KTData.setAccountScope) root.KTData.setAccountScope(scopeId);
     } catch (_) { }
+    /* فتح بارد بدون إنترنت: مفيش سحب ممكن. اللقطة المحفوظة لهذا الحساب بنفس الدور هي اللي بتفتح التطبيق */
+    if (offlineMode) {
+      const snap = (root.KTDB && typeof root.KTDB.snapshotLoad === 'function') ? await root.KTDB.snapshotLoad(bootUid) : { rec: null };
+      const rec = snap && snap.rec;
+      if (rec && String(rec.role) === String(me.role)) {
+        root.KTData.openFromSnapshot(Object.assign({ which: snap.which }, rec));
+        document.body.classList.add('is-offline');
+        try { document.body.classList.add('from-snapshot'); } catch (_) { }
+        try { toast('مفيش إنترنت — بتشوف بيانات آخر مزامنة.'); } catch (_) { }
+        installAuthWatch();
+        const back = () => { if (navigator.onLine !== false) { removeEventListener('online', back); location.reload(); } };
+        try { addEventListener('online', back); } catch (_) { }
+        try { root.dispatchEvent(new CustomEvent('kt:snapshot-open', { detail: { at: rec.at, which: snap.which, role: rec.role } })); } catch (_) { }
+        return { source: 'snapshot', snapshot: { at: rec.at, which: snap.which, role: rec.role } };
+      }
+      /* مفيش لقطة: بنكمّل المسار القديم. لو الذاكرة المحلية كفاية التطبيق بيفتح، ولو لأ بيقول السبب بنفسه */
+    }
     const info = await origInit(hooks);
     installAuthWatch();   /* المراقب قبل الفرعين: التحميل بدون نت برضه بيراقب تبديل الحساب */
     if (offlineMode) {
