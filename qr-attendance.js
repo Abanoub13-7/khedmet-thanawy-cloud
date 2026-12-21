@@ -198,7 +198,8 @@
       /* الرد false ممكن يكون لعملية تانية في نفس الدفعة (رفض قديم أو تعارض على صف تاني).
          مسحتنا لسه في الطابور بدليلها = المسحة نفسها مقبولة/مستنية، مش فاشلة. */
       const stillQueued = typeof data.scanHashOf === 'function' && data.scanHashOf(aid);
-      if (stillQueued) return { kind: 'queued', student: s, from, pending: (info && info.count) || 0 };
+      const pend = (typeof data.pendingInfo === 'function') ? data.pendingInfo() : null;
+      if (stillQueued) return { kind: 'queued', student: s, from, pending: (pend && pend.count) || 0 };
       if (typeof data.dropScanHash === 'function') data.dropScanHash(aid);
       return { kind: 'saveFail', student: s };
     }
