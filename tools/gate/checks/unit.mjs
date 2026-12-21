@@ -252,6 +252,28 @@ export async function runUnit() {
         return { ok: scheduled === true, detail: JSON.stringify({ scheduled }) };
       });
 
+      await run('I186', 'an offline save whose device store failed does not claim the work is on the device', async () => {
+        /* المخزن فشل (مساحة/منع): الشغل في الذاكرة بس. المسار السريع كان بيرجع ok قبل الفحص،
+           فالشاشة كانت تقول «مستني النت» على شغل مش محفوظ على الجهاز أصلًا. */
+        const realSet = sb.localStorage.setItem;
+        sb.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+        D.state.students.push({ id: 'S-QTA', name: 'مينا', grade: 'أولى ثانوي', active: true });
+        const first = await D.commitQueued();
+        /* نرجّع الذاكرة لحالة اللقطة: الطابور فيه شغل، بس مفيش تغيير جديد — ده المسار السريع */
+        D.state.students = D.state.students.filter(x => x.id !== 'S-QTA');
+        sb.navigator.onLine = false;
+        const second = await D.commitQueued();
+        sb.navigator.onLine = true;
+        sb.localStorage.setItem = realSet;
+        D.clearRetry();
+        D.dropPending();
+        await D.flushPending();
+        return {
+          ok: first.notStored === true && second.notStored === true && second.ok === false,
+          detail: JSON.stringify({ first: { notStored: first.notStored, ok: first.ok, pending: first.pending }, second: { notStored: second.notStored, ok: second.ok, pending: second.pending } }),
+        };
+      });
+
       await run('I180', 'a save with the device offline returns at once, sends nothing, and keeps the work on the device', async () => {
         /* المسح بيعمل حفظ لكل مسحة. لو الجهاز بيقول إنه مش متصل، ما ينفعش نستنى مهلة الشبكة
            (15 ثانية) لكل مسحة — الشغل يتكتب على الجهاز ويرجع فورًا. */

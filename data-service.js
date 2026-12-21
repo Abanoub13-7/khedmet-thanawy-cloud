@@ -1286,7 +1286,9 @@
       /* مهم: نسلّح المؤقت هنا. المسار ده بيرجع قبل الـcatch، فلو ما سلّحناهوش مفيش حاجة هتعيد
          المحاولة غير حدث online — وده مش بييجي لو المتصفح غلط في onLine أو الشبكة اتنقلت. */
       if ((readPending() || { ops: [] }).ops.length) scheduleRetry();
-      return { ok: true, written: 0, pending: (readPending() || { ops: [] }).ops.length, conflicts: 0, offline: true };
+      /* withStorage هنا مش تزيين: لو المخزن على الجهاز فشل، الشغل في الذاكرة بس، والرد لازم
+         يقول كده — مش «مستني النت» على شغل مش محفوظ. */
+      return withStorage({ ok: true, written: 0, pending: (readPending() || { ops: [] }).ops.length, conflicts: 0, offline: true });
     }
     try {
       const r = await commit();
