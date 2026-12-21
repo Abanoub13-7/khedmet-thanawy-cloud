@@ -2345,6 +2345,7 @@ export async function runUnit() {
       const logAfterFail = D.queueDeletionLog().filter(r => r.reason === 'uploaded');
       fake.state.failWrites = false;
       await D.flushPending();
+      await D.awaitQueuePersist();
       const goneAfterOk = !(await store.get(QKEY));
       return {
         ok: keptAfterFail.length === 1 && logAfterFail.length === 0 && goneAfterOk,
@@ -2460,7 +2461,7 @@ export async function runUnit() {
       };
     });
 
-    await runS('I139', 'a complete write releases the old bytes only after every op is verified', async () => {
+    await runS('I144', 'a complete write releases the old bytes only after every op is verified', async () => {
       const store = mkStore();
       const { sb, D } = mk(store);
       sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-02T00:00:00Z', seq: 2, ops: [qop('M1', '2026-01-01T00:00:00Z', 1), qop('M2', '2026-01-02T00:00:00Z', 2)] }));
@@ -2564,6 +2565,110 @@ export async function runUnit() {
         ok: ownerPending === 1 && seen === 0 && uploadedByB.length === 0
           && !!ownerRecord && !!ownerStillThere && back === 1 && uploadedByOwner.indexOf('OWN1') >= 0,
         detail: JSON.stringify({ ownerPending, seen, uploadedByB, ownerStillThere: !!ownerStillThere, back, uploadedByOwner }),
+      };
+    });
+
+    await runS('I145', 'clearing the side copy never deletes a queue that is healthy now', async () => {
+      const store = mkStore();
+      const { D } = mk(store);
+      /* فساد IDB اتلقى والعلم اتسلّح، وبعدها كتابة سليمة (دمج من تبويب تاني) وقعت فوق السجل */
+      await store.set(QKEY, { ops: 'not-an-array' });
+      await D.loadQueue();
+      const flagged = D.pendingInfo().idbCorrupt;
+      await store.set(QKEY, { at: '2026-01-03T00:00:00Z', seq: 1, ops: [qop('M1', '2026-01-03T00:00:00Z', 1)] });
+      /* المستخدم مسح النسخة المحجوزة: ممنوع يمسح الطابور السليم اللي بقى مكانها */
+      D.clearCorrupt(null, { userAsked: true });
+      await new Promise(r => setTimeout(r, 30));
+      const after = await store.get(QKEY);
+      const info = D.pendingInfo();
+      return {
+        ok: flagged === true && !!after && Array.isArray(after.ops) && after.ops.length === 1
+          && info.blocked === false && info.idbCorrupt === false,
+        detail: JSON.stringify({ flagged, afterOps: after && after.ops && after.ops.length, count: info.count, blocked: info.blocked, idb: info.idbCorrupt }),
+      };
+    });
+
+    await runS('I145', 'corruption does not follow the account into a healthy second account', async () => {
+      const store = mkStore();
+      const { D } = mk(store);
+      D.setAccountScope('acc-a');
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      await store.set('queue:acc-a', { ops: 'not-an-array' });
+      await D.inspectQueueStore();
+      const aBlocked = D.pendingInfo().blocked, aIdb = D.pendingInfo().idbCorrupt;
+      /* حساب تاني سليم على نفس الجهاز */
+      await store.set('queue:acc-b', { at: '2026-01-04T00:00:00Z', seq: 1, ops: [qop('M2', '2026-01-04T00:00:00Z', 1)] });
+      D.setAccountScope('acc-b');
+      /* العلم لازم يتصفّر مع تغيير النطاق نفسه — قبل أي قراءة تالية تداري الغلط */
+      const atSwitch = D.pendingInfo();
+      await D.loadQueue();
+      const b = D.pendingInfo();
+      /* ومسح النسخ عند ب ما يمسحش طابور ب السليم */
+      D.clearCorrupt(null, { userAsked: true });
+      await new Promise(r => setTimeout(r, 30));
+      const bRecord = await store.get('queue:acc-b');
+      return {
+        ok: aBlocked === true && aIdb === true && atSwitch.idbCorrupt === false && b.blocked === false && b.idbCorrupt === false
+          && b.count === 1 && !!bRecord && Array.isArray(bRecord.ops) && bRecord.ops.length === 1,
+        detail: JSON.stringify({ aBlocked, aIdb, bBlocked: b.blocked, bIdb: b.idbCorrupt, bCount: b.count, bRecordOps: bRecord && bRecord.ops && bRecord.ops.length }),
+      };
+    });
+
+    await runS('I146', 'a corruption that appears while open is copied out before any write', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      /* سجل تالف ظهر بعد الفتح، والكاش فيه شغل — الكتابة الجديدة ممنوع تدوس عليه */
+      await store.set(QKEY, { ops: 'not-an-array', keep: 1 });
+      fake.state.failWrites = true;
+      D.state.students.push({ id: 'W1', name: 'مخدوم', grade: 'أولى ثانوي', active: true });
+      const res = await D.commitQueued();
+      await D.awaitQueuePersist();
+      const after = await store.get(QKEY);
+      const copies = D.corruptKeys();
+      return {
+        ok: after && after.ops === 'not-an-array' && copies.length >= 1 && D.pendingInfo().blocked === true
+          && !!(res && res.notStored === true),
+        detail: JSON.stringify({ untouched: after && after.ops === 'not-an-array', copies: copies.length, blocked: D.pendingInfo().blocked, res }),
+      };
+    });
+
+    await runS('I147', 'an old copy under the IDB key prefix is listed, downloadable and clearable', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('M1', '2026-01-01T00:00:00Z', 1)] });
+      const oldKey = 'queue:u-1:corrupt:2026-01-01T00-00-00-000Z';
+      sb.localStorage.setItem(oldKey, '{"ops":"old corrupt bytes"}');
+      await D.loadQueue();
+      const listed = D.corruptKeys().indexOf(oldKey) >= 0;
+      const readable = D.readCorrupt(oldKey);
+      const bare = D.clearCorrupt(null);
+      const keptAfterBare = !!sb.localStorage.getItem(oldKey);
+      const asked = D.clearCorrupt(null, { userAsked: true });
+      const goneAfterAsked = !sb.localStorage.getItem(oldKey);
+      return {
+        ok: listed && readable === '{"ops":"old corrupt bytes"}' && bare && bare.removed === false && keptAfterBare && asked && asked.removed === true && goneAfterAsked,
+        detail: JSON.stringify({ listed, readable: !!readable, bare, keptAfterBare, asked, goneAfterAsked }),
+      };
+    });
+
+    await runS('I148', 'no decision is taken without its proof', async () => {
+      const store = mkStore();
+      const { D } = mk(store);
+      D.setAccountScope('u-1');
+      const noProofStored = D.decide('stored', { ok: false }, 'x');
+      const yesProofStored = D.decide('stored', { ok: true }, 'x');
+      const noProofUnlock = D.decide('unlocked', { classified: true, corrupt: true }, 'x');
+      const yesUnlock = D.decide('unlocked', { classified: true, corrupt: false }, 'x');
+      const noProofRemove = D.decide('removed', {}, 'x');
+      const askedRemove = D.decide('removed', { userAsked: true }, 'x');
+      const unknown = D.decide('nonsense', { ok: true }, 'x');
+      const trace = D.decisionTrace();
+      const refusals = trace.filter(r => !r.ok && r.why === 'no-proof').length;
+      return {
+        ok: noProofStored === false && yesProofStored === true && noProofUnlock === false && yesUnlock === true
+          && noProofRemove === false && askedRemove === true && unknown === false && refusals === 3,
+        detail: JSON.stringify({ noProofStored, yesProofStored, noProofUnlock, yesUnlock, noProofRemove, askedRemove, unknown, refusals }),
       };
     });
 

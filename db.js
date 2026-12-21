@@ -468,8 +468,15 @@
         /* لو مسح الاحتياطي القديم فشل، ما بنكتبش الجديدة: أحسن من نجاح بيقول تم وبيتسيب بيانات دور قديم */
         try { await snapSet(key + ':prev', null); } catch (e) { return { ok: false, reason: 'prev-not-cleared', error: e }; }
       }
-      else if (cur) await snapSet(key + ':prev', cur);   /* الاحتياطي بيتحفظ قبل الكتابة الجديدة */
+      /* التدوير بيحصل للنسخة السليمة بس: نسخة حالية تالفة ما تدورش فوق احتياطي سليم.
+         (كان التدوير بيكتب cur التالف فوق prev السليم قبل ما الكتابة الجديدة تتحقق.) */
+      else if (cur && snapGood(cur, rec.uid, rec.dataVersion || 0)) await snapSet(key + ':prev', cur);
       await snapSet(key, rec);
+      /* التحقق: بنقرا اللي اتكتب فعلًا قبل ما نقول إنه اتحفظ */
+      const back = await snapGet(key);
+      if (!back || String(back.at || '') !== String(rec.at || '') || String(back.role || '') !== String(rec.role || '')) {
+        return { ok: false, reason: 'verify-failed' };
+      }
       return { ok: true, bytes };
     } catch (e) { return { ok: false, reason: 'storage', error: e }; }
   }

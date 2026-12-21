@@ -32,30 +32,38 @@ for removals outside it.
 |---|------|-----------------|-----------------------|----------------|-------|
 | B1 | quarantine, localStorage | copies the bytes out, then removes the original | the payload does not parse | copy read back byte-equal before the original is released | I128 |
 | B2 | quarantine, IndexedDB | copies the record out, sets `idbQueueCorrupt` | the record is not a queue shape | copy read back equal, in the namespace `corruptKeys()` lists; a failed copy leaves the record untouched and blocked | I129, I137 |
-| B2b | the same inspection, run while the app is open | `idbQueueCorrupt`, `corruptBlocked`, `corruptInfo` | the queue looks empty but the store is IndexedDB — checked before every flush, not only at open | the record is read and classified; a corrupt one is copied out, blocked and never overwritten | I142 |
+| B2b | the same inspection, run while the app is open | `idbQueueCorrupt`, `corruptBlocked`, `corruptInfo` | **every flush, whatever the cache holds**, not only at open (the earlier claim that this covered the write path was wrong) | the record is read and classified; a corrupt one is copied out, blocked and never overwritten | I142 |
+| B2c | `persistQueue`, before any `queueSet` | refuses the write over an unclassified record | a record already exists in IndexedDB | the record is read and classified first; if it is corrupt the bytes are copied out, saving stops, and nothing is written over them | I146 |
 | B3 | settle, `clearCorrupt` | `corruptBlocked`, `corruptInfo` | whatever is in place **in both stores** right now | it re-reads localStorage and consults `idbQueueCorrupt`; the block stays closed while an IDB corruption is unresolved, and opens in the same call that clears it | I135, I136, I138 |
 | B4 | merge read-back | releases the localStorage source | the merged queue is fully in IndexedDB | op count, per-op fingerprint and seq must match exactly; a partial write keeps the source and reports the failure | I139 |
 | B5 | upload release | removes the queue bytes | the send succeeded | the send's own `sent` list drives the release; the log records `uploaded` | I130 |
 | B6 | `dropPending` | clears queue and rejected records | the user asked | `userAsked`, logged | I131, I132 |
-| B7 | `setAccountScope` | clears the in-memory rejected list, corrupt flags, storage flags **and the queue cache** | the account scope changed | the queue cache is dropped and the new account's own key is loaded; the second account cannot read, upload or delete the first one's queue | I89, I143 |
+| B7 | `setAccountScope` | clears the in-memory rejected list, the corrupt flags (**including `idbQueueCorrupt`**), the storage flags, the snapshot state, and the queue cache; bumps the scope generation | the account scope changed | the flag is cleared at the switch itself, before any later load could hide it; the queue cache is dropped and the new account's own key is loaded; a second account cannot read, upload or delete the first one's queue | I89, I143, I145 |
 | B8 | sign-out | nothing | — | the dialog reports the pending count from `pendingInfo()` | I82 |
-| B9 | snapshot write (`snapshotAttempt` → `saveSnapshot`) | writes the cold-open copy, `snapshotState`, and `snapshotError` | a load or a commit happened | `snapshotSave` returns `ok`; on failure the callers record `snapshotError`, tell the user once that the device copy could not be saved, and keep working on the server as the truth | I141 |
+| B9 | snapshot write (`snapshotAttempt` → `saveSnapshot`) | writes the cold-open copy, `snapshotState`, and `snapshotError` | a load or a commit happened, and the account scope has not changed while it was in flight | `snapshotSave` returns `ok` after reading the record back; the rotation to `prev` only copies a record that is itself good; on failure the callers record `snapshotError`, tell the user once, and keep working on the server as the truth; a result that arrives after a scope change is discarded | I141 |
+
+## The choke point
+
+Three decisions now go through one function, `decide(kind, proof, detail)`, with the proof as a
+required argument: `stored` (a write landed), `removed` (bytes may go), `unlocked` (the corrupt
+block may open, on a fresh classification). A decision without its proof is refused and logged, and
+`decisionTrace()` is what the checks read. The call sites are `persistQueue`, `snapshotAttempt`,
+`releaseQueueBytes` and the two places that settle or reset the block (`clearCorrupt`, `setAccountScope`).
+I148 proves a decision without its proof is refused.
 
 ## A note on the shape of these decisions
 
 Table B is a list of decisions, and three of the defects in this family came from the same move:
 a decision was taken and the proof that it happened was swallowed, assumed, or checked for shape
-instead of completeness. There should probably be one place that decides "this was stored", the way
-`releaseQueueBytes` decides "these bytes may go" — one function that takes the proof as an argument
-and refuses the decision without it, rather than each caller remembering to check. That is a design
-change, not a fix, so it is written down here rather than built now.
+instead of completeness. That is why the choke point above now exists: the proof is an argument, not
+a habit.
 
 ## Still unproven
 
-- **A corruption that appears between two flushes.** It is now caught before every flush and at open
-  (B2b), but a corrupt record that appears while the app is idle and never flushes again is only seen
-  at the next open. I do not think that can lose work — the bytes are still on disk and nothing
-  overwrites them until a write is attempted — but it is not proven.
+- **A corruption that appears while the app is idle and never writes or flushes again.** It is
+  caught before every flush and before every write (B2b, B2c), so nothing can overwrite it unnoticed,
+  but a session that sits idle and is then closed is only classified at the next open. It cannot lose
+  work in that window — nothing writes — but it is not proven by a check.
 - **A failed snapshot on a device that then goes offline.** The user is told the device copy could
   not be saved, and the server is the truth while they are online; what the cold open shows after a
   failed snapshot and then losing the network is not covered by a check.
