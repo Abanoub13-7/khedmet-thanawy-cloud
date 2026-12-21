@@ -382,7 +382,8 @@ export function runStatic({ updateManifest = false } = {}) {
   {
     const ds = read('data-service.js');
     const ss = read('save-state.js');
-    const dropFn = /function dropPending\(\)[\s\S]{0,400}?\n  \}/.exec(ds);
+    /* التوقيع بقى dropPending(opts): الحذف محتاج طلب صريح من المستخدم (FIX-023) */
+    const dropFn = /function dropPending\([^)]*\)[\s\S]{0,1600}?\n  \}/.exec(ds);
     /* الجسم الفعلي لـ flushPending اسمه flushPendingInner بعد ما اتلفّ في قفل بين التبويبات */
     const flushFn = /async function flushPendingInner\(\)[\s\S]*?\n  \}/.exec(ds) || /async function flushPending\(\)[\s\S]*?\n  \}/.exec(ds);
     r.check('I43', 'a refused op is parked, not dropped, when the send fails', () =>

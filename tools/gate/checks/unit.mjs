@@ -262,7 +262,7 @@ export async function runUnit() {
         D.state.students.push({ id: 'S4', name: 'x', grade: 'أولى ثانوي', active: true });
         await D.commitQueued();
         const before = !!sb.localStorage.getItem('kt-pending-writes-v1:u-1');
-        D.dropPending();
+        D.dropPending({ userAsked: true });
         const after = !!sb.localStorage.getItem('kt-pending-writes-v1:u-1');
         fake.state.failWrites = false;
         return { ok: before && !after, detail: 'before=' + before + ' after=' + after };
@@ -271,7 +271,7 @@ export async function runUnit() {
       /* ============================== I43: a refused write cannot poison the queue */
       const rejectErr = (msg, pg) => ({ code: 'server', message: 'السيرفر رفض العملية. [' + msg + ']', cause: { code: pg || 'P0001', message: msg } });
       const stu = (id) => ({ n: 'students', k: 'put', id, rec: { id, name: 'مخدوم ' + id, grade: 'أولى ثانوي', active: true } });
-      const resetQueues = () => { D.dropPending(); fake.state.applied.length = 0; fake.state.rpcCalls.length = 0; fake.state.rejectWhen = null; };
+      const resetQueues = () => { D.dropPending({ userAsked: true }); fake.state.applied.length = 0; fake.state.rpcCalls.length = 0; fake.state.rejectWhen = null; };
       const mkQueue = (ops) => sb.localStorage.setItem('kt-pending-writes-v1:u-1', JSON.stringify({ at: '2026-01-01T00:00:00Z', ops, tries: 0 }));
 
       await run('I43', 'errors are classified: permanent, transient, auth', async () => {
@@ -366,7 +366,7 @@ export async function runUnit() {
         fake.state.rejectWhen = null;
         const kept = D.rejectedInfo().length;
         const dropped = D.rejectedDropped();
-        D.dropPending();
+        D.dropPending({ userAsked: true });
         return { ok: kept === 50 && dropped === 5 && D.rejectedDropped() === 0, detail: JSON.stringify({ kept, dropped }) };
       });
 
@@ -378,7 +378,7 @@ export async function runUnit() {
         await D.flushPending();
         fake.state.rejectWhen = null;
         const before = D.rejectedInfo().length;
-        D.dropPending();
+        D.dropPending({ userAsked: true });
         const after = D.rejectedInfo().length;
         return { ok: before > 0 && after === 0, detail: before + ' -> ' + after };
       });
@@ -2269,6 +2269,114 @@ export async function runUnit() {
       return {
         ok: reportedEarly === false && res && res.pending > 0,
         detail: JSON.stringify({ reportedEarly, res }),
+      };
+    });
+
+    /* ---------- FIX-023: كل مسار بيحذف بايتات الطابور، وضمانته ---------- */
+    const qop = (id, at, seq, name) => ({ n: 'students', k: 'put', id, seq, opId: 'op-' + id, createdAt: at, actor: 'u-1', baseVersion: 'b', rec: { id, name: name || id, grade: 'أولى ثانوي', active: true } });
+
+    await runS('I127', 'a merge keeps the order by time: the older edit is sent first and never overwrites the newer', async () => {
+      const store = mkStore();
+      const { fake, sb, D } = mk(store);
+      /* IDB: تعديل أحدث (3 يناير). localStorage: تعديل أقدم (2 يناير) — حالة الترحيل نفسها */
+      await store.set(QKEY, { at: '2026-01-03T00:00:00Z', seq: 5, ops: [qop('M1', '2026-01-03T00:00:00Z', 5, 'أحدث')] });
+      sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-02T00:00:00Z', seq: 1, ops: [qop('M1', '2026-01-02T00:00:00Z', 1, 'أقدم')] }));
+      await D.loadQueue();
+      const stored = await store.get(QKEY);
+      const order = (stored.ops || []).map(o => o.rec.name);
+      /* وبعد الإرسال: آخر عملية بتوصل هي الأحدث، فالاسم على السيرفر يطلع «أحدث» */
+      fake.state.failWrites = false;
+      await D.flushPending();
+      const sentNames = fake.state.sentBatches.flat().filter(o => o.s === 'students').map(o => o.d.name);
+      const final = (fake.tables.students.find(r => r.id === 'M1') || {}).name;
+      return {
+        ok: order.join(',') === 'أقدم,أحدث' && (sentNames.length === 0 || sentNames[sentNames.length - 1] === 'أحدث') && final === 'أحدث',
+        detail: JSON.stringify({ order, sentNames, final }),
+      };
+    });
+
+    await runS('I128', 'when the corrupt copy cannot be made, the bytes are not deleted', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 3, ops: [qop('M1', '2026-01-01T00:00:00Z', 3)] });
+      const bad = '{"ops": [ {"n": "students", "k": "put" ';
+      sb.localStorage.setItem(KEY, bad);
+      /* كل كتابة في localStorage بتفشل: مفيش نسخة تتحفظ */
+      sb.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+      await D.loadQueue();
+      const still = sb.localStorage.getItem(KEY);
+      const log = D.queueDeletionLog();
+      const blockedRelease = log.filter(r => r.reason === 'merged' && r.why === 'blocked');
+      return {
+        ok: still === bad && blockedRelease.length === 1,
+        detail: JSON.stringify({ bytesKept: still === bad, log: log.slice(-3) }),
+      };
+    });
+
+    await runS('I129', 'a corrupt IndexedDB record is not overwritten when its copy failed', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      await store.set(QKEY, { ops: 'not-an-array', keep: 'x' });
+      sb.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+      await D.loadQueue();
+      const after = await store.get(QKEY);
+      const info = D.pendingInfo();
+      return {
+        ok: after && after.ops === 'not-an-array' && info.blocked === true && info.count === 0,
+        detail: JSON.stringify({ after, blocked: info.blocked }),
+      };
+    });
+
+    await runS('I130', 'queued bytes leave only after a confirmed send', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      fake.state.failWrites = true;
+      D.state.students.push({ id: 'U1', name: 'مخدوم', grade: 'أولى ثانوي', active: true });
+      await D.commitQueued();
+      await D.awaitQueuePersist();
+      const keptAfterFail = (await store.get(QKEY) || {}).ops || [];
+      const logAfterFail = D.queueDeletionLog().filter(r => r.reason === 'uploaded');
+      fake.state.failWrites = false;
+      await D.flushPending();
+      const goneAfterOk = !(await store.get(QKEY));
+      return {
+        ok: keptAfterFail.length === 1 && logAfterFail.length === 0 && goneAfterOk,
+        detail: JSON.stringify({ keptAfterFail: keptAfterFail.length, uploadReleases: logAfterFail.length, goneAfterOk }),
+      };
+    });
+
+    await runS('I131', 'a bare drop removes nothing; the user asking is what removes it', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('M1', '2026-01-01T00:00:00Z', 1)] });
+      await D.loadQueue();
+      const bare = D.dropPending();
+      const afterBare = (await store.get(QKEY) || {}).ops || [];
+      D.dropPending({ userAsked: true });
+      await D.awaitQueuePersist();
+      const afterAsked = await store.get(QKEY);
+      return {
+        ok: bare && bare.removed === false && afterBare.length === 1 && !afterAsked,
+        detail: JSON.stringify({ bare, afterBare: afterBare.length, afterAsked: !!afterAsked }),
+      };
+    });
+
+    await runS('I132', 'no byte is deleted without a reason and a proof', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('M1', '2026-01-01T00:00:00Z', 1)] });
+      sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-02T00:00:00Z', seq: 2, ops: [qop('M2', '2026-01-02T00:00:00Z', 2)] }));
+      await D.loadQueue();
+      D.dropPending();
+      D.dropPending({ userAsked: true });
+      await D.awaitQueuePersist();
+      const log = D.queueDeletionLog();
+      const bad = log.filter(r => r.ok && !r.reason);
+      const refusals = log.filter(r => !r.ok && r.why === 'no-proof');
+      return {
+        ok: bad.length === 0 && refusals.length >= 1 && log.every(r => typeof r.ok === 'boolean' && typeof r.reason === 'string'),
+        detail: JSON.stringify({ entries: log.length, bad: bad.length, refusals: refusals.length, last: log.slice(-2) }),
       };
     });
 

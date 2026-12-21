@@ -176,6 +176,27 @@
   const PENDING_KEY_BASE = 'kt-pending-writes-v1';
   let accountScope = '';
   function pendingKey() { return accountScope ? PENDING_KEY_BASE + ':' + accountScope : PENDING_KEY_BASE; }
+  /* ---------- بوابة واحدة لكل حذف لبايتات الطابور ----------
+     مفيش حذف مباشر لبايتات الطابور في أي مكان تاني: كل مسار بيعدّي من هنا.
+     الشرط: البايتات ما تتمسحش إلا لو (أ) فيه نسخة متحققة في مكان تاني، أو (ب) المستخدم طلب الحذف بنفسه.
+     ولو الحفظ الجانبي فشل (blocked) ما فيش حذف خالص — البايتات الأصلية تفضل مكانها.
+     كل محاولة بتتسجل، والفحوص بتقرا السجل ده. */
+  const queueDeletions = [];
+  function releaseQueueBytes(target, opts) {
+    const o = opts || {};
+    const rec = { at: nowIso(), store: (target && target.store) || '', key: (target && target.key) || '', reason: o.reason || '', ok: false, why: '' };
+    if (o.blocked === true) { rec.why = 'blocked'; queueDeletions.push(rec); return Promise.resolve(rec); }
+    if (o.verified !== true && o.userAsked !== true) { rec.why = 'no-proof'; queueDeletions.push(rec); return Promise.resolve(rec); }
+    if (rec.store === 'idb') {
+      const p = Promise.resolve(root.KTDB.queueDel(rec.key)).then(() => { rec.ok = true; queueDeletions.push(rec); return rec; },
+        e => { rec.why = String((e && e.message) || e); queueDeletions.push(rec); return rec; });
+      return p;
+    }
+    try { localStorage.removeItem(rec.key); rec.ok = true; } catch (e) { rec.why = String((e && e.message) || e); }
+    queueDeletions.push(rec);
+    return Promise.resolve(rec);
+  }
+  function queueDeletionLog() { return queueDeletions.slice(); }
   function setAccountScope(id) {
     const next = id ? String(id) : '';
     if (next === accountScope) return;
@@ -204,10 +225,17 @@
       return { count: ops.length, at: (o && o.at) || null, corrupt: false, empty: ops.length === 0, copies };
     } catch (_) { return { count: 0, at: null, corrupt: true, empty: false, copies }; }
   }
-  function dropPending() {
+  function dropPending(opts) {
+    if (!(opts && opts.userAsked)) {
+      /* مفيش حذف من غير طلب صريح — والرفض بيتسجل زي أي محاولة حذف */
+      releaseQueueBytes({ store: 'ls', key: pendingKey() }, { reason: 'user-drop' });
+      releaseQueueBytes({ store: 'idb', key: queueKey() }, { reason: 'user-drop' });
+      return { removed: false, why: 'no-proof' };
+    }
     if (queueBackend === 'idb') { queueCache = null; try { persistQueue(); } catch (_) { } }
     try {
-      localStorage.removeItem(pendingKey()); localStorage.removeItem(PENDING_KEY_BASE);
+      releaseQueueBytes({ store: 'ls', key: pendingKey() }, { reason: 'user-drop', userAsked: true });
+      releaseQueueBytes({ store: 'ls', key: PENDING_KEY_BASE }, { reason: 'user-drop', userAsked: true });
       localStorage.removeItem(rejectedKey()); localStorage.removeItem(REJECTED_KEY_BASE);
       localStorage.removeItem(droppedKey()); localStorage.removeItem(REJECTED_DROPPED_BASE);
     } catch (_) { }
@@ -233,10 +261,10 @@
   function quarantinePending(raw, why) {
     const at = nowIso();
     const dest = pendingKey() + ':corrupt:' + at.replace(/[:.]/g, '-');
-    let moved = false;
-    try { localStorage.setItem(dest, String(raw)); moved = true; } catch (_) { /* مساحة أو منع تخزين: ما نمسحش الأصل */ }
-    if (moved) { try { localStorage.removeItem(pendingKey()); } catch (_) { } }
-    else corruptBlocked = true;          /* البايتات لسه مكانها: ممنوع أي كتابة فوقها */
+    let moved = false, readBack = null;
+    try { localStorage.setItem(dest, String(raw)); readBack = localStorage.getItem(dest); moved = readBack === String(raw); } catch (_) { /* مساحة أو منع تخزين: ما نمسحش الأصل */ }
+    if (moved) releaseQueueBytes({ store: 'ls', key: pendingKey() }, { reason: 'quarantine', verified: true });
+    else corruptBlocked = true;          /* البايتات لسه مكانها: ممنوع أي كتابة فوقها، وممنوع أي حذف */
     corruptInfo = { at, bytes: String(raw || '').length, movedTo: moved ? dest : '', keptInPlace: !moved, why: String(why || '') };
     if (!corruptNotified) {
       corruptNotified = true;
@@ -297,7 +325,7 @@
       notifyPending();
       return false;
     }
-    try { localStorage.removeItem(pendingKey()); } catch (_) { }
+    releaseQueueBytes({ store: 'ls', key: pendingKey() }, { reason: 'user-discard', userAsked: true });
     corruptBlocked = false; corruptInfo = null; corruptNotified = false;
     notifyPending();
     return true;
@@ -343,7 +371,16 @@
       const at = nowIso();
       const dest = queueKey() + ':corrupt:' + at.replace(/[:.]/g, '-');
       let kept = '';
-      try { localStorage.setItem(dest, JSON.stringify(storedCorrupt)); kept = dest; } catch (_) { }
+      try { localStorage.setItem(dest, JSON.stringify(storedCorrupt)); kept = localStorage.getItem(dest) === JSON.stringify(storedCorrupt) ? dest : ''; } catch (_) { }
+      if (!kept) {
+        /* البايتات التالفة ما اتحفظتش في مكان تاني: ممنوع نكتب فوقها */
+        corruptBlocked = true;
+        corruptInfo = { at, bytes: JSON.stringify(storedCorrupt).length, movedTo: '', keptInPlace: true, why: 'idb queue corrupt, copy failed' };
+        queueLoaded = true; queueCache = null; queueBackend = 'idb';
+        if (!corruptNotified) { corruptNotified = true; try { if (root.toast) root.toast('الطابور المحفوظ اتلف ومقدرناش نحفظ نسخة منه — مش هنكتب فوقه. نزّله أو امسحه من الإعدادات.'); } catch (_) { } }
+        notifyPending();
+        return null;
+      }
       corruptInfo = { at, bytes: JSON.stringify(storedCorrupt).length, movedTo: kept, keptInPlace: !kept, why: 'idb queue corrupt' };
       if (!corruptNotified) {
         corruptNotified = true;
@@ -353,16 +390,15 @@
     }
     const fromIdb = stored && Array.isArray(stored.ops) ? adoptQueue(stored) : null;
     const fromLegacy = legacy ? adoptQueue(legacy) : null;
-    const merged = (fromIdb || fromLegacy)
-      ? mergeOps((fromIdb ? fromIdb.ops : []), (fromLegacy ? fromLegacy.ops : []))
-      : [];
+    const merged = (fromIdb || fromLegacy) ? mergeQueueSources(fromIdb, fromLegacy) : [];
     if (!merged.length) { queueCache = null; queueLoaded = true; queueMigrated = { ok: true, ops: 0, merged: 0 }; notifyPending(); return null; }
     const next = { at: (fromIdb && fromIdb.at) || (fromLegacy && fromLegacy.at) || nowIso(), ops: merged, seq: opSeq };
     try {
       await root.KTDB.queueSet(queueKey(), next);
       const check = await root.KTDB.queueGet(queueKey());
       if (!check || !Array.isArray(check.ops)) throw new Error('verify-failed');
-      try { localStorage.removeItem(pendingKey()); } catch (_) { }
+      /* البايتات القديمة بتتمسح من البوابة: لازم نسخة متحققة، وما تكونش محجوزة */
+      releaseQueueBytes({ store: 'ls', key: pendingKey() }, { reason: 'merged', verified: true, blocked: corruptBlocked });
       queueCache = adoptQueue(next); queueBackend = 'idb'; queueLoaded = true;
       queueMigrated = { ok: true, ops: merged.length, merged: fromLegacy ? fromLegacy.ops.length : 0 };
     } catch (e) {
@@ -409,7 +445,8 @@
     const key = queueKey(), value = queueCache;
     persistChain = persistChain.then(async () => {
       try {
-        if (value) await root.KTDB.queueSet(key, value); else await root.KTDB.queueDel(key);
+        if (value) await root.KTDB.queueSet(key, value);
+        else await releaseQueueBytes({ store: 'idb', key }, { reason: 'uploaded', verified: true });
         pendingStoreFailed = false;
       } catch (e) {
         pendingStoreFailed = true;
@@ -437,7 +474,11 @@
       notifyPending();
       return;
     }
-    try { if (!o) localStorage.removeItem(pendingKey()); else localStorage.setItem(pendingKey(), JSON.stringify(o)); pendingStoreFailed = false; }
+    try {
+      if (!o) releaseQueueBytes({ store: 'ls', key: pendingKey() }, { reason: 'uploaded', verified: true });
+      else localStorage.setItem(pendingKey(), JSON.stringify(o));
+      pendingStoreFailed = false;
+    }
     catch (e) {
       /* مساحة المتصفح ممتلئة أو التخزين ممنوع: الطابور في الذاكرة بس، ولو الصفحة اتقفلت الشغل يضيع.
          ده مش تفصيلة نتجاهلها — بنسجّلها وبنبلّغ المستخدم مرة واحدة. */
@@ -526,6 +567,26 @@
       });
     });
   }
+  /* اتحاد طابورين (IDB + localStorage) بالترتيب الزمني: الأقدم أولًا والأحدث آخرًا.
+     mergeOps بيختم اللي جاي في الوسيط التاني كأنه تعديل جديد، فلو استخدمناها هنا
+     التعديل الأقدم في localStorage كان بيتحط بعد الأحدث في IDB ويطمسه على السيرفر. */
+  function mergeQueueSources(a, b) {
+    const all = [...(a ? a.ops : []), ...(b ? b.ops : [])].filter(o => o && o.n);
+    const byPrint = new Map();
+    all.forEach(o => {
+      const k = opPrint(o);
+      const prev = byPrint.get(k);
+      if (!prev) { byPrint.set(k, o); return; }
+      const older = String(o.createdAt || '') < String(prev.createdAt || '') ? o.createdAt : prev.createdAt;
+      const newer = String(o.createdAt || '') >= String(prev.createdAt || '') ? o : prev;
+      byPrint.set(k, Object.assign({}, newer, { createdAt: older || newer.createdAt, opId: prev.opId || newer.opId }));
+    });
+    const list = [...byPrint.values()];
+    list.sort((x, y) => String(x.createdAt || '').localeCompare(String(y.createdAt || '')) || ((Number(x.seq) || 0) - (Number(y.seq) || 0)));
+    opSeq = Math.max(opSeq, ...list.map(o => Number(o.seq) || 0));
+    list.forEach(o => { o.seq = ++opSeq; });      /* الترتيب بقى زمني، والتسلسل بيتحسب على الترتيب ده */
+    return list;
+  }
   function mergeOps(oldOps, newOps) {
     const map = new Map();
     const put = (o, stamp) => {
@@ -559,6 +620,9 @@
     return ser(arr[i]) === persisted;             // الذاكرة = المحفوظ ⇒ التعديل المحلي مش أحدث
   }
   function opsToState(ops) {
+    /* الصفوف اللي الطابور نفسه أنشأها في النداء ده: العمليات اللي بعدها لنفس الصف بتتطبق،
+       وإلا أول عملية كانت بتفوز على الأحدث لمجرد إن الصف مش موجود في اللقطة المحفوظة. */
+    const touched = new Set();
     (ops || []).forEach(op => {
       if (!op || !op.n) return;
       if (op.n === 'settings') {
@@ -571,7 +635,9 @@
         return;
       }
       const arr = state[op.n]; if (!Array.isArray(arr)) return;
-      if (!stateRowIsPersisted(op.n, op.id)) return;               // تعديل محلي أحدث: مانلمسوش
+      const mark = op.n + '|' + op.id;
+      if (!touched.has(mark) && !stateRowIsPersisted(op.n, op.id)) return;   // تعديل محلي أحدث: مانلمسوش
+      touched.add(mark);
       if (op.k === 'del') { const i = arr.findIndex(r => r && r.id === op.id); if (i >= 0) arr.splice(i, 1); return; }
       if (!op.rec) return;
       const i = arr.findIndex(r => r && r.id === op.rec.id);
@@ -1042,8 +1108,9 @@
   function clearLegacyQueue() {
     const copies = legacyCorruptKeys();
     let hadRaw = false;
-    try { hadRaw = !!localStorage.getItem(PENDING_KEY_BASE); localStorage.removeItem(PENDING_KEY_BASE); } catch (_) { }
-    copies.forEach(k => { try { localStorage.removeItem(k); } catch (_) { } });
+    try { hadRaw = !!localStorage.getItem(PENDING_KEY_BASE); } catch (_) { }
+    if (hadRaw) releaseQueueBytes({ store: 'ls', key: PENDING_KEY_BASE }, { reason: 'user-clear-legacy', userAsked: true });
+    copies.forEach(k => releaseQueueBytes({ store: 'ls', key: k }, { reason: 'user-clear-legacy', userAsked: true }));
     notifyPending();
     return { hadRaw, copies: copies.length };
   }
@@ -1302,7 +1369,7 @@
 
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
-    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
+    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
