@@ -121,7 +121,17 @@
     const total = st.students.filter(s => s.active !== false && (!m.grade || s.grade === m.grade)).length;
     return { present, total };
   }
-  /* النتيجة: {kind:'ok'|'dup'|'unknown'|'inactive'|'blocked'|'nomeeting'|'invalid', student?, reason?, from?} */
+  /* بصمة الكارنيه: SHA-256 للرمز اللي اتقرأ من الكارت. الرمز نفسه ما بيتخزنش على الجهاز ولا
+     بيتبعت للسيرفر — البصمة هي اللي بتتحط مع عملية الحضور (0016)، والسيرفر بيقارنها برمز
+     المخدوم المخزَّن. ده اللي بيخلّي كارنيه مخدوم ما يبقاش مفتاح دخول على جهاز خادم. */
+  async function hashToken(tok) {
+    try {
+      const buf = await root.crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(tok)));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch (_) { return ''; }
+  }
+
+  /* النتيجة: {kind:'ok'|'queued'|'pending'|'refused'|'dup'|'unknown'|'inactive'|'blocked'|'nomeeting'|'invalid', student?, reason?, from?} */
   function process(text) {
     const next = queue.then(() => doScan(text)); queue = next.catch(() => {}); return next;
   }
@@ -130,31 +140,80 @@
     if (!p) return { kind: 'invalid' };
     const st = D();
     const s = p.id ? st.students.find(x => x.id === p.id) : st.students.find(x => x.examToken && x.examToken === p.token);
-    if (!s) return { kind: 'unknown' };
-    const sid = s.id;
+    /* من 2.7.7 الكارنيه بيشيل id المخدوم مع الرمز؛ الكروت المطبوعة قبل كده شايلة الرمز لوحده،
+       والخادم ما بياخدش examToken أصلًا فمش قادر يحدد صاحبها من الجهاز. */
+    const th = p.token ? await hashToken(p.token) : '';
     /* وضع مخصص (مثلًا تكوين فرق المسابقة): نفس الماسح ونفس الكارنيه، والمعالجة من الجهة اللي فتحته */
-    if (S.custom) { if (s.active === false) return { kind: 'inactive', student: s }; try { return await S.custom.handler(s); } catch (e) { return { kind: 'saveFail', student: s }; } }
+    if (S.custom) { if (!s) return { kind: 'unknown' }; if (s.active === false) return { kind: 'inactive', student: s }; try { return await S.custom.handler(s); } catch (e) { return { kind: 'saveFail', student: s }; } }
     const m = activeMeeting();
-    if (!m) return { kind: 'nomeeting', student: s };
+    if (!m) return { kind: 'nomeeting', student: s || null };
     const gate = KTMeeting.attendanceGate(m);
-    if (!gate.editable) return { kind: 'blocked', student: s, reason: gate.reason };
+    if (!gate.editable) return { kind: 'blocked', student: s || null, reason: gate.reason };
+    /* كارنيه قديم: مفيش صاحب معروف على الجهاز، فالسيرفر هو اللي يحدده من البصمة */
+    if (!s) {
+      if (!th) return { kind: 'unknown' };
+      return serverResolve(m, th);
+    }
+    const sid = s.id;
     if (s.active === false) return { kind: 'inactive', student: s };
     const ex = st.attendance.find(a => a.meetingId === m.id && a.studentId === sid);
     if (ex && ex.status === 'present') return { kind: 'dup', student: s };
     const from = ex ? ex.status : null;
     const markedAt = new Date().toISOString();
+    const prev = ex ? JSON.parse(JSON.stringify(ex)) : null;
+    const auditLen = (st.auditLog || []).length;
+    const aid = ex ? ex.id : uid('A');
     if (ex) { ex.status = 'present'; ex.markedAt = markedAt; }
-    else st.attendance.push({ id: uid('A'), meetingId: m.id, studentId: sid, status: 'present', markedAt });
+    else st.attendance.push({ id: aid, meetingId: m.id, studentId: sid, status: 'present', markedAt });
     KTMeeting.syncLifecycle(m, st);
     KTMeeting.logAttendanceChange(m, st, [{ studentId: sid, from, to: 'present' }]);
+    /* الدليل بيتحفظ مع العملية قبل أي إرسال، وبيتشال أول ما تخرج من الطابور */
+    const data = root.KTData || {};
+    if (th && typeof data.noteScanHash === 'function') data.noteScanHash(aid, th);
+    const rejBefore = ((typeof data.pendingInfo === 'function' && data.pendingInfo()) || {}).rejected || 0;
     const ok = await trySave();
-    if (!ok) return { kind: 'saveFail', student: s };
+    const info = (typeof data.pendingInfo === 'function' && data.pendingInfo()) || {};
+    if (((info.rejected || 0) - rejBefore) > 0) {
+      /* السيرفر رفض المسحة: الصف يرجع زي ما كان، وسبب السيرفر نفسه يظهر على الشاشة */
+      if (prev) { const i = st.attendance.findIndex(a => a && a.id === prev.id); if (i >= 0) st.attendance[i] = prev; }
+      else { const i = st.attendance.findIndex(a => a && a.id === aid); if (i >= 0) st.attendance.splice(i, 1); }
+      if (st.auditLog) st.auditLog.length = Math.min(st.auditLog.length, auditLen);
+      if (typeof data.dropScanHash === 'function') data.dropScanHash(aid);
+      try { refreshAll(); } catch (e) { /* العرض فقط */ }
+      return { kind: 'refused', student: s, reason: (info.lastRejected && info.lastRejected.reason) || '' };
+    }
+    if (!ok) { if (typeof data.dropScanHash === 'function') data.dropScanHash(aid); return { kind: 'saveFail', student: s }; }
     try { refreshAll(); } catch (e) { /* العرض فقط */ }
     /* الحفظ اللي لسه على الجهاز مش حفظ على السيرفر. عند الباب الخادم لازم يفرّق بينهم:
        «اتسجل على الجهاز» حقيقة، و«تم تسجيل الحضور» مش حقيقة قبل ما يوصل. */
-    const info = (root.KTData && typeof root.KTData.pendingInfo === 'function') ? root.KTData.pendingInfo() : null;
-    if (info && info.count > 0) return { kind: 'queued', student: s, from, pending: info.count };
+    const info2 = (typeof data.pendingInfo === 'function') ? data.pendingInfo() : null;
+    if (info2 && info2.count > 0) return { kind: 'queued', student: s, from, pending: info2.count };
     return { kind: 'ok', student: s, from };
+  }
+
+  /* مسحة على كارنيه قديم: العملية بتتحط في الطابور بالبصمة وبلا studentId، والشاشة تقول
+     «مستني تأكيد السيرفر» لحد ما يرد. لو ردّ وقبل، بنقرأ الحضور اللي اتكتب عشان نعرف
+     مين صاحب الكارنيه ونعرض اسمه؛ ولو رفض، سبب السيرفر بيظهر زي ما هو. */
+  async function serverResolve(m, th) {
+    const data = root.KTData || {};
+    if (typeof data.queueScan !== 'function') return { kind: 'unknown' };
+    if (typeof data.scanSeen === 'function' && data.scanSeen(m.id, th)) return { kind: 'dup' };
+    const id = uid('A');
+    const rec = { id, meetingId: m.id, status: 'present', markedAt: new Date().toISOString() };
+    if (typeof data.noteScanHash === 'function') data.noteScanHash(id, th);
+    const r = await data.queueScan({ n: 'attendance', k: 'put', id, rec });
+    if (r && r.notStored) { if (typeof data.dropScanHash === 'function') data.dropScanHash(id); return { kind: 'saveFail' }; }
+    if (r && r.ok === false) {
+      if (typeof data.dropScanHash === 'function') data.dropScanHash(id);
+      const last = (typeof data.pendingInfo === 'function' && data.pendingInfo() && data.pendingInfo().lastRejected) || null;
+      return { kind: 'refused', reason: (r.reason || '') || (last && last.reason) || '' };
+    }
+    if (r && r.pending) return { kind: 'pending', pending: r.pending };
+    try { await data.reload(); } catch (_) { /* الشاشة بتعرض اللي عندها */ }
+    const row = (D().attendance || []).find(a => a && a.id === id);
+    const stu = row ? (D().students || []).find(x => x.id === row.studentId) : null;
+    try { refreshAll(); } catch (e) { /* العرض فقط */ }
+    return stu ? { kind: 'ok', student: stu, from: null } : { kind: 'ok' };
   }
 
   /* ---------- صوت واهتزاز ---------- */
@@ -377,11 +436,20 @@
     handleScan(text);
   }
   async function handleScan(text) {
-    const res = await process(text); showResult(res); feedback(res.kind === 'ok' || res.kind === 'queued' || res.kind === 'tok' ? 'ok' : res.kind === 'dup' || res.kind === 'tdup' ? 'dup' : 'err');
-    if (res.kind === 'ok' || res.kind === 'queued' || res.kind === 'dup' || res.kind === 'tok' || res.kind === 'tdup') {
+    /* الكارنيه بيتقرأ قبل أي كتابة: الشاشة بتقول «بنتحقق» لحد ما السيرفر يرد */
+    if (parse(text)) showPending();
+    const res = await process(text); showResult(res); feedback(res.kind === 'ok' || res.kind === 'queued' || res.kind === 'pending' || res.kind === 'tok' ? 'ok' : res.kind === 'dup' || res.kind === 'tdup' ? 'dup' : 'err');
+    if (res.student && (res.kind === 'ok' || res.kind === 'queued' || res.kind === 'dup' || res.kind === 'tok' || res.kind === 'tdup')) {
       S.recent = S.recent.filter(r => r.id !== res.student.id); S.recent.unshift({ id: res.student.id, name: res.student.name, dup: res.kind === 'dup' || res.kind === 'tdup' }); S.recent = S.recent.slice(0, 6); renderRecent();
     }
     updateCounter(); return res;
+  }
+  /* الحالة اللي بين القراءة وتأكيد السيرفر: مفيش «تم» قبل ما السيرفر يقولها */
+  function showPending() {
+    const box = $('qsResult'); if (!box) return; clearTimeout(S.hideT);
+    box.className = 'qs-result dup'; box.hidden = false;
+    box.innerHTML = `<div class="qs-status">${ICON_DUP}<div><b>بنتحقق من الكارنيه…</b><small>مفيش حضور بيتسجل قبل ما السيرفر يأكد الكارنيه</small></div></div>`;
+    void box.offsetWidth; box.classList.add('in');
   }
   function initial(s) { return esc((String(s.name || '').trim().split(/\s+/)[0] || '؟').slice(0, 1)); }
   function showResult(res) {
@@ -389,7 +457,9 @@
     const s = res.student; let cls = 'ok', icon = ICON_CHECK, title = '', sub = '', who = '';
     if (s) who = `<div class="qs-av ${s.gender === 'ولد' ? 'boy' : s.gender === 'بنت' ? 'girl' : ''}">${s.photo ? `<img alt="" src="${esc(s.photo)}">` : initial(s)}</div><div class="qs-who"><strong>${esc(s.name)}</strong><span>${esc([s.grade, s.education && s.education !== 'عام' ? 'تعليم ' + s.education : ''].filter(Boolean).join(' · '))}</span></div>`;
     switch (res.kind) {
-      case 'queued': title = 'اتسجل على الجهاز'; sub = 'هيوصل السيرفر أول ما النت يرجع — الحضور لسه مش متسجل عليه'; break;
+      case 'queued': title = 'اتسجل على الجهاز'; sub = 'هيوصل السيرفر أول ما النت يرجع — الحضور مش متسجل عليه غير لما يأكد'; break;
+      case 'pending': cls = 'dup'; icon = ICON_DUP; title = 'مستني تأكيد السيرفر'; sub = 'الكارنيه اتقرأ — الحضور مش متسجل غير لما السيرفر يأكده'; break;
+      case 'refused': cls = 'err'; icon = ICON_X; title = 'السيرفر رفض المسحة'; sub = res.reason || 'الحضور مش متسجل'; break;
       case 'ok': title = 'تم تسجيل الحضور'; sub = res.from === 'absent' ? 'كان مسجلًا غائبًا وتم تصحيحه إلى حاضر' : res.from === 'excused' ? 'كان مسجلًا بعذر وتم تصحيحه إلى حاضر' : ''; break;
       case 'dup': cls = 'dup'; icon = ICON_DUP; title = 'مسجّل بالفعل'; sub = 'تم تسجيل حضوره في هذا الاجتماع قبل كده'; break;
       case 'tok': title = 'اتضاف للفريق'; sub = res.team || ''; break;

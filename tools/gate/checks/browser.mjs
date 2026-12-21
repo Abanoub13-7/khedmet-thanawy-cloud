@@ -301,6 +301,81 @@ export async function runBrowser() {
                detail: JSON.stringify({ opened: out.opened, persisted: out.persisted, shown: out.shown.length, visible: out.visible.length }) };
     });
 
+    /* I193/I194: الكارنيه المرفوض من السيرفر لازم يظهر رفضًا على الشاشة، والمسحة تفضل
+       «بنتحقق» لحد ما السيرفر يرد — مش علامة صح قبل التأكيد. */
+    await step('I193', 'a card the server refuses is refused on the screen with the server\'s own words', async p => {
+      const out = await p.evaluate(async () => {
+        const today = new Date().toISOString().slice(0, 10);
+        const rec = {
+          uid: 'u-scan', role: 'admin', me: { role: 'admin', name: 'أمين' }, at: new Date().toISOString(),
+          appVersion: 'gate', dataVersion: 7, counts: { students: 2 },
+          data: {
+            version: 7,
+            students: [
+              { id: 'SC1', name: 'مخدوم أول', grade: 'أولى ثانوي', active: true, examToken: 'Tok3nAbCdEfGhIjKlMnOp' },
+              { id: 'SC2', name: 'مخدوم تاني', grade: 'أولى ثانوي', active: true, examToken: 'Zz9Yy8Xx7Ww6Vv5Uu4Tt' },
+            ],
+            meetings: [{ id: 'MS1', date: today, slot: today, name: 'اجتماع الفحص', grade: '', type: 'weekly', status: 'upcoming', lifecycle: 'preparing', startTime: '', endTime: '', notes: '', segments: [], classAssignments: [] }],
+            attendance: [], servants: [], auditLog: [], outreach: [], settings: {},
+          },
+        };
+        await window.KTDB.snapshotSave(rec);
+        const loaded = await window.KTDB.snapshotLoad('u-scan');
+        window.KTData.openFromSnapshot(Object.assign({ which: loaded.which }, loaded.rec));
+        if (window.refreshAll) window.refreshAll();
+        await new Promise(r => setTimeout(r, 300));
+        const KEY = 'kt-rejected-writes-v1';
+        localStorage.setItem(KEY, '[]');
+        const reason = 'الكارنيه ده مش بتاع المخدوم ده';
+        const realCommit = window.KTData.commitQueued;
+        window.KTData.commitQueued = async () => {
+          const arr = JSON.parse(localStorage.getItem(KEY) || '[]');
+          arr.push({ id: 'rj-scan-1', at: new Date().toISOString(), label: 'حضور مخدوم أول', reason, tries: 1, op: { n: 'attendance', k: 'put', id: 'x1', rec: { id: 'x1' } } });
+          localStorage.setItem(KEY, JSON.stringify(arr));
+          return { ok: false, kind: 'permanent', rejected: 1, pending: 0, reason };
+        };
+        window.KTAttendance.setMeeting('MS1');
+        window.KTQR.openScanner({ noCamera: true });
+        const res = await window.KTQR.handleScan('https://app.test/student.html#t=Zz9Yy8Xx7Ww6Vv5Uu4Tt&s=SC1');
+        await new Promise(r => setTimeout(r, 200));
+        const box = document.getElementById('qsResult') || {};
+        const text = box.textContent || '';
+        const rowLeft = (window.KTData.state.attendance || []).filter(a => a && a.studentId === 'SC1').length;
+        window.KTData.commitQueued = realCommit;
+        localStorage.removeItem(KEY);
+        window.KTQR.closeScanner();
+        return { kind: res && res.kind, text, rowLeft };
+      });
+      return {
+        ok: out.kind === 'refused' && out.text.includes('رفض') && out.text.includes('مش بتاع المخدوم ده') && out.rowLeft === 0,
+        detail: JSON.stringify({ kind: out.kind, rowLeft: out.rowLeft, text: (out.text || '').slice(0, 90) }),
+      };
+    });
+
+    await step('I194', 'a scan shows as pending until the server confirms, then as recorded', async p => {
+      const out = await p.evaluate(async () => {
+        const KEY = 'kt-rejected-writes-v1';
+        localStorage.removeItem(KEY);
+        const realCommit = window.KTData.commitQueued;
+        window.KTData.commitQueued = async () => { await new Promise(r => setTimeout(r, 600)); return { ok: true, written: 1, pending: 0, conflicts: 0 }; };
+        window.KTAttendance.setMeeting('MS1');
+        window.KTQR.openScanner({ noCamera: true });
+        const p2 = window.KTQR.handleScan('https://app.test/student.html#t=Tok3nAbCdEfGhIjKlMnOp&s=SC1');
+        await new Promise(r => setTimeout(r, 200));
+        const mid = (document.getElementById('qsResult') || {}).textContent || '';
+        const res = await p2;
+        await new Promise(r => setTimeout(r, 200));
+        const after = (document.getElementById('qsResult') || {}).textContent || '';
+        window.KTData.commitQueued = realCommit;
+        window.KTQR.closeScanner();
+        return { mid, after, kind: res && res.kind };
+      });
+      return {
+        ok: out.mid.includes('بنتحقق') && out.kind === 'ok' && out.after.includes('تم تسجيل الحضور'),
+        detail: JSON.stringify({ mid: (out.mid || '').slice(0, 60), kind: out.kind, after: (out.after || '').slice(0, 60) }),
+      };
+    });
+
     await step('I30', 'the first-paint splash hands over to the real splash', async p => {
       const res = await p.evaluate(() => ({
         painted: document.documentElement.classList.contains('kt-painted'),
