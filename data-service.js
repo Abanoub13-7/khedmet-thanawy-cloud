@@ -236,8 +236,11 @@
     try {
       releaseQueueBytes({ store: 'ls', key: pendingKey() }, { reason: 'user-drop', userAsked: true });
       releaseQueueBytes({ store: 'ls', key: PENDING_KEY_BASE }, { reason: 'user-drop', userAsked: true });
-      localStorage.removeItem(rejectedKey()); localStorage.removeItem(REJECTED_KEY_BASE);
-      localStorage.removeItem(droppedKey()); localStorage.removeItem(REJECTED_DROPPED_BASE);
+      /* قوائم المرفوض: مش بايتات طابور، لكنها شايلة عمليات مرفوضة بذاتها — بتخرج من البوابة برضه */
+      releaseQueueBytes({ store: 'ls', key: rejectedKey() }, { reason: 'user-drop', userAsked: true });
+      releaseQueueBytes({ store: 'ls', key: REJECTED_KEY_BASE }, { reason: 'user-drop', userAsked: true });
+      releaseQueueBytes({ store: 'ls', key: droppedKey() }, { reason: 'user-drop', userAsked: true });
+      releaseQueueBytes({ store: 'ls', key: REJECTED_DROPPED_BASE }, { reason: 'user-drop', userAsked: true });
     } catch (_) { }
   }
   let lastSaveError = null;
@@ -304,10 +307,14 @@
     if (!keyInScope(key)) return null;
     try { return localStorage.getItem(String(key)); } catch (_) { return null; }
   }
-  function clearCorrupt(keys) {
+  function clearCorrupt(keys, opts) {
     const wanted = keys && keys.length ? keys : corruptKeys();
-    /* مفاتيح برة نطاق الحساب بتترفض: نفس قاعدة الطابور */
-    wanted.filter(keyInScope).forEach(k => { try { localStorage.removeItem(k); } catch (_) { } });
+    const userAsked = !!(opts && opts.userAsked);
+    /* نسخ الطابور التالفة هي بايتات طابور محفوظة — بتخرج من نفس البوابة زي أي بايت تاني،
+       ومش بتتمسح غير لما المستخدم يطلب (وممكن ينزّلها الأول من الإعدادات). */
+    wanted.filter(keyInScope).forEach(k => releaseQueueBytes({ store: 'ls', key: k }, { reason: 'corrupt-copy', userAsked }));
+    if (!userAsked) return { removed: false, why: 'no-proof' };
+    return { removed: true };
     /* القفل بيرجع بس لو اللي في مكانه تالف فعلًا. طابور سليم مالوش دعوة بالقفل ده */
     let raw = null;
     try { raw = localStorage.getItem(pendingKey()); } catch (_) { }
@@ -712,6 +719,7 @@
   const droppedKey = () => accountScope ? REJECTED_DROPPED_BASE + ':' + accountScope : REJECTED_DROPPED_BASE;
   function readDropped() { try { return Number(localStorage.getItem(droppedKey()) || 0) || 0; } catch (_) { return 0; } }
   function writeDropped(n) {
+    /* الرقم ده عدّاد للّمات اللي اتشالت، مش بايتات شغل: حذفه مش حذف طابور */
     try { if (n > 0) localStorage.setItem(droppedKey(), String(n)); else localStorage.removeItem(droppedKey()); } catch (_) { }
   }
   let rejectedStoreFailed = false, rejectedStoreNotified = false, rejectedMemory = null;
@@ -722,6 +730,7 @@
     try {
       const over = all.length - a.length;
       if (over > 0) writeDropped(readDropped() + over);
+      /* المفتاح فاضي (مفيش عمليات جواه) — حذف مفتاح فاضي مش حذف بايتات */
       if (!a.length) localStorage.removeItem(rejectedKey());
       else localStorage.setItem(rejectedKey(), JSON.stringify(a));
       rejectedStoreFailed = false;

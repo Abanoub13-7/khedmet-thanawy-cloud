@@ -424,7 +424,7 @@
         okText: 'امسحها', cancelText: 'رجوع', danger: true,
       });
       if (!ok) return;
-      root.KTData.clearCorrupt(keys);
+      root.KTData.clearCorrupt(keys, { userAsked: true });   /* المستخدم أكّد المسح في الحوار */
       toast('اتمسحت النسخة التالفة');
       renderRejectedCard();
       return;

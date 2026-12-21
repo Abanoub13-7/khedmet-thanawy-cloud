@@ -175,6 +175,24 @@ export function runStatic({ updateManifest = false } = {}) {
     const stamp = ds.includes("saveSnapshot('pull')") && ds.includes('lastPullAt()');
     return { ok: ttl && stamp, detail: JSON.stringify({ ttl, stamp }) };
   });
+  r.check('I134', 'no queue bytes are removed anywhere but the gate', () => {
+    /* البديل عن «جربت ولقيت»: الفحص بيدوّر على عملية الحذف نفسها في الملف كله.
+       مسموح: اللي جوّه releaseQueueBytes نفسها. مسموح كمان مفتاحين مش بايتات (عدّاد اللمّات، ومفتاح فاضي). */
+    const ds = read('data-service.js');
+    const lines = ds.split('\n');
+    const gateStart = lines.findIndex(l => l.includes('function releaseQueueBytes('));
+    const gateEnd = lines.findIndex((l, i) => i > gateStart && /^  \}/.test(l));
+    const offenders = [];
+    lines.forEach((l, i) => {
+      if (!/localStorage\.removeItem\(|queueDel\(/.test(l)) return;
+      if (i >= gateStart && i <= gateEnd) return;                    /* البوابة نفسها */
+      if (/removeItem\(droppedKey\(\)\)/.test(l) && /else localStorage\.removeItem/.test(l)) return;  /* عدّاد */
+      if (/if \(!a\.length\) localStorage\.removeItem\(rejectedKey\(\)\)/.test(l)) return;          /* مفتاح فاضي */
+      offenders.push((i + 1) + ': ' + l.trim().slice(0, 80));
+    });
+    return { ok: offenders.length === 0, detail: offenders.join(' | ') };
+  });
+
   r.check('I118', 'the recorded server drill still matches the kt__apply that is in the tree', () => {
     /* الدليل الحقيقي على تكرار العملية جاي من حفر على السيرفر نفسه، مش من رقم مكتوب في الفحص.
        الفحص بيقرا الملف اللي الحفر كتبه، وبيتحقق إن بصمة kt__apply اللي اتحفرت لسه هي اللي في الشجرة —

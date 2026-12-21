@@ -2362,6 +2362,26 @@ export async function runUnit() {
       };
     });
 
+    await runS('I133', 'a quarantined copy is queue bytes too: it leaves only when the user asks', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('M1', '2026-01-01T00:00:00Z', 1)] });
+      /* نسخة محجوزة من طابور تالف، زي اللي بيحصل في quarantinePending */
+      sb.localStorage.setItem(KEY + ':corrupt:2026-01-01T00-00-00-000Z', '{"ops":[{"n":"students","k":"put","id":"M7"');
+      await D.loadQueue();
+      const bare = D.clearCorrupt(null);
+      const keptAfterBare = !!sb.localStorage.getItem(KEY + ':corrupt:2026-01-01T00-00-00-000Z');
+      const refused = D.queueDeletionLog().filter(r => r.reason === 'corrupt-copy' && r.why === 'no-proof');
+      const asked = D.clearCorrupt(null, { userAsked: true });
+      const goneAfterAsked = !sb.localStorage.getItem(KEY + ':corrupt:2026-01-01T00-00-00-000Z');
+      const okLog = D.queueDeletionLog().filter(r => r.reason === 'corrupt-copy' && r.ok);
+      return {
+        ok: bare && bare.removed === false && keptAfterBare && refused.length === 1
+          && asked && asked.removed === true && goneAfterAsked && okLog.length === 1,
+        detail: JSON.stringify({ bare, keptAfterBare, refused: refused.length, asked, goneAfterAsked, okLog: okLog.length }),
+      };
+    });
+
     await runS('I132', 'no byte is deleted without a reason and a proof', async () => {
       const store = mkStore();
       const { sb, D } = mk(store);
