@@ -133,14 +133,14 @@
       <div class="out-actions"><button type="button" class="secondary-btn" id="osSkip">تخطي والتالي</button><button type="button" class="secondary-btn" id="osUndo" ${lastDone() < 0 ? 'disabled' : ''}>تراجع عن الأخير</button>${session.meta ? '' : `<button type="button" class="secondary-btn" id="osSwitch">${it.channel === 'sms' ? 'له واتساب (رجوع)' : 'لا يوجد واتساب (SMS)'}</button><button type="button" class="secondary-btn" id="osPause">حفظ والخروج</button>`}<button type="button" class="danger-btn" id="osCancel">إنهاء العملية</button></div>
       <p class="muted small">أرسل الرسالة من واتساب أو تطبيق الرسائل (اضغط إرسال بنفسك) ثم ارجع هنا واضغط «تم الإرسال، التالي». هذا تأكيد منك؛ التطبيق لا يعرف إن وصلت أو قُرئت.${session.meta ? '' : ' يمكنك الخروج في أي وقت وسيُحفظ مكانك لتكمل لاحقًا.'}</p>
       <details class="pi-det out-qlist"><summary>قائمة المستلمين (${n})</summary><div class="out-q-wrap">${listHtml}</div></details>`;
-    $('osOpen').onclick = () => { let r = it.rec; if (!r) { r = it.rec = O().makeRecord(it.student, session.tpl, it.message, session.batchId, 'prepared', extraOf(it)); S().outreach.push(r); } if (r.status === 'failed_to_open' || r.status === 'prepared') { O().setStatus(r, 'opened'); session.blocked = false; persist(); setTimeout(renderSession, 0); } };
+    $('osOpen').onclick = () => { let r = it.rec; if (!r) { r = it.rec = O().makeRecord(it.student, session.tpl, it.message, session.batchId, 'prepared', extraOf(it)); S().outreach.push(r); } if (r.status === 'failed_to_open' || r.status === 'prepared') { O().setStatus(r, 'opened'); session.blocked = false; persist().then(ok => { if (!ok && typeof toast === 'function') toast('تعذر حفظ الحالة على الجهاز — جرّب تاني.'); }); setTimeout(renderSession, 0); } };
     $('osSent').onclick = () => finishCurrent('sent_confirmed');
     $('osSkip').onclick = () => finishCurrent('skipped');
     $('osUndo').onclick = undoLast;
     if ($('osPause')) $('osPause').onclick = pauseSession;
     if ($('osSwitch')) $('osSwitch').onclick = () => switchChannel(session.idx);
     $('osCancel').onclick = cancelSession;
-    box.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { session.idx = +b.dataset.go; session.blocked = false; renderSession(); persist(); }));
+    box.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => { session.idx = +b.dataset.go; session.blocked = false; renderSession(); persist().then(ok => { if (!ok && typeof toast === 'function') toast('تعذر حفظ الحالة على الجهاز — جرّب تاني.'); }); }));
   }
 
   /* حفظ لقطة الطابور داخل الإعدادات ليُستكمل لاحقًا (للإرسال العام فقط؛ تهنئات أعياد الميلاد لها مصدرها الخاص) */
@@ -243,7 +243,10 @@
   /* حفظ والخروج: يبقى الطابور في الإعدادات ويظهر زر «استكمال» في أعلى صفحة الإرسال */
   async function pauseSession() {
     if (busy || !session || session.ended || session.meta) return; busy = true;
-    try { await persist(); session = null; renderAll(); toast('تم حفظ مكانك. اضغط «استكمال» لتكمل لاحقًا.'); }
+    try {
+      if (!await persist()) { toast('تعذر حفظ مكانك. جرّب تاني.'); return; }
+      session = null; renderAll(); toast('تم حفظ مكانك. اضغط «استكمال» لتكمل لاحقًا.');
+    }
     finally { busy = false; }
   }
 
@@ -264,7 +267,7 @@
     const savedIdx = Math.min(q.idx || 0, queue.length - 1);
     const j = isPending(queue[savedIdx]) ? savedIdx : queue.findIndex(isPending);
     if (j < 0) session.ended = true; else session.idx = j;
-    renderSession(); renderRecipients(); if (session.ended) await persist();
+    renderSession(); renderRecipients(); if (session.ended && !await persist()) toast('تعذر حفظ الحالة على الجهاز — جرّب تاني.');
   }
   async function discardSaved() {
     if (!await askDialog({ title: 'حذف الطابور المحفوظ', message: 'لن تُستكمل هذه العملية. ما تم إرساله يبقى في السجل.', okText: 'حذف الطابور', cancelText: 'رجوع', danger: true })) return;
