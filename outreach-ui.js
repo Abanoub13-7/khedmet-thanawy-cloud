@@ -186,7 +186,7 @@
       session = { batchId: O().newBatchId(), tpl, queue, idx: 0, ended: false, cancelled: false, blocked: false, meta, startedAt: new Date().toISOString() };
       if (!meta) S().settings.outreachLastTemplate = tpl;      // آخر قالب مستخدم (يُمسح بزر «مسح النص»)
       openCurrent(); renderSession(); renderRecipients();
-      await persist();
+      if (!await persist()) toast('تعذر حفظ الحالة على الجهاز. جرّب تاني.');
       return true;
     } finally { busy = false; }
   }
@@ -201,7 +201,7 @@
       if (j < 0) { session.ended = true; session.blocked = false; }
       else { session.idx = j; openCurrent(); }          // ما زلنا داخل نقرة المستخدم
       renderSession();
-      await persist();
+      if (!await persist()) toast('تعذر حفظ الحالة على الجهاز. جرّب تاني.');
     } finally { busy = false; }
   }
 
@@ -214,7 +214,7 @@
       O().setStatus(r, 'opened'); delete r.confirmedAt;
       session.ended = false; session.cancelled = false; session.idx = j; session.blocked = false;
       renderSession(); toast('تم التراجع: ' + session.queue[j].student.name);
-      await persist();
+      if (!await persist()) toast('تعذر حفظ الحالة على الجهاز. جرّب تاني.');
     } finally { busy = false; }
   }
 
@@ -291,7 +291,7 @@
         it.rec = O().makeRecord(it.student, session.tpl, it.message, session.batchId, 'canceled', extraOf(it)); S().outreach.push(it.rec);
       });
       session.ended = true; session.cancelled = true; renderSession();
-      await persist();
+      if (!await persist()) toast('تعذر حفظ الحالة على الجهاز. جرّب تاني.');
     } finally { busy = false; }
   }
 

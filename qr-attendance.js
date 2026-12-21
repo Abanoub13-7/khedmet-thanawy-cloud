@@ -68,7 +68,7 @@
     if (!root.KTRole || !root.KTRole.isAdmin || !root.KTRole.isAdmin()) return;
     (async () => {
       try {
-        await ensureTokens(null, { quiet: true });
+        if (!await ensureTokens(null, { quiet: true })) return false;
         const st = D();
         await registerTokens((st.students || []).filter(x => x.active !== false));
       } catch (e) { /* محاولة تانية عند الفتح الجاي */ autoEnsured = false; }
@@ -169,13 +169,22 @@
     else st.attendance.push({ id: aid, meetingId: m.id, studentId: sid, status: 'present', markedAt });
     KTMeeting.syncLifecycle(m, st);
     KTMeeting.logAttendanceChange(m, st, [{ studentId: sid, from, to: 'present' }]);
-    /* الدليل بيتحفظ مع العملية قبل أي إرسال، وبيتشال أول ما تخرج من الطابور */
+    /* الدليل بيتحفظ مع العملية قبل أي إرسال، وبيتشال أول ما تخرج من الطابور.
+       لو الدليل نفسه ما اتخزنش على الجهاز، المسحة ما تتسجلش: عملية من غير إثبات بتبقى
+       تسجيل حضور يدوي على السيرفر، وده مش اللي حصل. */
     const data = root.KTData || {};
-    if (th && typeof data.noteScanHash === 'function') data.noteScanHash(aid, th);
+    if (th && typeof data.noteScanHash === 'function' && data.noteScanHash(aid, th) === false) {
+      if (prev) { const i = st.attendance.findIndex(a => a && a.id === prev.id); if (i >= 0) st.attendance[i] = prev; }
+      else { const i = st.attendance.findIndex(a => a && a.id === aid); if (i >= 0) st.attendance.splice(i, 1); }
+      if (st.auditLog) st.auditLog.length = Math.min(st.auditLog.length, auditLen);
+      try { refreshAll(); } catch (e) { /* العرض فقط */ }
+      return { kind: 'noProof' };
+    }
+    const startedAt = Date.now();
     const ok = await trySave();
     /* الحكم على العملية دي بعينها: عدّاد المرفوض العام كان بيخلّي عملية قديمة مرفوضة في نفس
        الدفعة تقول إن الكارنيه ده اترفض، وترجّع الصف المسحوب. */
-    const rej = (typeof data.rejectionFor === 'function') ? data.rejectionFor(aid) : null;
+    const rej = (typeof data.rejectionFor === 'function') ? data.rejectionFor(aid, startedAt) : null;
     if (rej) {
       /* السيرفر رفض المسحة: الصف يرجع زي ما كان، وسبب السيرفر نفسه يظهر على الشاشة */
       if (prev) { const i = st.attendance.findIndex(a => a && a.id === prev.id); if (i >= 0) st.attendance[i] = prev; }
@@ -185,7 +194,14 @@
       try { refreshAll(); } catch (e) { /* العرض فقط */ }
       return { kind: 'refused', student: s, reason: (rej && rej.reason) || '' };
     }
-    if (!ok) { if (typeof data.dropScanHash === 'function') data.dropScanHash(aid); return { kind: 'saveFail', student: s }; }
+    if (!ok) {
+      /* الرد false ممكن يكون لعملية تانية في نفس الدفعة (رفض قديم أو تعارض على صف تاني).
+         مسحتنا لسه في الطابور بدليلها = المسحة نفسها مقبولة/مستنية، مش فاشلة. */
+      const stillQueued = typeof data.scanHashOf === 'function' && data.scanHashOf(aid);
+      if (stillQueued) return { kind: 'queued', student: s, from, pending: (info && info.count) || 0 };
+      if (typeof data.dropScanHash === 'function') data.dropScanHash(aid);
+      return { kind: 'saveFail', student: s };
+    }
     try { refreshAll(); } catch (e) { /* العرض فقط */ }
     /* الحفظ اللي لسه على الجهاز مش حفظ على السيرفر. عند الباب الخادم لازم يفرّق بينهم:
        «اتسجل على الجهاز» حقيقة، و«تم تسجيل الحضور» مش حقيقة قبل ما يوصل. */
@@ -203,12 +219,13 @@
     if (typeof data.scanSeen === 'function' && data.scanSeen(m.id, th)) return { kind: 'dup' };
     const id = uid('A');
     const rec = { id, meetingId: m.id, status: 'present', markedAt: new Date().toISOString() };
-    if (typeof data.noteScanHash === 'function') data.noteScanHash(id, th);
+    if (typeof data.noteScanHash === 'function' && data.noteScanHash(id, th) === false) return { kind: 'noProof' };
+    const startedAt = Date.now();
     const r = await data.queueScan({ n: 'attendance', k: 'put', id, rec });
     /* تلات حالات مختلفة، وكل واحدة ليها كلمة على الشاشة:
        مرفوض (السيرفر قال لأ، والبصمة بتتشال)، مستني (نت/جلسة/تعارض: العملية في الطابور بدليلها)،
        ومقبول (السيرفر كتب). الخلط بينهم هو اللي كان بيخلي فشل الشبكة يبان رفضًا. */
-    const rej = (typeof data.rejectionFor === 'function') ? data.rejectionFor(id) : null;
+    const rej = (typeof data.rejectionFor === 'function') ? data.rejectionFor(id, startedAt) : null;
     if (rej) {
       if (typeof data.dropScanHash === 'function') data.dropScanHash(id);
       return { kind: 'refused', reason: rej.reason || '' };

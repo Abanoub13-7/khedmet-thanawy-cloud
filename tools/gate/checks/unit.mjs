@@ -349,6 +349,8 @@ export async function runUnit() {
         return { ok: seen === true && other === false && left === '', detail: JSON.stringify({ seen, other, hashLeft: left }) };
       });
 
+
+
       /* I196: التعارض مش نجاح — كان بيرجع ok:true وكل مستدعي يعلن «تم» */
       await run('I196', 'a conflict is not a successful save', async () => {
         fake.DB.takeApplyReports = () => [{ at: Date.now(), ops: 1, report: { revs: [], conflicts: [{ store: 'attendance', id: 'A-CF', rev: 4, by: 'خادم تاني', server: { id: 'A-CF', meetingId: 'W-SCAN', studentId: 'S1', status: 'absent' } }] } }];
@@ -3310,6 +3312,21 @@ export async function runUnit() {
       };
     });
   }
+
+      /* I205: رفض قديم لنفس المعرّف ما يرفضش مسحة جديدة (المعرّف بيتعاد استخدامه) */
+      await run('I205', 'a stale rejection for the same op id does not refuse a new scan', async () => {
+        D.setAccountScope('u-9');
+        const now = Date.now();
+        sb.localStorage.setItem('kt-rejected-writes-v1:u-9', JSON.stringify([
+          { id: 'rj-old', at: new Date(now - 86400000).toISOString(), label: 'حضور', reason: 'قديم', op: { n: 'attendance', k: 'put', id: 'A-REUSE' } },
+        ]));
+        const fresh = D.rejectionFor('A-REUSE', now - 3600000);
+        const stale = D.rejectionFor('A-REUSE', now + 3600000);
+        const any = D.rejectionFor('A-REUSE');
+        sb.localStorage.removeItem('kt-rejected-writes-v1:u-9');
+        D.setAccountScope('u-1');
+        return { ok: any !== null && stale === null && fresh === null, detail: JSON.stringify({ any: !!any, stale: !!stale, fresh: !!fresh }) };
+      });
 
       return r;
     })();

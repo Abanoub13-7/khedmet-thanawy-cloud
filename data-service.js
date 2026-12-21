@@ -887,12 +887,19 @@
   let rejectedSeq = 0;
   const rejectedKey = () => accountScope ? REJECTED_KEY_BASE + ':' + accountScope : REJECTED_KEY_BASE;
   /* رفض/تعارض العملية دي بعينها — الشاشة بتحكم على عمليتها، مش على عدّاد عام */
-  function rejectionFor(opId) {
+  function rejectionFor(opId, sinceMs) {
     if (opId == null) return null;
     const rj = readRejected();
     for (let i = rj.length - 1; i >= 0; i--) {
       const e = rj[i];
-      if (e && e.op && String(e.op.id) === String(opId)) return e;
+      if (!e || !e.op || String(e.op.id) !== String(opId)) continue;
+      /* الرفض لازم يكون بعد ما العملية دي اتعملت: صف قديم لنفس المعرّف (معرّف اتعاد استخدامه)
+         ما يرفضش مسحة جديدة. من غير وقت، الصف القديم كان بيمسك أول واحد بيشوفه. */
+      if (sinceMs != null) {
+        const at = Date.parse(e.at || '');
+        if (!isFinite(at) || at < sinceMs) continue;
+      }
+      return e;
     }
     return null;
   }
@@ -1027,10 +1034,12 @@
   }
   let scanHashes = readScanHashes();
   function writeScanHashes() {
-    /* بنكتب {} بدل ما نشيل المفتاح: حذف بايتات الطابور من مكان واحد بس (releaseQueueBytes) */
-    try { localStorage.setItem(scanHashKey(), JSON.stringify(scanHashes)); } catch (_) { /* مش قاتل: البصمة تضيع، والمسحة تبقى مسحة من غير دليل */ }
+    /* بنكتب {} بدل ما نشيل المفتاح: حذف بايتات الطابور من مكان واحد بس (releaseQueueBytes).
+       الرد مهم: لو الكتابة فشلت، البصمة في الذاكرة بس وهتضيع مع قفل الصفحة — والمسحة تبقى
+       بلا دليل على السيرفر. اللي بيستدعي لازم يعرف ويرفض المسحة بدل ما يبعت عملية ناقصة. */
+    try { localStorage.setItem(scanHashKey(), JSON.stringify(scanHashes)); return true; } catch (_) { return false; }
   }
-  function noteScanHash(id, hash) { if (id == null || !hash) return; scanHashes[String(id)] = String(hash); writeScanHashes(); }
+  function noteScanHash(id, hash) { if (id == null || !hash) return false; scanHashes[String(id)] = String(hash); return writeScanHashes(); }
   function dropScanHash(id) { if (id == null) return; const k = String(id); if (!(k in scanHashes)) return; delete scanHashes[k]; writeScanHashes(); }
   function scanHashOf(id) { return id == null ? '' : (scanHashes[String(id)] || ''); }
   /* اللي خرج من الطابور مبقاش محتاج بصمة */
