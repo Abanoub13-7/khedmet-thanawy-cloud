@@ -118,3 +118,36 @@ jobs:
           done
           echo "::error::Dispatch was accepted but no backup run appeared within 120s. Treat today as NOT backed up."
           exit 1
+
+      - name: Heartbeat - the schedule itself must not have gone quiet
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.BACKUP_DISPATCH_TOKEN }}
+          SELF: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # الحالة اللي بتفشل بصمت هي إن GitHub يوقف الجدولة: مفيش تشغيل خالص، ومفيش خطأ.
+          # أول ما الجدولة ترجع، الفجوة بين التشغيلين بتفضحها — فبنسجّلها كتشغيل أحمر.
+          RUNS=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$REPO/actions/workflows/backup-trigger.yml/runs?per_page=30")
+          GAP=$(printf '%s' "$RUNS" | SELF="$SELF" python3 -c '
+          import json, os, sys, datetime
+          self_id = int(os.environ["SELF"])
+          data = json.load(sys.stdin)
+          runs = [r for r in data.get("workflow_runs", []) if int(r["id"]) != self_id and r.get("created_at")]
+          runs.sort(key=lambda r: r["created_at"], reverse=True)
+          if not runs:
+              print("none")
+              raise SystemExit
+          prev = datetime.datetime.strptime(runs[0]["created_at"], "%Y-%m-%dT%H:%M:%SZ")
+          now = datetime.datetime.utcnow()
+          print("%.1f" % ((now - prev).total_seconds() / 3600.0))
+          ')
+          echo "Hours since the previous trigger run: $GAP"
+          if [ "$GAP" = "none" ]; then echo "No earlier run recorded - nothing to compare against yet."; exit 0; fi
+          if awk "BEGIN{exit !($GAP > 26)}"; then
+            echo "::error::The backup trigger had not run for $GAP hours. A gap that size means the schedule was off - check that GitHub has not disabled it for inactivity. This run still attempted today's backup."
+            exit 1
+          fi
+          echo "Heartbeat ok." 
