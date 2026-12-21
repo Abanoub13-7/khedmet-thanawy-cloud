@@ -305,15 +305,17 @@
       '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div>';
     /* نسخة الطابور التالف: بتتعرض بعد إعادة التحميل كمان (من التخزين، مش من الذاكرة)،
        وليها طريقين: تنزيلها أو مسحها بقرار المستخدم. */
-    const corruptBlock = (corruptKeys.length || (info && info.corrupt && !corruptKeys.length))
+    const inPlace = !!(info && info.corrupt && info.corrupt.keptInPlace);
+    const corruptBlock = (inPlace || corruptKeys.length)
       ? '<div class="settings-card nobox">' + icon +
         '<h3>طابور محفوظ على الجهاز اتلف</h3>' +
-        '<p>' + (info && info.corrupt && info.corrupt.keptInPlace
-          ? 'الطابور اتلف، ومقدرناش نحفظ نسخة منه — البايتات لسه مكانها ومش بنكتب فوقها.'
-          : 'الطابور اتلف، والنسخة الأصلية محفوظة جانبًا' + (corruptKeys.length ? ' (' + corruptKeys.length + (corruptKeys.length === 1 ? ' نسخة' : ' نسخ') + ')' : '') + '.') +
-        ' نزّلها لو محتاج تراجعها، أو امسحها لو مش محتاجها.</p>' +
-        '<div class="lk-actions">' +
-          (corruptKeys.length ? '<button type="button" class="secondary-btn" data-corrupt-export="1">نزّل النسخة</button><button type="button" class="secondary-btn" data-corrupt-clear="1">امسحها</button>' : '') +
+        '<p>' + (inPlace
+          ? 'الطابور اتلف، ومقدرناش نحفظ نسخة منه — البايتات لسه في مكانها، والحفظ الجديد واقف لحد ما تقرر. نزّلها لو محتاج تراجعها، أو امسحها عشان الحفظ يرجع شغال.'
+          : 'الطابور اتلف، والنسخة الأصلية محفوظة جانبًا' + (corruptKeys.length ? ' (' + corruptKeys.length + (corruptKeys.length === 1 ? ' نسخة' : ' نسخ') + ')' : '') + '. نزّلها لو محتاج تراجعها، أو امسحها لو مش محتاجها.') +
+        '</p><div class="lk-actions">' +
+          (inPlace
+            ? '<button type="button" class="secondary-btn" data-corrupt-inplace-export="1">نزّل البايتات</button><button type="button" class="secondary-btn" data-corrupt-inplace-clear="1">امسحها</button>'
+            : '<button type="button" class="secondary-btn" data-corrupt-export="1">نزّل النسخة</button><button type="button" class="secondary-btn" data-corrupt-clear="1">امسحها</button>') +
         '</div></div>'
       : '';
     /* الطابور غير المربوط بحساب: ما بيترفعش لوحده أبدًا، فمالوش معنى نقول «سجّل دخول».
@@ -324,6 +326,7 @@
         '<p>' + (legacy.corrupt
           ? 'فيه طابور قديم على الجهاز مش مربوط بحساب ومش مقروء، ومحفوظ زي ما هو.'
           : 'فيه ' + legacy.count + (legacy.count === 1 ? ' تعديل قديم' : ' تعديلات قديمة') + ' على الجهاز من غير حساب. الطابور ده مش بيترفع تلقائيًا لأي حساب. صدّره لملف لو محتاج بياناته، أو امسحه.') +
+        (legacy.copies ? ' وفيه كمان ' + legacy.copies + (legacy.copies === 1 ? ' نسخة تالفة' : ' نسخ تالفة') + ' من الطابور ده محفوظة جانبًا.' : '') +
         '</p><div class="lk-actions">' +
           '<button type="button" class="secondary-btn" data-legacy-export="1">صدّره</button>' +
           '<button type="button" class="secondary-btn" data-legacy-clear="1">امسحه</button>' +
@@ -374,8 +377,28 @@
   }
   async function onRejectedClick(e) {
     /* مسارات الطابور التالف والقديم: تنزيل أو مسح بقرار صريح، مفيش مسح صامت */
+    const ci = e.target.closest('[data-corrupt-inplace-export],[data-corrupt-inplace-clear]');
+    if (ci) {
+      if (!(root.KTRole && root.KTRole.guardExport())) return;
+      if (ci.hasAttribute('data-corrupt-inplace-export')) {
+        const raw = root.KTData.blockedRaw();
+        if (!raw) { toast('مفيش بايتات محفوظة'); return; }
+        saveText('khedmet-corrupt-queue-inplace-' + Date.now() + '.txt', raw);
+        return;
+      }
+      const ok = await root.askDialog({
+        title: 'مسح الطابور التالف', message: 'البايتات اللي في مكانها هتتشال نهائيًا، والحفظ هيرجع شغال. نزّلها الأول لو ممكن تحتاجها.',
+        okText: 'امسحها', cancelText: 'رجوع', danger: true,
+      });
+      if (!ok) return;
+      root.KTData.discardCorruptInPlace();
+      toast('اتمسحت البايتات التالفة');
+      renderRejectedCard();
+      return;
+    }
     const ce = e.target.closest('[data-corrupt-export],[data-corrupt-clear]');
     if (ce) {
+      if (!(root.KTRole && root.KTRole.guardExport())) return;
       const keys = (root.KTData && root.KTData.corruptKeys) ? root.KTData.corruptKeys() : [];
       if (ce.hasAttribute('data-corrupt-export')) {
         const dump = keys.map(k => ({ key: k, raw: root.KTData.readCorrupt(k) }));
@@ -395,6 +418,7 @@
     }
     const le = e.target.closest('[data-legacy-export],[data-legacy-clear]');
     if (le) {
+      if (!(root.KTRole && root.KTRole.guardExport())) return;
       const raw = (() => { try { return localStorage.getItem('kt-pending-writes-v1'); } catch (_) { return null; } })();
       if (le.hasAttribute('data-legacy-export')) {
         if (!raw) { toast('مفيش شغل قديم على الجهاز'); return; }
@@ -419,7 +443,8 @@
       try {
         root.KTData.requeueRejected([retryId]);
         const r = await root.KTData.flushPending();
-        if (r && r.ok && !r.rejected) toast('تم إرسال التعديل');
+        if (r && r.notStored) toast('مفيش مساحة على الجهاز — التعديل في الذاكرة بس، مش محفوظ');
+        else if (r && r.ok && !r.rejected) toast('تم إرسال التعديل');
         else if (r && r.kind === 'auth') toast('انتهت الجلسة — سجّل دخولك');
         else if (r && r.kind === 'permanent') toast('السيرفر رفضه تاني — السبب ظاهر في القائمة');
         else toast('لسه مفيش نت — التعديل رجع للطابور');

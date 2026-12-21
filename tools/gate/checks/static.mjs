@@ -149,6 +149,18 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: calls === 0, detail: 'dropPending() calls left in cloud-auth.js: ' + calls };
   });
 
+  /* ---- REV-034: deleting a stored queue is as guarded as exporting it ---- */
+  r.check('I96', 'every corrupt/legacy queue delete path is behind guardExport', () => {
+    const src = read('settings-ui.js');
+    const missing = ['[data-corrupt-inplace-export],[data-corrupt-inplace-clear]', '[data-corrupt-export],[data-corrupt-clear]', '[data-legacy-export],[data-legacy-clear]']
+      .filter(marker => {
+        const i = src.indexOf(marker);
+        if (i < 0) return true;
+        return !/guardExport\(\)/.test(src.slice(i, i + 260));
+      });
+    return { ok: !missing.length, detail: missing.length ? 'unguarded delete path: ' + missing.join(', ') : '' };
+  });
+
   /* ---- I31: a render failure reaches the user, not only the console ---- */
   const appjs = read('app.js');
   r.check('I31', 'the boot no longer swallows render errors', () =>

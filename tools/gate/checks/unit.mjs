@@ -643,6 +643,64 @@ export async function runUnit() {
                  detail: JSON.stringify({ expired, expired2, noGrant, refused, offline }) };
       });
 
+      /* ==================== REV-034 (FIX-017): the holes the corrupt-queue fix opened */
+      await run('I93', 'corrupt copies belong to the account whose queue they came from', async () => {
+        const { s2, D2, K } = await freshD();
+        s2.localStorage.setItem(K, '{ تالف للحساب الأول');
+        D2.pendingInfo();                                  /* بتتنقل جانبًا تحت u-1 */
+        const u1keys = D2.corruptKeys();
+        D2.setAccountScope('u-2');
+        s2.localStorage.setItem('kt-pending-writes-v1:u-2', '{ تالف للحساب التاني');
+        D2.pendingInfo();
+        const u2keys = D2.corruptKeys();
+        const u1StillThere = u1keys.length === 1 && s2.localStorage.getItem(u1keys[0]) === '{ تالف للحساب الأول';
+        const onlyMine = u2keys.length === 1 && u2keys[0].indexOf(':u-2:corrupt:') > 0;
+        /* مسح نسخ الحساب التاني ما يمسحش نسخة الأول */
+        D2.clearCorrupt(u2keys);
+        const u1After = s2.localStorage.getItem(u1keys[0]);
+        D2.setAccountScope('u-1'); D2.clearCorrupt(D2.corruptKeys());
+        return { ok: u1StillThere && onlyMine && u1After === '{ تالف للحساب الأول', detail: JSON.stringify({ u1: u1keys.length, u2: u2keys.length, onlyMine, u1After: !!u1After }) };
+      });
+
+      await run('I94', 'the in-place corrupt state is reachable, and a save cannot overwrite the bytes', async () => {
+        const { s2, D2, K } = await freshD();
+        s2.localStorage.setItem(K, '{ تالف في مكانه');
+        const orig = s2.localStorage.setItem;
+        s2.localStorage.setItem = (k, v) => { if (String(k).indexOf(':corrupt:') > 0) throw new Error('QuotaExceededError'); return orig(k, v); };
+        const info = D2.pendingInfo();
+        const blocked = info.blocked, inPlace = !!(info.corrupt && info.corrupt.keptInPlace);
+        const keys = D2.corruptKeys();
+        const raw = D2.blockedRaw();
+        /* مسح «النسخ الجانبية» وهو مالوش نسخة جانبية ما يرفعش القفل ولا يسمح بالكتابة فوق البايتات */
+        D2.clearCorrupt([]);
+        D2.state.students.push({ id: 'S-OVER', name: 'محاولة كتابة', grade: 'أولى ثانوي', active: true });
+        const r1 = await D2.commitQueued();
+        const afterAttempt = s2.localStorage.getItem(K);
+        /* المسح الحقيقي للبايتات هو اللي بيرفع القفل ويرجّع الحفظ */
+        D2.discardCorruptInPlace();
+        const afterBlock = D2.pendingInfo().blocked;
+        const afterRaw = s2.localStorage.getItem(K);
+        s2.localStorage.setItem = orig;
+        const r2 = await D2.commitQueued();
+        return { ok: inPlace && blocked && keys.length === 0 && raw === '{ تالف في مكانه'
+                     && afterAttempt === '{ تالف في مكانه' && r1.ok === false && r1.notStored === true
+                     && afterBlock === false && afterRaw === null && r2.ok === true && !r2.notStored,
+                 detail: JSON.stringify({ inPlace, blocked, keys: keys.length, afterAttempt: !!afterAttempt, r1: { ok: r1.ok, notStored: r1.notStored }, afterBlock, afterRaw, r2: { ok: r2.ok, notStored: r2.notStored } }) };
+      });
+
+      await run('I95', 'a flush whose queue could not be stored says so instead of claiming it is saved', async () => {
+        const { f, s2, D2, K } = await freshD();
+        s2.localStorage.setItem(K, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [stu('S-FL1')] }));
+        const orig = s2.localStorage.setItem;
+        s2.localStorage.setItem = (k, v) => { if (String(k).indexOf('kt-pending-writes-v1') === 0) throw new Error('QuotaExceededError'); return orig(k, v); };
+        f.state.failWrites = true;
+        const r = await D2.flushPending();
+        f.state.failWrites = false;
+        s2.localStorage.setItem = orig;
+        const info = D2.pendingInfo();
+        return { ok: r.ok === false && r.notStored === true && r.kind === 'storage' && info.notStored === true, detail: JSON.stringify({ ok: r.ok, notStored: r.notStored, kind: r.kind, infoNotStored: info.notStored }) };
+      });
+
       await run('I3', 'replay is idempotent (same row, same value)', async () => {
         await D.commitQueued();
         const first = fake.tables.students.length;
