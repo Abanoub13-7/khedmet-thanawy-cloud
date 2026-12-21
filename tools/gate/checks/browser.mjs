@@ -175,6 +175,30 @@ export async function runBrowser() {
       };
     });
 
+    await step('I167', 'a boot that lost its account mid-load shows no mixed screen and asks to reload', async p => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const out = await p.evaluate(async () => {
+        const realInit = window.KTData.init;
+        window.__ktAppReady = false;
+        window.__ktBootRefused = false;
+        window.KTData.init = async () => ({ source: 'scope-changed', migration: { status: 'scope-changed' }, warnings: [] });
+        let reloaded = false;
+        const realReload = window.location.reload;
+        try { await window.bootApp(); } catch (_) { }
+        const msg = (document.getElementById('bootMsg') || {}).textContent || '';
+        const ready = !!window.__ktAppReady;
+        const refused = !!window.__ktBootRefused;
+        window.KTData.init = realInit;
+        try { window.location.reload = realReload; } catch (_) { }
+        return { msg, ready, refused };
+      });
+      return {
+        ok: out.refused === true && out.ready === false && /الحساب اتغيّر/.test(out.msg),
+        detail: JSON.stringify(out),
+      };
+    });
+
     await step('I166', 'a conflict row shows the other admin\'s version next to mine, field by field', async p => {
       await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
       await p.waitForSelector('#dashboardView', { timeout: 15000 });

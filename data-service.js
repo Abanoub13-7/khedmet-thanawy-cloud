@@ -203,6 +203,9 @@
   }
   function decisionTrace() { return decisionLog.slice(); }
   function releaseQueueBytes(target, opts) {
+    /* البوابة دي بتحذف بايتات: تذكرة على الدخول، وإعادة فحص قبل الحذف نفسه.
+       الحذف المؤجل بعد تبديل الحساب كان بيمسح تحت حساب تاني (REV-047). */
+    const t = scopeTicket();
     const o = opts || {};
     const rec = { at: nowIso(), store: (target && target.store) || '', key: (target && target.key) || '', reason: o.reason || '', ok: false, why: '' };
     if (o.blocked === true) { rec.why = 'blocked'; queueDeletions.push(rec); return Promise.resolve(rec); }
@@ -210,6 +213,7 @@
     if (!decide('removed', { verified: o.verified === true, userAsked: o.userAsked === true }, rec.store + ' ' + rec.key)) {
       rec.why = 'no-proof'; queueDeletions.push(rec); return Promise.resolve(rec);
     }
+    if (!scopeStill(t)) { rec.why = 'scope-changed'; queueDeletions.push(rec); return Promise.resolve(rec); }
     if (rec.store === 'idb') {
       const p = Promise.resolve(root.KTDB.queueDel(rec.key)).then(() => { rec.ok = true; queueDeletions.push(rec); return rec; },
         e => { rec.why = String((e && e.message) || e); queueDeletions.push(rec); return rec; });
@@ -1600,30 +1604,42 @@
     try { await loadQueue(); } catch (_) { queueBackend = 'localStorage'; }
     /* تحميل الطابور بيمر على الـawait: لو الحساب اتبدّل، اللي بعده يخص حساب تاني */
     if (!scopeStill(t)) return { source: 'scope-changed', migration: { status: 'scope-changed' }, warnings: [] };
+    const stop = () => ({ source: 'scope-changed', migration: { status: 'scope-changed' }, warnings: [] });
     const mig = await DB.getMeta('migration');
+    if (!scopeStill(t)) return stop();
     const status = mig && mig.status;
 
     if (root.KTRole && !root.KTRole.isAdmin()) {
       /* الخادم: قراءة بس. مفيش ترحيل ولا كتابة أولية (دي لأمين الخدمة) */
       await reload();
+      if (!scopeStill(t)) return stop();
       info.migration = mig || { status: 'servant-readonly' };
     } else if (status && ALLOWED_TERMINAL.includes(status)) {
       await reload();
+      if (!scopeStill(t)) return stop();
       info.migration = mig;
     } else {
       const counts = await DB.countsAll();
+      /* الأعداد رجعت بعد تبديل محتمل: أي كتابة بعدها كانت هتقع تحت حساب تاني */
+      if (!scopeStill(t)) return stop();
       const hasData = ENTITY_STORES.some(n => counts[n] > 0);
       /* قاعدة فيها بيانات بلا علامة ترحيل (ولم تبدأ كتابتها هذه الخدمة): لا نلمسها ولا نكتب فوقها أبدًا */
       const ownPartial = status === 'in-progress' || status === 'verification-failed';
       if (hasData && !ownPartial) {
         const rec = { status: 'skipped-existing-db', at: nowIso(), note: 'قاعدة IndexedDB تحتوي بيانات بالفعل؛ لم تُستورد البيانات القديمة تلقائيًا.' };
+        if (!scopeStill(t)) return stop();
         await DB.setMeta('migration', rec);
+        if (!scopeStill(t)) return stop();
         await reload();
+        if (!scopeStill(t)) return stop();
         info.migration = rec;
       } else {
         info.migration = await firstRun(ownPartial);
+        /* الإنشاء الأول بيكتب بيانات وعلامة ترحيل: ما يكتبش تحت حساب تاني */
+        if (!scopeStill(t)) return stop();
         info.source = info.migration.source;
         await reload();
+        if (!scopeStill(t)) return stop();
       }
     }
 

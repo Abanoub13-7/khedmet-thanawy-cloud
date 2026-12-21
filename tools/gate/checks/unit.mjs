@@ -2939,6 +2939,31 @@ export async function runUnit() {
       };
     });
 
+    await runS('I168', 'a scope change during the boot metadata read stops the boot instead of finishing it on the other account', async () => {
+      const store = mkStore();
+      const { D, fake } = mk(store);
+      /* A عنده شغل معلّق: هو اللي كان بيتبعت لحساب تاني لو الإقلاع كمّل */
+      store.map.set('queue:acc-a', JSON.stringify({ at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('A1', '2026-01-01T00:00:00Z', 1, 'اسم A')] }));
+      D.setAccountScope('acc-a');
+      /* قاعدة جديدة بلا علامة ترحيل: الإقلاع هيمشي على مسار الإنشاء الأول، وهو مسار بيكتب */
+      fake.tables.metadata.length = 0;
+      const realCounts = fake.DB.countsAll;
+      let switched = false;
+      /* التبديل يقع جوه قراءة الأعداد: بعدها الإنشاء الأول بيكتب بيانات وعلامة ترحيل */
+      fake.DB.countsAll = async () => { const v = await realCounts(); if (!switched) { switched = true; D.setAccountScope('acc-b'); } return v; };
+      const metaBefore = JSON.stringify(fake.tables.metadata);
+      const info = await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      await settle();
+      const metaAfter = JSON.stringify(fake.tables.metadata);
+      const writes = metaBefore === metaAfter ? 0 : 1;
+      const sent = (fake.state.sentBatches || []).flat().map(o => o.id);
+      const stateIds = (D.state.students || []).map(r => r.id);
+      return {
+        ok: switched && !!info && info.source === 'scope-changed' && writes === 0 && sent.length === 0 && !stateIds.includes('A1'),
+        detail: JSON.stringify({ switched, source: info && info.source, metaChanged: metaBefore !== metaAfter, sent, stateIds }),
+      };
+    });
+
     /* ---------- الحالة الكاملة: أوفلاين، قفل، فتح أوفلاين تاني، رجوع النت ---------- */
     await runS('I126', 'close and reopen offline, then reconnect: both edits upload, in order, once each', async () => {
       const store = mkStore();

@@ -273,6 +273,11 @@
             throw openErr;
           }
         }
+        /* فتح من لقطة لحساب اتبدّل في النص: نفس الرفض، مش شاشة مخلوطة */
+        if (snapInfo && snapInfo.source === 'scope-changed') {
+          showGate('config', 'الحساب اتغيّر أثناء فتح النسخة المحفوظة. اتأكد من النت وافتح التطبيق تاني.');
+          throw new Error('snapshot: scope changed during open');
+        }
         document.body.classList.add('is-offline');
         try { document.body.classList.add('from-snapshot'); } catch (_) { }
         try { toast('مفيش إنترنت — بتشوف بيانات آخر مزامنة.'); } catch (_) { }

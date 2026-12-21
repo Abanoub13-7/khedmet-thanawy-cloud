@@ -207,7 +207,7 @@ export function runStatic({ updateManifest = false } = {}) {
     /* --- ما الذي يعتبر «تغيير حالة الطابور» --- */
     const MUTATION = /(queueCache\s*=|root\.KTDB\.queue(?:Set|Del)\(|writePending\(|clearSentOps\(|deadLetter\(|idbQueueCorrupt\s*=|corruptBlocked\s*=|queueLoaded\s*=|pendingStoreFailed\s*=|flushPending\()/;
     /* الاكتشاف أوسع من الكتابة: قراءة الطابور بعد await كمان بتخلي قرار الكتابة يخص حساب تاني */
-    const TOUCH = /(queueCache\b|root\.KTDB\.queue(?:Set|Get|Del)\(|(?:pendingKey|queueKey)\(\)|writePending\(|readPending\(|clearSentOps\(|deadLetter\(|flushPending\(|idbQueueCorrupt\s*=|corruptBlocked\s*=|queueLoaded\s*=|pendingStoreFailed\s*=)/;
+    const TOUCH = /(queueCache\b|root\.KTDB\.queue(?:Set|Get|Del)\(|(?:pendingKey|queueKey)\(\)|writePending\(|readPending\(|clearSentOps\(|deadLetter\(|flushPending\(|idbQueueCorrupt\s*=|corruptBlocked\s*=|queueLoaded\s*=|pendingStoreFailed\s*=|queueBackend\s*=|queueMigrated\s*=)/;
     const CHECK = /scopeStill\(|afterScope\(/;
 
     /* --- الاستثناءات: كل واحد بسبب وشرط مفحوص، والشرط بيفشل على الأشكال الملتوية --- */
@@ -219,11 +219,17 @@ export function runStatic({ updateManifest = false } = {}) {
       let a2;
       while ((a2 = reA.exec(ds))) asyncNames.add(a2[1] || a2[2]);
     }
-    /* الدوال اللي بتاخد تذكرتها بنفسها على الدخول: ندائها بدون await آمن، لأن التذكرة بتتاخد
-       في نفس اللحظة اللي بيتنادى فيها (persistQueue وflushPending وloadQueue). */
-    const SELF_TICKETED = new Set(['persistQueue', 'flushPending', 'loadQueue', 'snapshotAttempt', 'inspectQueueStore', 'clearCorrupt']);
-    const callsAsyncHelper = b => [...asyncNames].filter(n => !SELF_TICKETED.has(n)).some(n => new RegExp('(^|[^\\w.$])' + n + '\\s*\\(').test(b));
-    /* «مفيش await» لوحدها مش كفاية: نداء دالة async بدون await بيسيب الشغل مكمّل بره الدالة */
+    /* الدوال اللي بتاخد تذكرتها بنفسها: بتتعرّف من الكود (جسمها فيه scopeTicket)، مش من قائمة مكتوبة.
+       نداء واحدة منها بدون await آمن، لأن تذكرتها بتتاخد في نفس لحظة النداء. */
+    const bodyOfName = {};
+    for (const h of heads) { if (!(h.name in bodyOfName)) bodyOfName[h.name] = bodyOf(h); }
+    const SELF_TICKETED = new Set(Object.keys(bodyOfName).filter(n => /scopeTicket\(\)/.test(bodyOfName[n])));
+    /* «مفيش await» لوحدها مش كفاية: نداء دالة async بدون await بيسيب الشغل مكمّل بره الدالة.
+       ودالة مش async لكنها بترجّع Promise (new Promise / return Promise / .then) بتحمل نفس الخطر:
+       الشغل بيكمل بعد ما المتزامنة ترجع. فبتتحسب زي async. */
+    const promiseReturning = new Set(Object.keys(bodyOfName).filter(n => !/\basync\b/.test(ds.slice(ds.indexOf('function ' + n), ds.indexOf('function ' + n) + 40)) && /(new Promise|return Promise|Promise\.resolve|Promise\.reject|\.then\()/.test(bodyOfName[n])));
+    const asyncLike = new Set([...asyncNames, ...promiseReturning]);
+    const callsAsyncHelper = b => [...asyncLike].filter(n => !SELF_TICKETED.has(n)).some(n => new RegExp('(^|[^\\w.$])' + n + '\\s*\\(').test(b));
     const provablySync = b => !/\bawait\b/.test(b) && !callsAsyncHelper(b);
     /* بيغيّر النطاق بنفسه: لازم البمب والتصفير على مستوى الجملة، مش جوه فرع ممكن ما يتنفّذش */
     /* على مستوى جسم الدالة: العمق 1 بالضبط (مش جوه if/for/while)، ومفيش شرط على نفس السطر.
@@ -233,6 +239,8 @@ export function runStatic({ updateManifest = false } = {}) {
       let depth = 0;
       for (const l of lines) {
         const bare = l.replace(/\/\*[^]*?\*\//g, '').replace(/\/\/.*$/, '');
+        /* رجوع/رمي غير مشروط على مستوى الجسم قبل البمب = البمب ما بيتنفّذش أبدًا */
+        if (depth === 1 && /^\s*(return|throw)\b/.test(bare) && !/\bif\b/.test(bare)) return false;
         const before = bare.indexOf(needle) >= 0 ? bare.slice(0, bare.indexOf(needle)) : null;
         if (before !== null && depth === 1 && !/\b(if|for|while|switch|catch)\s*\(|\?|&&|\|\|/.test(before)) return true;
         depth += (bare.match(/\{/g) || []).length - (bare.match(/\}/g) || []).length;
@@ -266,7 +274,10 @@ export function runStatic({ updateManifest = false } = {}) {
       if (!/\bawait\b/.test(body)) continue;         /* متزامن ومفيش استثناء: مفيش حدّ await جواه */
       seen.push(h.name);
       const problems = [];
+      const bind = body.match(/(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*scopeTicket\(\)/);
       if (!body.includes('scopeTicket()')) problems.push('no ticket');
+      else if (!bind) problems.push('ticket not bound to a name');
+      else if (!new RegExp('scopeStill\\(\\s*' + bind[1] + '\\s*\\)|afterScope\\(\\s*' + bind[1] + '\\s*\\)').test(body)) problems.push('ticket bound but never re-checked with its name');
       /* بعد كل await: لازم فحص قبل أي كتابة طابور. النداء المتزامن لـflushPending بياخد تذكرته بنفسه. */
       const code = body.replace(/\/\*[^]*?\*\//g, m => m.replace(/[^\n]/g, ' ')).replace(/(^|\n)\s*\/\/[^\n]*/g, m0 => m0.replace(/[^\n]/g, ' '));
       const lines = code.split('\n');

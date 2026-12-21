@@ -541,6 +541,14 @@ async function bootApp(){
   try{
     const info=await KTData.init({normalize:migrate,afterLoad:d=>{if(window.KTRole&&!KTRole.isAdmin())return false;/* الخادم لا يكتب أي صيانة تلقائية */const a=KTMeeting.ensureLifecycle(d);const b=ensureWeekly(d);const c=KTContacts.migrateStudents(d);const e=KTContacts.ensureSettings(d.settings);const f=KTBirthday.normalizeSettings(d.settings);return a||b||c||e||f;},dataVersion:DATA_VERSION});
     clearTimeout(bootWatchT);
+    /* الحساب اتبدّل أثناء الفتح: البيانات اللي في الذاكرة مش بيانات حساب واحد،
+       فأي رسم هنا يعرض خليط. بنوقف ونعيد التحميل على الحساب الحالي. */
+    if(info && info.source==='scope-changed'){
+      try{window.__ktBootRefused=true;}catch(_){}
+      bootStatus('loading','الحساب اتغيّر أثناء فتح التطبيق. بنعيد التحميل…');
+      setTimeout(()=>{try{location.reload();}catch(_){}},900);
+      return;
+    }
     try{window.__ktAppReady=true;if(window.__ktRecoverHide)window.__ktRecoverHide();}catch(_){}
     $('statusFilter').value='active';
     bootStatus('ready');
