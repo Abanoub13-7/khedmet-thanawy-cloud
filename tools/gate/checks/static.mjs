@@ -10,6 +10,7 @@ import * as nodeCrypto from 'node:crypto';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, readdirSync } from 'node:fs';
+import { versionsOf as versionVersionsOf, compare as versionCompare } from '../check-version-unified.mjs';
 import { createHash } from 'node:crypto';
 import { parseSchema } from '../check-schema-drift.mjs';
 
@@ -176,56 +177,119 @@ export function runStatic({ updateManifest = false } = {}) {
     const stamp = (ds.includes("snapshotAttempt('pull')") || ds.includes("saveSnapshot('pull')")) && ds.includes('lastPullAt()');
     return { ok: ttl && stamp, detail: JSON.stringify({ ttl, stamp }) };
   });
-  r.check('I152', 'every async queue path takes a scope ticket, re-checks it after each await, and never re-derives the key (the rule, not a list)', () => {
-    /* القاعدة اللي اتولدت من FIX-026 واتصلّحت بعد REV-046: أي دالة async بتلمس الطابور بتاخد
-       تذكرة على الدخول، وبتعيد الفحص بعد كل await، وما بتشتقّش المفتاح تاني بعد الدخول.
-       اكتشاف بالكود مش قائمة يدوية: القائمة اليدوية هي اللي خلّت ثلاث ثقوب تعدّي. */
+  r.check('I152', 'every async queue path takes a scope ticket, re-checks it before each queue write, and never re-derives the key (the rule, not a list)', () => {
+    /* القاعدة اللي اتولدت من FIX-026 واتوسّعت بعد REV-046 وREV-047:
+       أي دالة async بتغيّر حالة الطابور (كتابة، حذف، أعلام فساد/تحميل، إرسال) بتاخد تذكرة على
+       الدخول، وبتعيد الفحص بين آخر await وأي كتابة. اكتشاف بالكود مش قائمة يدوية. */
     const ds = read('data-service.js');
+
+    /* --- استخراج الأجسام بمطابقة الأقواس، وبأكثر من شكل تعريف --- */
     const heads = [];
-    const reFn = /\n  (?:async )?function ([A-Za-z0-9_$]+)\(/g;
-    let m;
-    while ((m = reFn.exec(ds))) heads.push({ name: m[1], at: m.index });
-    /* الدوال اللي مسموح لها تشتق المفتاح أو ما تعملش فحص — بسبب مكتوب، مش بسكوت */
-    const ALLOW = {
-      scopeTicket: 'هي نفسها اللي بتبني التذكرة، فبتشتق المفتاح مرة واحدة على الدخول',
-      setAccountScope: 'هي اللي بتغيّر النطاق: بتصفّر الذاكرة وبتفتح تحميل الحساب الجديد، فمفيش تذكرة قبلها',
-      readPending: 'قارئ متزامن (مفيش await): بيقرا مفتاح النطاق الحالي وخلاص',
-      writePending: 'كاتب متزامن: بياخد التذكرة من اللي استدعاه، وأي استدعاء له بعد await محروس في المستدعي',
-      scheduleRetry: 'مؤقّت بيرجع لنفس المسار المحروس (flushPending) بعد مهلة، مش بيكتب الطابور بنفسه',
-      init: 'إقلاع التطبيق قبل ما النطاق يتحدد: كل كتابة فيه بتعدّي من loadQueue/flushPending المحروستين',
-      initFromSnapshot: 'إقلاع من اللقطة: نفس السبب، والكتابة بتعدّي من المسارات المحروسة',
-      dropPending: 'إجراء مستخدم متزامن: مفيش await جواه، والكتابة اللي بيبدأها بتعدّي من persistQueue اللي بياخد تذكرته',
+    const shapes = [
+      /\n[ \t]{0,6}(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/g,
+      /\n[ \t]{0,6}(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*async\s*(?:function\s*)?\(/g,
+    ];
+    for (const re of shapes) {
+      let m;
+      while ((m = re.exec(ds))) heads.push({ name: m[1], at: m.index, decl: m.index + m[0].length });
+    }
+    const bodyOf = h => {
+      const open = ds.indexOf('{', h.decl);
+      if (open < 0) return '';
+      let depth = 0;
+      for (let i = open; i < ds.length; i++) {
+        if (ds[i] === '{') depth++;
+        else if (ds[i] === '}') { depth--; if (!depth) return ds.slice(open, i + 1); }
+      }
+      return ds.slice(open);
     };
-    const touch = /(queueCache\s*=|root\.KTDB\.queue(?:Set|Get|Del)|writePending\(|readPending\(|clearSentOps\(|deadLetter\()/;
-    const bad = [], seen = [];
-    for (let i = 0; i < heads.length; i++) {
-      const h = heads[i];
-      const end = i + 1 < heads.length ? heads[i + 1].at : ds.length;
-      const body = ds.slice(h.at, end);
-      if (!touch.test(body)) continue;
-      const isAsync = /await\b/.test(body);
-      if (!isAsync) continue;
+
+    /* --- ما الذي يعتبر «تغيير حالة الطابور» --- */
+    const MUTATION = /(queueCache\s*=|root\.KTDB\.queue(?:Set|Del)\(|writePending\(|clearSentOps\(|deadLetter\(|idbQueueCorrupt\s*=|corruptBlocked\s*=|queueLoaded\s*=|pendingStoreFailed\s*=|flushPending\()/;
+    /* الاكتشاف أوسع من الكتابة: قراءة الطابور بعد await كمان بتخلي قرار الكتابة يخص حساب تاني */
+    const TOUCH = /(queueCache\b|root\.KTDB\.queue(?:Set|Get|Del)\(|writePending\(|readPending\(|clearSentOps\(|deadLetter\(|flushPending\(|idbQueueCorrupt\s*=|corruptBlocked\s*=|queueLoaded\s*=|pendingStoreFailed\s*=)/;
+    const CHECK = /scopeStill\(|afterScope\(/;
+
+    /* --- الاستثناءات: لازم سبب، ولازم يكون مفحوصًا لا مكتوبًا ---
+       كل استثناء بيقول الشرط اللي بيثبت استحالة تبديل النطاق جواه، والفحص بيتأكد منه. */
+    const ALLOW = {
+      scopeTicket: { why: 'الـhelper نفسه اللي بيبني التذكرة: مفيش await جواه', prove: b => !/\bawait\b/.test(b) },
+      readPending: { why: 'قارئ متزامن: مفيش await جواه، فمفيش حدّ يقدر النطاق يتبدّل عنده', prove: b => !/\bawait\b/.test(b) },
+      writePending: { why: 'كاتب متزامن: مفيش await جواه، والتذكرة بتتاخد في المستدعي قبل النداء', prove: b => !/\bawait\b/.test(b) },
+      setAccountScope: { why: 'هي اللي بتغيّر النطاق بنفسها: بتبمب الجيل وتصفّر الذاكرة وتفتح تحميل الحساب الجديد', prove: b => b.includes('scopeGen++') },
+      dropPending: { why: 'إجراء مستخدم متزامن: مفيش await جواه، والكتابة اللي بيبدأها بتمر من persistQueue المذرّى', prove: b => !/\bawait\b/.test(b) },
+      scheduleRetry: { why: 'مؤقّت: بيستدعي flushPending اللي بياخد تذكرته على الدخول، ومفيش كتابة طابور جواه', prove: b => !/(queueCache\s*=|queueSet\(|queueDel\(|writePending\(|clearSentOps\(|deadLetter\()/.test(b) },
+    };
+
+    const bad = [], seen = [], allowed = [];
+    const checked = new Set();
+    for (const h of heads) {
+      if (checked.has(h.name)) continue;
+      checked.add(h.name);
+      const body = bodyOf(h);
+      if (!body || !TOUCH.test(body)) continue;
+      if (!/\bawait\b/.test(body)) continue;         /* متزامن: مفيش حدّ await جواه */
       seen.push(h.name);
-      if (ALLOW[h.name]) continue;
+      if (ALLOW[h.name]) {
+        const ok = ALLOW[h.name].prove(body);
+        if (ok) allowed.push(h.name + ': ' + ALLOW[h.name].why);
+        else bad.push(h.name + ' -> استثناء غير مثبت: ' + ALLOW[h.name].why);
+        continue;
+      }
       const problems = [];
       if (!body.includes('scopeTicket()')) problems.push('no ticket');
-      /* بعد كل await: لازم إعادة فحص في الأسطر اللي بعده مباشرة */
-      const lines = body.split('\n');
-      const code = body.replace(/\/\*[^]*?\*\//g, m => m.replace(/[^\n]/g, ' ')).replace(/(^|\n)\s*\/\/[^\n]*/g, (m0) => m0.replace(/[^\n]/g, ' '));
-      const codeLines = code.split('\n');
-      codeLines.forEach((ln, k) => {
-        if (!/\bawait\b/.test(ln)) return;
-        if (/scopeTicket\(\)/.test(ln)) return;
-        const near = codeLines.slice(k + 1, k + 6).join('\n');
-        /* afterScope(t) هو نفسه الفحص: بيرمي staleScope لو الجيل اتحرك */
-        if (!/scopeStill\(|afterScope\(/.test(near)) problems.push('no re-check after await at line ' + (k + 1) + ': ' + ln.trim().slice(0, 50));
+      /* بعد كل await: لازم فحص قبل أي كتابة طابور. النداء المتزامن لـflushPending بياخد تذكرته بنفسه. */
+      const code = body.replace(/\/\*[^]*?\*\//g, m => m.replace(/[^\n]/g, ' ')).replace(/(^|\n)\s*\/\/[^\n]*/g, m0 => m0.replace(/[^\n]/g, ' '));
+      const lines = code.split('\n');
+      let lastAwait = -1;
+      lines.forEach((ln, k) => {
+        const isAwaitLine = /\bawait\b/.test(ln);
+        if (!MUTATION.test(ln)) { if (isAwaitLine) lastAwait = k; return; }
+        if (/await\s+flushPending\(/.test(ln)) { lastAwait = k; return; }   /* النداء المتزامن: التذكرة جوه flushPending */
+        if (isAwaitLine) {
+          /* الكتابة نفسها هي النداء المنتظر: الفحص لازم يجي بعد ما يرجع */
+          const guarded = lines.slice(k + 1, k + 4).some(l => CHECK.test(l));
+          if (!guarded) problems.push('no re-check after write at line ' + (k + 1) + ': ' + ln.trim().slice(0, 45));
+          lastAwait = k;
+          return;
+        }
+        if (lastAwait < 0) return;                      /* قبل أي await: التذكرة نفسها كافية */
+        const guarded = lines.slice(lastAwait + 1, k).some(l => CHECK.test(l));
+        if (!guarded) problems.push('no re-check before write at line ' + (k + 1) + ': ' + ln.trim().slice(0, 45));
       });
       /* المفتاح يتقرا من التذكرة بعد الدخول، مش يتعاد اشتقاقه */
       const afterEntry = code.slice(code.indexOf('scopeTicket()') + 12);
       if (/(pendingKey\(\)|queueKey\(\))/.test(afterEntry)) problems.push('re-derives the key');
       if (problems.length) bad.push(h.name + ' -> ' + problems.join('; '));
     }
-    return { ok: bad.length === 0, detail: (bad.length ? bad.join(' | ') : 'checked ' + seen.length + ': ' + seen.join(',')) };
+    return {
+      ok: bad.length === 0,
+      detail: bad.length ? bad.join(' | ') : 'checked ' + seen.length + ' [' + seen.join(',') + '] allowed ' + allowed.length + ' [' + allowed.join(' ; ') + ']',
+    };
+  });
+
+  const versionMod = { versionsOf: versionVersionsOf, compare: versionCompare };
+  r.check('I161', 'the pre-push version check refuses a commit whose version files disagree', () => {
+    /* 4d9834d اتدفع وVERSION فيه لسه القديم. الفحص ده بيقرا الملفات نفسها (مش git status)
+       وبيتنفّذ قبل الدفع. البوابة هنا بتثبت إنها بتفشل لما الإصدارات تختلف. */
+    const mod = versionMod;
+    const files = (over = {}) => ({
+      'backup-service.js': "const APP_VERSION = '2.6.99';",
+      'service-worker.js': "const VERSION = 'v1-2.6.99-cloud';",
+      'index.html': '<meta name="kt-version" content="v1-2.6.99-cloud"> · النسخة السحابية 2.6.99 · Supabase',
+      'tools/gate/shell-manifest.json': '{\n  "version": "v1-2.6.99-cloud"\n}',
+      ...over,
+    });
+    const run = f => mod.compare(mod.versionsOf(rel => (rel in f ? f[rel] : null)));
+    const unified = run(files());
+    const staleSW = run(files({ 'service-worker.js': "const VERSION = 'v1-2.6.97-cloud';" }));
+    const staleAbout = run(files({ 'index.html': '<meta name="kt-version" content="v1-2.6.99-cloud"> · النسخة السحابية 2.6.98 · Supabase' }));
+    const missing = run(files({ 'backup-service.js': '' }));
+    return {
+      ok: unified.length === 0 && staleSW.length === 1 && /service-worker/.test(staleSW[0])
+        && staleAbout.length === 1 && /about/.test(staleAbout[0]) && missing.length > 0,
+      detail: JSON.stringify({ unified, staleSW, staleAbout, missing }),
+    };
   });
 
   r.check('I149', 'every decide() call site passes evidence, not a constant', () => {

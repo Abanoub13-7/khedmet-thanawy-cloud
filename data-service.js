@@ -608,7 +608,10 @@
           const okBack = !!back && print(back) === print(value);
           if (!decide('stored', { ok: okBack, from: 'read-back' }, 'queue ' + key)) throw new Error('queue write not verified');
         }
-        else await releaseQueueBytes({ store: 'idb', key }, { reason: 'uploaded', verified: true });
+        else {
+          await releaseQueueBytes({ store: 'idb', key }, { reason: 'uploaded', verified: true });
+          if (!scopeStill(t)) return;           /* الحذف رجع بعد تبديل الحساب: ما نلمسش أعلام الحساب الجديد */
+        }
         pendingStoreFailed = false;
       } catch (e) {
         if (!scopeStill(t)) return;             /* فشل تحت حساب اتغيّر: ما نعلّقش لافتة على الحساب الجديد */
@@ -1330,11 +1333,15 @@
   /* الفتح من اللقطة بنفس خطوات init: الذاكرة من اللقطة، ثم المعلّق فوقها، ثم hooks، ثم القناة.
      الرجوع المبكر قبل كده كان بيخلي شغل أوفلاين قديم يختفي من الشاشة (مراجعة Muse REV-036). */
   async function initFromSnapshot(rec, h) {
+    const t = scopeTicket();
     if (h) hooks = Object.assign(hooks, h || {});
     if (!openFromSnapshot(rec)) throw new Error('snapshot: unreadable');
     /* الفتح من اللقطة لازم يقرا الطابور الحقيقي (IDB + أي قديم في localStorage) قبل أي حاجة،
        وإلا المعلّق يبان صفر والتعديل الجديد يتكتب في المخزن الغلط بتسلسل من الأول. */
     try { await loadQueue(); } catch (_) { queueLoaded = true; }
+    /* التحميل ده بيمر على الـawait: لو الحساب اتبدّل في النص، طابور الحساب الجديد ما يتطبّقش
+       على لقطة الحساب الأول، والـdiff المختلط ما يتكتبش في طابوره. */
+    if (!scopeStill(t)) return { source: 'scope-changed', snapshot: { at: rec.at || null, role: rec.role || '', which: rec.which || '' }, migration: { status: 'scope-changed' }, warnings: [] };
     /* المعلّق يترجع فوق اللقطة قبل أي رسم: ده اللي بيمنع إن شغل أوفلاين يبان كأنه ضاع */
     const p = readPending();
     if (p) {
@@ -1348,9 +1355,11 @@
         if (changed) {
           const diff = computeDiff();
           if (diff.count) {
+            if (!scopeStill(t)) return { source: 'scope-changed', snapshot: { at: rec.at || null, role: rec.role || '', which: rec.which || '' }, migration: { status: 'scope-changed' }, warnings: [] };
             const cur = readPending();
             writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], diffToOps(diff)), error: null, tries: cur ? (cur.tries || 0) : 0 });
             await awaitQueuePersist();
+            if (!scopeStill(t)) return { source: 'scope-changed', snapshot: { at: rec.at || null, role: rec.role || '', which: rec.which || '' }, migration: { status: 'scope-changed' }, warnings: [] };
           }
         }
       } catch (_) { /* أوفلاين */ }
@@ -1424,6 +1433,7 @@
   const ALLOWED_TERMINAL = ['complete', 'fresh-install', 'skipped-existing-db', 'legacy-invalid'];
 
   async function init(h) {
+    const t = scopeTicket();
     hooks = Object.assign(hooks, h || {});
     setupChannel();
     const info = { source: 'indexeddb', migration: null, warnings: [] };
@@ -1431,6 +1441,8 @@
     catch (e) { throw e; }
     /* الطابور بيتقرا من IDB قبل أي قراءة أو إرسال، والترحيل من localStorage بيحصل هنا مرة واحدة */
     try { await loadQueue(); } catch (_) { queueBackend = 'localStorage'; }
+    /* تحميل الطابور بيمر على الـawait: لو الحساب اتبدّل، اللي بعده يخص حساب تاني */
+    if (!scopeStill(t)) return { source: 'scope-changed', migration: { status: 'scope-changed' }, warnings: [] };
     const mig = await DB.getMeta('migration');
     const status = mig && mig.status;
 
@@ -1458,12 +1470,16 @@
       }
     }
 
+    /* الترحيل والتحميل بيمروا على عدة awaits: قبل أي إرسال أو كتابة، نتأكد إن النطاق هو نفسه */
+    if (!scopeStill(t)) return { source: 'scope-changed', migration: { status: 'scope-changed' }, warnings: [] };
     /* فيه شغل محفوظ على الجهاز ولسه ما اترفعش؟ نرجّعه للذاكرة ونحاول نبعته */
     if (readPending()) { try { await flushPending(); } catch (_) { /* يفضل في الطابور */ } }
+    if (!scopeStill(t)) return { source: 'scope-changed', migration: { status: 'scope-changed' }, warnings: [] };
 
     if (hooks.afterLoad) {
       const changed = hooks.afterLoad(state);
       if (changed) await commit();
+      if (!scopeStill(t)) return { source: 'scope-changed', migration: { status: 'scope-changed' }, warnings: [] };
     }
     lastInit = info;
     return info;

@@ -2834,6 +2834,44 @@ export async function runUnit() {
       };
     });
 
+    await runS('I159', 'a scope change during the snapshot boot does not apply the other account\'s ops to this snapshot', async () => {
+      const store = mkStoreHook();
+      /* B عنده عملية معلّقة على صف بيختلف عن صفوف اللقطة */
+      store.map.set('queue:acc-b', JSON.stringify({ at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('B1', '2026-01-01T00:00:00Z', 1, 'اسم B')] }));
+      const { D } = mk(store);
+      D.setAccountScope('acc-a');
+      store.onGet = async k => { if (k === 'queue:acc-a') { store.onGet = null; D.setAccountScope('acc-b'); } };
+      const rec = { at: '2026-01-01T00:00:00Z', role: 'admin', which: 'primary', data: { students: [{ id: 'S1', name: 'مخدوم اللقطة', grade: 'أولى ثانوي', active: true }], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} } };
+      /* afterLoad بيكتب تعديل على حالة اللقطة: هو اللي كان بيطلع diff مختلط في طابور B */
+      await D.initFromSnapshot(rec, { normalize: d => d, dataVersion: 7, afterLoad: st => { st.students.push({ id: 'S7', name: 'تعديل اللقطة', grade: 'أولى ثانوي', active: true }); return true; } });
+      await settle();
+      const bRec = JSON.parse(store.map.get('queue:acc-b') || 'null');
+      const bIds = bRec ? bRec.ops.map(o => o.id) : [];
+      const stateHasB = (D.state.students || []).some(r => r.id === 'B1');
+      return {
+        ok: !stateHasB && bIds.length === 1 && bIds[0] === 'B1',
+        detail: JSON.stringify({ stateHasB, bIds, count: D.pendingInfo().count }),
+      };
+    });
+
+    await runS('I160', 'a scope change during init does not send the other account\'s queue on top of this state', async () => {
+      const store = mkStoreHook();
+      store.map.set('queue:acc-a', JSON.stringify({ at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('A1', '2026-01-01T00:00:00Z', 1, 'اسم A')] }));
+      store.map.set('queue:acc-b', JSON.stringify({ at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('B1', '2026-01-01T00:00:00Z', 1, 'اسم B')] }));
+      const { D, fake } = mk(store);
+      D.setAccountScope('acc-a');
+      /* التبديل بيقع أثناء تحميل طابور الإقلاع، قبل أي إرسال */
+      store.onGet = async k => { if (k === 'queue:acc-a') { store.onGet = null; D.setAccountScope('acc-b'); } };
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      await settle();
+      const sentIds = (fake.state.sentBatches || []).flat().map(o => o.id);
+      const bRec = JSON.parse(store.map.get('queue:acc-b') || 'null');
+      return {
+        ok: !sentIds.includes('B1') && !!bRec && bRec.ops.length === 1,
+        detail: JSON.stringify({ sentIds, bOps: bRec ? bRec.ops.map(o => o.id) : null }),
+      };
+    });
+
     /* ---------- الحالة الكاملة: أوفلاين، قفل، فتح أوفلاين تاني، رجوع النت ---------- */
     await runS('I126', 'close and reopen offline, then reconnect: both edits upload, in order, once each', async () => {
       const store = mkStore();
