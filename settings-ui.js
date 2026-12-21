@@ -320,12 +320,14 @@
       : '';
     /* الطابور غير المربوط بحساب: ما بيترفعش لوحده أبدًا، فمالوش معنى نقول «سجّل دخول».
        الطريقين: تصديره لملف، أو مسحه بقرار صريح. */
-    const legacyBlock = (legacy && (legacy.count || legacy.corrupt))
+    const legacyBlock = (legacy && (legacy.count || legacy.corrupt || legacy.copies))
       ? '<div class="settings-card nobox">' + icon +
         '<h3>شغل قديم على الجهاز مش مربوط بحساب</h3>' +
         '<p>' + (legacy.corrupt
           ? 'فيه طابور قديم على الجهاز مش مربوط بحساب ومش مقروء، ومحفوظ زي ما هو.'
-          : 'فيه ' + legacy.count + (legacy.count === 1 ? ' تعديل قديم' : ' تعديلات قديمة') + ' على الجهاز من غير حساب. الطابور ده مش بيترفع تلقائيًا لأي حساب. صدّره لملف لو محتاج بياناته، أو امسحه.') +
+          : (legacy.count
+              ? 'فيه ' + legacy.count + (legacy.count === 1 ? ' تعديل قديم' : ' تعديلات قديمة') + ' على الجهاز من غير حساب. الطابور ده مش بيترفع تلقائيًا لأي حساب. صدّره لملف لو محتاج بياناته، أو امسحه.'
+              : 'مفيش طابور قديم مقروء، بس فيه نسخ تالفة منه محفوظة على الجهاز. نزّلها لو محتاج تراجعها، أو امسحها.')) +
         (legacy.copies ? ' وفيه كمان ' + legacy.copies + (legacy.copies === 1 ? ' نسخة تالفة' : ' نسخ تالفة') + ' من الطابور ده محفوظة جانبًا.' : '') +
         '</p><div class="lk-actions">' +
           '<button type="button" class="secondary-btn" data-legacy-export="1">صدّره</button>' +
@@ -420,9 +422,11 @@
     if (le) {
       if (!(root.KTRole && root.KTRole.guardExport())) return;
       const raw = (() => { try { return localStorage.getItem('kt-pending-writes-v1'); } catch (_) { return null; } })();
+      const copyKeys = (root.KTData && root.KTData.legacyCorruptKeys) ? root.KTData.legacyCorruptKeys() : [];
       if (le.hasAttribute('data-legacy-export')) {
-        if (!raw) { toast('مفيش شغل قديم على الجهاز'); return; }
-        saveText('khedmet-old-queue-' + Date.now() + '.json', raw);
+        if (!raw && !copyKeys.length) { toast('مفيش شغل قديم على الجهاز'); return; }
+        const dump = { queue: raw, corruptCopies: copyKeys.map(k => ({ key: k, raw: root.KTData.readCorrupt(k) })) };
+        saveText('khedmet-old-queue-' + Date.now() + '.json', JSON.stringify(dump, null, 2));
         return;
       }
       const ok = await root.askDialog({
@@ -431,6 +435,7 @@
       });
       if (!ok) return;
       try { localStorage.removeItem('kt-pending-writes-v1'); } catch (_) { }
+      copyKeys.forEach(k => { try { localStorage.removeItem(k); } catch (_) { } });
       toast('اتمسح الشغل القديم');
       renderRejectedCard();
       return;

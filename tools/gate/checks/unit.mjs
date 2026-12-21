@@ -701,6 +701,49 @@ export async function runUnit() {
         return { ok: r.ok === false && r.notStored === true && r.kind === 'storage' && info.notStored === true, detail: JSON.stringify({ ok: r.ok, notStored: r.notStored, kind: r.kind, infoNotStored: info.notStored }) };
       });
 
+      /* ==================== REV-035 (FIX-018): cleanup must never stop saving or delete good work */
+      await run('I97', 'clearing the side copies of a corrupt queue keeps a healthy queue saving and alive', async () => {
+        const { s2, D2, K } = await freshD();
+        s2.localStorage.setItem(K, '{ تالف');
+        D2.pendingInfo();                                  /* بتتنقل جانبًا: نسخة تالفة + الطابور فاضي */
+        const sideKeys = D2.corruptKeys();
+        /* دلوقتي فيه طابور سليم على الجهاز */
+        s2.localStorage.setItem(K, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [stu('S-HEALTHY')] }));
+        D2.clearCorrupt(sideKeys);                          /* المستخدم بينضّف النسخة الجانبية */
+        const info = D2.pendingInfo();
+        D2.state.students.push({ id: 'S-AFTERCLEAN', name: 'بعد التنضيف', grade: 'أولى ثانوي', active: true });
+        const r = await D2.commitQueued();
+        const healthyStill = (() => { try { const q = JSON.parse(s2.localStorage.getItem(K) || '{"ops":[]}'); return q.ops.some(o => o.id === 'S-HEALTHY'); } catch (_) { return false; } })();
+        /* ومحاولة «مسح البايتات اللي في مكانها» ما بتمسحش طابور سليم */
+        const discarded = D2.discardCorruptInPlace();
+        const healthyAfter = (() => { try { const q = JSON.parse(s2.localStorage.getItem(K) || '{"ops":[]}'); return q.ops.some(o => o.id === 'S-HEALTHY'); } catch (_) { return false; } })();
+        return { ok: !info.blocked && !(info.corrupt && info.corrupt.keptInPlace) && r.ok === true && !r.notStored
+                     && healthyStill && discarded === false && healthyAfter,
+                 detail: JSON.stringify({ blocked: info.blocked, ok: r.ok, notStored: r.notStored, healthyStill, discarded, healthyAfter }) };
+      });
+
+      await run('I98', 'reading or clearing a corrupt copy outside this account is refused', async () => {
+        const { s2, D2 } = await freshD();
+        const other = 'kt-pending-writes-v1:u-2:corrupt:2026-01-01';
+        s2.localStorage.setItem(other, '{ تالف لحساب تاني');
+        const read = D2.readCorrupt(other);
+        D2.clearCorrupt([other]);
+        const stillThere = s2.localStorage.getItem(other);
+        D2.setAccountScope('u-2');
+        const nowRead = D2.readCorrupt(other);
+        D2.setAccountScope('u-1');
+        return { ok: read === null && stillThere === '{ تالف لحساب تاني' && nowRead === '{ تالف لحساب تاني', detail: JSON.stringify({ read, stillThere: !!stillThere, nowRead: !!nowRead }) };
+      });
+
+      await run('I99', 'legacy corrupt copies are reachable even with no legacy queue left', async () => {
+        const { s2, D2 } = await freshD();
+        s2.localStorage.setItem('kt-pending-writes-v1:corrupt:2026-01-01', '{ قديم تالف');
+        const seen = D2.pendingInfo().legacy;
+        const keys = D2.legacyCorruptKeys();
+        const raw = keys.length ? D2.readCorrupt(keys[0]) : null;
+        return { ok: !!seen && seen.count === 0 && seen.copies === 1 && keys.length === 1 && raw === '{ قديم تالف', detail: JSON.stringify({ seen, keys: keys.length }) };
+      });
+
       await run('I3', 'replay is idempotent (same row, same value)', async () => {
         await D.commitQueued();
         const first = fake.tables.students.length;

@@ -189,16 +189,18 @@
   }
   /* الطابور القديم اللي ملهوش حساب: بيتعرض، وما بيتبعتش، وما بيتمسحش */
   function legacyPending() {
+    const copies = legacyCorruptKeys().length;
     let raw = null;
-    try { raw = localStorage.getItem(PENDING_KEY_BASE); } catch (_) { return null; }
-    if (!raw) return null;
+    try { raw = localStorage.getItem(PENDING_KEY_BASE); } catch (_) { return { count: 0, at: null, corrupt: false, empty: false, copies }; }
+    /* مفيش طابور قديم لكن فيه نسخ تالفة منه: النسخ دي لسه محتاجة طريق (تنزيل/مسح) */
+    if (!raw) return copies ? { count: 0, at: null, corrupt: false, empty: true, copies } : null;
     try {
       const o = JSON.parse(raw);
       const ops = o && Array.isArray(o.ops) ? o.ops : null;
-      if (!ops) return { count: 0, at: null, corrupt: true, empty: false, copies: legacyCorruptKeys().length };
+      if (!ops) return { count: 0, at: null, corrupt: true, empty: false, copies };
       /* طابور فاضي مش طابور تالف: ما نعلّقش بانر «تالف» على حاجة مالهاش محتوى */
-      return { count: ops.length, at: (o && o.at) || null, corrupt: false, empty: ops.length === 0, copies: legacyCorruptKeys().length };
-    } catch (_) { return { count: 0, at: null, corrupt: true }; }
+      return { count: ops.length, at: (o && o.at) || null, corrupt: false, empty: ops.length === 0, copies };
+    } catch (_) { return { count: 0, at: null, corrupt: true, empty: false, copies }; }
   }
   function dropPending() {
     try {
@@ -214,6 +216,17 @@
   /* فساد الطابور مش «مفيش طابور»: البايتات اللي كانت على الجهاز بتتحفظ جانبًا،
      وبنقول للمستخدم مرة واحدة، والحفظ الجديد ما بيكتبش فوقها. */
   let corruptBlocked = false;
+  /* البايتات تالفة ولا لأ — الوجود لوحده مش دليل. القفل والمسح الاتنين بيعتمدوا على الفحص ده،
+     وإلا تنظيف نسخة جانبية بيقفل الحفظ ويحط طابور سليم تحت زر مسح (مراجعة Muse REV-035). */
+  function queueLooksCorrupt(raw) {
+    if (raw == null) return false;
+    try { const o = JSON.parse(String(raw)); return !o || !Array.isArray(o.ops); } catch (_) { return true; }
+  }
+  /* المفاتيح المسموح للواجهة تقراها أو تمسحها: نسخ الحساب الحالي، أو نسخ الطابور غير المربوط */
+  function keyInScope(k) {
+    const key = String(k || '');
+    return key.indexOf(pendingKey() + ':corrupt:') === 0 || key.indexOf(PENDING_KEY_BASE + ':corrupt:') === 0;
+  }
   function quarantinePending(raw, why) {
     const at = nowIso();
     const dest = pendingKey() + ':corrupt:' + at.replace(/[:.]/g, '-');
@@ -257,25 +270,34 @@
     return out;
   }
   function readCorrupt(key) {
+    if (!keyInScope(key)) return null;
     try { return localStorage.getItem(String(key)); } catch (_) { return null; }
   }
   function clearCorrupt(keys) {
-    (keys && keys.length ? keys : corruptKeys()).forEach(k => { try { localStorage.removeItem(k); } catch (_) { } });
-    /* لو البايتات لسه في مكانها (مقدرناش ننقلها)، القفل بيفضل: المسح بيرفع القفل بس لما البايتات تتحل */
+    const wanted = keys && keys.length ? keys : corruptKeys();
+    /* مفاتيح برة نطاق الحساب بتترفض: نفس قاعدة الطابور */
+    wanted.filter(keyInScope).forEach(k => { try { localStorage.removeItem(k); } catch (_) { } });
+    /* القفل بيرجع بس لو اللي في مكانه تالف فعلًا. طابور سليم مالوش دعوة بالقفل ده */
     let raw = null;
     try { raw = localStorage.getItem(pendingKey()); } catch (_) { }
-    if (raw) { corruptBlocked = true; corruptInfo = Object.assign({}, corruptInfo || {}, { keptInPlace: true }); }
+    if (queueLooksCorrupt(raw)) { corruptBlocked = true; corruptInfo = Object.assign({}, corruptInfo || {}, { keptInPlace: true }); }
     else { corruptBlocked = false; corruptInfo = null; corruptNotified = false; }
     notifyPending();
   }
   /* البايتات التالفة اللي في مكانها: تنزيلها ومسحها — والمسح هو اللي بيرفع القفل */
   function blockedRaw() { try { return localStorage.getItem(pendingKey()); } catch (_) { return null; } }
   function discardCorruptInPlace() {
-    const had = !!blockedRaw();
+    const raw = blockedRaw();
+    /* ما نمسحش طابور سليم أبدًا: لو البايتات مش تالفة، بنرفع القفل ونسيب الشغل مكانه */
+    if (!queueLooksCorrupt(raw)) {
+      corruptBlocked = false; corruptInfo = null; corruptNotified = false;
+      notifyPending();
+      return false;
+    }
     try { localStorage.removeItem(pendingKey()); } catch (_) { }
     corruptBlocked = false; corruptInfo = null; corruptNotified = false;
     notifyPending();
-    return had;
+    return true;
   }
   function readPending() {
     let raw;
