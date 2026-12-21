@@ -309,6 +309,55 @@ export function runStatic({ updateManifest = false } = {}) {
   });
 
   const versionMod = { versionsOf: versionVersionsOf, compare: versionCompare };
+  r.check('I171', 'the boot paths write nothing and start no side effect once the account changed', () => {
+    /* REV-049: الإقلاع بيكتب ويبدأ آثار جانبية. أي حدّ await فيه لازم يتأكد إن النطاق هو اللي بدأ بيه،
+       وإلا شغل حساب بيقع على حساب تاني — كتابة أولية، لقطة، مراقب جلسة، أو مزامنة. */
+    const ds = read('data-service.js');
+    const ca = read('cloud-auth.js');
+    const problems = [];
+
+    /* firstRun: تذكرة، وفحص بين السحب وأول كتابة */
+    const frStart = ds.indexOf('async function firstRun');
+    const frEnd = frStart >= 0 ? ds.indexOf('\n  async function ', frStart + 10) : -1;
+    const fr = frStart >= 0 ? ds.slice(frStart, frEnd > frStart ? frEnd : frStart + 6000) : '';
+    const iFetch = fr.indexOf('await fetchInitialData()');
+    const iTx = fr.indexOf('await DB.transaction(');
+    if (!fr) problems.push('firstRun not found');
+    else {
+      if (!fr.includes('scopeTicket()')) problems.push('firstRun: no ticket');
+      if (iFetch < 0 || iTx < 0) problems.push('firstRun: fetch or first write not found');
+      /* الفحص لازم يجي بعد السحب مباشرة، مش في أي مكان لاحق في الدالة */
+      else if (!/scopeStill\(/.test(fr.slice(iFetch, iFetch + 300))) problems.push('firstRun: no re-check right after the fetch');
+    }
+
+    /* كل تصفير لـqueueBackend بعد await لازم يتسبقه فحص نطاق. التعريف والإسناد المتزامن قبل أي await مش حدّ. */
+    const lines = ds.split('\n');
+    lines.forEach((ln, k) => {
+      if (!/queueBackend\s*=\s*'localStorage'/.test(ln)) return;
+      if (/\b(let|const|var)\b/.test(ln.split('queueBackend')[0])) return;   /* تعريف، مش كتابة */
+      let prevAwait = -1;
+      for (let j = k - 1; j >= 0 && j > k - 60; j--) {
+        if (/^\s*(async\s+)?function\s|^\s*const\s+\w+\s*=\s*async/.test(lines[j])) break;
+        if (/\bawait\b/.test(lines[j])) { prevAwait = j; break; }
+      }
+      if (prevAwait < 0) return;
+      if (!/scopeStill\(/.test(lines.slice(prevAwait + 1, k).join('\n'))) problems.push('queueBackend set at line ' + (k + 1) + ' after an await with no scope check between');
+    });
+
+    /* cloud-auth: الإقلاع المرفوض ما يبدأش مراقب ولا مزامنة */
+    const iInit = ca.indexOf('const info = await origInit(hooks);');
+    const iGuard = iInit >= 0 ? ca.indexOf("source === 'scope-changed'", iInit) : -1;
+    const iWatch = iInit >= 0 ? ca.indexOf('installAuthWatch();', iInit) : -1;
+    const iSync = iInit >= 0 ? ca.indexOf('startSync();', iInit) : -1;
+    if (iInit < 0) problems.push('cloud-auth: the wrapped init call not found');
+    else if (iGuard < 0) problems.push('cloud-auth: no refusal guard after init');
+    else {
+      if (iWatch > iInit && iWatch < iGuard) problems.push('cloud-auth: installAuthWatch starts before the refusal');
+      if (iSync > iInit && iSync < iGuard) problems.push('cloud-auth: startSync starts before the refusal');
+    }
+    return { ok: problems.length === 0, detail: problems.join(' | ') || 'boot side effects guarded' };
+  });
+
   r.check('I165', 'the wire op carries baseRev and markedAt, and every attendance mark records the tap time', () => {
     /* نص عميل المرحلة 3: الأساس (baseRev) لازم يسافر مع كل عملية، ووقت الضغطة لازم يتسجّل
        في اللحظة نفسها. الفحص بيقرا المسارات نفسها عشان أي مسار جديد ما يعدّيش من غيرهم. */
