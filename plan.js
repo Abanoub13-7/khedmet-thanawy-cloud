@@ -331,9 +331,13 @@ async function cancelEdit(){
 /* التوزيعة أطول سطح كتابة في التطبيق: كل تعديل بيتحفظ كمسودة على الجهاز (drafts.js) قبل أي حفظ،
    فقفل التطبيق أو الريفريش مش بيضيّع شغل الخادم. بتتمسح بحفظ ناجح أو بتجاهل المستخدم. */
 let distDraftStale=false;
-function markDirty(){dirty=true;if(root.KTDrafts&&openPlanId){const m=meetingById(openPlanId);KTDrafts.set('distribution',openPlanId,{segments:draft.segments,notes:draft.notes,classAssignments:draft.classAssignments,base:{hash:m?KTMeeting.distHash(m):'',at:new Date().toISOString()}});}}
+/* أساس المسودة بيفضل الأساس اللي المسودة اتبنت عليه. لو كل تعديل كتب أساسه من الاجتماع
+   الحالي، مسودة قديمة كانت هتتصلّح لوحدها بعد أول ضغطة، والتحذير ما كانش هيظهر تاني. */
+/* أساس المسودة بيفضل الأساس اللي المسودة اتبنت عليه: القاعدة في drafts.js (setKeepingBase)،
+   فالتعديل التالي ما بيصلّحش أساسًا قديم لوحده. */
+function markDirty(){dirty=true;if(root.KTDrafts&&openPlanId){const m=meetingById(openPlanId);KTDrafts.setKeepingBase('distribution',openPlanId,{segments:draft.segments,notes:draft.notes,classAssignments:draft.classAssignments},m?KTMeeting.distHash(m):'');}}
 function clearDistDraft(id){if(root.KTDrafts&&id)KTDrafts.clear('distribution',id);}
-function resumeDistDraft(m){const v=root.KTDrafts&&m?KTDrafts.value('distribution',m.id):null;if(!(v&&v.segments))return null;
+function resumeDistDraft(m){const v=root.KTDrafts&&m?KTDrafts.value('distribution',m.id):null;if(!(v&&v.segments)){distDraftStale=false;return null;}
   distDraftStale=!(v.base&&v.base.hash&&v.base.hash===KTMeeting.distHash(m));return v;}
 function refreshLiveInfo(){
   // تحديث الإحصاءات والتنبيهات أثناء التعديل دون إعادة بناء الصفوف
@@ -462,7 +466,10 @@ async function saveDraft(){
   if(distDraftStale){
     const ok=await askDialog({title:'مسودة مبنية على نسخة قديمة',message:'التوزيعة دي اتغيّرت بعد ما المسودة دي اتكتبت (أو إن المسودة أقدم من غير أساس معروف). الحفظ هيكتب فوق نسخة أحدث من غير ما تشوف الفرق.',okText:'اكتب مسودتي رغم كده',cancelText:'رجعني أراجع',danger:true});
     if(!ok)return false;
+    /* المستخدم شاف التحذير وقرر: الأساس بقى النسخة اللي هو شافها، فالتحذير ما يتكررش عليه */
     distDraftStale=false;
+    const cur=root.KTDrafts?KTDrafts.value('distribution',openPlanId):null;
+    if(root.KTDrafts&&cur)KTDrafts.setNow('distribution',openPlanId,Object.assign({},cur,{base:{hash:KTMeeting.distHash(m),at:new Date().toISOString()}}));
   }
   if(KTMeeting.isLocked(m)){toast('الاجتماع مقفل ولا يمكن حفظ تعديلات على توزيعته.');return false;}
   draft.segments.forEach(g=>{g.title=String(g.title||'').trim();});
