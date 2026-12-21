@@ -330,9 +330,11 @@ async function cancelEdit(){
 }
 /* التوزيعة أطول سطح كتابة في التطبيق: كل تعديل بيتحفظ كمسودة على الجهاز (drafts.js) قبل أي حفظ،
    فقفل التطبيق أو الريفريش مش بيضيّع شغل الخادم. بتتمسح بحفظ ناجح أو بتجاهل المستخدم. */
-function markDirty(){dirty=true;if(root.KTDrafts&&openPlanId)KTDrafts.set('distribution',openPlanId,draft);}
+let distDraftStale=false;
+function markDirty(){dirty=true;if(root.KTDrafts&&openPlanId){const m=meetingById(openPlanId);KTDrafts.set('distribution',openPlanId,{segments:draft.segments,notes:draft.notes,classAssignments:draft.classAssignments,base:{hash:m?KTMeeting.distHash(m):'',at:new Date().toISOString()}});}}
 function clearDistDraft(id){if(root.KTDrafts&&id)KTDrafts.clear('distribution',id);}
-function resumeDistDraft(m){const v=root.KTDrafts&&m?KTDrafts.value('distribution',m.id):null;return v&&v.segments?v:null;}
+function resumeDistDraft(m){const v=root.KTDrafts&&m?KTDrafts.value('distribution',m.id):null;if(!(v&&v.segments))return null;
+  distDraftStale=!(v.base&&v.base.hash&&v.base.hash===KTMeeting.distHash(m));return v;}
 function refreshLiveInfo(){
   // تحديث الإحصاءات والتنبيهات أثناء التعديل دون إعادة بناء الصفوف
   const m=meetingById(openPlanId);if(!m)return;
@@ -457,6 +459,11 @@ function startDrag(e,row,handle){   // المستمعات على window لأن �
 }
 async function saveDraft(){
   const m=meetingById(openPlanId);if(!m||!editing)return false;
+  if(distDraftStale){
+    const ok=await askDialog({title:'مسودة مبنية على نسخة قديمة',message:'التوزيعة دي اتغيّرت بعد ما المسودة دي اتكتبت (أو إن المسودة أقدم من غير أساس معروف). الحفظ هيكتب فوق نسخة أحدث من غير ما تشوف الفرق.',okText:'اكتب مسودتي رغم كده',cancelText:'رجعني أراجع',danger:true});
+    if(!ok)return false;
+    distDraftStale=false;
+  }
   if(KTMeeting.isLocked(m)){toast('الاجتماع مقفل ولا يمكن حفظ تعديلات على توزيعته.');return false;}
   draft.segments.forEach(g=>{g.title=String(g.title||'').trim();});
   const v=validatePlan(m,draft.segments,draft.notes);

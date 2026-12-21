@@ -321,7 +321,10 @@
   function renderDraftsCard() {
     const box = $('draftsCard'); if (!box) return;
     const items = (root.KTDrafts && typeof root.KTDrafts.list === 'function') ? root.KTDrafts.list() : [];
-    if (!items.length) { box.hidden = true; box.innerHTML = ''; return; }
+    /* مسودة قديمة ما اتحوّلتش (الكتابة الجديدة فشلت): بتتعرض هنا كمان، وما بتتمسحش لوحدها */
+    let legacy = 0;
+    try { legacy = (root.KTDrafts && typeof root.KTDrafts.legacyLeft === 'function') ? root.KTDrafts.legacyLeft() : 0; } catch (_) { legacy = 0; }
+    if (!items.length && !legacy) { box.hidden = true; box.innerHTML = ''; return; }
     box.hidden = false;
     box.innerHTML = '<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true">' +
       '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-clipboard"/></svg></div><div>' +
@@ -329,7 +332,8 @@
       '<p>شغل كتبته ولسه ما اتحفظش. محفوظ على الجهاز ده بس، وبيفضل بعد تسجيل الخروج. بيتشال لما تحفظ بنجاح أو لما تمسحه بنفسك.</p>' +
       '<ul class="draft-list">' + items.map(d =>
         '<li>' + esc(DRAFT_KIND_LABEL[d.kind] || d.kind) + (d.id && d.id !== 'new' ? ' — ' + esc(String(d.id)) : ' — جديد') +
-        ' <small>' + esc(draftAge(d.at)) + '</small></li>').join('') + '</ul>' +
+        ' <small>' + esc(draftAge(d.at)) + '</small></li>').join('') +
+        (legacy ? '<li>مسودة امتحان قديمة على الجهاز <small>لسه ما اتنقلتش للحساب — هتتحول أول ما الحساب يفتح، وما بتتمسحش لوحدها</small></li>' : '') + '</ul>' +
       '<div class="lk-actions"><button type="button" class="secondary-btn" id="draftsClearAll">امسح كل المسودات</button></div>' +
       '</div></div>';
     const b = $('draftsClearAll');
@@ -615,7 +619,7 @@
   }
 
   /* v2.3: لا يوجد رقم «واتساب خادم مرسل». اختيار الخادم المسؤول وقوالب الرسائل في birthday-ui.js. */
-  function render() { renderPinCard(); renderRejectedCard().catch(e => console.warn(e)); if (root.KTBirthdayUI) root.KTBirthdayUI.refresh(); renderStorageInfo().catch(e => console.warn(e)); try { if (root.KTDataHub) root.KTDataHub.render().catch(() => { }); } catch (_) { /* القسم يرسم نفسه */ } }
+  function render() { renderPinCard(); renderRejectedCard().catch(e => console.warn(e)); try { renderDraftsCard(); } catch (e) { console.warn(e); } if (root.KTBirthdayUI) root.KTBirthdayUI.refresh(); renderStorageInfo().catch(e => console.warn(e)); try { if (root.KTDataHub) root.KTDataHub.render().catch(() => { }); } catch (_) { /* القسم يرسم نفسه */ } }
 
   function wire() {
     $('exportServantsBtn').addEventListener('click', () => exportPeople('servants'));
@@ -630,7 +634,7 @@
     $('resetDataBtn').addEventListener('click', resetData);
     const rc = $('rejectedCard');
     if (rc) rc.addEventListener('click', onRejectedClick);
-    window.addEventListener('kt:pending', () => { renderRejectedCard().catch(() => { }); });
+    window.addEventListener('kt:pending', () => { renderRejectedCard().catch(() => { }); try { renderDraftsCard(); } catch (_) { } });
     window.addEventListener('kt:ready', render);
   }
 

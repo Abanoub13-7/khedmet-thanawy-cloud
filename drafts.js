@@ -13,31 +13,38 @@
   const timers = {};
   const pending = {};
 
+  /* مفيش حساب = مفيش مسودة: ما نكتبش في دلو مشترك يستطيع أي حساب تاني يقراه */
   const scope = () => {
     try {
       const id = root.KTData && typeof root.KTData.accountScopeId === 'function' ? root.KTData.accountScopeId() : '';
-      return id || 'anon';
-    } catch (_) { return 'anon'; }
+      return id ? String(id) : '';
+    } catch (_) { return ''; }
   };
-  const key = (kind, id) => BASE + ':' + scope() + ':' + String(kind) + ':' + String(id == null ? 'new' : id);
-  const prefix = () => BASE + ':' + scope() + ':';
+  const key = (kind, id) => { const sc = scope(); if (!sc) return ''; return BASE + ':' + sc + ':' + String(kind) + ':' + String(id == null ? 'new' : id); };
+  const prefix = () => { const sc = scope(); return sc ? BASE + ':' + sc + ':' : ''; };
 
-  function write(kind, id, value) {
+  function writeKey(k, value) {
+    if (!k) return false;
     try {
       const text = JSON.stringify({ at: new Date().toISOString(), v: value });
       if (text.length > MAX_CHARS) return false;
-      localStorage.setItem(key(kind, id), text);
+      localStorage.setItem(k, text);
       return true;
     } catch (_) { return false; }          /* ممتلئ أو ممنوع: المسودة تفشل بهدوء، والحفظ نفسه ما يتأثرش */
   }
+  function write(kind, id, value) { return writeKey(key(kind, id), value); }
+  /* المفتاح بيتحسب وقت set، مش وقت الكتابة: لو الحساب اتغيّر في الـ400 مللي، مسودة A ما تتكتبش
+     تحت B. ده كان بيضيّع شغل A ويسلّمه لحساب تاني على نفس الجهاز. */
   function set(kind, id, value) {
     const k = key(kind, id);
-    pending[k] = { kind, id, value };
+    if (!k) return false;
+    pending[k] = { k, value };
     clearTimeout(timers[k]);
-    timers[k] = setTimeout(() => { delete timers[k]; const p = pending[k]; delete pending[k]; if (p) write(p.kind, p.id, p.value); }, DEBOUNCE_MS);
+    timers[k] = setTimeout(() => { delete timers[k]; const p = pending[k]; delete pending[k]; if (p) writeKey(p.k, p.value); }, DEBOUNCE_MS);
+    return true;
   }
-  function setNow(kind, id, value) { const k = key(kind, id); clearTimeout(timers[k]); delete timers[k]; delete pending[k]; return write(kind, id, value); }
-  function flush() { Object.keys(pending).forEach(k => { const p = pending[k]; clearTimeout(timers[k]); delete timers[k]; delete pending[k]; write(p.kind, p.id, p.value); }); }
+  function setNow(kind, id, value) { const k = key(kind, id); if (!k) return false; clearTimeout(timers[k]); delete timers[k]; delete pending[k]; return writeKey(k, value); }
+  function flush() { Object.keys(pending).forEach(k => { const p = pending[k]; clearTimeout(timers[k]); delete timers[k]; delete pending[k]; writeKey(p.k, p.value); }); }
   function get(kind, id) {
     try { const raw = localStorage.getItem(key(kind, id)); if (!raw) return null; const r = JSON.parse(raw); return r && typeof r === 'object' && 'v' in r ? r : null; } catch (_) { return null; }
   }
@@ -50,6 +57,7 @@
   /* كل مسودات الحساب الحالي، الأحدث الأول، وبالعمر — القائمة في الإعدادات بتعرض دي */
   function list(kindFilter) {
     const out = [], p = prefix();
+    if (!p) return out;
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
@@ -70,36 +78,52 @@
   function clearAll() { list().forEach(d => clear(d.kind, d.id)); }
   /* مسودة الامتحان القديمة كانت بمفتاح واحد لكل الأجهزة وبدون حساب: بنقراها مرة، ننقلها للشكل
      الجديد تحت الحساب الحالي، وبنشيل القديمة بعد ما اتنسخت. */
+  /* المسودة القديمة بتتحوّل مرة واحدة: بنكتب الجديدة الأول، وبنشيل القديمة بعد ما الكتابة تنجح.
+     لو الكتابة فشلت (مساحة/منع)، القديمة تفضل مكانها وتظهر في قائمة الإعدادات — مش تضيع. */
   function adoptLegacyExam(id) {
     try {
       const raw = localStorage.getItem(LEGACY_EXAM + (id || 'new'));
       if (!raw) return null;
       const v = JSON.parse(raw);
-      setNow('exam', id || 'new', v);
+      if (!setNow('exam', id || 'new', v)) return null;      /* ما اتحفظتش: ما نمسحش القديمة */
       localStorage.removeItem(LEGACY_EXAM + (id || 'new'));
       return v;
     } catch (_) { return null; }
   }
-  function anyLegacyExam() {
+  function legacyKeys() {
+    const out = [];
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.indexOf(LEGACY_EXAM) === 0) {
-          const id = k.slice(LEGACY_EXAM.length);
-          const v = adoptLegacyExam(id);
-          if (v) return v;
-        }
+        if (k && k.indexOf(LEGACY_EXAM) === 0) out.push(k.slice(LEGACY_EXAM.length));
       }
     } catch (_) { }
-    return null;
+    return out;
   }
+  /* كنّاس أول ما الحساب يبقى معروف: كل مسودة قديمة تتحوّل تحت الحساب الحالي */
+  function sweepLegacy() {
+    if (!scope()) return 0;
+    let n = 0;
+    legacyKeys().forEach(id => { if (adoptLegacyExam(id) != null) n++; });
+    return n;
+  }
+  /* بالمعرّف بس: مسودة E9 ما تفتحش وانت بتعدّل E1 */
   function examValue(id) {
     const v = value('exam', id);
     if (v != null) return v;
-    const legacy = adoptLegacyExam(id);
-    if (legacy != null) return legacy;
-    return anyLegacyExam();
+    return adoptLegacyExam(id);
   }
+  function legacyLeft() { return legacyKeys().length; }
 
-  root.KTDrafts = { set, setNow, get, value, clear, list, newest, clearAll, flush, examValue, keyOf: key };
+  root.KTDrafts = { set, setNow, get, value, clear, list, newest, clearAll, flush, examValue, sweepLegacy, legacyLeft, keyOf: key };
+
+  /* آخر ٤٠٠ مللي: الكتابة تتم قبل ما الصفحة تختفي (قفل التاب، تبديل التطبيق، الخروج) */
+  const flushNow = () => { try { flush(); } catch (_) { } };
+  root.addEventListener('pagehide', flushNow);
+  root.addEventListener('beforeunload', flushNow);
+  if (root.document && root.document.addEventListener) {
+    root.document.addEventListener('visibilitychange', () => { if (root.document.hidden) flushNow(); });
+  }
+  /* أول ما الحساب يبقى معروف: كنّاس المسودات القديمة */
+  root.addEventListener('kt:ready', () => { try { sweepLegacy(); } catch (_) { } });
 })(window);

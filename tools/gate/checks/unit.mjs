@@ -209,7 +209,8 @@ export async function runUnit() {
   /* ============================================================ drafts (3.6) */
   {
     let scope = 'u-A';
-    const sb = makeSandbox({ KTData: { accountScopeId: () => scope } });
+    const handlers = {};
+    const sb = makeSandbox({ KTData: { accountScopeId: () => scope }, addEventListener: (t, f) => { (handlers[t] = handlers[t] || []).push(f); } });
     load(sb, 'drafts.js');
     const DR = sb.KTDrafts;
     const plain = v => JSON.parse(JSON.stringify(v));
@@ -262,6 +263,71 @@ export async function runUnit() {
       const hugeStored = DR.value('distribution', 'W10');
       DR.clearAll();
       return { ok: beforeFlush === null && !!afterFlush && huge === false && hugeStored === null, detail: JSON.stringify({ beforeFlush, afterFlush: !!afterFlush, huge, hugeStored }) };
+    });
+
+    r.check('I211', 'no signed-in account means no draft write at all, never a shared bucket', () => {
+      DR.clearAll();
+      const saved = scope;
+      scope = '';
+      const wrote = DR.setNow('distribution', 'W1', { segments: [{ id: 'G1' }] });
+      const keys = [];
+      for (let i = 0; i < sb.localStorage.length; i++) keys.push(sb.localStorage.key(i));
+      scope = saved;
+      const leaked = keys.filter(k => String(k).indexOf('kt-draft-v1') === 0).length;
+      return { ok: wrote === false && leaked === 0, detail: JSON.stringify({ wrote, keys }) };
+    });
+
+    r.check('I212', 'the account is fixed when the draft is set, so a later account change cannot inherit it', () => {
+      DR.clearAll();
+      scope = 'u-A';
+      DR.set('distribution', 'W7', { segments: [{ id: 'G7', mine: 'A' }] });
+      scope = 'u-B';                       /* الحساب اتغيّر قبل الـ400 مللي */
+      DR.flush();
+      const asB = DR.value('distribution', 'W7');
+      scope = 'u-A';
+      const asA = DR.value('distribution', 'W7');
+      DR.clearAll();
+      return { ok: asB === null && !!asA && asA.segments[0].mine === 'A', detail: JSON.stringify({ asB: !!asB, asA: !!asA }) };
+    });
+
+    r.check('I213', 'a legacy draft is only deleted after the new copy is really there', () => {
+      DR.clearAll();
+      scope = 'u-A';
+      sb.localStorage.setItem('kt_exam_draft_old1', JSON.stringify({ title: 'قديم', questions: [{ q: '1' }] }));
+      const real = sb.localStorage.setItem.bind(sb.localStorage);
+      let blocked = true;
+      sb.localStorage.setItem = (k, v) => { if (blocked && String(k).indexOf('kt-draft-v1') === 0) throw new Error('quota'); return real(k, v); };
+      const failed = DR.examValue('old1');
+      const legacyAfterFail = sb.localStorage.getItem('kt_exam_draft_old1');
+      const leftAfterFail = DR.legacyLeft();
+      blocked = false;
+      const ok2 = DR.examValue('old1');
+      const legacyAfterOk = sb.localStorage.getItem('kt_exam_draft_old1');
+      sb.localStorage.setItem = real;
+      DR.clearAll();
+      return { ok: failed === null && !!legacyAfterFail && leftAfterFail === 1 && !!ok2 && ok2.title === 'قديم' && legacyAfterOk === null, detail: JSON.stringify({ failed: !!failed, legacyAfterFail: !!legacyAfterFail, leftAfterFail, ok2: !!ok2, legacyAfterOk }) };
+    });
+
+    r.check('I214', 'the legacy exam draft answers to its own id only', () => {
+      DR.clearAll();
+      scope = 'u-A';
+      sb.localStorage.setItem('kt_exam_draft_E9', JSON.stringify({ title: 'امتحان ٩', questions: [] }));
+      const other = DR.examValue('E1');
+      const mine = DR.examValue('E9');
+      const cleared = DR.value('exam', 'E1');
+      DR.clearAll();
+      return { ok: other === null && cleared === null && !!mine && mine.title === 'امتحان ٩', detail: JSON.stringify({ other: !!other, cleared: !!cleared, mine: !!mine }) };
+    });
+
+    r.check('I215', 'a flush on pagehide writes the pending draft, not only the timer', () => {
+      DR.clearAll();
+      scope = 'u-A';
+      DR.set('distribution', 'W8', { segments: [{ id: 'G8' }] });
+      (handlers.pagehide || []).forEach(f => f({ type: 'pagehide' }));
+      const fired = (handlers.pagehide || []).length > 0;
+      const stored = DR.value('distribution', 'W8');
+      DR.clearAll();
+      return { ok: !!stored && fired !== false, detail: JSON.stringify({ stored: !!stored }) };
     });
   }
 
