@@ -238,6 +238,58 @@ export async function runUnit() {
         return { ok: res.pending > 0 && !!raw, detail: 'pending=' + res.pending + ' key=' + !!raw };
       });
 
+      /* I189: المسحة بتحمل بصمة الكارنيه، والرمز نفسه عمره ما بيتبعت */
+      await run('I189', "an attendance op carries the card's hash and never the card's token", async () => {
+        const tok = 'Tok3nAbCdEfGhIjKlMnOp';
+        const th = '5f2c804ab7c9ec18c0967ce9ce4001d4a494e42d0ed9e0fdd259336b7c3c6b8c';
+        const aid = 'A-SCAN-1';
+        D.noteScanHash(aid, th);
+        /* نفس النداء اللي db.js بيعمله على كل عملية قبل kt_apply */
+        const op = D.decorateOp({ s: 'attendance', o: 'put', id: aid, d: { id: aid, meetingId: 'W-SCAN', studentId: 'S1', status: 'present', markedAt: '2026-12-21T12:00:00.000Z' } });
+        const wire = JSON.stringify(op);
+        D.state.attendance.push({ id: aid, meetingId: 'W-SCAN', studentId: 'S1', status: 'present', markedAt: '2026-12-21T12:00:00.000Z' });
+        const res = await D.commitQueued();
+        return { ok: res.ok === true && op.th === th && !wire.includes(tok), detail: JSON.stringify({ th: op.th === th, tokenOnWire: wire.includes(tok) }) };
+      });
+
+      /* I190: البصمة ما بتلزقش على تعديل بعد كده على نفس الصف */
+      await run('I190', 'the card hash does not ride on a later edit of the same row', async () => {
+        fake.state.rpcCalls.length = 0;
+        const row = D.state.attendance.find(a => a.id === 'A-SCAN-1');
+        row.status = 'absent';
+        const res = await D.commitQueued();
+        const batch = (fake.state.rpcCalls[0] || {}).ops || [];
+        const op = batch.find(o => o.s === 'attendance' && o.id === 'A-SCAN-1') || {};
+        return { ok: res.ok === true && !('th' in op) && D.scanHashOf('A-SCAN-1') === '', detail: JSON.stringify({ th: op.th || null, kept: D.scanHashOf('A-SCAN-1') }) };
+      });
+
+      /* I191: كارنيه قديم مش معروف على الجهاز: العملية بتتحفظ بالبصمة وبلا studentId، والسيرفر يحدده */
+      await run('I191', 'a card the device cannot name is queued with its hash and no studentId', async () => {
+        const id = 'A-SCAN-2';
+        D.noteScanHash(id, 'deadbeef');
+        sb.navigator.onLine = false;
+        const rec = { id, meetingId: 'W-SCAN', status: 'present', markedAt: '2026-12-21T12:00:00.000Z' };
+        const res = await D.queueScan({ n: 'attendance', k: 'put', id, rec });
+        const dec = D.decorateOp({ s: 'attendance', o: 'put', id, d: rec });
+        const queued = (D.pendingInfo() || {}).count || 0;
+        return {
+          ok: res.ok === true && queued > 0 && dec.th === 'deadbeef' && rec.studentId === undefined,
+          detail: JSON.stringify({ ok: res.ok, queued, th: dec.th || null, sid: rec.studentId || null }),
+        };
+      });
+
+      /* I192: نفس الكارنيه القديم في نفس الاجتماع ما يتسجلش مرتين، والبصمة بتتشال لما تخرج من الطابور */
+      await run('I192', 'the same old card scanned twice in one meeting is not queued twice', async () => {
+        const seen = D.scanSeen('W-SCAN', 'deadbeef');
+        const other = D.scanSeen('W-SCAN', 'cafebabe');
+        sb.navigator.onLine = true;
+        D.clearRetry();
+        await D.flushPending();
+        const left = D.scanHashOf('A-SCAN-2');
+        D.dropPending();
+        return { ok: seen === true && other === false && left === '', detail: JSON.stringify({ seen, other, hashLeft: left }) };
+      });
+
       await run('I183', 'a save made while the device reports offline schedules its own retry', async () => {
         /* المسار السريع بيرجع قبل الـcatch، فلو ما سلّحناش المؤقت مفيش حاجة هتعيد المحاولة غير
            حدث online — وده مش بييجي لو المتصفح غلط في onLine أو الشبكة اتنقلت. */

@@ -702,11 +702,12 @@
      عملية لسه ما اتبعتتش، أو أحدث لنفس الصف، بتفضل مكانها. */
   function clearSentOps(sentOps) {
     const p = readPending();
-    if (!p) { if (!corruptBlocked) pendingStoreFailed = false; return 0; }
+    if (!p) { if (!corruptBlocked) pendingStoreFailed = false; pruneScanHashes(); return 0; }
     const sent = (sentOps || []).filter(Boolean);
     if (!sent.length) return p.ops.length;
     const left = p.ops.filter(q => !sent.some(s => opKey(s) === opKey(q) && sameOpValue(s, q)));
     writePending(left.length ? { at: p.at, ops: left, error: null, tries: 0 } : null);
+    pruneScanHashes();
     return left.length;
   }
   /* دمج الطابور القديم مع الجديد: بنفصل بالبصمة (المفتاح + القيمة)، والترتيب بالتسلسل.
@@ -1001,6 +1002,39 @@
   }
   const baseRevFor = o => (!o || !o.n || o.id == null) ? 0 : revOf(o.n, o.id);
 
+  /* ---------- بصمة الكارنيه الممسوح ----------
+     SHA-256 للرمز اللي اتقرأ من الكارت، مش الرمز نفسه. بتتحفظ لوحدها على الجهاز عشان العملية
+     تفضل شايلة الدليل لو الصفحة اتقفلت قبل الرفع، وبتتشال أول ما العملية تخرج من الطابور
+     (اتبعتت أو اترفضت) — فمش بتلزق على تعديل يعمله حد بعد كده على نفس الصف. */
+  const SCAN_HASH_KEY = 'kt-scan-hash-v1';
+  function readScanHashes() {
+    try { const o = JSON.parse(localStorage.getItem(SCAN_HASH_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
+  }
+  let scanHashes = readScanHashes();
+  function writeScanHashes() {
+    /* بنكتب {} بدل ما نشيل المفتاح: حذف بايتات الطابور من مكان واحد بس (releaseQueueBytes) */
+    try { localStorage.setItem(SCAN_HASH_KEY, JSON.stringify(scanHashes)); } catch (_) { /* مش قاتل: البصمة تضيع، والمسحة تبقى مسحة من غير دليل */ }
+  }
+  function noteScanHash(id, hash) { if (id == null || !hash) return; scanHashes[String(id)] = String(hash); writeScanHashes(); }
+  function dropScanHash(id) { if (id == null) return; const k = String(id); if (!(k in scanHashes)) return; delete scanHashes[k]; writeScanHashes(); }
+  function scanHashOf(id) { return id == null ? '' : (scanHashes[String(id)] || ''); }
+  /* اللي خرج من الطابور مبقاش محتاج بصمة */
+  function pruneScanHashes() {
+    const p = readPending();
+    const live = new Set(((p && p.ops) || []).filter(o => o && o.n === 'attendance').map(o => String(o.id)));
+    let changed = false;
+    Object.keys(scanHashes).forEach(k => { if (!live.has(k)) { delete scanHashes[k]; changed = true; } });
+    if (changed) writeScanHashes();
+  }
+  /* مسحة على كارنيه قديم شايل الرمز لوحده: الجهاز ما يعرفش مين صاحبه، فالعملية بتتحط في الطابور
+     بالبصمة وبلا studentId، والسيرفر هو اللي يحدد صاحب الكارنيه قبل ما يكتب (0016). */
+  function scanSeen(meetingId, hash) {
+    if (!meetingId || !hash) return false;
+    const p = readPending();
+    return !!((p && p.ops) || []).some(o => o && o.n === 'attendance' && o.rec
+      && String(o.rec.meetingId) === String(meetingId) && scanHashOf(o.id) === String(hash));
+  }
+
   /* تحويل عملية من شكل الطابور لشكل طبقة القاعدة */
   function toBuffer(op) {
     if (!op || !op.n) return null;
@@ -1013,6 +1047,10 @@
     out.baseRev = baseRev;
     /* وقت التسجيل الحقيقي: وقت الضغطة مش وقت الرفع، فبيتبعت مع العملية نفسها */
     if (op.n === 'attendance') { const m = rec.markedAt || op.markedAt; if (m) out.markedAt = m; }
+    /* دليل الكارنيه: بصمة الرمز اللي اتقرأ من الكارت، مش الرمز نفسه. السيرفر بيفكّها ويقارنها
+       برمز المخدوم المخزَّن قبل أي كتابة (0016)، فالمسحة بتبقى مثبتة من غير ما مفتاح دخول
+       المخدوم يلمس جهاز الخادم ولا الطابور. */
+    if (op.n === 'attendance') { const th = scanHashOf(rec.id != null ? rec.id : op.id); if (th) out.th = th; }
     return out;
   }
 
@@ -1024,6 +1062,9 @@
     const out = {};
     if (op.baseRev == null) out.baseRev = revOf(op.s, op.id);
     if (op.s === 'attendance' && op.markedAt == null && op.d && op.d.markedAt) out.markedAt = op.d.markedAt;
+    /* دليل الكارنيه على المسار المباشر كمان (مش الطابور بس): db.js بينده decorateOp على كل عملية
+       قبل kt_apply، فالبصمة بتركب هنا وعلى toBuffer في نفس اللحظة اللي بتتحسب فيها baseRev. */
+    if (op.s === 'attendance') { const th = scanHashOf(op.id); if (th) out.th = th; }
     return out;
   }
 
@@ -1265,6 +1306,20 @@
   /* مقبض للفحص فقط: يتأكد إن القفل ما بيعيدش تنفيذ عملية رمت */
   const __withQueueLock = fn => withQueueLock(fn);
   /* يحفظ، ولو فشل بيحفظ الشغل في الطابور بدل ما يرميه. ما بيرميش خطأً على فشل الشبكة. */
+  /* عملية مسحة جاهزة (كارنيه قديم مش معروف على الجهاز): بتتحط في الطابور وبعدين بنمر على نفس
+     مسار الإرسال، فالرفض والتصنيف والطابور كله بيمشي من مكان واحد. */
+  async function queueScan(op) {
+    if (!op || op.n !== 'attendance' || !op.id) return { ok: false, pending: 0, kind: 'invalid' };
+    const t = scopeTicket();
+    const cur = readPending();
+    if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, pending: (readPending() || { ops: [] }).ops.length };
+    writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], [op]), error: null, tries: cur ? (cur.tries || 0) : 0 });
+    await awaitQueuePersist();
+    if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, pending: (readPending() || { ops: [] }).ops.length };
+    if (pendingStoreFailed) return { ok: false, notStored: true, kind: 'storage', pending: (readPending() || { ops: [] }).ops.length };
+    return commitQueued();
+  }
+
   function commitQueued() { return withQueueLock(commitQueuedInner); }
   async function commitQueuedInner() {
     const t = scopeTicket();
@@ -1806,7 +1861,8 @@
 
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
-    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
+    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, queueScan, flushPending, pendingInfo,
+    noteScanHash, dropScanHash, scanHashOf, scanSeen, pruneScanHashes, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
