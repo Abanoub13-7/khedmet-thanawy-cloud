@@ -238,6 +238,20 @@ export async function runUnit() {
         return { ok: res.pending > 0 && !!raw, detail: 'pending=' + res.pending + ' key=' + !!raw };
       });
 
+      await run('I183', 'a save made while the device reports offline schedules its own retry', async () => {
+        /* المسار السريع بيرجع قبل الـcatch، فلو ما سلّحناش المؤقت مفيش حاجة هتعيد المحاولة غير
+           حدث online — وده مش بييجي لو المتصفح غلط في onLine أو الشبكة اتنقلت. */
+        sb.navigator.onLine = false;
+        D.clearRetry();
+        D.state.students.push({ id: 'S-OFF2', name: 'كيرلس', grade: 'أولى ثانوي', active: true });
+        await D.commitQueued();
+        const scheduled = D.retryState().scheduled;
+        sb.navigator.onLine = true;
+        D.clearRetry();
+        await D.flushPending();
+        return { ok: scheduled === true, detail: JSON.stringify({ scheduled }) };
+      });
+
       await run('I180', 'a save with the device offline returns at once, sends nothing, and keeps the work on the device', async () => {
         /* المسح بيعمل حفظ لكل مسحة. لو الجهاز بيقول إنه مش متصل، ما ينفعش نستنى مهلة الشبكة
            (15 ثانية) لكل مسحة — الشغل يتكتب على الجهاز ويرجع فورًا. */

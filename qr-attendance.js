@@ -150,6 +150,10 @@
     const ok = await trySave();
     if (!ok) return { kind: 'saveFail', student: s };
     try { refreshAll(); } catch (e) { /* العرض فقط */ }
+    /* الحفظ اللي لسه على الجهاز مش حفظ على السيرفر. عند الباب الخادم لازم يفرّق بينهم:
+       «اتسجل على الجهاز» حقيقة، و«تم تسجيل الحضور» مش حقيقة قبل ما يوصل. */
+    const info = (root.KTData && typeof root.KTData.pendingInfo === 'function') ? root.KTData.pendingInfo() : null;
+    if (info && info.count > 0) return { kind: 'queued', student: s, from, pending: info.count };
     return { kind: 'ok', student: s, from };
   }
 
@@ -373,8 +377,8 @@
     handleScan(text);
   }
   async function handleScan(text) {
-    const res = await process(text); showResult(res); feedback(res.kind === 'ok' || res.kind === 'tok' ? 'ok' : res.kind === 'dup' || res.kind === 'tdup' ? 'dup' : 'err');
-    if (res.kind === 'ok' || res.kind === 'dup' || res.kind === 'tok' || res.kind === 'tdup') {
+    const res = await process(text); showResult(res); feedback(res.kind === 'ok' || res.kind === 'queued' || res.kind === 'tok' ? 'ok' : res.kind === 'dup' || res.kind === 'tdup' ? 'dup' : 'err');
+    if (res.kind === 'ok' || res.kind === 'queued' || res.kind === 'dup' || res.kind === 'tok' || res.kind === 'tdup') {
       S.recent = S.recent.filter(r => r.id !== res.student.id); S.recent.unshift({ id: res.student.id, name: res.student.name, dup: res.kind === 'dup' || res.kind === 'tdup' }); S.recent = S.recent.slice(0, 6); renderRecent();
     }
     updateCounter(); return res;
@@ -385,6 +389,7 @@
     const s = res.student; let cls = 'ok', icon = ICON_CHECK, title = '', sub = '', who = '';
     if (s) who = `<div class="qs-av ${s.gender === 'ولد' ? 'boy' : s.gender === 'بنت' ? 'girl' : ''}">${s.photo ? `<img alt="" src="${esc(s.photo)}">` : initial(s)}</div><div class="qs-who"><strong>${esc(s.name)}</strong><span>${esc([s.grade, s.education && s.education !== 'عام' ? 'تعليم ' + s.education : ''].filter(Boolean).join(' · '))}</span></div>`;
     switch (res.kind) {
+      case 'queued': title = 'اتسجل على الجهاز'; sub = 'هيوصل السيرفر أول ما النت يرجع — الحضور لسه مش متسجل عليه'; break;
       case 'ok': title = 'تم تسجيل الحضور'; sub = res.from === 'absent' ? 'كان مسجلًا غائبًا وتم تصحيحه إلى حاضر' : res.from === 'excused' ? 'كان مسجلًا بعذر وتم تصحيحه إلى حاضر' : ''; break;
       case 'dup': cls = 'dup'; icon = ICON_DUP; title = 'مسجّل بالفعل'; sub = 'تم تسجيل حضوره في هذا الاجتماع قبل كده'; break;
       case 'tok': title = 'اتضاف للفريق'; sub = res.team || ''; break;
