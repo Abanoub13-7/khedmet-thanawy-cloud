@@ -817,10 +817,15 @@ export async function runUnit() {
         const m = new RegExp(name + "\\s+text\\[\\]\\s*:=\\s*array\\[([\\s\\S]*?)\\]", 'm').exec(sql);
         return m ? (m[1].match(/'([^']+)'/g) || []).map(x => x.replace(/'/g, '')) : null;
       };
-      const serverStrip = grab('strip_student'), serverSettings = grab('settings_read');
+      /* القايمة بقت في kt__hidden_fields (0015)، والتعريف الواحد هو اللي بيتقارن — مش نسخة تانية */
+      const hiddenStudents = (() => {
+        const m = /p_tbl = 'kt_students' then array\[([\s\S]*?)\]/.exec(sql);
+        return m ? (m[1].match(/'([^']+)'/g) || []).map(x => x.replace(/'/g, '')) : null;
+      })();
+      const serverStrip = hiddenStudents || grab('strip_student'), serverSettings = grab('settings_read');
       const clientStrip = Array.from(K.SERVANT_STRIP_FIELDS), clientSettings = Array.from(K.SERVANT_SETTINGS_KEYS);
       const diff = (a, b) => a.filter(x => !b.includes(x)).concat(b.filter(x => !a.includes(x)));
-      if (!serverStrip || !serverSettings) return { ok: false, detail: 'could not read strip_student/settings_read from supabase/schema.sql' };
+      if (!serverStrip || !serverSettings) return { ok: false, detail: 'could not read the student hidden list (kt__hidden_fields) / settings_read from supabase/schema.sql' };
       const d1 = diff(clientStrip, serverStrip), d2 = diff(clientSettings, serverSettings);
       return { ok: !d1.length && !d2.length, detail: JSON.stringify({ strip: d1, settings: d2 }) };
     });
