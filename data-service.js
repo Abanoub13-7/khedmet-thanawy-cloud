@@ -242,6 +242,8 @@
        بيفضل مكانه زي ما هو، وبيتعرض في الإعدادات (legacyPending)، وما بيتمسحش. */
     accountScope = next;
     scopeGen++;
+    /* بصمات المسح بتاعة الحساب القديم ما تفضلش مقروءة تحت الجديد */
+    scanHashes = readScanHashes();
     idbQueueCorrupt = false;              /* الفساد ملك الحساب اللي اتلقى فيه */
     snapshotState = null; snapshotError = null; snapshotNotified = false;
     /* الطابور نفسه كمان: نسخة الذاكرة بتاعة الحساب القديم ما تفضلش مقروءة أو قابلة للرفع
@@ -883,6 +885,16 @@
   const REJECTED_MAX = 50;
   let rejectedSeq = 0;
   const rejectedKey = () => accountScope ? REJECTED_KEY_BASE + ':' + accountScope : REJECTED_KEY_BASE;
+  /* رفض/تعارض العملية دي بعينها — الشاشة بتحكم على عمليتها، مش على عدّاد عام */
+  function rejectionFor(opId) {
+    if (opId == null) return null;
+    const rj = readRejected();
+    for (let i = rj.length - 1; i >= 0; i--) {
+      const e = rj[i];
+      if (e && e.op && String(e.op.id) === String(opId)) return e;
+    }
+    return null;
+  }
   function readRejected() {
     if (rejectedStoreFailed && rejectedMemory) return rejectedMemory.slice();
     try { const raw = localStorage.getItem(rejectedKey()); const a = raw ? JSON.parse(raw) : []; return Array.isArray(a) ? a : []; }
@@ -1006,14 +1018,16 @@
      SHA-256 للرمز اللي اتقرأ من الكارت، مش الرمز نفسه. بتتحفظ لوحدها على الجهاز عشان العملية
      تفضل شايلة الدليل لو الصفحة اتقفلت قبل الرفع، وبتتشال أول ما العملية تخرج من الطابور
      (اتبعتت أو اترفضت) — فمش بتلزق على تعديل يعمله حد بعد كده على نفس الصف. */
-  const SCAN_HASH_KEY = 'kt-scan-hash-v1';
+  const SCAN_HASH_BASE = 'kt-scan-hash-v1';
+  /* البصمة ملك الحساب اللي مسح: جهاز مشترك بين خادمين ما يورّثش دليل مسحة حد تاني */
+  const scanHashKey = () => accountScope ? SCAN_HASH_BASE + ':' + accountScope : SCAN_HASH_BASE;
   function readScanHashes() {
-    try { const o = JSON.parse(localStorage.getItem(SCAN_HASH_KEY) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
+    try { const o = JSON.parse(localStorage.getItem(scanHashKey()) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
   }
   let scanHashes = readScanHashes();
   function writeScanHashes() {
     /* بنكتب {} بدل ما نشيل المفتاح: حذف بايتات الطابور من مكان واحد بس (releaseQueueBytes) */
-    try { localStorage.setItem(SCAN_HASH_KEY, JSON.stringify(scanHashes)); } catch (_) { /* مش قاتل: البصمة تضيع، والمسحة تبقى مسحة من غير دليل */ }
+    try { localStorage.setItem(scanHashKey(), JSON.stringify(scanHashes)); } catch (_) { /* مش قاتل: البصمة تضيع، والمسحة تبقى مسحة من غير دليل */ }
   }
   function noteScanHash(id, hash) { if (id == null || !hash) return; scanHashes[String(id)] = String(hash); writeScanHashes(); }
   function dropScanHash(id) { if (id == null) return; const k = String(id); if (!(k in scanHashes)) return; delete scanHashes[k]; writeScanHashes(); }
@@ -1355,7 +1369,8 @@
       const left = clearSentOps((r && r.sent) || []);
       /* الطابور ما اتكتبش على الجهاز (مساحة/منع): ده مش حفظ، حتى لو السيرفر خد الدفعة */
       if (pendingStoreFailed) return { ok: false, notStored: true, kind: 'storage', written: (r && r.written) || 0, pending: left, conflicts: rec.conflicts };
-      return { ok: true, written: (r && r.written) || 0, pending: left, conflicts: rec.conflicts };
+      /* التعارض مش نجاح: العملية اللي اتعارضت اترفضت على السيرفر لحد ما المستخدم يختار */
+      return { ok: (rec.conflicts || 0) === 0, kind: (rec.conflicts || 0) ? 'conflict' : '', written: (r && r.written) || 0, pending: left, conflicts: rec.conflicts };
     } catch (e) {
       lastSaveError = e;
       const kind = classifySaveError(e);
@@ -1408,7 +1423,7 @@
       lastSaveError = null;
       const rec = reconcileReports((r && r.sent) || []);
       const left = clearSentOps((r && r.sent) || []);
-      return withStorage({ ok: left === 0, written: (r && r.written) || 0, pending: left, rejected: rec.conflicts });
+      return withStorage({ ok: left === 0 && (rec.conflicts || 0) === 0, kind: (rec.conflicts || 0) ? 'conflict' : '', written: (r && r.written) || 0, pending: left, rejected: rec.conflicts });
     } catch (e) {
       lastSaveError = e;
       const kind = classifySaveError(e);
@@ -1862,7 +1877,7 @@
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
     state, init, reload, reconcile, commit, commitOrRollback, commitQueued, queueScan, flushPending, pendingInfo,
-    noteScanHash, dropScanHash, scanHashOf, scanSeen, pruneScanHashes, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
+    noteScanHash, dropScanHash, scanHashOf, scanSeen, pruneScanHashes, rejectionFor, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,

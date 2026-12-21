@@ -257,7 +257,7 @@
     if (busy || session) return; const q = S().settings.outreachQueue; if (!q) return;
     const byId = new Map(S().students.map(s => [s.id, s]));
     const { queue } = O().buildQueue(q.ids.map(id => byId.get(id)).filter(Boolean), q.tpl || '');
-    if (!queue.length) { delete S().settings.outreachQueue; await trySave(); toast('لا يوجد مستلمون صالحون في الطابور المحفوظ'); renderAll(); return; }
+    if (!queue.length) { delete S().settings.outreachQueue; if (!await trySave()) { S().settings.outreachQueue = q; toast('تعذر حفظ التغيير، حاول تاني'); return; } toast('لا يوجد مستلمون صالحون في الطابور المحفوظ'); renderAll(); return; }
     const recs = S().outreach.filter(r => r.batchId === q.batchId);
     queue.forEach(it => { it.rec = recs.find(r => r.studentId === it.student.id) || null; });
     session = { batchId: q.batchId, tpl: q.tpl || '', queue, idx: 0, ended: false, cancelled: false, blocked: false, meta: null, startedAt: q.startedAt || '' };
@@ -268,7 +268,7 @@
   }
   async function discardSaved() {
     if (!await askDialog({ title: 'حذف الطابور المحفوظ', message: 'لن تُستكمل هذه العملية. ما تم إرساله يبقى في السجل.', okText: 'حذف الطابور', cancelText: 'رجوع', danger: true })) return;
-    delete S().settings.outreachQueue; await trySave(); renderAll();
+    const keepQ = S().settings.outreachQueue; delete S().settings.outreachQueue; if (!await trySave()) { S().settings.outreachQueue = keepQ; toast('تعذر حفظ التغيير، حاول تاني'); return; } renderAll();
   }
   function renderResume() {
     const el = $('outResume'); if (!el) return;
@@ -368,7 +368,7 @@
     $('outExample').addEventListener('click', () => { const ta = $('outTemplate'); ta.value = ta.value.trim() ? ta.value + '\n\n' + EXAMPLE : EXAMPLE; renderMessagePart(); renderRecipients(); });
     $('outClear').addEventListener('click', async () => {
       $('outTemplate').value = ''; renderMessagePart(); renderRecipients();
-      if (S().settings.outreachLastTemplate) { delete S().settings.outreachLastTemplate; await trySave(); }
+      if (S().settings.outreachLastTemplate) { const keepT = S().settings.outreachLastTemplate; delete S().settings.outreachLastTemplate; if (!await trySave()) S().settings.outreachLastTemplate = keepT; }
     });
     $('outPreviewSel').addEventListener('change', e => { previewId = e.target.value; renderMessagePart(); });
     $('outStart').addEventListener('click', () => startSession());

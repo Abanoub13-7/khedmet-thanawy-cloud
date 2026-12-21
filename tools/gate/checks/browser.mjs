@@ -327,13 +327,10 @@ export async function runBrowser() {
         const KEY = 'kt-rejected-writes-v1';
         localStorage.setItem(KEY, '[]');
         const reason = 'الكارنيه ده مش بتاع المخدوم ده';
-        const realCommit = window.KTData.commitQueued;
-        window.KTData.commitQueued = async () => {
-          const arr = JSON.parse(localStorage.getItem(KEY) || '[]');
-          arr.push({ id: 'rj-scan-1', at: new Date().toISOString(), label: 'حضور مخدوم أول', reason, tries: 1, op: { n: 'attendance', k: 'put', id: 'x1', rec: { id: 'x1' } } });
-          localStorage.setItem(KEY, JSON.stringify(arr));
-          return { ok: false, kind: 'permanent', rejected: 1, pending: 0, reason };
-        };
+        /* طبقة الطابور بتبلّغ عن رفض العملية دي بعينها (rejectionFor)، مش بعدّاد عام */
+        const realCommit = window.KTData.commitQueued, realRej = window.KTData.rejectionFor;
+        window.KTData.commitQueued = async () => ({ ok: false, kind: 'permanent', rejected: 1, pending: 0, reason });
+        window.KTData.rejectionFor = () => ({ id: 'rj-scan-1', reason, op: { n: 'attendance', k: 'put', id: 'x1' } });
         window.KTAttendance.setMeeting('MS1');
         window.KTQR.openScanner({ noCamera: true });
         const res = await window.KTQR.handleScan('https://app.test/student.html#t=Zz9Yy8Xx7Ww6Vv5Uu4Tt&s=SC1');
@@ -342,6 +339,7 @@ export async function runBrowser() {
         const text = box.textContent || '';
         const rowLeft = (window.KTData.state.attendance || []).filter(a => a && a.studentId === 'SC1').length;
         window.KTData.commitQueued = realCommit;
+        window.KTData.rejectionFor = realRej;
         localStorage.removeItem(KEY);
         window.KTQR.closeScanner();
         return { kind: res && res.kind, text, rowLeft };
@@ -356,9 +354,12 @@ export async function runBrowser() {
       const out = await p.evaluate(async () => {
         const KEY = 'kt-rejected-writes-v1';
         localStorage.removeItem(KEY);
+        /* الشاشة تبدأ نضيفة: مفيش سجل حضور للمخدوم ده من الفحص اللي قبله */
+        window.KTData.state.attendance = (window.KTData.state.attendance || []).filter(a => !a || a.studentId !== 'SC1');
         const realCommit = window.KTData.commitQueued;
         window.KTData.commitQueued = async () => { await new Promise(r => setTimeout(r, 600)); return { ok: true, written: 1, pending: 0, conflicts: 0 }; };
         window.KTAttendance.setMeeting('MS1');
+        window.KTQR._state.last = { text: '', at: 0 };
         window.KTQR.openScanner({ noCamera: true });
         const p2 = window.KTQR.handleScan('https://app.test/student.html#t=Tok3nAbCdEfGhIjKlMnOp&s=SC1');
         await new Promise(r => setTimeout(r, 200));
@@ -373,6 +374,31 @@ export async function runBrowser() {
       return {
         ok: out.mid.includes('بنتحقق') && out.kind === 'ok' && out.after.includes('تم تسجيل الحضور'),
         detail: JSON.stringify({ mid: (out.mid || '').slice(0, 60), kind: out.kind, after: (out.after || '').slice(0, 60) }),
+      };
+    });
+
+    /* I198: العقد نفسه — trySave ما بتقولش «تم» على رفض أو تعارض، وبتقول «اتسجل على الجهاز»
+       لما الشغل يفضل في الطابور. كل مستدعي بيعلن نجاح أو بيمسح مسودة بيبني على الرد ده. */
+    await step('I198', 'trySave does not report success on a rejection or a conflict', async p => {
+      const out = await p.evaluate(async () => {
+        const real = window.KTData.commitQueued;
+        const seen = {};
+        const cases = [
+          ['permanent', { ok: false, kind: 'permanent', rejected: 1, pending: 0, reason: 'رفض' }],
+          ['conflict', { ok: false, kind: 'conflict', conflicts: 1, pending: 0 }],
+          ['auth', { ok: false, kind: 'auth', pending: 1 }],
+          ['clean', { ok: true, written: 1, pending: 0, conflicts: 0 }],
+        ];
+        for (const [k, r] of cases) {
+          window.KTData.commitQueued = async () => r;
+          try { seen[k] = await window.trySave(); } catch (e) { seen[k] = 'threw:' + e.message; }
+        }
+        window.KTData.commitQueued = real;
+        return seen;
+      });
+      return {
+        ok: out.permanent === false && out.conflict === false && out.auth === true && out.clean === true,
+        detail: JSON.stringify(out),
       };
     });
 
