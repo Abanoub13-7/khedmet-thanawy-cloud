@@ -1076,7 +1076,6 @@ export function runStatic({ updateManifest = false } = {}) {
       'kt_push_remove(p_endpoint text)': 'deletes only own endpoint row',
       'kt_stage_abort(batch uuid)': 'deletes staging chunks by batch uuid; no data rows',
       'kt_stage_commit(batch uuid)': 'replays through kt__apply under committer role; cross-side refused there',
-      'kt_apply(ops jsonb)': 'reads a row only to compare the client base with the server revision, writes nothing itself; every write and the whole test-lab isolation stay in kt__apply, which it calls',
     };
     const { functions } = parseSchema(read('supabase/schema.sql'));
     const problems = [];
@@ -2044,6 +2043,28 @@ export function runStatic({ updateManifest = false } = {}) {
       if (extra.length) problems.push(tbl + ' hides more than recorded: ' + extra.join(','));
     });
     return { ok: !problems.length, detail: problems.join(' | ') || 'both lists as recorded' };
+  });
+
+
+  r.check('I187', 'the internal helpers are revoked from anon and authenticated, not only from public', () => {
+    /* 0016 قال «service_role بس» وفضل متاح للعميل: revoke ... from public ما بيشيلش المنح
+       الصريحة اللي Supabase بيعملها لـanon وauthenticated. الفحص بيقيس المطلوب، مش شكل السطر. */
+    let files = [];
+    try { files = readdirSync(path.join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql')).sort(); } catch (_) { }
+    const all = files.map(f => read('supabase/migrations/' + f)).join('\n');
+    const fns = [
+      ['kt__token_hash\\(text\\)', 'kt__token_hash'],
+      ['kt__hidden_fields\\(text, text\\)', 'kt__hidden_fields'],
+      ['kt__conflict_guard\\(jsonb, text, jsonb\\)', 'kt__conflict_guard'],
+    ];
+    const problems = [];
+    fns.forEach(([sig, name]) => {
+      ['anon', 'authenticated'].forEach(role => {
+        const re = new RegExp('revoke execute on function public\\.' + sig + ' from ' + role + ';', 'i');
+        if (!re.test(all)) problems.push(name + ' is not revoked from ' + role);
+      });
+    });
+    return { ok: !problems.length, detail: problems.join(' | ') || 'all three revoked from anon and authenticated' };
   });
 
   return r;

@@ -731,6 +731,19 @@ $function$;
 revoke execute on function public.kt__hidden_fields(text, text) from public;
 grant execute on function public.kt__hidden_fields(text, text) to service_role;
 
+-- kt__token_hash(p_token text)
+CREATE OR REPLACE FUNCTION public.kt__token_hash(p_token text)
+ RETURNS text
+ LANGUAGE sql
+ IMMUTABLE
+ SET search_path TO 'public'
+AS $function$
+  select case when p_token is null or p_token = '' then null
+              else encode(sha256(convert_to(p_token, 'UTF8')), 'hex') end
+$function$;
+revoke execute on function public.kt__token_hash(text) from public;
+grant execute on function public.kt__token_hash(text) to service_role;
+
 -- kt__is_test(p_id text, p_data jsonb)
 CREATE OR REPLACE FUNCTION public.kt__is_test(p_id text, p_data jsonb)
  RETURNS boolean
@@ -1365,6 +1378,7 @@ declare
   me_role text;
   hidden text[];
   n_read integer;
+  scan_sid text;
 begin
   me_role := public.kt__role();
   for op in select * from jsonb_array_elements(ops) loop
@@ -1377,6 +1391,26 @@ begin
     if tbl is null then
       keep := keep || jsonb_build_array(op);
       continue;
+    end if;
+
+    /* كارت اتقرأ بالـ QR: العميل بيبعت بصمة الرمز (مش الرمز نفسه)، والسيرفر بيتأكد إن الكارت
+       بتاع نفس المخدوم قبل أي كتابة. الرمز نفسه عمره ما بيرجع في أي رد، ولا بيتخزن على جهاز
+       الخادم — ده اللي بيخلّي كارنيه مخدوم ما يبقاش مفتاح دخول على جهاز حد تاني. */
+    if coalesce(op->>'th', '') <> '' then
+      if tbl is distinct from 'kt_attendance' then
+        raise exception 'بصمة الكارنيه بتتقبل في الحضور بس';
+      end if;
+      select s.id into scan_sid from public.kt_students s
+        where public.kt__token_hash(s.data->>'examToken') = op->>'th'
+          and not public.kt__is_test(s.id, s.data)
+        limit 1;
+      if scan_sid is null then
+        raise exception 'الكارنيه ده مش معروف — امسحه تاني، أو اختار الاسم من الكشف';
+      end if;
+      if coalesce(op->'d'->>'studentId', '') <> '' and (op->'d'->>'studentId') <> scan_sid then
+        raise exception 'الكارنيه مش بتاع المخدوم اللي في السجل';
+      end if;
+      op := jsonb_set(op, '{d,studentId}', to_jsonb(scan_sid));
     end if;
 
     /* حذف: أساس قديم معناه الصف اتغيّر بعد ما المستخدم شافه — ما يتمسحش بصمت */

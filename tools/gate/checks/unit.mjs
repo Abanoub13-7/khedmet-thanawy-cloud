@@ -245,11 +245,40 @@ export async function runUnit() {
         D.clearRetry();
         D.state.students.push({ id: 'S-OFF2', name: 'كيرلس', grade: 'أولى ثانوي', active: true });
         await D.commitQueued();
-        const scheduled = D.retryState().scheduled;
+        const scheduledCommit = D.retryState().scheduled;
+        /* نفس المسار في flushPending: الطابور فيه شغل والجهاز مش متصل */
+        D.clearRetry();
+        const flushed = await D.flushPending();
+        const scheduledFlush = D.retryState().scheduled;
         sb.navigator.onLine = true;
         D.clearRetry();
         await D.flushPending();
-        return { ok: scheduled === true, detail: JSON.stringify({ scheduled }) };
+        return {
+          ok: scheduledCommit === true && scheduledFlush === true && flushed.offline === true,
+          detail: JSON.stringify({ scheduledCommit, scheduledFlush, offline: flushed.offline }),
+        };
+      });
+
+      await run('I186', 'an offline save whose device store failed does not claim the work is on the device', async () => {
+        /* المخزن فشل (مساحة/منع): الشغل في الذاكرة بس. المسار السريع كان بيرجع ok قبل الفحص،
+           فالشاشة كانت تقول «مستني النت» على شغل مش محفوظ على الجهاز أصلًا. */
+        const realSet = sb.localStorage.setItem;
+        sb.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+        D.state.students.push({ id: 'S-QTA', name: 'مينا', grade: 'أولى ثانوي', active: true });
+        const first = await D.commitQueued();
+        /* نرجّع الذاكرة لحالة اللقطة: الطابور فيه شغل، بس مفيش تغيير جديد — ده المسار السريع */
+        D.state.students = D.state.students.filter(x => x.id !== 'S-QTA');
+        sb.navigator.onLine = false;
+        const second = await D.commitQueued();
+        sb.navigator.onLine = true;
+        sb.localStorage.setItem = realSet;
+        D.clearRetry();
+        D.dropPending();
+        await D.flushPending();
+        return {
+          ok: first.notStored === true && second.notStored === true && second.ok === false,
+          detail: JSON.stringify({ first: { notStored: first.notStored, ok: first.ok, pending: first.pending }, second: { notStored: second.notStored, ok: second.ok, pending: second.pending } }),
+        };
       });
 
       await run('I180', 'a save with the device offline returns at once, sends nothing, and keeps the work on the device', async () => {
