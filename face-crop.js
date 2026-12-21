@@ -46,10 +46,28 @@
     const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high'; c.drawImage(img, r.x, r.y, r.side, r.side, 0, 0, cv.width, cv.height);
     return { dataUrl: cv.toDataURL('image/jpeg', quality || 0.82), face: r.face };
   }
+  /* سقف حجم الصورة: الصورة بتتحفظ جوّه صف المخدوم وبتتنقل مع كل مزامنة، فحجمها مش تفصيلة عرض.
+     لو الحد الأقصى اتعدّى، بننزّل الجودة والأبعاد بالتدريج لحد ما تدخل تحته — الصورة تفضل صورة، بس أخف. */
+  const MAX_PHOTO_BYTES = 45000;
+  const bytesOf = url => (typeof url === 'string' ? url.length : 0);
+  async function cropSquareCapped(img, S, quality, maxBytes) {
+    const cap = maxBytes || MAX_PHOTO_BYTES;
+    const sizes = [S || 320, 240, 192, 160, 128];
+    const quals = [quality || 0.82, 0.7, 0.6, 0.5];
+    let last = null;
+    for (const sz of sizes) {
+      for (const q of quals) {
+        const r = await cropSquare(img, sz, q);
+        last = r;
+        if (bytesOf(r.dataUrl) <= cap) return Object.assign({}, r, { bytes: bytesOf(r.dataUrl), capped: sz !== (S || 320) || q !== (quality || 0.82) });
+      }
+    }
+    return Object.assign({}, last, { bytes: bytesOf(last.dataUrl), capped: true });
+  }
   /* صورة المخدوم كوسم img (أو '' لو مفيش صورة) لاستخدامها بدل الحرف الأول في أي مكان */
   const okPhoto = p => typeof p === 'string' && /^data:image\/[a-z+.-]+;base64,[A-Za-z0-9+\/=]+$/i.test(p);
   const byId = id => { try { return (root.KTData.state.students || []).find(x => x.id === id) || null; } catch (e) { return null; } };
   const photoImg = s => (s && okPhoto(s.photo)) ? '<img class="ph-img" alt="" src="' + s.photo + '">' : '';
-  root.KTFace = { detect, cropRect, cropSquare, photoImg, byId, okPhoto };
+  root.KTFace = { detect, cropRect, cropSquare, cropSquareCapped, MAX_PHOTO_BYTES, bytesOf, photoImg, byId, okPhoto };
 })(window);
 

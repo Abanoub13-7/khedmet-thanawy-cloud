@@ -45,18 +45,54 @@
     else if (s.missing) el.innerHTML = '<span class="bad-dot">● ناقص ' + s.missing.length + ' ملف</span> (افتح التطبيق وهو متصل بالنت)';
     else el.textContent = 'تعذّر الفحص';
   }
+  /* التخزين الدائم: بنطلب ونعرض النتيجة زي ما هي. الرفض مش عطل — التطبيق بيكمل،
+     والقرارات كلها (الطابور، الحفظ، الترتيب) مش بتقرا النتيجة دي أصلًا. */
+  let persistState = { known: false, granted: false, supported: false };
   async function persist() {
     try {
-      if (!navigator.storage || !navigator.storage.persist) return;
-      if (await navigator.storage.persisted()) return;
-      await navigator.storage.persist();
-    } catch (e) { /* غير مدعوم */ }
+      if (!navigator.storage || !navigator.storage.persist) { persistState = { known: true, granted: false, supported: false }; return persistState; }
+      const already = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+      const granted = already || await navigator.storage.persist();
+      persistState = { known: true, granted: !!granted, supported: true };
+    } catch (e) { persistState = { known: true, granted: false, supported: false }; }
+    return persistState;
+  }
+  /* قياس المساحة: الرقم من المتصفح نفسه، وبنحذّر قبل ما تتملى — مش بعد ما الحفظ يفشل */
+  let lastEstimate = null;
+  async function usage() {
+    try {
+      if (!navigator.storage || !navigator.storage.estimate) return null;
+      const e = await navigator.storage.estimate();
+      const used = Number(e.usage) || 0, quota = Number(e.quota) || 0;
+      const pct = quota ? used / quota : 0;
+      lastEstimate = { used, quota, pct, low: quota > 0 && (pct >= 0.85 || (quota - used) < 20 * 1024 * 1024) };
+      return lastEstimate;
+    } catch (_) { return null; }
+  }
+  const mb = n => (n >= 1024 * 1024 * 1024 ? (n / (1024 * 1024 * 1024)).toFixed(1) + ' ج.ج' : (n / (1024 * 1024)).toFixed(1) + ' م.ب');
+  function storageLine() {
+    const parts = [];
+    if (lastEstimate && lastEstimate.quota) parts.push('المساحة: ' + mb(lastEstimate.used) + ' من ' + mb(lastEstimate.quota) + ' (' + Math.round(lastEstimate.pct * 100) + '%)');
+    if (persistState.known) parts.push('تخزين دائم: ' + (persistState.supported ? (persistState.granted ? 'مسموح' : 'مرفوض — التطبيق شغال عادي') : 'المتصفح لا يدعمه'));
+    return parts.join(' · ');
+  }
+  let lowWarned = false;
+  async function refreshStorage() {
+    await persist();
+    const est = await usage();
+    if (est && est.low && !lowWarned) {
+      lowWarned = true;
+      say('المساحة على الجهاز قربت تخلص (' + mb(est.used) + ' من ' + mb(est.quota) + '). نزّل نسخة احتياطية لو فيه شغل لسه ما اترفعش.');
+    }
+    const el = $('offlineStatus');
+    if (el) { const line = storageLine(); if (line) el.setAttribute('data-storage', line); }
+    return { estimate: est, persist: persistState };
   }
 
-  root.KTOffline = { status, fill };
+  root.KTOffline = { status, fill, refreshStorage, storageLine, usage, persistState: () => persistState };
   addEventListener('online', () => paint(false));
   addEventListener('offline', () => paint(false));
-  paint(true); persist();
+  paint(true); refreshStorage();
   /* تحديث جديد للتطبيق: الملفات الجديدة تصبح جاهزة بعد إعادة الفتح */
   if ('serviceWorker' in navigator) {
     const had = !!navigator.serviceWorker.controller;

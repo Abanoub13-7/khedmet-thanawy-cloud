@@ -273,7 +273,17 @@
     const infoRow = r => `<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`;
     box.innerHTML = head.map(infoRow).join('') +
       '<details class="set-more"><summary>تفاصيل</summary><dl class="info-list">' + rest.map(infoRow).join('') + '</dl></details>';
-    if (root.KTOffline && sw) root.KTOffline.fill($('offStatus'));
+    if (root.KTOffline) {
+      if (sw) root.KTOffline.fill($('offStatus'));
+      /* المساحة ونتيجة طلب التخزين الدائم: الرقم من المتصفح، والرفض بيتقال زي ما هو */
+      try {
+        root.KTOffline.refreshStorage().then(r => {
+          const el = $('offStatus');
+          const line = root.KTOffline.storageLine();
+          if (el && line && r && r.estimate) el.insertAdjacentHTML('afterend', '<div class="off-storage">' + esc(line) + '</div>');
+        });
+      } catch (_) { }
+    }
     /* نسخة الـ SW الشغال فعلًا (مش بس نسخة الصفحة): الفرق بينهم هو سبب الشاشات القديمة */
     if (sw && navigator.serviceWorker && navigator.serviceWorker.controller) {
       const onMsg = e => {

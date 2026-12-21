@@ -172,6 +172,22 @@ export function runStatic({ updateManifest = false } = {}) {
     const stamp = ds.includes("saveSnapshot('pull')") && ds.includes('lastPullAt()');
     return { ok: ttl && stamp, detail: JSON.stringify({ ttl, stamp }) };
   });
+  r.check('I120', 'every photo capture path goes through the size cap', () => {
+    const face = read('face-crop.js'), qr = read('qr-attendance.js'), plan = read('plan.js');
+    const cap = /MAX_PHOTO_BYTES\s*=\s*\d+/.test(face) && face.includes('async function cropSquareCapped');
+    const qrCapped = qr.includes('cropSquareCapped');
+    /* أي مسار بياخد صورة مخدوم لازم يمر على الحد: المسار اللي بيقص مباشرة بيتخطاه */
+    const rawElsewhere = /\.cropSquare\(/.test(qr.replace(/cropSquareCapped\([^)]*\)/g, '')) && !qrCapped;
+    return { ok: cap && qrCapped && !rawElsewhere, detail: JSON.stringify({ cap, qrCapped, rawElsewhere }) };
+  });
+
+  r.check('I121', 'a granted or refused persistent-storage request cannot change a decision', () => {
+    /* الطلب وعرض نتيجته في offline-ui بس. لو الطابور أو الحفظ قرأ النتيجة، القرار بقى معتمد على المتصفح. */
+    const readers = ['data-service.js', 'db.js'].filter(f => /storage\.(persist|persisted)/.test(read(f)));
+    const shown = /persistState/.test(read('offline-ui.js')) && /storageLine\(\)/.test(read('settings-ui.js'));
+    return { ok: readers.length === 0 && shown, detail: JSON.stringify({ readers, shown }) };
+  });
+
   r.check('I103', 'the update button refuses to clear caches while offline', () => {
     const html = read('index.html');
     const i = html.indexOf("btn.addEventListener('click'");
@@ -334,7 +350,8 @@ export function runStatic({ updateManifest = false } = {}) {
     const ds = read('data-service.js');
     const ss = read('save-state.js');
     const dropFn = /function dropPending\(\)[\s\S]{0,400}?\n  \}/.exec(ds);
-    const flushFn = /async function flushPending\(\)[\s\S]*?\n  \}/.exec(ds);
+    /* الجسم الفعلي لـ flushPending اسمه flushPendingInner بعد ما اتلفّ في قفل بين التبويبات */
+    const flushFn = /async function flushPendingInner\(\)[\s\S]*?\n  \}/.exec(ds) || /async function flushPending\(\)[\s\S]*?\n  \}/.exec(ds);
     r.check('I43', 'a refused op is parked, not dropped, when the send fails', () =>
       truthy(/function deadLetter\(/.test(ds) && /deadLetter\(split\.bad/.test(ds) && /split\.bad\.forEach\(revertOp\)/.test(ds), 'deadLetter/revertOp wiring'));
     r.check('I43', 'sign-out clears the rejected list with the queue', () =>
