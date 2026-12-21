@@ -206,6 +206,65 @@ export async function runUnit() {
     load(sb, 'data-service.js');
     const D = sb.KTData;
 
+  /* ============================================================ drafts (3.6) */
+  {
+    let scope = 'u-A';
+    const sb = makeSandbox({ KTData: { accountScopeId: () => scope } });
+    load(sb, 'drafts.js');
+    const DR = sb.KTDrafts;
+    const plain = v => JSON.parse(JSON.stringify(v));
+
+    r.check('I200', 'a draft is per account: one account never reads another\'s', () => {
+      DR.setNow('distribution', 'W1', { segments: [{ id: 'G1', title: 'الدرس' }], notes: 'ملاحظة' });
+      const mine = DR.value('distribution', 'W1');
+      scope = 'u-B';
+      const theirs = DR.value('distribution', 'W1');
+      scope = 'u-A';
+      const back = DR.value('distribution', 'W1');
+      return { ok: !!mine && mine.notes === 'ملاحظة' && theirs === null && !!back, detail: JSON.stringify({ mine: !!mine, theirs, back: !!back }) };
+    });
+
+    r.check('I201', 'a draft survives and is only cleared by a save or by the user', () => {
+      /* مفيش دالة في الخدمة بتمسح مسودة من غير طلب: الخروج مش بيمسح حاجة */
+      const before = DR.list().length;
+      DR.clear('distribution', 'W1');
+      const after = DR.list().length;
+      DR.setNow('distribution', 'W2', { segments: [] });
+      const two = DR.list().length;
+      DR.clearAll();
+      const none = DR.list().length;
+      return { ok: before === 1 && after === 0 && two === 1 && none === 0, detail: JSON.stringify({ before, after, two, none }) };
+    });
+
+    r.check('I202', 'the list carries the age and the kind, newest first', () => {
+      DR.setNow('exam', 'E1', { title: 'امتحان' });
+      const t0 = Date.parse(DR.get('exam', 'E1').at);
+      DR.setNow('distribution', 'W3', { segments: [] });
+      const l = DR.list();
+      const sorted = l.every((x, i) => i === 0 || String(l[i - 1].at) >= String(x.at));
+      return { ok: l.length === 2 && l.every(x => !!x.at) && sorted && l.map(x => x.kind).sort().join(',') === 'distribution,exam' && isFinite(t0), detail: JSON.stringify({ n: l.length, sorted, kinds: l.map(x => x.kind) }) };
+    });
+
+    r.check('I203', 'the old exam draft key moves into the drafts store, not beside it', () => {
+      sb.localStorage.setItem('kt_exam_draft_new', JSON.stringify({ id: 'new', title: 'قديم', questions: [] }));
+      const v = DR.examValue('new');
+      const stored = DR.value('exam', 'new');
+      const legacyLeft = sb.localStorage.getItem('kt_exam_draft_new');
+      return { ok: !!v && v.title === 'قديم' && !!stored && stored.title === 'قديم' && legacyLeft === null, detail: JSON.stringify({ v: !!v, stored: !!stored, legacyLeft }) };
+    });
+
+    r.check('I204', 'a draft write is debounced and flushed, and a huge value is refused', () => {
+      DR.set('distribution', 'W9', { segments: [{ id: 'G9' }] });
+      const beforeFlush = DR.value('distribution', 'W9');
+      DR.flush();
+      const afterFlush = DR.value('distribution', 'W9');
+      const huge = DR.setNow('distribution', 'W10', { blob: 'x'.repeat(250000) });
+      const hugeStored = DR.value('distribution', 'W10');
+      DR.clearAll();
+      return { ok: beforeFlush === null && !!afterFlush && huge === false && hugeStored === null, detail: JSON.stringify({ beforeFlush, afterFlush: !!afterFlush, huge, hugeStored }) };
+    });
+  }
+
     return (async () => {
       const run = async (id, label, fn) => {
         let ok = false, detail = '';
@@ -3255,6 +3314,7 @@ export async function runUnit() {
       return r;
     })();
   }
+
 
 
 }

@@ -303,6 +303,46 @@
      العملية اللي السيرفر بيرفضها بشكل دائم مش هتنجح بإعادة المحاولة، بس مش بنرميها:
      بتظهر هنا بالسبب بكلام السيرفر، والمستخدم يقرر «حاول تاني» أو «تجاهل».
      مفيش إعادة فتح بضغطة واحدة من هنا: إعادة الفتح إجراء مدير وله سبب (I43). */
+  /* ===================== المسودات المحفوظة على الجهاز =====================
+     المسودة بتفضل بعد تسجيل الخروج (استثناء مكتوب في INVARIANTS)، فالمستخدم لازم يشوفها ويعرف
+     يمسحها بنفسه. القائمة بتقول نوع المسودة وعمرها، والمسح هنا قراره هو. */
+  const DRAFT_KIND_LABEL = { exam: 'امتحان', distribution: 'توزيعة اجتماع' };
+  function draftAge(at) {
+    const t = Date.parse(at || '');
+    if (!isFinite(t)) return '';
+    const m = Math.floor((Date.now() - t) / 60000);
+    if (m < 1) return 'من دلوقتي';
+    if (m < 60) return 'من ' + m + ' دقيقة';
+    const h = Math.floor(m / 60);
+    if (h < 24) return 'من ' + h + ' ساعة';
+    const d = Math.floor(h / 24);
+    return d === 1 ? 'من يوم' : 'من ' + d + ' يوم';
+  }
+  function renderDraftsCard() {
+    const box = $('draftsCard'); if (!box) return;
+    const items = (root.KTDrafts && typeof root.KTDrafts.list === 'function') ? root.KTDrafts.list() : [];
+    if (!items.length) { box.hidden = true; box.innerHTML = ''; return; }
+    box.hidden = false;
+    box.innerHTML = '<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true">' +
+      '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-clipboard"/></svg></div><div>' +
+      '<h3>مسودات محفوظة على الجهاز</h3>' +
+      '<p>شغل كتبته ولسه ما اتحفظش. محفوظ على الجهاز ده بس، وبيفضل بعد تسجيل الخروج. بيتشال لما تحفظ بنجاح أو لما تمسحه بنفسك.</p>' +
+      '<ul class="draft-list">' + items.map(d =>
+        '<li>' + esc(DRAFT_KIND_LABEL[d.kind] || d.kind) + (d.id && d.id !== 'new' ? ' — ' + esc(String(d.id)) : ' — جديد') +
+        ' <small>' + esc(draftAge(d.at)) + '</small></li>').join('') + '</ul>' +
+      '<div class="lk-actions"><button type="button" class="secondary-btn" id="draftsClearAll">امسح كل المسودات</button></div>' +
+      '</div></div>';
+    const b = $('draftsClearAll');
+    if (b) b.addEventListener('click', async () => {
+      const n = (root.KTDrafts.list() || []).length;
+      const yes = root.askDialog ? await askDialog({ title: 'مسح المسودات', message: 'هتتمسح ' + n + ' مسودة من على الجهاز ده نهائيًا، واللي كتبته فيها مش هيرجع.', okText: 'امسح', cancelText: 'إلغاء', danger: true }) : confirm('امسح كل المسودات؟');
+      if (!yes) return;
+      root.KTDrafts.clearAll();
+      renderDraftsCard();
+      toast('اتمسحت المسودات');
+    });
+  }
+
   async function renderRejectedCard() {
     const box = $('rejectedCard'); if (!box) return;
     const list = (root.KTData && typeof root.KTData.rejectedInfo === 'function') ? root.KTData.rejectedInfo() : [];
@@ -438,6 +478,7 @@
       const removed = root.KTData.discardCorruptInPlace();
       toast(removed ? 'اتمسحت البايتات التالفة' : 'الطابور سليم — ممسحناهوش');
       renderRejectedCard();
+      renderDraftsCard();
       return;
     }
     const ce = e.target.closest('[data-corrupt-export],[data-corrupt-clear]');
@@ -458,6 +499,7 @@
       root.KTData.clearCorrupt(keys, { userAsked: true });   /* المستخدم أكّد المسح في الحوار */
       toast('اتمسحت النسخة التالفة');
       renderRejectedCard();
+      renderDraftsCard();
       return;
     }
     const le = e.target.closest('[data-legacy-export],[data-legacy-clear]');
@@ -479,6 +521,7 @@
       const gone = root.KTData.clearLegacyQueue();
       toast(gone.hadRaw || gone.copies ? 'اتمسح الشغل القديم' : 'مفيش شغل قديم يتمسح');
       renderRejectedCard();
+      renderDraftsCard();
       return;
     }
     const t = e.target.closest('[data-rj-retry],[data-rj-drop]'); if (!t) return;
@@ -497,6 +540,7 @@
       } catch (err) { toast(errText(err)); }
       setBusy(t, false);
       renderRejectedCard();
+      renderDraftsCard();
       return;
     }
     if (dropId) {
@@ -509,6 +553,7 @@
       if (!ok) return;
       root.KTData.dropRejected([dropId]);
       renderRejectedCard();
+      renderDraftsCard();
       toast('تم تجاهل التعديل');
     }
   }
@@ -589,7 +634,7 @@
     window.addEventListener('kt:ready', render);
   }
 
-  root.KTSettings = { wire, render, exportFullBackup, renderRejectedCard };
+  root.KTSettings = { wire, render, exportFullBackup, renderRejectedCard, renderDraftsCard };
 })(window);
 
 

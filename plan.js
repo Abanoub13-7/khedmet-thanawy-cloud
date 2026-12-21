@@ -226,7 +226,7 @@ let detailTab='distribution';
 async function planLeaveCheck(){
   if(editing&&dirty){
     const ok=await askDialog({title:'تعديلات غير محفوظة',message:'عندك تعديلات في التوزيعة لم تُحفظ. هل تريد تجاهلها والانتقال؟',okText:'تجاهل والانتقال',cancelText:'البقاء',danger:true});
-    if(!ok)return false;editing=false;draft=null;dirty=false;
+    if(!ok)return false;clearDistDraft(openPlanId);editing=false;draft=null;dirty=false;
   }
   return true;
 }
@@ -236,7 +236,7 @@ const autoEditOk=m=>!roServant()&&!m.distSavedAt&&!m.distributionApprovedAt;
 function openPlan(id,tab){
   const m=meetingById(id);if(!m)return;
   detailTab=tab||'info';
-  openPlanId=id;editing=!KTMeeting.isLocked(m)&&m.status!=='cancelled'&&m.lifecycle!=='legacy_review'&&detailTab==='distribution'&&autoEditOk(m);dirty=false;draft=editing?cloneDraft(m):null;
+  openPlanId=id;editing=!KTMeeting.isLocked(m)&&m.status!=='cancelled'&&m.lifecycle!=='legacy_review'&&detailTab==='distribution'&&autoEditOk(m);dirty=false;draft=editing?cloneDraft(m):null;if(editing){const rv=resumeDistDraft(m);if(rv){draft=rv;dirty=true;}}
   if(activeView!=='plans'){go('plans');return;}
   renderPlansView();window.scrollTo({top:0});
 }
@@ -248,7 +248,7 @@ async function openPlanTab(id,tab){
     if(!ok)return false;
   }
   detailTab=tab;openPlanId=id;
-  editing=tab==='distribution'&&m.status!=='cancelled'&&m.lifecycle!=='legacy_review'&&!KTMeeting.isLocked(m)&&autoEditOk(m);dirty=false;draft=editing?cloneDraft(m):null;
+  editing=tab==='distribution'&&m.status!=='cancelled'&&m.lifecycle!=='legacy_review'&&!KTMeeting.isLocked(m)&&autoEditOk(m);dirty=false;draft=editing?cloneDraft(m):null;if(editing){const rv=resumeDistDraft(m);if(rv){draft=rv;dirty=true;}}
   if(activeView!=='plans'){await go('plans');return true;}
   renderPlansView();window.scrollTo({top:0});return true;
 }
@@ -323,12 +323,16 @@ function renderPlanBody(m){
 }
 
 /* ---------- وضع التعديل ---------- */
-function startEdit(){if(roServant()){toast('التوزيعة لأمين الخدمة بس. تقدر تشوفها.');return;}const m=meetingById(openPlanId);if(!m||KTMeeting.isLocked(m)||m.status==='cancelled'||m.lifecycle==='legacy_review'){toast('لا يمكن تعديل توزيعة هذا الاجتماع في حالته الحالية.');return;}editing=true;dirty=false;draft=cloneDraft(m);renderPlanDetail();}
+function startEdit(){if(roServant()){toast('التوزيعة لأمين الخدمة بس. تقدر تشوفها.');return;}const m=meetingById(openPlanId);if(!m||KTMeeting.isLocked(m)||m.status==='cancelled'||m.lifecycle==='legacy_review'){toast('لا يمكن تعديل توزيعة هذا الاجتماع في حالته الحالية.');return;}editing=true;dirty=false;draft=cloneDraft(m);const rv=resumeDistDraft(m);if(rv){draft=rv;dirty=true;}renderPlanDetail();}
 async function cancelEdit(){
   if(dirty){const ok=await askDialog({title:'إلغاء التعديل',message:'سيتم تجاهل التعديلات غير المحفوظة.',okText:'تجاهل التعديلات',cancelText:'متابعة التعديل',danger:true});if(!ok)return;}
-  editing=false;draft=null;dirty=false;renderPlanDetail();
+  clearDistDraft(openPlanId);editing=false;draft=null;dirty=false;renderPlanDetail();
 }
-function markDirty(){dirty=true;}
+/* التوزيعة أطول سطح كتابة في التطبيق: كل تعديل بيتحفظ كمسودة على الجهاز (drafts.js) قبل أي حفظ،
+   فقفل التطبيق أو الريفريش مش بيضيّع شغل الخادم. بتتمسح بحفظ ناجح أو بتجاهل المستخدم. */
+function markDirty(){dirty=true;if(root.KTDrafts&&openPlanId)KTDrafts.set('distribution',openPlanId,draft);}
+function clearDistDraft(id){if(root.KTDrafts&&id)KTDrafts.clear('distribution',id);}
+function resumeDistDraft(m){const v=root.KTDrafts&&m?KTDrafts.value('distribution',m.id):null;return v&&v.segments?v:null;}
 function refreshLiveInfo(){
   // تحديث الإحصاءات والتنبيهات أثناء التعديل دون إعادة بناء الصفوف
   const m=meetingById(openPlanId);if(!m)return;
@@ -468,6 +472,7 @@ async function saveDraft(){
   const r=KTMeeting.afterDistributionEdit(m,db,prevHash);   // يُسقط الاعتماد إن تغيّرت التوزيعة، ويُسجَّل في سجل التدقيق ضمن نفس الحفظ
   let autoOk=false;if(m.status!=='cancelled'&&!m.distributionApprovedAt){const ar=KTMeeting.approveDistribution(m,db,KTMeeting.ACTOR_LOCAL);autoOk=!!ar.ok;}else if(m.distributionApprovedAt)autoOk=true;
   if(!await afterDataChange())return false;   // عند الفشل تبقى مسودة التعديل كما هي لإعادة المحاولة
+  clearDistDraft(openPlanId);
   editing=false;draft=null;dirty=false;
   if(openPlanId)renderPlansView();
   toast(autoOk?'تم حفظ التوزيعة واعتمادها':'تم حفظ التوزيعة — لم تُعتمد بعد، راجع البيانات ثم اعتمدها');return true;
