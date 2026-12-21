@@ -290,6 +290,23 @@ export async function runUnit() {
         return { ok: seen === true && other === false && left === '', detail: JSON.stringify({ seen, other, hashLeft: left }) };
       });
 
+      /* I196: التعارض مش نجاح — كان بيرجع ok:true وكل مستدعي يعلن «تم» */
+      await run('I196', 'a conflict is not a successful save', async () => {
+        fake.DB.takeApplyReports = () => [{ at: Date.now(), ops: 1, report: { revs: [], conflicts: [{ store: 'attendance', id: 'A-CF', rev: 4, by: 'خادم تاني', server: { id: 'A-CF', meetingId: 'W-SCAN', studentId: 'S1', status: 'absent' } }] } }];
+        D.state.attendance.push({ id: 'A-CF', meetingId: 'W-SCAN', studentId: 'S1', status: 'present', markedAt: '2026-12-21T13:00:00.000Z' });
+        const res = await D.commitQueued();
+        delete fake.DB.takeApplyReports;
+        const mine = D.rejectionFor('A-CF');
+        return { ok: res.ok === false && res.kind === 'conflict' && !!mine, detail: JSON.stringify({ ok: res.ok, kind: res.kind, conflicts: res.conflicts, row: !!mine }) };
+      });
+
+      /* I197: الرفض بيتنسب لعمليته، مش لعدّاد عام */
+      await run('I197', 'a rejection is matched to its own op, not to the global counter', async () => {
+        const mine = D.rejectionFor('A-CF');
+        const other = D.rejectionFor('A-NOT-MINE');
+        return { ok: !!mine && other === null && (D.pendingInfo() || {}).rejected >= 1, detail: JSON.stringify({ mine: !!mine, other: !!other, rejected: (D.pendingInfo() || {}).rejected }) };
+      });
+
       await run('I183', 'a save made while the device reports offline schedules its own retry', async () => {
         /* المسار السريع بيرجع قبل الـcatch، فلو ما سلّحناش المؤقت مفيش حاجة هتعيد المحاولة غير
            حدث online — وده مش بييجي لو المتصفح غلط في onLine أو الشبكة اتنقلت. */

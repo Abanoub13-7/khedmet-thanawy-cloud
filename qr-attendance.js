@@ -143,6 +143,8 @@
     /* من 2.7.7 الكارنيه بيشيل id المخدوم مع الرمز؛ الكروت المطبوعة قبل كده شايلة الرمز لوحده،
        والخادم ما بياخدش examToken أصلًا فمش قادر يحدد صاحبها من الجهاز. */
     const th = p.token ? await hashToken(p.token) : '';
+    /* رمز مقروء وبصمته ما اتحسبتش: مفيش دليل، فما بنسجلش حضورًا بلا إثبات ونقول إنه مسحة */
+    if (p.token && !th) return { kind: 'noProof' };
     /* وضع مخصص (مثلًا تكوين فرق المسابقة): نفس الماسح ونفس الكارنيه، والمعالجة من الجهة اللي فتحته */
     if (S.custom) { if (!s) return { kind: 'unknown' }; if (s.active === false) return { kind: 'inactive', student: s }; try { return await S.custom.handler(s); } catch (e) { return { kind: 'saveFail', student: s }; } }
     const m = activeMeeting();
@@ -170,17 +172,18 @@
     /* الدليل بيتحفظ مع العملية قبل أي إرسال، وبيتشال أول ما تخرج من الطابور */
     const data = root.KTData || {};
     if (th && typeof data.noteScanHash === 'function') data.noteScanHash(aid, th);
-    const rejBefore = ((typeof data.pendingInfo === 'function' && data.pendingInfo()) || {}).rejected || 0;
     const ok = await trySave();
-    const info = (typeof data.pendingInfo === 'function' && data.pendingInfo()) || {};
-    if (((info.rejected || 0) - rejBefore) > 0) {
+    /* الحكم على العملية دي بعينها: عدّاد المرفوض العام كان بيخلّي عملية قديمة مرفوضة في نفس
+       الدفعة تقول إن الكارنيه ده اترفض، وترجّع الصف المسحوب. */
+    const rej = (typeof data.rejectionFor === 'function') ? data.rejectionFor(aid) : null;
+    if (rej) {
       /* السيرفر رفض المسحة: الصف يرجع زي ما كان، وسبب السيرفر نفسه يظهر على الشاشة */
       if (prev) { const i = st.attendance.findIndex(a => a && a.id === prev.id); if (i >= 0) st.attendance[i] = prev; }
       else { const i = st.attendance.findIndex(a => a && a.id === aid); if (i >= 0) st.attendance.splice(i, 1); }
       if (st.auditLog) st.auditLog.length = Math.min(st.auditLog.length, auditLen);
       if (typeof data.dropScanHash === 'function') data.dropScanHash(aid);
       try { refreshAll(); } catch (e) { /* العرض فقط */ }
-      return { kind: 'refused', student: s, reason: (info.lastRejected && info.lastRejected.reason) || '' };
+      return { kind: 'refused', student: s, reason: (rej && rej.reason) || '' };
     }
     if (!ok) { if (typeof data.dropScanHash === 'function') data.dropScanHash(aid); return { kind: 'saveFail', student: s }; }
     try { refreshAll(); } catch (e) { /* العرض فقط */ }
@@ -202,18 +205,24 @@
     const rec = { id, meetingId: m.id, status: 'present', markedAt: new Date().toISOString() };
     if (typeof data.noteScanHash === 'function') data.noteScanHash(id, th);
     const r = await data.queueScan({ n: 'attendance', k: 'put', id, rec });
-    if (r && r.notStored) { if (typeof data.dropScanHash === 'function') data.dropScanHash(id); return { kind: 'saveFail' }; }
-    if (r && r.ok === false) {
+    /* تلات حالات مختلفة، وكل واحدة ليها كلمة على الشاشة:
+       مرفوض (السيرفر قال لأ، والبصمة بتتشال)، مستني (نت/جلسة/تعارض: العملية في الطابور بدليلها)،
+       ومقبول (السيرفر كتب). الخلط بينهم هو اللي كان بيخلي فشل الشبكة يبان رفضًا. */
+    const rej = (typeof data.rejectionFor === 'function') ? data.rejectionFor(id) : null;
+    if (rej) {
       if (typeof data.dropScanHash === 'function') data.dropScanHash(id);
-      const last = (typeof data.pendingInfo === 'function' && data.pendingInfo() && data.pendingInfo().lastRejected) || null;
-      return { kind: 'refused', reason: (r.reason || '') || (last && last.reason) || '' };
+      return { kind: 'refused', reason: rej.reason || '' };
     }
-    if (r && r.pending) return { kind: 'pending', pending: r.pending };
-    try { await data.reload(); } catch (_) { /* الشاشة بتعرض اللي عندها */ }
-    const row = (D().attendance || []).find(a => a && a.id === id);
-    const stu = row ? (D().students || []).find(x => x.id === row.studentId) : null;
-    try { refreshAll(); } catch (e) { /* العرض فقط */ }
-    return stu ? { kind: 'ok', student: stu, from: null } : { kind: 'ok' };
+    if (r && r.notStored) return { kind: 'saveFail' };
+    if (r && (r.ok === false || r.pending)) return { kind: 'pending', pending: (r && r.pending) || 0 };
+    let stu = null;
+    try {
+      await data.reload();
+      const row = (D().attendance || []).find(a => a && a.id === id);
+      stu = row ? (D().students || []).find(x => x.id === row.studentId) || null : null;
+      refreshAll();
+    } catch (_) { /* الاسم مش أساس القبول: السيرفر كتب، والشاشة تقول كده */ }
+    return stu ? { kind: 'ok', student: stu, from: null } : { kind: 'ok', noName: true };
   }
 
   /* ---------- صوت واهتزاز ---------- */
@@ -460,7 +469,8 @@
       case 'queued': title = 'اتسجل على الجهاز'; sub = 'هيوصل السيرفر أول ما النت يرجع — الحضور مش متسجل عليه غير لما يأكد'; break;
       case 'pending': cls = 'dup'; icon = ICON_DUP; title = 'مستني تأكيد السيرفر'; sub = 'الكارنيه اتقرأ — الحضور مش متسجل غير لما السيرفر يأكده'; break;
       case 'refused': cls = 'err'; icon = ICON_X; title = 'السيرفر رفض المسحة'; sub = res.reason || 'الحضور مش متسجل'; break;
-      case 'ok': title = 'تم تسجيل الحضور'; sub = res.from === 'absent' ? 'كان مسجلًا غائبًا وتم تصحيحه إلى حاضر' : res.from === 'excused' ? 'كان مسجلًا بعذر وتم تصحيحه إلى حاضر' : ''; break;
+      case 'noProof': cls = 'err'; icon = ICON_X; title = 'تعذر التحقق من الكارنيه'; sub = 'المتصفح مش قادر يحسب بصمة الكارنيه، والحضور مش هيتسجل من غيرها. جرّب تسجيل يدوي.'; break;
+      case 'ok': title = 'تم تسجيل الحضور'; sub = res.noName ? 'السيرفر أكد الكارنيه — اسم المخدوم هيظهر بعد التحديث' : res.from === 'absent' ? 'كان مسجلًا غائبًا وتم تصحيحه إلى حاضر' : res.from === 'excused' ? 'كان مسجلًا بعذر وتم تصحيحه إلى حاضر' : ''; break;
       case 'dup': cls = 'dup'; icon = ICON_DUP; title = 'مسجّل بالفعل'; sub = 'تم تسجيل حضوره في هذا الاجتماع قبل كده'; break;
       case 'tok': title = 'اتضاف للفريق'; sub = res.team || ''; break;
       case 'tdup': cls = 'dup'; icon = ICON_DUP; title = 'موجود في الفريق بالفعل'; sub = res.team || ''; break;

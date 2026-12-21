@@ -475,6 +475,30 @@ export function runStatic({ updateManifest = false } = {}) {
     };
   });
 
+  r.check('I195', 'every trySave caller consumes the result, and the inventory is pinned', () => {
+    /* trySave بترجع false على رفض دائم أو تعارض. أي مستدعي بيعلن نجاح أو بيمسح مسودة لازم يقرا
+       الرد — ده اللي منع مسح مسودة امتحان على حفظ مرفوض. الفحص بيدوّر على النداء نفسه في كل
+       ملفات التطبيق: نداء نتيجته مش مستعملة = فشل، وعدّ النداءات لكل ملف متثبّت، فأي مستدعي
+       جديد بيوقف الفحص لحد ما يتراجع. */
+    const INVENTORY = { 'app.js': 3, 'attendance.js': 2, 'birthday-ui.js': 4, 'contest-ui.js': 5, 'coptic-ui.js': 4, 'exam-ui.js': 2, 'followup.js': 1, 'manager-pin.js': 2, 'meetings-ui.js': 4, 'outreach-ui.js': 6, 'plan.js': 2, 'qr-attendance.js': 5, 'regularity-ui.js': 1, 'settings-ui.js': 1 };
+    const files = nodeFs.readdirSync(ROOT).filter(f => /\.js$/.test(f));
+    const counts = {}, bare = [];
+    files.forEach(f => {
+      read(f).split('\n').forEach((l, i) => {
+        const t = l.trim();
+        if (!/trySave\(/.test(l)) return;
+        if (/^\/\//.test(t) || /^\*/.test(t) || /^\/\*/.test(t)) return;
+        if (/function trySave\b/.test(l)) return;
+        counts[f] = (counts[f] || 0) + 1;
+        if (/^(if \(typeof trySave === 'function'\) )?await trySave\(\);$/.test(t)) bare.push(f + ':' + (i + 1));
+      });
+    });
+    const drift = [];
+    Object.keys(INVENTORY).forEach(f => { if ((counts[f] || 0) !== INVENTORY[f]) drift.push(f + ': ' + (counts[f] || 0) + ' != ' + INVENTORY[f]); });
+    Object.keys(counts).forEach(f => { if (!(f in INVENTORY)) drift.push(f + ': new caller'); });
+    return { ok: bare.length === 0 && drift.length === 0, detail: bare.length ? 'result unused: ' + bare.join(', ') : drift.join(' | ') || 'inventory ' + Object.keys(counts).length + ' files' };
+  });
+
   r.check('I134', 'no queue bytes are removed anywhere but the gate', () => {
     /* البديل عن «جربت ولقيت»: الفحص بيدوّر على عملية الحذف نفسها في الملف كله.
        مسموح: اللي جوّه releaseQueueBytes نفسها. مسموح كمان مفتاحين مش بايتات (عدّاد اللمّات، ومفتاح فاضي). */
