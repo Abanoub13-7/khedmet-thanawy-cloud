@@ -137,3 +137,10 @@ Direct table reads (RLS): `kt_read_admin` excludes marked rows /
 `kt_pulse` any profile (a timestamp only). Direct writes by
 `authenticated` have no RLS policy at all; the marker trigger is the
 floor under the SECURITY DEFINER write paths.
+
+## Flow: branch -> PR -> CI -> merge
+
+`main` is protected: the `gate` status check must pass, a pull request is required (zero approvals, so a
+solo maintainer can merge their own), force pushes and branch deletion are blocked. Nothing lands on
+`main` by a direct push any more. The version gate reads the files, not `git status`, so a commit that
+misses the version files fails `L0` in CI instead of reaching a deploy.
