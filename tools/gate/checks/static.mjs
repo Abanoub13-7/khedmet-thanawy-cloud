@@ -1825,10 +1825,21 @@ export function runStatic({ updateManifest = false } = {}) {
     if (!m) return { ok: false, detail: 'no migration defines kt_apply(ops jsonb)' };
     const t = m.txt;
     const problems = [];
-    if (!/create or replace function public\.kt__conflict_guard\(/i.test(t)) problems.push('no kt__conflict_guard definition');
-    if (/kt__conflict_guard/.test(t)) {
-      if (!/kt__role\(\)/.test(t)) problems.push('the guard does not check the role');
-      if (!/kt__servant_check\(op, public\.kt__sid\(\)\)/.test(t)) problems.push('the guard does not run the servant scope check');
+    /* تعريف الحارس ممكن يكون في migration أقدم من اللي بتعرّف kt_apply دلوقتي */
+    let guardDef = '';
+    {
+      let files = [];
+      try { files = readdirSync(path.join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql')).sort(); } catch (_) { }
+      for (const f of files) {
+        const txt = read('supabase/migrations/' + f);
+        const m = /create or replace function public\.kt__conflict_guard\([\s\S]*?\$fn\$;|create or replace function public\.kt__conflict_guard\([\s\S]*?\$function\$;/i.exec(txt);
+        if (m) guardDef = m[0];
+      }
+    }
+    if (!guardDef) problems.push('no kt__conflict_guard definition');
+    else {
+      if (!/kt__role\(\)/.test(guardDef)) problems.push('the guard does not check the role');
+      if (!/kt__servant_check\(op, public\.kt__sid\(\)\)/.test(guardDef)) problems.push('the guard does not run the servant scope check');
     }
     if (/'server',\s*cur_data/.test(t)) problems.push('the entry still carries the whole server row');
     if (!/'partial',\s*true/.test(t)) problems.push('the entry is not marked partial');
@@ -1881,6 +1892,80 @@ export function runStatic({ updateManifest = false } = {}) {
       truthy(/why:\s*\(entry && entry\.why\)/.test(ds), 'the row does not keep the reason'),
     ];
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'partial diff' };
+  });
+
+
+  /* ---- FIX-032: the conflict report answers "what may this role read", not "what did the op write" ----
+     اتنين migrations ورا بعض سرّبوا بيانات بعد ما نزلوا. السبب واحد: السؤال كان «العملية بتكتب إيه»
+     بدل «الدور ده يقرا إيه». الفحوص دي بتقفل السؤال التاني. */
+  const latestFnMigration = fn => {
+    let files = [];
+    try { files = readdirSync(path.join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql')).sort(); } catch (_) { }
+    let last = null;
+    const re = new RegExp('create or replace function public\\.' + fn + '\\s*\\(', 'i');
+    for (const f of files) {
+      let txt = '';
+      try { txt = read('supabase/migrations/' + f); } catch (_) { continue; }
+      const m = re.exec(txt);
+      if (m) {
+        /* جسم الدالة بس: تعليقات الملف و تعريفات الدوال التانية مش جزء منها */
+        const from = m.index;
+        const end = txt.indexOf('$fn$;', from) >= 0 ? txt.indexOf('$fn$;', from) + 5
+          : (txt.indexOf('$function$;', from) >= 0 ? txt.indexOf('$function$;', from) + 11 : txt.length);
+        last = { file: f, txt: txt.slice(from, end) };
+      }
+    }
+    return last;
+  };
+  r.check('I177', 'a conflict report returns only fields the role may read, and one definition owns the hidden list', () => {
+    const apply = latestFnMigration('kt_apply');
+    const pull = latestFnMigration('kt_pull');
+    const hidden = latestFnMigration('kt__hidden_fields');
+    const problems = [];
+    if (!hidden) problems.push('no kt__hidden_fields definition');
+    if (!apply) problems.push('no kt_apply(ops jsonb)');
+    if (!pull) problems.push('no kt_pull()');
+    if (apply && !/kt__hidden_fields\(tbl,/.test(apply.txt)) problems.push('kt_apply does not ask the hidden list');
+    if (pull && !/kt__hidden_fields\('kt_students'/.test(pull.txt)) problems.push('kt_pull does not use the same hidden list');
+    if (pull && /strip_student text\[\] := array\[/.test(pull.txt)) problems.push('kt_pull still carries its own literal strip list');
+    if (apply && /'examToken'\s*,/.test(apply.txt)) problems.push('kt_apply carries its own literal field list');
+    if (apply && !/where not \(k3 = any\(hidden\)\)/.test(apply.txt)) problems.push('the server payload is not intersected with the readable set');
+    return { ok: !problems.length, detail: problems.join(' | ') || 'one hidden list, used by both' };
+  });
+  r.check('I178', 'a hidden field cannot force a conflict, be probed, or be reported', () => {
+    const apply = latestFnMigration('kt_apply');
+    if (!apply) return { ok: false, detail: 'no kt_apply(ops jsonb)' };
+    const t = apply.txt;
+    const parts = [
+      truthy(/if k = any\(hidden\) then continue; end if;/.test(t), 'the comparison still walks hidden fields'),
+      truthy(/where not \(k2 = any\(hidden\)\) and not \(touched \? k2\)/.test(t), 'the missing-key test still counts hidden fields'),
+      truthy(/'readable', n_read/.test(t), 'the entry does not say how many fields the caller could read'),
+      truthy(/count\(\*\) into n_read from jsonb_object_keys\(touched\) k4 where not \(k4 = any\(hidden\)\)/.test(t), 'the readable count is not the readable intersection'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'hidden fields are inert' };
+  });
+  r.check('I179', 'the older-mark path runs the guard, and the guard is not callable by a client', () => {
+    const apply = latestFnMigration('kt_apply');
+    if (!apply) return { ok: false, detail: 'no kt_apply(ops jsonb)' };
+    const t = apply.txt;
+    const i = t.indexOf("'older-mark'");
+    const back = i < 0 ? '' : t.slice(Math.max(0, i - 700), i);
+    const parts = [
+      truthy(i >= 0, 'no older-mark path'),
+      truthy(back.includes('kt__conflict_guard('), 'the older-mark path reports the stored mark with no permission check'),
+      truthy(/marked_at from public\.kt_attendance where id = coalesce\(cur_data->>'id', op->>'id'\)/.test(t), 'the stored mark is looked up by the op id, not the matched row'),
+    ];
+    const grants = [];
+    let f = [];
+    try { f = readdirSync(path.join(ROOT, 'supabase/migrations')).filter(x => x.endsWith('.sql')).sort(); } catch (_) { }
+    for (const file of f) {
+      const txt = read('supabase/migrations/' + file);
+      const rev = /revoke execute on function public\.kt__conflict_guard\(jsonb, text, jsonb\) from authenticated;/i.test(txt);
+      if (rev) grants.push({ file, rev: true });
+    }
+    parts.push(truthy(grants.length > 0, 'no migration revokes the guard from authenticated'));
+    parts.push(falsy(/grant execute on function public\.kt__conflict_guard\(jsonb, text, jsonb\) to authenticated;/i.test(t), 'this migration grants the guard to clients'));
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'older-mark guarded, guard not granted' };
   });
 
   return r;
