@@ -247,8 +247,10 @@
         const ex = existing.get(sid);
         changeList.push({ studentId: sid, from: ex ? ex.status : null, to: st || null });
         if (!st) { if (ex) { toRemove.add(ex); del++; } return; }
-        if (ex) ex.status = st;
-        else db().attendance.push({ id: uid('A'), meetingId: m.id, studentId: sid, status: st });
+        /* وقت الضغطة: بيتحفظ مع الصف ويتبعت مع العملية، فالرفع بعد ساعات ما بيغيّرش وقت التسجيل */
+        const markedAt = new Date().toISOString();
+        if (ex) { ex.status = st; ex.markedAt = markedAt; }
+        else db().attendance.push({ id: uid('A'), meetingId: m.id, studentId: sid, status: st, markedAt });
         up++;
       });
       if (toRemove.size) db().attendance = db().attendance.filter(a => !toRemove.has(a));

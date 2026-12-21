@@ -2872,6 +2872,73 @@ export async function runUnit() {
       };
     });
 
+    await runS('I162', 'a queued op carries the row revision the server last reported, and the wire op carries it', async () => {
+      const store = mkStore();
+      const { D, fake } = mk(store);
+      D.state.students.push({ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true });
+      D.noteRevs([{ store: 'students', id: 'S1', rev: 4 }]);
+      const seen = D.revOf('students', 'S1');
+      fake.state.failWrites = true;
+      D.state.students.find(x => x.id === 'S1').name = 'أحمد المعدّل';
+      await D.commitQueued();
+      await D.awaitQueuePersist();
+      const queued = JSON.parse(store.map.get('queue:u-1') || 'null');
+      const queuedBase = queued && queued.ops[0] ? queued.ops[0].baseRev : null;
+      /* العملية اللي بتسافر: db.js بيسأل decorateOp قبل ما يبعتها */
+      const wire = D.decorateOp({ s: 'students', o: 'put', id: 'S1', d: { id: 'S1' } });
+      /* تعديل مبني على نسخة أقدم من اللي شفناه ما بيتبدّلش أساسه */
+      const keptBase = D.decorateOp({ s: 'students', o: 'put', id: 'S1', baseRev: 2, d: { id: 'S1' } }) || {};
+      const delOp = D.decorateOp({ s: 'students', o: 'del', id: 'S1' });
+      /* التقرير بيرجّع النسخة الجديدة 5، فالتعديل اللي بعده يتبني على 5 */
+      D.reconcileReport([], { revs: [{ store: 'students', id: 'S1', rev: 5 }] });
+      const after = D.revOf('students', 'S1');
+      const wireAfter = D.decorateOp({ s: 'students', o: 'put', id: 'S1', d: { id: 'S1' } });
+      return {
+        ok: seen === 4 && queuedBase === 4 && wire && wire.baseRev === 4
+          && delOp && delOp.baseRev === 4 && !('baseRev' in keptBase) && after === 5 && wireAfter && wireAfter.baseRev === 5,
+        detail: JSON.stringify({ seen, queuedBase, wire: wire && wire.baseRev, keptBaseOverwritten: 'baseRev' in keptBase, del: delOp && delOp.baseRev, after, wireAfter: wireAfter && wireAfter.baseRev }),
+      };
+    });
+
+    await runS('I163', 'a conflict row is refused without the other version and carries both when it has it', async () => {
+      const store = mkStore();
+      const { D } = mk(store);
+      const op = { n: 'students', k: 'put', id: 'S1', opId: 'op-c1', createdAt: '2026-01-01T00:00:00Z', actor: 'u-1', baseVersion: 'b', baseRev: 3, rec: { id: 'S1', name: 'اسمي', phone: '111' } };
+      /* تقرير من غير نسخة الطرف التاني: ما يصحّش يبقى صف */
+      const bare = D.reconcileReport([op], { revs: [], conflicts: [{ store: 'students', id: 'S1' }] });
+      const afterBare = D.rejectedInfo().length;
+      /* تقرير فيه نسخة الطرف التاني: صف واحد، وفيه الفرق حقلًا بحقل */
+      const full = D.reconcileReport([op], { revs: [], conflicts: [{ store: 'students', id: 'S1', rev: 4, by: 'خادم تاني', at: '2026-01-02T10:00:00Z', server: { id: 'S1', name: 'اسمه', phone: '111' } }] });
+      const rows = D.rejectedInfo();
+      const row = rows[rows.length - 1] || null;
+      const diff = row ? D.conflictDiff(row) : [];
+      return {
+        ok: bare.conflicts === 0 && afterBare === 0 && full.conflicts === 1 && !!row && row.kind === 'conflict'
+          && row.conflict && row.conflict.theirs && row.conflict.theirs.name === 'اسمه' && row.conflict.who === 'خادم تاني'
+          && diff.length === 1 && diff[0].field === 'name' && diff[0].mine === 'اسمي' && diff[0].theirs === 'اسمه',
+        detail: JSON.stringify({ bare: bare.conflicts, afterBare, full: full.conflicts, kind: row && row.kind, conflict: row && row.conflict, diff }),
+      };
+    });
+
+    await runS('I164', 'the attendance mark carries the tap time into the upload, not the upload time', async () => {
+      const store = mkStore();
+      const { D, fake } = mk(store);
+      const tap = '2026-01-01T18:00:00.000Z';
+      D.state.attendance.push({ id: 'A9', meetingId: 'W1', studentId: 'S1', status: 'present', markedAt: tap });
+      fake.state.failWrites = true;
+      await D.commitQueued();
+      await D.awaitQueuePersist();
+      const queued = JSON.parse(store.map.get('queue:u-1') || 'null');
+      const qopA = queued && queued.ops.find(o => o.n === 'attendance');
+      /* العملية اللي بتسافر: markedAt من وقت الضغطة، مش وقت الرفع */
+      const wire = D.decorateOp({ s: 'attendance', o: 'put', id: 'A9', d: { id: 'A9', status: 'present', markedAt: tap } });
+      const later = D.decorateOp({ s: 'attendance', o: 'put', id: 'A9', markedAt: '2026-01-01T21:00:00.000Z', d: { id: 'A9', markedAt: tap } }) || {};
+      return {
+        ok: !!qopA && qopA.rec && qopA.rec.markedAt === tap && wire && wire.markedAt === tap && !('markedAt' in later),
+        detail: JSON.stringify({ queued: qopA && qopA.rec && qopA.rec.markedAt, wire: wire && wire.markedAt, laterOverwritten: 'markedAt' in later }),
+      };
+    });
+
     /* ---------- الحالة الكاملة: أوفلاين، قفل، فتح أوفلاين تاني، رجوع النت ---------- */
     await runS('I126', 'close and reopen offline, then reconnect: both edits upload, in order, once each', async () => {
       const store = mkStore();

@@ -175,6 +175,35 @@ export async function runBrowser() {
       };
     });
 
+    await step('I166', 'a conflict row shows the other admin\'s version next to mine, field by field', async p => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const out = await p.evaluate(async () => {
+        const KEY = 'kt-rejected-writes-v1';
+        localStorage.setItem(KEY, JSON.stringify([{
+          id: 'cf-test-1', at: new Date().toISOString(), label: 'المخدوم مينا', kind: 'conflict', tries: 1,
+          reason: 'حد تاني عدّل نفس الحقل بعد آخر نسخة عندك (خادم تاني). نسختك ونسخته ظاهرين تحت — اختر اللي يفضل.',
+          op: { n: 'students', k: 'put', id: 'S1', rec: { id: 'S1', name: 'مينا' } },
+          conflict: { store: 'students', id: 'S1', mine: { id: 'S1', name: 'مينا', phone: '111' }, theirs: { id: 'S1', name: 'مينا مجدي', phone: '111' }, who: 'خادم تاني', at: new Date().toISOString() },
+        }]));
+        const info = window.KTData.pendingInfo();
+        window.dispatchEvent(new CustomEvent('kt:pending', { detail: info }));
+        await window.KTSettings.renderRejectedCard();
+        const box = document.getElementById('rejectedCard') || {};
+        const card = box.textContent || '';
+        const rows = box.querySelectorAll ? box.querySelectorAll('.cf-table tbody tr').length : 0;
+        const mine = box.querySelector ? (box.querySelector('.cf-mine') || {}).textContent || '' : '';
+        const theirs = box.querySelector ? (box.querySelector('.cf-theirs') || {}).textContent || '' : '';
+        localStorage.removeItem(KEY);
+        return { card, rows, mine, theirs, hidden: !!box.hidden };
+      });
+      return {
+        ok: !out.hidden && out.card.includes('الاسم') && out.mine === 'مينا' && out.theirs === 'مينا مجدي'
+          && out.card.includes('خادم تاني') && out.card.includes('خلّي نسختي') && out.card.includes('خلّي نسخته') && out.rows === 1,
+        detail: JSON.stringify({ rows: out.rows, mine: out.mine, theirs: out.theirs, hasActions: out.card.includes('خلّي نسختي'), hidden: out.hidden }),
+      };
+    });
+
     /* stage 0: the queue has to be visible, not just stored — a silent drop is the bug */
     await step('I81', 'after a reload, the bar still names the work that is stored on the device', async p => {
       await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });

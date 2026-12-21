@@ -187,6 +187,8 @@
      من غير دليل مطابق القرار بيترفض — مش بيترجع صح افتراضي. */
   const decisionLog = [];
   const PROOF_RULES = {
+    /* صف تعارض من غير نسخة الطرف التاني مش قرار: المستخدم ما يقدرش يقرر حاجة ما شفهاش */
+    conflict: p => p && p.from === 'server-report' && p.server != null && p.client != null,
     /* الدليل لازم يقول من فين جاله: قراءة راجعة من المخزن، مش مجرد إن نداء الكتابة رجع */
     stored: p => p && p.ok === true && p.from === 'read-back',
     removed: p => p && (p.verified === true || p.userAsked === true),  /* نسخة متحققة أو طلب مستخدم */
@@ -730,6 +732,7 @@
         createdAt: o.createdAt || at || nowIso(),
         actor: o.actor || (accountScope || 'anon'),
         baseVersion: o.baseVersion || 'unknown',
+        baseRev: o.baseRev != null ? o.baseRev : baseRevFor(o),
       });
     });
   }
@@ -768,6 +771,8 @@
         createdAt: (prev && prev.createdAt) || o.createdAt || nowIso(),
         actor: o.actor || (prev && prev.actor) || (accountScope || 'anon'),
         baseVersion: (prev && prev.baseVersion) || o.baseVersion || baseVersionFor(o),
+        /* الأساس محفوظ من أول مرة: إعادة بناء العملية ما تغيّرش النسخة اللي اتبنت عليها */
+        baseRev: (prev && prev.baseRev != null) ? prev.baseRev : (o.baseRev != null ? o.baseRev : baseRevFor(o)),
       }));
     };
     (oldOps || []).forEach(o => put(o, false));
@@ -906,7 +911,13 @@
   }
   function rejectedDropped() { return readDropped(); }
   function rejectedInfo() {
-    return readRejected().map(r => ({ id: r.id, at: r.at, label: r.label || opLabel(r.op), reason: r.reason, store: (r.op && r.op.n) || '', recId: (r.op && r.op.id) || '', tries: r.tries || 0 }));
+    /* الصف بيحمل نوعه ونسخة الطرف التاني: من غيرهم الشاشة تقدر تقول «فيه تعارض» بس
+       ما تقدرش تقول إيه اللي اختلف — والمستخدم ما يقدرش يقرر. */
+    return readRejected().map(r => ({
+      id: r.id, at: r.at, label: r.label || opLabel(r.op), reason: r.reason,
+      store: (r.op && r.op.n) || '', recId: (r.op && r.op.id) || '', tries: r.tries || 0,
+      kind: r.kind || 'rejected', conflict: r.conflict || null,
+    }));
   }
   function dropRejected(ids) {
     const set = new Set(ids || []);
@@ -919,7 +930,10 @@
     const move = list.filter(r => set.has(r.id));
     if (!move.length) return 0;
     const cur = readPending();
-    writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], move.map(r => r.op)), error: null, tries: 0 });
+    /* «خلّي نسختي»: العملية تتبعت تاني على أساس النسخة اللي السيرفر شافها دلوقتي،
+       مش على أساسها القديم — وإلا هتترفض بنفس التعارض للأبد. */
+    const ops = move.map(r => (r && r.op) ? Object.assign({}, r.op, { baseRev: baseRevFor(r.op) }) : r && r.op);
+    writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], ops), error: null, tries: 0 });
     writeRejected(list.filter(r => !set.has(r.id)));
     return move.length;
   }
@@ -944,14 +958,150 @@
     ops.forEach(op => { list.push({ id: 'rj-' + (++rejectedSeq) + '-' + Date.now().toString(36), at, label: opLabel(op), reason: serverReason(err), op, tries: 1 }); });
     writeRejected(list);
   }
+  /* ---------- أرقام نسخ الصفوف كما رآها الخادم ----------
+     kt_apply (من 0012) بيرجّع revs:[{store,id,rev}] بعد كل كتابة. مفيش مصدر تاني للعميل:
+     kt_pull مش بيرجّع rev. فبنحفظ آخر رقم شفناه لكل صف في خريطة مربوطة بالحساب، والتعديل الجاي
+     بيحمل baseRev = اللي شفناه (صفر لو الصف جديد بالنسبة لنا). */
+  const ROWREVS_KEY_BASE = 'kt-row-revs-v1';
+  const ROWREVS_MAX = 4000;
+  const revKey = () => accountScope ? ROWREVS_KEY_BASE + ':' + accountScope : ROWREVS_KEY_BASE;
+  let revCache = null, revCacheScope = null;
+  function readRevs() {
+    if (revCache && revCacheScope === accountScope) return revCache;
+    let obj = {};
+    try { const raw = localStorage.getItem(revKey()); const p = raw ? JSON.parse(raw) : {}; obj = (p && typeof p === 'object' && !Array.isArray(p)) ? p : {}; }
+    catch (_) { obj = {}; }
+    revCache = obj; revCacheScope = accountScope; return obj;
+  }
+  function writeRevs(obj) {
+    const keys = Object.keys(obj);
+    /* الخريطة محدودة: الأقدم بيسقط، وما بيسقطش صف لسه بيتعدل (الترتيب ترتيب إدخال) */
+    if (keys.length > ROWREVS_MAX) keys.slice(0, keys.length - ROWREVS_MAX).forEach(k => delete obj[k]);
+    revCache = obj; revCacheScope = accountScope;
+    try { localStorage.setItem(revKey(), JSON.stringify(obj)); } catch (_) { }
+  }
+  const revIdOf = (store, id) => store + '|' + String(id);
+  function revOf(store, id) { const v = readRevs()[revIdOf(store, id)]; return Number.isFinite(Number(v)) ? Number(v) : 0; }
+  function noteRevs(revs) {
+    if (!Array.isArray(revs) || !revs.length) return 0;
+    const obj = Object.assign({}, readRevs());
+    let n = 0;
+    revs.forEach(r => { if (!r || !r.store || r.id == null) return; obj[revIdOf(r.store, r.id)] = Number(r.rev) || 0; n++; });
+    if (n) writeRevs(obj);
+    return n;
+  }
+  const baseRevFor = o => (!o || !o.n || o.id == null) ? 0 : revOf(o.n, o.id);
+
   /* تحويل عملية من شكل الطابور لشكل طبقة القاعدة */
   function toBuffer(op) {
     if (!op || !op.n) return null;
-    if (op.k === 'del') return { s: op.n, o: 'del', id: String(op.id) };
+    const baseRev = op.baseRev != null ? (Number(op.baseRev) || 0) : baseRevFor(op);
+    if (op.k === 'del') return { s: op.n, o: 'del', id: String(op.id), baseRev };
     const rec = op.rec || {};
     const kv = op.n === 'settings' || op.n === 'metadata';
-    return kv ? { s: op.n, o: 'put', id: String(rec.key), v: rec.value === undefined ? null : rec.value }
-              : { s: op.n, o: 'put', id: String(rec.id), d: rec };
+    const out = kv ? { s: op.n, o: 'put', id: String(rec.key), v: rec.value === undefined ? null : rec.value }
+                   : { s: op.n, o: 'put', id: String(rec.id), d: rec };
+    out.baseRev = baseRev;
+    /* وقت التسجيل الحقيقي: وقت الضغطة مش وقت الرفع، فبيتبعت مع العملية نفسها */
+    if (op.n === 'attendance') { const m = rec.markedAt || op.markedAt; if (m) out.markedAt = m; }
+    return out;
+  }
+
+  /* الزيادة على كل عملية قبل الإرسال. العملية اللي جاية من الطابور عندها baseRev محفوظ
+     (الأساس اللي اتبنت عليه) وما بنغيّرهوش؛ اللي جاية من مسار المعاملة المباشر بتاخد
+     أحدث رقم شفناه للسيرفر. */
+  function decorateOp(op) {
+    if (!op || !op.s) return null;
+    const out = {};
+    if (op.baseRev == null) out.baseRev = revOf(op.s, op.id);
+    if (op.s === 'attendance' && op.markedAt == null && op.d && op.d.markedAt) out.markedAt = op.d.markedAt;
+    return out;
+  }
+
+  /* ---------- التوفيق من تقرير kt_apply ----------
+     التقرير بيقول لكل عملية put رقم نسختها بعد الكتابة، وأي تعارض مع نسخة حد تاني.
+     القرار هنا بيعدّي من نقطة الاختناق: صف تعارض من غير نسخة الطرف التاني بيترفض. */
+  function conflictReason(entry) {
+    const who = (entry && (entry.by || entry.actor)) || '';
+    return 'حد تاني عدّل نفس الحقل بعد آخر نسخة عندك' + (who ? ' (' + who + ')' : '') + '. نسختك ونسخته ظاهرين تحت — اختر اللي يفضل.';
+  }
+  function conflictRow(op, entry) {
+    const label = opLabel(op);
+    const mine = (op && op.rec) || null;
+    const server = (entry && entry.server) || null;
+    if (!decide('conflict', { from: 'server-report', server: server, client: mine }, label)) return false;
+    const list = readRejected();
+    list.push({
+      id: 'cf-' + (++rejectedSeq) + '-' + Date.now().toString(36), at: nowIso(), label, kind: 'conflict',
+      reason: conflictReason(entry), op, tries: 1,
+      conflict: {
+        store: (entry && entry.store) || (op && op.n) || '',
+        id: String((entry && entry.id != null) ? entry.id : (op && op.id)),
+        mine, theirs: server,
+        who: (entry && (entry.by || entry.actor)) || '',
+        at: (entry && entry.at) || '',
+      },
+    });
+    writeRejected(list);
+    return true;
+  }
+  /* أسماء الحقول بالعربي لصف التعارض: المستخدم لازم يشوف «العنوان» مش «address» */
+  const CONFLICT_FIELD_LABELS = {
+    name: 'الاسم', phone: 'التليفون', whatsappNumber: 'واتساب', additionalPhones: 'تليفونات إضافية',
+    address: 'العنوان', notes: 'ملاحظات', grade: 'المرحلة', active: 'نشط', status: 'الحضور',
+    followup: 'المتابعة', followupNote: 'ملاحظة المتابعة', birthDate: 'تاريخ الميلاد', gender: 'النوع',
+    servantId: 'الخادم', meetingId: 'الاجتماع', studentId: 'المخدوم', date: 'التاريخ', slot: 'الميعاد',
+    title: 'العنوان', key: 'الإعداد', value: 'القيمة', type: 'النوع', lifecycle: 'الحالة',
+  };
+  const conflictValue = v => {
+    if (v === undefined) return '—';
+    if (v === null) return '—';
+    if (typeof v === 'boolean') return v ? 'نعم' : 'لا';
+    if (typeof v === 'object') { try { return JSON.stringify(v).slice(0, 120); } catch (_) { return '…'; } }
+    return String(v);
+  };
+  /* الفرق بين نسختي ونسخته، حقلًا بحقل. حقول الختم (من سجّل/إمتى) مش قرار المستخدم فمش بتتعرض. */
+  const CONFLICT_IGNORED = new Set(['markedAt', 'recordedAt', 'recordedBy', 'recordedByUid', 'updatedAt', 'rev']);
+  function conflictDiff(row) {
+    const c = row && row.conflict;
+    if (!c) return [];
+    const a = c.mine || {}, b = c.theirs || {};
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    const out = [];
+    keys.forEach(k => {
+      if (CONFLICT_IGNORED.has(k)) return;
+      if (ser(a[k]) === ser(b[k])) return;
+      out.push({ field: k, label: CONFLICT_FIELD_LABELS[k] || k, mine: conflictValue(a[k]), theirs: conflictValue(b[k]) });
+    });
+    return out;
+  }
+
+  /* بيرجّع اللي اتسجل من النسخ واللي اتحوّل لصفوف تعارض (بالمفتاح) عشان المستدعي يستثنيهم */
+  function reconcileReport(ops, report) {
+    const out = { revs: 0, conflicts: 0, rows: [] };
+    if (!report || typeof report !== 'object') return out;
+    out.revs = noteRevs(report.revs);
+    const list = Array.isArray(report.conflicts) ? report.conflicts : [];
+    /* نسخة الصف كما شافها السيرفر وقت التعارض: «ابعت نسختي» بيتبني عليها، مش على نسخة قديمة */
+    noteRevs(list.map(c => ({ store: c && c.store, id: c && c.id, rev: c && c.rev })));
+    if (!list.length) return out;
+    const byKey = new Map();
+    list.forEach(c => { if (c && c.id != null) byKey.set(String(c.store || '') + '|' + String(c.id), c); });
+    (ops || []).forEach(op => {
+      if (!op || !op.n) return;
+      const c = byKey.get(String(op.n) + '|' + String(op.id));
+      if (!c) return;
+      if (conflictRow(op, c)) { out.conflicts++; out.rows.push(opPrint(op)); }
+    });
+    return out;
+  }
+  /* كل تقارير آخر إرسال: النسخ بتتسجل، والتعارضات بتتحول لصفوف */
+  function reconcileReports(ops) {
+    const take = (root.KTDB && typeof root.KTDB.takeApplyReports === 'function') ? root.KTDB.takeApplyReports.bind(root.KTDB) : null;
+    const reports = take ? take() : [];
+    let revs = 0, conflicts = 0; const rows = [];
+    reports.forEach(x => { const r = reconcileReport(ops, x && x.report); revs += r.revs; conflicts += r.conflicts; rows.push(...r.rows); });
+    return { revs, conflicts, rows, reports: reports.length };
   }
   /* بعد ما نرسل عمليات لوحدها، لازم اللقطة (snap) تعرف إنها اتحفظت، وإلا هتتبعت تاني */
   function markPersisted(ops) {
@@ -1121,10 +1271,12 @@
       /* الحساب ممكن يتبدّل أثناء الإرسال: ما نمسحش ولا نكتب في طابور الحساب الجديد بعمليات A */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: (r && r.written) || 0, pending: (readPending() || { ops: [] }).ops.length };
       lastSaveError = null;
+      /* أرقام النسخ بتتسجل، وأي تعارض في التقرير بيتحول لصف في قائمة المرفوض قبل ما نمسح الطابور */
+      const rec = reconcileReports((r && r.sent) || []);
       const left = clearSentOps((r && r.sent) || []);
       /* الطابور ما اتكتبش على الجهاز (مساحة/منع): ده مش حفظ، حتى لو السيرفر خد الدفعة */
-      if (pendingStoreFailed) return { ok: false, notStored: true, kind: 'storage', written: (r && r.written) || 0, pending: left };
-      return { ok: true, written: (r && r.written) || 0, pending: left };
+      if (pendingStoreFailed) return { ok: false, notStored: true, kind: 'storage', written: (r && r.written) || 0, pending: left, conflicts: rec.conflicts };
+      return { ok: true, written: (r && r.written) || 0, pending: left, conflicts: rec.conflicts };
     } catch (e) {
       lastSaveError = e;
       const kind = classifySaveError(e);
@@ -1170,8 +1322,9 @@
       /* الإرسال ممكن يطول، والحساب ممكن يتبدّل في النص: الطابور اللي هنمسح منه مش طابور A */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: (r && r.written) || 0, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
       lastSaveError = null;
+      const rec = reconcileReports((r && r.sent) || []);
       const left = clearSentOps((r && r.sent) || []);
-      return withStorage({ ok: left === 0, written: (r && r.written) || 0, pending: left, rejected: 0 });
+      return withStorage({ ok: left === 0, written: (r && r.written) || 0, pending: left, rejected: rec.conflicts });
     } catch (e) {
       lastSaveError = e;
       const kind = classifySaveError(e);
@@ -1197,7 +1350,11 @@
       /* العزل بيسأل السيرفر عملية عملية: ممكن يطول والحساب يتبدّل. النتيجة تخص A، فما تنكتبش تحت B. */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: split.good.length, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
       const why = split.bad.length ? serverReason(e) : '';
-      if (split.good.length) markPersisted(split.good);
+      /* العملية اللي السيرفر شافها تعارض ما اتحفظتش عنده، فما تتسجّلش كأنها محفوظة */
+      const rec2 = reconcileReports(split.good);
+      const conflicted = new Set(rec2.rows);
+      const goodPersisted = split.good.filter(o => !conflicted.has(opPrint(o)));
+      if (goodPersisted.length) markPersisted(goodPersisted);
       split.bad.forEach(revertOp);              /* أثر العملية المرفوضة يرجع لآخر حالة على السيرفر */
       /* العملية اللي اتأكد إنها مرفوضة بتروح للمرفوض. اللي ما اتأكدتش (انقطاع أثناء العزل)
          بترجع للطابور زي أي شغل مستني — مش مرفوض. */
@@ -1598,7 +1755,7 @@
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
     state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
-    readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
+    readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
     lastSaveAt: () => lastSaveAt

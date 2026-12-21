@@ -346,8 +346,28 @@
       : '';
     box.hidden = !list.length && !legacyBlock && !corruptBlock;
     if (box.hidden) { box.innerHTML = ''; return; }
-    const rows = list.map(r =>
-      '<div class="rj-row">' +
+    const rows = list.map(r => {
+      /* صف تعارض: المستخدم لازم يشوف نسخة الطرف التاني قبل ما يقرر — مش بس إن فيه تعارض */
+      if (r && r.kind === 'conflict') {
+        const c = r.conflict || {};
+        const diff = (root.KTData && typeof root.KTData.conflictDiff === 'function') ? root.KTData.conflictDiff(r) : [];
+        const head = '<b>' + esc(r.label || 'تعديل') + '</b>' +
+          (c.who || c.at ? '<span class="cf-who">عدّله ' + esc(c.who || 'حد تاني') + (c.at ? ' · ' + esc(fmtDateTime(c.at)) : '') + '</span>' : '');
+        const table = diff.length
+          ? '<table class="cf-table"><thead><tr><th></th><th>نسختك</th><th>نسخته</th></tr></thead><tbody>' +
+            diff.map(x => '<tr><th>' + esc(x.label) + '</th><td class="cf-mine">' + esc(x.mine) + '</td><td class="cf-theirs">' + esc(x.theirs) + '</td></tr>').join('') +
+            '</tbody></table>'
+          : '<p class="cf-empty">مفيش حقل ظاهر مختلف — الفرق في قيمة داخلية.</p>';
+        return '<div class="rj-row is-conflict">' +
+          '<div class="rj-main">' + head + '<p>' + esc(r.reason || 'حد تاني عدّل نفس الحقل.') + '</p>' + table +
+          '<span class="rj-at">' + esc(fmtDateTime(r.at)) + '</span></div>' +
+          '<div class="rj-actions">' +
+            '<button type="button" class="primary-btn" data-rj-retry="' + esc(r.id) + '">خلّي نسختي</button>' +
+            '<button type="button" class="secondary-btn" data-rj-drop="' + esc(r.id) + '">خلّي نسخته</button>' +
+          '</div>' +
+        '</div>';
+      }
+      return '<div class="rj-row">' +
         '<div class="rj-main"><b>' + esc(r.label || 'تعديل') + '</b>' +
         '<p>' + esc(r.reason || 'السيرفر رفض التعديل.') + '</p>' +
         '<span class="rj-at">' + esc(fmtDateTime(r.at)) + '</span></div>' +
@@ -355,11 +375,14 @@
           '<button type="button" class="primary-btn" data-rj-retry="' + esc(r.id) + '">حاول تاني</button>' +
           '<button type="button" class="secondary-btn" data-rj-drop="' + esc(r.id) + '">تجاهل</button>' +
         '</div>' +
-      '</div>').join('');
+      '</div>';
+    }).join('');
     box.innerHTML = corruptBlock + legacyBlock + (list.length ? '<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true">' +
       '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div>' +
-      '<h3>تعديلات رفضها السيرفر</h3>' +
-      '<p>التعديل ده مش هيتحفظ مهما استنينا. «حاول تاني» يبعته مرة كمان، و«تجاهل» يشيله من القائمة.</p>' +
+      '<h3>' + (list.some(r => r && r.kind === 'conflict') ? 'تعديلات محتاجة قرارك' : 'تعديلات رفضها السيرفر') + '</h3>' +
+      '<p>' + (list.some(r => r && r.kind === 'conflict')
+        ? 'فيه تعديلات حد تاني عدّل نفس حقولها. كل صف تحت بيوريك نسختك ونسخته — اختر واحد، والقرار بيتنفّذ على طول.'
+        : 'التعديل ده مش هيتحفظ مهما استنينا. «حاول تاني» يبعته مرة كمان، و«تجاهل» يشيله من القائمة.') + '</p>' +
       droppedNote() +
       '</div></div>' + rows : '');
   }

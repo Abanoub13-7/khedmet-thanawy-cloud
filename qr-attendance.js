@@ -142,7 +142,9 @@
     const ex = st.attendance.find(a => a.meetingId === m.id && a.studentId === sid);
     if (ex && ex.status === 'present') return { kind: 'dup', student: s };
     const from = ex ? ex.status : null;
-    if (ex) ex.status = 'present'; else st.attendance.push({ id: uid('A'), meetingId: m.id, studentId: sid, status: 'present' });
+    const markedAt = new Date().toISOString();
+    if (ex) { ex.status = 'present'; ex.markedAt = markedAt; }
+    else st.attendance.push({ id: uid('A'), meetingId: m.id, studentId: sid, status: 'present', markedAt });
     KTMeeting.syncLifecycle(m, st);
     KTMeeting.logAttendanceChange(m, st, [{ studentId: sid, from, to: 'present' }]);
     const ok = await trySave();
@@ -275,7 +277,9 @@
     plan.absent.forEach(s => {
       const ex = st.attendance.find(a => a.meetingId === m.id && a.studentId === s.id);
       const from = ex ? ex.status : null;
-      if (ex) ex.status = 'absent'; else st.attendance.push({ id: uid('A'), meetingId: m.id, studentId: s.id, status: 'absent' });
+      const markedAt = new Date().toISOString();
+      if (ex) { ex.status = 'absent'; ex.markedAt = markedAt; }
+      else st.attendance.push({ id: uid('A'), meetingId: m.id, studentId: s.id, status: 'absent', markedAt });
       changes.push({ studentId: s.id, from, to: 'absent' });
     });
     KTMeeting.syncLifecycle(m, st);

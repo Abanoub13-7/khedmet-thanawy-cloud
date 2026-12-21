@@ -256,19 +256,37 @@
   }
 
   /* ---------- كتابة ذرية ---------- */
+  /* الزيادة اللي طبقة البيانات بتحطها على كل عملية قبل ما تسافر: رقم النسخة اللي التعديل اتبنى
+     عليها (baseRev)، ووقت الضغطة للحضور (markedAt). db.js ما بيعرفش حاجة عن النسخ، فبيسأل. */
+  function decorate(op) {
+    try {
+      const extra = (root.KTData && typeof root.KTData.decorateOp === 'function') ? root.KTData.decorateOp(op) : null;
+      if (extra && typeof extra === 'object') Object.assign(op, extra);
+    } catch (_) { /* الزيادة مش شرط لنجاح الكتابة */ }
+    return op;
+  }
   const ownWriteAt = {};   /* جدول → وقت آخر كتابة منا (لتجاهل صدى المزامنة) */
   function markOwn(buffer) { buffer.forEach(op => { ownWriteAt[STORE_TABLE[op.s]] = Date.now(); }); ownWriteAt.kt_pulse = Date.now(); invalidateWarm(); }
 
   /* عميل staging (نطاق فيه staging): الكتابة لحساب الاختبار بس، عشان محدش
      يجرّب على بيانات حقيقية من نسخة التجربة. العزل نفسه على السيرفر. */
   const isStagingHost = () => /(^|[.-])staging([.-]|$)/.test(String((root.location && root.location.hostname) || ''));
+  /* تقارير kt_apply الأخيرة (من 0012): {ok, ops, revs:[{store,id,rev}]}. قارئ واحد بياخد
+     اللي لسه ما اتقراش. من غيرها العميل ما يعرفش رقم نسخة أي صف، فما يقدرش يبني أساس تعديله. */
+  const lastApplyReports = [];
+  function takeApplyReports() { return lastApplyReports.splice(0, lastApplyReports.length); }
   async function flush(buffer) {
     if (isStagingHost() && myRole !== 'test_admin') {
       throw new KTDBError('نسخة staging: الكتابة مقفولة لغير حساب الاختبار (test_admin). سجّل دخولك بحساب الاختبار أو ارجع للنسخة الحقيقية.', null, 'server');
     }
     markOwn(buffer);
     const text = JSON.stringify(buffer);
-    if (text.length <= CHUNK_BYTES) { await rpc('kt_apply', { ops: buffer }); return; }
+    if (text.length <= CHUNK_BYTES) {
+      const rep = await rpc('kt_apply', { ops: buffer });
+      lastApplyReports.push({ at: Date.now(), ops: buffer.length, report: rep || null });
+      while (lastApplyReports.length > 20) lastApplyReports.shift();
+      return rep;
+    }
     /* دفعة كبيرة (استيراد/استعادة): مراحل ثم تنفيذ ذري على السيرفر */
     const batch = await rpc('kt_stage_begin');
     try {
@@ -320,13 +338,14 @@
       count: () => rows ? fakeReq(rows.length) : fakeReq(selectCount(store)),
       put: (rec) => {
         if (ro) return fakeReq(Promise.reject(new KTDBError('محاولة كتابة في معاملة قراءة.', null, 'tx')));
-        if (KV_STORES[store]) buffer.push({ s: store, o: 'put', id: String(rec.key), v: rec.value === undefined ? null : rec.value });
-        else buffer.push({ s: store, o: 'put', id: String(rec.id), d: rec });
+        const op = KV_STORES[store] ? { s: store, o: 'put', id: String(rec.key), v: rec.value === undefined ? null : rec.value }
+                                    : { s: store, o: 'put', id: String(rec.id), d: rec };
+        buffer.push(decorate(op));
         return fakeReq(Promise.resolve(keyOf(store, rec)));
       },
       delete: (k) => {
         if (ro) return fakeReq(Promise.reject(new KTDBError('محاولة كتابة في معاملة قراءة.', null, 'tx')));
-        buffer.push({ s: store, o: 'del', id: String(k) });
+        buffer.push(decorate({ s: store, o: 'del', id: String(k) }));
         return fakeReq(Promise.resolve(undefined));
       },
       clear: () => {
@@ -605,6 +624,7 @@
     getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta, getMetaAnywhere, startWarmPull,
     /* تنفيذ دفعة عمليات جاهزة (بنستخدمها لعزل عملية مرفوضة عن الطابور) */
     applyOps: (buffer) => flush(buffer),
+    takeApplyReports,
     isOpen: () => !!client,
     onVersionChange: fn => { versionChangeHandler = fn; },
 

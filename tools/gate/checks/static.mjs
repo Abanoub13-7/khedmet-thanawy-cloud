@@ -298,6 +298,41 @@ export function runStatic({ updateManifest = false } = {}) {
   });
 
   const versionMod = { versionsOf: versionVersionsOf, compare: versionCompare };
+  r.check('I165', 'the wire op carries baseRev and markedAt, and every attendance mark records the tap time', () => {
+    /* نص عميل المرحلة 3: الأساس (baseRev) لازم يسافر مع كل عملية، ووقت الضغطة لازم يتسجّل
+       في اللحظة نفسها. الفحص بيقرا المسارات نفسها عشان أي مسار جديد ما يعدّيش من غيرهم. */
+    const db = read('db.js');
+    const ds = read('data-service.js');
+    const att = read('attendance.js');
+    const qr = read('qr-attendance.js');
+    const problems = [];
+    const iPut = db.indexOf('put: (rec)');
+    const iDel = db.indexOf('delete: (k)');
+    const iClr = db.indexOf('clear: ()');
+    const putBlock = iPut >= 0 ? db.slice(iPut, iDel > iPut ? iDel : iPut + 900) : '';
+    const delBlock = iDel >= 0 ? db.slice(iDel, iClr > iDel ? iClr : iDel + 500) : '';
+    if (!/decorate\(op\)/.test(putBlock)) problems.push('put is not decorated');
+    if (!/decorate\(\{/.test(delBlock)) problems.push('delete is not decorated');
+    if (!/function decorateOp\(/.test(ds)) problems.push('decorateOp is missing from data-service');
+    if (!/baseRev/.test(ds)) problems.push('baseRev is not built anywhere');
+    /* كل تسجيل حضور: وقت الضغطة مع الصف */
+    const sites = [];
+    for (const [name, src] of [['attendance.js', att], ['qr-attendance.js', qr]]) {
+      const re = /attendance\.push\(\{[\s\S]*?\}\)/g;
+      let m;
+      while ((m = re.exec(src))) sites.push({ name, text: m[0] });
+    }
+    if (!sites.length) problems.push('no attendance creation site found');
+    sites.forEach(x => { if (!/markedAt/.test(x.text)) problems.push(x.name + ': push without markedAt'); });
+    /* تعديل صف موجود لازم يحدّث وقت الضغطة كمان، مش الحالة بس */
+    for (const [name, src] of [['attendance.js', att], ['qr-attendance.js', qr]]) {
+      const sets = (src.match(/ex\.status\s*=(?!=)/g) || []).length;
+      const marks = (src.match(/ex\.markedAt\s*=/g) || []).length;
+      if (sets > marks) problems.push(name + ': ' + sets + ' status updates but ' + marks + ' mark times');
+    }
+    return { ok: problems.length === 0, detail: problems.join(' | ') || ('sites ' + sites.length) };
+  });
+
   r.check('I161', 'the pre-push version check refuses a commit whose version files disagree', () => {
     /* 4d9834d اتدفع وVERSION فيه لسه القديم. الفحص ده بيقرا الملفات نفسها (مش git status)
        وبيتنفّذ قبل الدفع. البوابة هنا بتثبت إنها بتفشل لما الإصدارات تختلف. */

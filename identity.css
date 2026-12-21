@@ -193,6 +193,15 @@ h1,h2,h3{letter-spacing:0}
 .rj-row .rj-main b{display:block;color:var(--navy);font-size:14px;margin-bottom:2px}
 .rj-row .rj-main p{margin:0 0 4px;font-size:13px;line-height:1.7;color:var(--muted)}
 .rj-row .rj-at{font-size:11.5px;color:var(--muted)}
+.rj-row.is-conflict{border-top-color:#E9C46A}
+.rj-row .cf-who{display:block;font-size:11.5px;color:var(--muted);margin-bottom:4px}
+.rj-row .cf-table{width:100%;border-collapse:collapse;margin:6px 0;font-size:12.5px}
+.rj-row .cf-table th,.rj-row .cf-table td{border:1px solid var(--line,#E3E8EF);padding:4px 6px;text-align:right;vertical-align:top}
+.rj-row .cf-table thead th{background:#F7F9FC;font-weight:600;color:var(--navy)}
+.rj-row .cf-table tbody th{width:28%;color:var(--muted);font-weight:500;background:#FBFCFE}
+.rj-row .cf-table .cf-mine{background:#F3F8FF}
+.rj-row .cf-table .cf-theirs{background:#FFF9EE}
+.rj-row .cf-empty{font-size:12.5px;color:var(--muted);margin:4px 0}
 .rj-row .rj-actions{display:flex;gap:8px;flex-wrap:wrap}
 .save-state.is-rejected{background:var(--bad-bg,#FDECEC);border-color:var(--bad-bd,#F3C6C6);color:var(--bad-tx,#8E2323)}
 .save-state.is-rejected .ss-dot{background:var(--bad,#C0392B);animation:none}
