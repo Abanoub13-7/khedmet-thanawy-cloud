@@ -195,13 +195,13 @@
       return { kind: 'refused', student: s, reason: (rej && rej.reason) || '' };
     }
     if (!ok) {
-      /* الرد false ممكن يكون لعملية تانية في نفس الدفعة (رفض قديم أو تعارض على صف تاني).
-         مسحتنا لسه في الطابور بدليلها = المسحة نفسها مقبولة/مستنية، مش فاشلة. */
-      const stillQueued = typeof data.scanHashOf === 'function' && data.scanHashOf(aid);
+      /* الرد false ممكن يكون لعملية تانية في نفس الدفعة (رفض أو تعارض على صف تاني). الحكم على
+         المسحة نفسها: لسه في الطابور؟ يبقى مستنية. مش في الطابور ومفيش رفض ليها؟ يبقى اتقبلت
+         ودفعة تانية هي اللي فشلت. البصمة مش دليل هنا: بتتشال أول ما العملية تخرج من الطابور. */
+      const stillQueued = (typeof data.pendingHas === 'function') ? data.pendingHas('attendance', aid) : false;
       const pend = (typeof data.pendingInfo === 'function') ? data.pendingInfo() : null;
       if (stillQueued) return { kind: 'queued', student: s, from, pending: (pend && pend.count) || 0 };
-      if (typeof data.dropScanHash === 'function') data.dropScanHash(aid);
-      return { kind: 'saveFail', student: s };
+      return { kind: 'ok', student: s, from };
     }
     try { refreshAll(); } catch (e) { /* العرض فقط */ }
     /* الحفظ اللي لسه على الجهاز مش حفظ على السيرفر. عند الباب الخادم لازم يفرّق بينهم:

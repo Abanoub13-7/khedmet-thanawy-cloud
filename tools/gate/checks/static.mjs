@@ -563,7 +563,7 @@ export function runStatic({ updateManifest = false } = {}) {
     });
     /* المخزون مثبّت: كل موقع نداء مسجّل باسم الملف والدالة وعدده */
     const INVENTORY = {
-      'app.js|trySave': 3, 'attendance.js|trySave': 2, 'birthday-ui.js|trySave': 4, 'contest-ui.js|persist': 13, 'contest-ui.js|trySave': 5,
+      'app.js|trySave': 3, 'attendance.js|trySave': 2, 'birthday-ui.js|trySave': 4, 'contest-ui.js|persist': 7, 'contest-ui.js|trySave': 5,
       'coptic-ui.js|trySave': 4, 'exam-ui.js|trySave': 2, 'followup.js|trySave': 1, 'manager-pin.js|trySave': 2, 'meetings-ui.js|trySave': 4,
       'outreach-ui.js|persist': 9, 'outreach-ui.js|trySave': 6, 'plan.js|trySave': 2, 'qr-attendance.js|ensureTokens': 2, 'qr-attendance.js|trySave': 5,
       'regularity-ui.js|trySave': 1, 'settings-ui.js|trySave': 1,

@@ -461,9 +461,9 @@ export async function runBrowser() {
     await step('I206', 'a scan saved on the device only says so instead of throwing', async p => {
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
-        const real = { commit: window.KTData.commitQueued, hash: window.KTData.scanHashOf, rej: window.KTData.rejectionFor };
+        const real = { commit: window.KTData.commitQueued, pend: window.KTData.pendingHas, rej: window.KTData.rejectionFor };
         window.KTData.commitQueued = async () => ({ ok: false, kind: 'permanent', rejected: 1 });
-        window.KTData.scanHashOf = () => 'deadbeef';
+        window.KTData.pendingHas = () => true;
         window.KTData.rejectionFor = () => null;
         window.KTData.state.attendance = (window.KTData.state.attendance || []).filter(a => !a || a.studentId !== 'SC1');
         window.KTAttendance.setMeeting('MS1');
@@ -475,7 +475,7 @@ export async function runBrowser() {
         await wait(150);
         const text = (document.getElementById('qsResult') || {}).textContent || '';
         window.KTData.commitQueued = real.commit;
-        window.KTData.scanHashOf = real.hash;
+        window.KTData.pendingHas = real.pend;
         window.KTData.rejectionFor = real.rej;
         window.KTQR.closeScanner();
         return { kind: res && res.kind, err, text };
@@ -518,6 +518,75 @@ export async function runBrowser() {
       return {
         ok: out.setup === true && out.toastText.includes('تعذر حفظ مكانك') && !out.toastText.includes('تم حفظ مكانك') && out.stillIn === true,
         detail: JSON.stringify({ setup: out.setup, toast: (out.toastText || out.toast || '').slice(0, 80), stillIn: out.stillIn }),
+      };
+    });
+
+    /* I209: مسحة اتقبلت في دفعة فيها عملية تانية اترفضت — الحكم على المسحة نفسها: مقبولة،
+       مش فاشلة. (البصمة بتتشال أول ما العملية تخرج من الطابور، فغيابها مش دليل فشل.) */
+    await step('I209', 'a scan accepted in a batch where another op was rejected is not reported as failed', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const real = { commit: window.KTData.commitQueued, pend: window.KTData.pendingHas, rej: window.KTData.rejectionFor };
+        window.KTData.commitQueued = async () => ({ ok: false, kind: 'permanent', rejected: 1 });
+        window.KTData.pendingHas = () => false;      /* مسحتنا خرجت من الطابور */
+        window.KTData.rejectionFor = () => null;     /* ومفيش رفض ليها */
+        window.KTData.state.attendance = (window.KTData.state.attendance || []).filter(a => !a || a.studentId !== 'SC1');
+        window.KTAttendance.setMeeting('MS1');
+        window.KTQR.openScanner({ noCamera: true });
+        window.KTQR._state.last = { text: '', at: 0 };
+        let res = null, err = '';
+        try { res = await window.KTQR.handleScan('https://app.test/student.html#t=Tok3nAbCdEfGhIjKlMnOp&s=SC1'); }
+        catch (e) { err = String((e && e.message) || e); }
+        await wait(120);
+        const text = (document.getElementById('qsResult') || {}).textContent || '';
+        window.KTData.commitQueued = real.commit;
+        window.KTData.pendingHas = real.pend;
+        window.KTData.rejectionFor = real.rej;
+        window.KTQR.closeScanner();
+        return { kind: res && res.kind, err, text };
+      });
+      return {
+        ok: out.err === '' && out.kind === 'ok' && out.text.includes('تم تسجيل الحضور'),
+        detail: JSON.stringify({ kind: out.kind, err: out.err, text: (out.text || '').slice(0, 60) }),
+      };
+    });
+
+    /* I208: «تم الإرسال، التالي» بحفظ فاشل ما تقدّمش الشاشة — ترجع مكانها مش تتقدّم وتعتذر */
+    await step('I208', 'finish-and-next does not advance when the save failed', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const st = window.KTData.state;
+        ['SC4', 'SC5'].forEach((id, i) => {
+          if (!st.students.some(x => x.id === id)) st.students.push({ id, name: 'مخدوم ' + (i + 4), grade: 'أولى ثانوي', active: true, whatsappNumber: '+20101100000' + (4 + i) });
+        });
+        try { window.go('outreach'); } catch (_) { }
+        await wait(300);
+        const studs = ['SC4', 'SC5'].map(id => st.students.find(x => x.id === id));
+        window.KTOutreachUI.startSession({ students: studs, template: 'أهلاً {{name}}' }).catch(() => { });
+        await wait(250);
+        const okBtn = document.getElementById('askOk');
+        if (okBtn) okBtn.click();
+        await wait(350);
+        const sent = document.getElementById('osSent');
+        if (!sent) return { setup: false, toast: (document.getElementById('toast') || {}).textContent || '' };
+        const before = window.KTOutreachUI._state().session;
+        const beforeIdx = before.idx, beforeEnded = before.ended;
+        const recsBefore = st.outreach.filter(r => r && r.batchId === before.batchId).map(r => r.status);
+        const real = window.trySave;
+        window.trySave = async () => false;
+        sent.click();
+        await wait(400);
+        const after = window.KTOutreachUI._state().session;
+        const recsAfter = st.outreach.filter(r => r && r.batchId === before.batchId).map(r => r.status);
+        const toastText = (document.getElementById('toast') || {}).textContent || '';
+        window.trySave = real;
+        return { setup: true, beforeIdx, afterIdx: after && after.idx, afterEnded: after && after.ended, beforeEnded, recsBefore, recsAfter, toastText };
+      });
+      const sameIdx = out.beforeIdx === out.afterIdx;
+      const rolledBack = JSON.stringify(out.recsBefore) === JSON.stringify(out.recsAfter);
+      return {
+        ok: out.setup === true && sameIdx && out.afterEnded === out.beforeEnded && rolledBack && out.toastText.includes('تعذر حفظ الحالة'),
+        detail: JSON.stringify({ setup: out.setup, beforeIdx: out.beforeIdx, afterIdx: out.afterIdx, ended: [out.beforeEnded, out.afterEnded], recs: [out.recsBefore, out.recsAfter], toast: (out.toastText || '').slice(0, 50) }),
       };
     });
 

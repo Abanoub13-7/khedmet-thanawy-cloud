@@ -195,13 +195,22 @@
     if (busy || !session || session.ended) return; busy = true;
     try {
       const it = session.queue[session.idx];
+      /* الحالة اللي هنرجع لها لو الحفظ فشل: الشاشة ما تتقدّمش على حاجة مش محفوظة */
+      const prev = { idx: session.idx, ended: session.ended, blocked: session.blocked, status: it.rec ? it.rec.status : null, created: !it.rec };
       if (!it.rec) { it.rec = O().makeRecord(it.student, session.tpl, it.message, session.batchId, 'prepared', extraOf(it)); S().outreach.push(it.rec); }
       O().setStatus(it.rec, status);
       const j = nextPending(session.idx);
       if (j < 0) { session.ended = true; session.blocked = false; }
       else { session.idx = j; openCurrent(); }          // ما زلنا داخل نقرة المستخدم
       renderSession();
-      if (!await persist()) toast('تعذر حفظ الحالة على الجهاز. جرّب تاني.');
+      if (!await persist()) {
+        /* رجوع كامل: الصف والسجل والمؤشر يرجعوا زي ما كانوا، والرسالة تقول إن الحفظ فشل */
+        if (prev.created) { const k = S().outreach.indexOf(it.rec); if (k >= 0) S().outreach.splice(k, 1); it.rec = null; }
+        else if (prev.status) O().setStatus(it.rec, prev.status);
+        session.idx = prev.idx; session.ended = prev.ended; session.blocked = prev.blocked;
+        renderSession();
+        toast('تعذر حفظ الحالة على الجهاز. جرّب تاني.');
+      }
     } finally { busy = false; }
   }
 
