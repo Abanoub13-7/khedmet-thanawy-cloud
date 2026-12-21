@@ -137,7 +137,7 @@ export function makeFakeDB(seed = {}) {
     settings: [], metadata: [],
   };
   for (const [k, rows] of Object.entries(seed)) tables[k] = rows.map(r => structuredClone(r));
-  const state = { writes: 0, failWrites: false, failReads: false, transactions: [], rpcCalls: [], rejectWhen: null, rejectError: null, applied: [], sentBatches: [] };
+  const state = { writes: 0, failWrites: false, failAfterApply: false, failReads: false, transactions: [], rpcCalls: [], rejectWhen: null, rejectError: null, applied: [], sentBatches: [] };
   const keyOf = (store, rec) => (store === 'settings' || store === 'metadata') ? rec.key : rec.id;
 
   const fakeReq = promise => {
@@ -179,6 +179,17 @@ export function makeFakeDB(seed = {}) {
           ? { s: op.store, o: 'put', id: String(op.rec.id != null ? op.rec.id : op.rec.key), d: op.rec }
           : { s: op.store, o: op.o, id: String(op.key) });
         state.sentBatches.push(asOps);
+        /* الرد الضايع: السيرفر خد الدفعة وطبّقها، والعميل ما وصلوش الرد — الشكل الحقيقي للـ timeout الغامض */
+        if (state.failAfterApply) {
+          for (const op of buffer) {
+            const arr = tables[op.store];
+            if (op.o === 'clear') arr.length = 0;
+            else if (op.o === 'del') { const i = arr.findIndex(r => (r.id ?? r.key) === op.key); if (i >= 0) arr.splice(i, 1); }
+            else { const i = arr.findIndex(r => (r.id ?? r.key) === (op.rec.id ?? op.rec.key)); if (i >= 0) arr[i] = op.rec; else arr.push(op.rec); }
+          }
+          state.writes++;
+          throw new Error('Failed to fetch');
+        }
         if (state.rejectWhen && state.rejectWhen(asOps)) throw state.rejectError || new Error('rejected');
         for (const op of buffer) {
           const arr = tables[op.store];

@@ -91,7 +91,7 @@ $('servantPhotoInput').addEventListener('change',e=>{
   rd.onload=()=>{const img=new Image();img.onerror=()=>toast('تعذر فتح الصورة');img.onload=()=>{
     const S=160,c=document.createElement('canvas');c.width=c.height=S;const cx=c.getContext('2d');
     const m=Math.min(img.width,img.height),sx=(img.width-m)/2,sy=(img.height-m)/2;cx.drawImage(img,sx,sy,m,m,0,0,S,S);
-    servantPhotoData=c.toDataURL('image/jpeg',0.8);setPhotoPreview();};img.src=rd.result;};
+    servantPhotoData=(root.KTFace&&root.KTFace.capCanvas)?root.KTFace.capCanvas(c).dataUrl:c.toDataURL('image/jpeg',0.8);setPhotoPreview();};img.src=rd.result;};
   rd.readAsDataURL(f);
 });
 $('servantForm').addEventListener('submit',async e=>{

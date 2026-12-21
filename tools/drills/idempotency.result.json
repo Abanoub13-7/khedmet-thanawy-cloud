@@ -1,0 +1,53 @@
+{
+  "ran_at": "2026-12-21T06:43:10.020Z",
+  "project_ref": "ljucxyyfyuyybrlvhawm",
+  "kt_apply_hash": "4aedf4d0c00fb7927a28a4d5b5daf6f38d5016fd017086587db461fa25710b2a",
+  "cases": {
+    "put_kv": {
+      "same": true,
+      "first": 1,
+      "second": 1
+    },
+    "del_row": {
+      "same": true,
+      "first": 0,
+      "second": 0
+    },
+    "put_auditlog": {
+      "same": true,
+      "first": 1,
+      "second": 1
+    },
+    "del_attendance": {
+      "same": true,
+      "first": 0,
+      "second": 0
+    },
+    "put_array_store": {
+      "same": true,
+      "first": 1,
+      "second": 1,
+      "pulse_moved_2nd": false
+    },
+    "put_attendance_new": {
+      "same": true,
+      "first": 1,
+      "second": 1
+    },
+    "put_meeting_reopen": {
+      "same": true,
+      "rows_first": 1,
+      "audit_first": 1,
+      "rows_second": 1,
+      "audit_second": 1
+    },
+    "put_attendance_reopen": {
+      "same": true,
+      "rows_first": 1,
+      "audit_first": 1,
+      "rows_second": 1,
+      "audit_second": 1
+    }
+  },
+  "verdict": "every op shape repeats with no second row and no second audit line"
+}

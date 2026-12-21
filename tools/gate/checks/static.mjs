@@ -4,6 +4,9 @@
  * a stale precache list, an unbumped cache version, and a missing completion marker.
  */
 import { read, exists, sha256, createRun, eq, truthy, falsy, contains, ROOT } from '../lib/harness.mjs';
+import * as nodeFs from 'node:fs';
+import * as nodePath from 'node:path';
+import * as nodeCrypto from 'node:crypto';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync, readdirSync } from 'node:fs';
@@ -172,13 +175,43 @@ export function runStatic({ updateManifest = false } = {}) {
     const stamp = ds.includes("saveSnapshot('pull')") && ds.includes('lastPullAt()');
     return { ok: ttl && stamp, detail: JSON.stringify({ ttl, stamp }) };
   });
+  r.check('I118', 'the recorded server drill still matches the kt__apply that is in the tree', () => {
+    /* الدليل الحقيقي على تكرار العملية جاي من حفر على السيرفر نفسه، مش من رقم مكتوب في الفحص.
+       الفحص بيقرا الملف اللي الحفر كتبه، وبيتحقق إن بصمة kt__apply اللي اتحفرت لسه هي اللي في الشجرة —
+       فلو حد عدّل الدالة، الدليل ما بقاش ينطبق والفحص بيسقط لحد ما الحفر يتشغّل تاني. */
+    const fs = nodeFs, crypto = nodeCrypto, path = nodePath;
+    const file = path.join(ROOT, 'tools/drills/idempotency.result.json');
+    let rec = null;
+    try { rec = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { rec = null; }
+    if (!rec) return { ok: false, detail: 'no drill record — run: SUPABASE_ACCESS_TOKEN=… node tools/drills/idempotency.mjs' };
+    const parts = [];
+    const files = ['supabase/schema.sql'];
+    try { for (const f of fs.readdirSync(path.join(ROOT, 'supabase/migrations')).sort()) if (/\.sql$/.test(f)) files.push('supabase/migrations/' + f); } catch (_) { }
+    for (const f of files) {
+      const txt = fs.readFileSync(path.join(ROOT, f), 'utf8');
+      if (!/kt__apply/.test(txt)) continue;
+      const m = txt.match(/CREATE OR REPLACE FUNCTION public\.kt__apply[\s\S]*?\$function\$;/g);
+      if (m) parts.push(f + '\n' + m.join('\n'));
+    }
+    const hash = crypto.createHash('sha256').update(parts.join('\n====\n')).digest('hex');
+    const cases = rec.cases || {};
+    const bad = Object.entries(cases).filter(([, v]) => v.same !== true).map(([k]) => k);
+    const fresh = rec.kt_apply_hash === hash;
+    return {
+      ok: fresh && bad.length === 0 && Object.keys(cases).length >= 8 && !!rec.ran_at,
+      detail: JSON.stringify({ fresh, bad, cases: Object.keys(cases).length, ran_at: rec.ran_at, recorded: rec.kt_apply_hash, current: hash }),
+    };
+  });
+
   r.check('I120', 'every photo capture path goes through the size cap', () => {
     const face = read('face-crop.js'), qr = read('qr-attendance.js'), plan = read('plan.js');
-    const cap = /MAX_PHOTO_BYTES\s*=\s*\d+/.test(face) && face.includes('async function cropSquareCapped');
-    const qrCapped = qr.includes('cropSquareCapped');
-    /* أي مسار بياخد صورة مخدوم لازم يمر على الحد: المسار اللي بيقص مباشرة بيتخطاه */
-    const rawElsewhere = /\.cropSquare\(/.test(qr.replace(/cropSquareCapped\([^)]*\)/g, '')) && !qrCapped;
-    return { ok: cap && qrCapped && !rawElsewhere, detail: JSON.stringify({ cap, qrCapped, rawElsewhere }) };
+    const cap = /MAX_PHOTO_BYTES\s*=\s*\d+/.test(face) && face.includes('async function cropSquareCapped') && face.includes('function capCanvas');
+    /* كل مسار بياخد صورة: القص بالوش، والقص المركزي اللي ملقاش وش، وفورم الخادم في plan.js.
+       أي toDataURL مباشر على مسار صورة بيتخطى السقف. */
+    const qrCapped = qr.includes('cropSquareCapped') && qr.includes('capCanvas');
+    const planCapped = plan.includes('capCanvas');
+    const rawToDataUrl = /\.toDataURL\('image\/jpeg'[^)]*\)/.test(plan) && !planCapped;
+    return { ok: cap && qrCapped && planCapped && !rawToDataUrl, detail: JSON.stringify({ cap, qrCapped, planCapped, rawToDataUrl }) };
   });
 
   r.check('I121', 'a granted or refused persistent-storage request cannot change a decision', () => {

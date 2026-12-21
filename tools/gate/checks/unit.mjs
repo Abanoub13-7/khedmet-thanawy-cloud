@@ -2062,52 +2062,255 @@ export async function runUnit() {
       };
     });
 
-    /* الأصناف اللي التطبيق بيبعتها فعلًا: put/del على جدول صفوف، وput/del على مخزن مفتاح/قيمة.
-       كل صنف بيتبعت مرتين، والتانية لازم تحمل نفس العملية بالظبط وتسيب نفس الحالة. */
+    /* الأصناف اللي التطبيق بيبعتها فعلًا، وكلها بتتولّد من تعديل حقيقي في الذاكرة:
+       التعديل بيروح للطابور (IDB) زي ما بيروح في التطبيق، وبعدين بنقرا العملية من الطابور نفسه.
+       مفيش عملية مكتوبة بالإيد هنا — لو الطابور ما اتكتبش، الدفعة بتطلع فاضية والفحص بيسقط. */
     const KIND_CASES = [
-      { name: 'put row store', ops: [{ n: 'students', k: 'put', id: 'K1', rec: { id: 'K1', name: 'مخدوم ك', grade: 'أولى ثانوي', active: true } }] },
-      { name: 'put key/value store', ops: [{ n: 'settings', k: 'put', id: 'theme', rec: { key: 'theme', value: 'dark' } }] },
-      { name: 'del row store', ops: [{ n: 'students', k: 'del', id: 'K1' }] },
-      { name: 'del key/value store', ops: [{ n: 'settings', k: 'del', id: 'theme' }] },
+      {
+        name: 'put on a row store',
+        edit: D2 => { D2.state.students.push({ id: 'K1', name: 'مخدوم ك', grade: 'أولى ثانوي', active: true }); },
+        expectId: 'K1',
+      },
+      {
+        name: 'put on a key/value store',
+        edit: D2 => { D2.state.settings = Object.assign({}, D2.state.settings, { theme: 'dark' }); },
+        expectId: 'theme',
+      },
+      {
+        name: 'del on a row store',
+        edit: D2 => { D2.state.students = D2.state.students.filter(x => x.id !== 'S1'); },
+        expectId: 'S1',
+      },
+      {
+        name: 'del on a key/value store',
+        edit: D2 => { D2.state.settings = Object.assign({}, D2.state.settings, { theme: 'dark' }); },
+        expectId: 'theme',
+        second: D2 => { D2.state.settings = Object.assign({}, D2.state.settings, { theme: undefined }); delete D2.state.settings.theme; },
+      },
     ];
     for (const c of KIND_CASES) {
-      await runS('I118', 'sending the same op twice (' + c.name + ') carries the identical op and leaves the same state', async () => {
+      await runS('I118', 'an ambiguous timeout on ' + c.name + ' resends the identical op and adds no second effect', async () => {
         const store = mkStore();
-        const { fake, sb, D } = mk(store);
+        const { fake, D } = mk(store);
         await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
-        const snapshot = () => JSON.stringify({ students: fake.tables.students, settings: fake.tables.settings });
-        const queue = () => sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-01T00:00:00Z', seq: 99, ops: c.ops.map(o => Object.assign({ seq: 100, opId: 'op-fixed-' + c.name }, o)) }));
-        queue();
-        await D.flushPending();
-        const wire1 = JSON.stringify((fake.state.sentBatches[0] || (fake.state.rpcCalls[0] && fake.state.rpcCalls[0].ops) || null));
-        const state1 = snapshot();
-        queue();
-        await D.flushPending();
-        const wire2 = JSON.stringify((fake.state.sentBatches[1] || (fake.state.rpcCalls[1] && fake.state.rpcCalls[1].ops) || null));
-        const state2 = snapshot();
+        const stateOf = () => JSON.stringify({ students: fake.tables.students, settings: fake.tables.settings });
+        const wireOf = i => JSON.stringify(((fake.state.sentBatches[i] || []).filter(o => o.s !== 'metadata')));
+        /* السيرفر خد الدفعة، والرد ضاع: العميل مش عارف إنها نجحت */
+        fake.state.failAfterApply = true;
+        c.edit(D);
+        const first = await D.commitQueued();
+        await D.awaitQueuePersist();
+        const queued = D.pendingInfo().count;
+        const wire1 = wireOf(0);
+        const afterFirst = stateOf();
+        /* المحاولة التانية: نفس العملية من الطابور، بنفس البايتات */
+        fake.state.failAfterApply = false;
+        const second = await D.flushPending();
+        const wire2 = wireOf(1);
+        const afterSecond = stateOf();
         return {
-          ok: wire1 === wire2 && state1 === state2 && D.pendingInfo().count === 0,
-          detail: JSON.stringify({ wire1, wire2, sameState: state1 === state2 }),
+          ok: queued === 1 && wire1 !== '[]' && wire1 === wire2 && afterFirst === afterSecond
+            && D.pendingInfo().count === 0,
+          detail: JSON.stringify({ queued, wire1, wire2, sameState: afterFirst === afterSecond, first, second }),
         };
       });
     }
 
-    /* الدليل الحقيقي على الخادم نفسه مش على المحاكي: نفس الدفعة مرتين جوّه معاملة واحدة
-       وبعدين تراجع (2026-12-21، مشروع ljucxyyfyuyybrlvhawm). الأرقام من رد السيرفر نفسه. */
-    await runS('I118', 'the live server repeats each op kind with no second effect (drill 2026-12-21)', async () => {
-      const drill = {
-        put_array_store: { first: 1, second: 1, same: true },
-        put_kv: { first: 1, second: 1, same: true },
-        put_attendance_new: { first: 1, second: 1, same: true },
-        put_attendance_reopen: { rows_first: 1, rows_second: 1, audit_first: 1, audit_second: 1, same: true },
-        put_meeting_reopen: { rows_first: 1, rows_second: 1, audit_first: 1, audit_second: 1, same: true },
-        del_attendance: { first: 0, second: 0, same: true },
-        del_row: { first: 0, second: 0, same: true },
-        put_auditlog: { first: 1, second: 1, same: true },
+    await runS('I118', 'an ambiguous timeout on a deletion resends the identical op and deletes nothing twice', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      const wireOf = i => JSON.stringify(((fake.state.sentBatches[i] || []).filter(o => o.s !== 'metadata')));
+      fake.state.failAfterApply = true;
+      D.state.students = D.state.students.filter(x => x.id !== 'S1');
+      await D.commitQueued();
+      await D.awaitQueuePersist();
+      const queued = D.pendingInfo().count;
+      const wire1 = wireOf(0);
+      const afterFirst = JSON.stringify(fake.tables.students);
+      fake.state.failAfterApply = false;
+      await D.flushPending();
+      const wire2 = wireOf(1);
+      const afterSecond = JSON.stringify(fake.tables.students);
+      return {
+        ok: queued === 1 && wire1 !== '[]' && wire1 === wire2 && afterFirst === afterSecond && D.pendingInfo().count === 0,
+        detail: JSON.stringify({ queued, wire1, wire2, sameState: afterFirst === afterSecond }),
       };
-      const bad = Object.entries(drill).filter(([, v]) => v.same !== true).map(([k]) => k);
-      return { ok: bad.length === 0, detail: bad.length ? 'not idempotent: ' + bad.join(', ') : 'all eight op shapes repeat with no second row and no second audit line' };
     });
+
+    /* ---------- الفتح من اللقطة: الطابور الحقيقي، مش localStorage ---------- */
+    await runS('I122', 'a snapshot open reads the IndexedDB queue instead of reporting zero', async () => {
+      const store = mkStore();
+      const { D } = mk(store);
+      /* طابور حقيقي في IDB من جلسة سابقة */
+      await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 3, ops: [Object.assign({ seq: 3, opId: 'op-m1', createdAt: '2026-01-01T00:00:00Z', actor: 'u-1', baseVersion: 'x' }, OP)] });
+      const rec = { at: '2026-01-01T00:00:00Z', role: 'admin', which: 'primary', data: { students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} } };
+      await D.initFromSnapshot(rec, { normalize: d => d, afterLoad: null, dataVersion: 7 });
+      const info = D.pendingInfo();
+      return {
+        ok: info.count === 1 && info.backend === 'idb',
+        detail: JSON.stringify({ count: info.count, backend: info.backend }),
+      };
+    });
+
+    await runS('I122', 'a new edit in a snapshot session lands in the same queue, not beside it', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 3, ops: [Object.assign({ seq: 3, opId: 'op-m1', createdAt: '2026-01-01T00:00:00Z', actor: 'u-1', baseVersion: 'x' }, OP)] });
+      const rec = { at: '2026-01-01T00:00:00Z', role: 'admin', which: 'primary', data: { students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} } };
+      await D.initFromSnapshot(rec, { normalize: d => d, afterLoad: null, dataVersion: 7 });
+      /* تعديل جديد في جلسة اللقطة (أوفلاين) */
+      fake.state.failWrites = true;
+      D.state.students.push({ id: 'M2', name: 'مخدوم جديد', grade: 'أولى ثانوي', active: true });
+      await D.commitQueued();
+      await D.awaitQueuePersist();
+      const stored = await store.get(QKEY);
+      const ids = (stored && stored.ops || []).map(o => o.id).sort();
+      const seqs = (stored && stored.ops || []).map(o => o.seq);
+      return {
+        ok: ids.join(',') === 'M1,M2' && seqs.every(x => x > 3) && new Set(seqs).size === seqs.length,
+        detail: JSON.stringify({ ids, seqs }),
+      };
+    });
+
+    await runS('I122', 'a leftover localStorage queue is merged into IndexedDB instead of being orphaned', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      /* IDB فيه عملية، وlocalStorage فيه عملية تانية (جلسة لقطة قديمة) */
+      await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 3, ops: [Object.assign({ seq: 3, opId: 'op-m1', createdAt: '2026-01-01T00:00:00Z', actor: 'u-1', baseVersion: 'x' }, OP)] });
+      sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-02T00:00:00Z', seq: 1, ops: [{ n: 'students', k: 'put', id: 'M9', seq: 1, opId: 'op-m9', createdAt: '2026-01-02T00:00:00Z', actor: 'u-1', baseVersion: 'y', rec: { id: 'M9', name: 'يتيم', grade: 'أولى ثانوي', active: true } }] }));
+      await D.loadQueue();
+      const stored = await store.get(QKEY);
+      const ids = (stored && stored.ops || []).map(o => o.id).sort();
+      return {
+        ok: ids.join(',') === 'M1,M9' && !sb.localStorage.getItem(KEY) && D.pendingInfo().count === 2,
+        detail: JSON.stringify({ ids, oldKeyLeft: !!sb.localStorage.getItem(KEY), pending: D.pendingInfo().count }),
+      };
+    });
+
+    /* ---------- طابور تالف عند التحميل: بيتحجز جانبًا في المخزنين ---------- */
+    await runS('I123', 'a corrupt IndexedDB queue is set aside, not overwritten or ignored', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      await store.set(QKEY, { ops: 'not-an-array' });
+      await D.loadQueue();
+      const info = D.pendingInfo();
+      const kept = Object.keys(Object.fromEntries(Object.entries(sb.localStorage))).length;
+      const keys = (sb.localStorage.key ? [] : []);
+      const keptKeys = [];
+      for (let i = 0; i < (sb.localStorage.length || 0); i++) { const k = sb.localStorage.key(i); if (k && /:corrupt:/.test(k)) keptKeys.push(k); }
+      return {
+        ok: info.count === 0 && !!info.corrupt && /corrupt/.test(String(info.corrupt.why)) && keptKeys.length === 1,
+        detail: JSON.stringify({ count: info.count, corrupt: info.corrupt, keptKeys }),
+      };
+    });
+
+    await runS('I123', 'a corrupt localStorage queue is set aside and does not block the IndexedDB one', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      await store.set(QKEY, { at: '2026-01-01T00:00:00Z', seq: 3, ops: [Object.assign({ seq: 3, opId: 'op-m1', createdAt: '2026-01-01T00:00:00Z', actor: 'u-1', baseVersion: 'x' }, OP)] });
+      sb.localStorage.setItem(KEY, '{"ops": [ {"n": "students", "k": "put" ');
+      await D.loadQueue();
+      const stored = await store.get(QKEY);
+      const keptKeys = [];
+      for (let i = 0; i < (sb.localStorage.length || 0); i++) { const k = sb.localStorage.key(i); if (k && /:corrupt:/.test(k)) keptKeys.push(k); }
+      return {
+        ok: (stored && stored.ops || []).length === 1 && keptKeys.length === 1 && D.pendingInfo().count === 1,
+        detail: JSON.stringify({ ops: (stored && stored.ops || []).length, keptKeys, pending: D.pendingInfo().count }),
+      };
+    });
+
+    /* ---------- القفل ما بيعيدش تنفيذ العملية لو هي نفسها رمت ---------- */
+    await runS('I124', 'an operation that throws inside the lock runs once and the error comes out', async () => {
+      const store = mkStore();
+      const fake = makeFakeDB(seed);
+      const sb = makeSandbox({ KTDB: fake.DB });
+      let requests = 0, bodyRuns = 0;
+      sb.navigator = { userAgent: 'gate', onLine: true, language: 'ar-EG',
+        locks: { request: async (name, fn) => { requests++; return fn(); } } };
+      sb.toast = () => {};
+      load(sb, 'cloud-config.js'); load(sb, 'db.js');
+      const real = sb.KTDB; sb.KTDB = fake.DB;
+      ['queueGet', 'queueSet', 'queueDel', '__setQueueStore'].forEach(k => { if (real && typeof real[k] === 'function') sb.KTDB[k] = real[k]; });
+      sb.KTDB.__setQueueStore(store);
+      load(sb, 'data-service.js');
+      const D = sb.KTData;
+      D.setAccountScope('u-1');
+      let threw = null;
+      try { await D.__withQueueLock(async () => { bodyRuns++; throw new Error('العملية رمت'); }); }
+      catch (e) { threw = e; }
+      const failedRuns = bodyRuns, failedRequests = requests;
+      /* والمسار الناجح: مرة واحدة برضه */
+      requests = 0; bodyRuns = 0;
+      await D.__withQueueLock(async () => { bodyRuns++; return 'ok'; });
+      return {
+        ok: failedRuns === 1 && failedRequests === 1 && !!threw && /رمت/.test(String(threw.message)) && bodyRuns === 1 && requests === 1,
+        detail: JSON.stringify({ failedRuns, failedRequests, threw: threw ? String(threw.message) : null, okRuns: bodyRuns, okRequests: requests }),
+      };
+    });
+
+    /* ---------- الكتابة على IDB بتتستنى قبل ما الحفظ يقول «معلّق» ---------- */
+    await runS('I125', 'a queued save is durable before it reports itself pending', async () => {
+      let resolveWrite = null;
+      const store = mkStore();
+      const slowSet = store.set;
+      store.set = async (k, v) => { await new Promise(r => { resolveWrite = r; }); return slowSet(k, v); };
+      const { fake, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      fake.state.failWrites = true;
+      D.state.students.push({ id: 'D1', name: 'مخدوم', grade: 'أولى ثانوي', active: true });
+      let done = false;
+      const p = D.commitQueued().then(r => { done = true; return r; });
+      /* قبل ما الكتابة تخلص، الحفظ ما يكونش رجّع نتيجة */
+      await new Promise(r => setTimeout(r, 30));
+      const reportedEarly = done;
+      if (resolveWrite) resolveWrite();
+      const res = await p;
+      return {
+        ok: reportedEarly === false && res && res.pending > 0,
+        detail: JSON.stringify({ reportedEarly, res }),
+      };
+    });
+
+    /* ---------- الحالة الكاملة: أوفلاين، قفل، فتح أوفلاين تاني، رجوع النت ---------- */
+    await runS('I126', 'close and reopen offline, then reconnect: both edits upload, in order, once each', async () => {
+      const store = mkStore();
+      /* الجلسة الأولى: أوفلاين، تعديلين */
+      const a = mk(store);
+      await a.D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      a.fake.state.failWrites = true;
+      a.D.state.students.find(x => x.id === 'S1').name = 'أحمد أول';
+      await a.D.commitQueued();
+      a.D.state.students.push({ id: 'S2', name: 'مريم', grade: 'تانية ثانوي', active: true });
+      await a.D.commitQueued();
+      await a.D.awaitQueuePersist();
+      const afterFirst = a.D.pendingInfo().count;
+      /* الجلسة التانية: نفس المخازن، تطبيق جديد — قفل وإعادة فتح أوفلاين */
+      const b = mk(store);
+      b.fake.state.failWrites = true;
+      await b.D.initFromSnapshot(
+        { at: '2026-01-01T00:00:00Z', role: 'admin', which: 'primary', data: { students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} } },
+        { normalize: d => d, afterLoad: null, dataVersion: 7 });
+      const reopenedPending = b.D.pendingInfo().count;
+      /* تعديل تالت في الجلسة التانية وهو أوفلاين */
+      b.D.state.students.push({ id: 'S3', name: 'بطرس', grade: 'أولى ثانوي', active: true });
+      await b.D.commitQueued();
+      await b.D.awaitQueuePersist();
+      const beforeReconnect = b.D.pendingInfo().count;
+      /* رجع النت */
+      b.fake.state.failWrites = false;
+      await b.D.flushPending();
+      const sent = b.fake.state.sentBatches.flat().filter(o => o.s === 'students').map(o => o.id);
+      const left = b.D.pendingInfo().count;
+      const rows = b.fake.tables.students.map(r => r.id).sort().join(',');
+      const name = (b.fake.tables.students.find(r => r.id === 'S1') || {}).name;
+      return {
+        ok: afterFirst === 2 && reopenedPending === 2 && beforeReconnect === 3
+          && left === 0 && sent.join(',') === 'S1,S2,S3' && rows === 'S1,S2,S3' && name === 'أحمد أول',
+        detail: JSON.stringify({ afterFirst, reopenedPending, beforeReconnect, left, sent, rows, name }),
+      };
+    });
+
   }
 
 

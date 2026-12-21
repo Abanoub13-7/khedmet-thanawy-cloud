@@ -64,10 +64,31 @@
     }
     return Object.assign({}, last, { bytes: bytesOf(last.dataUrl), capped: true });
   }
+  /* نفس السقف لكن على كانفس جاهز: المسار اللي مالقاش وش بيعمل قص مركزي، ومش مسموح يطلع صورة أكبر من الحد */
+  function capCanvas(cv, maxBytes) {
+    const cap = maxBytes || MAX_PHOTO_BYTES;
+    const quals = [0.82, 0.7, 0.6, 0.5];
+    let url = cv.toDataURL('image/jpeg', quals[0]);
+    for (const q of quals) {
+      url = cv.toDataURL('image/jpeg', q);
+      if (bytesOf(url) <= cap) return { dataUrl: url, bytes: bytesOf(url), capped: q !== quals[0] };
+    }
+    /* الجودة لوحدها مش كفاية: نصغّر الأبعاد بالتدريج */
+    let side = Math.min(cv.width, cv.height);
+    for (const step of [240, 192, 160, 128, 96]) {
+      const c2 = document.createElement('canvas'); c2.width = c2.height = Math.min(step, side);
+      c2.getContext('2d').drawImage(cv, 0, 0, c2.width, c2.height);
+      for (const q of quals) {
+        url = c2.toDataURL('image/jpeg', q);
+        if (bytesOf(url) <= cap) return { dataUrl: url, bytes: bytesOf(url), capped: true };
+      }
+    }
+    return { dataUrl: url, bytes: bytesOf(url), capped: true };
+  }
   /* صورة المخدوم كوسم img (أو '' لو مفيش صورة) لاستخدامها بدل الحرف الأول في أي مكان */
   const okPhoto = p => typeof p === 'string' && /^data:image\/[a-z+.-]+;base64,[A-Za-z0-9+\/=]+$/i.test(p);
   const byId = id => { try { return (root.KTData.state.students || []).find(x => x.id === id) || null; } catch (e) { return null; } };
   const photoImg = s => (s && okPhoto(s.photo)) ? '<img class="ph-img" alt="" src="' + s.photo + '">' : '';
-  root.KTFace = { detect, cropRect, cropSquare, cropSquareCapped, MAX_PHOTO_BYTES, bytesOf, photoImg, byId, okPhoto };
+  root.KTFace = { detect, cropRect, cropSquare, cropSquareCapped, capCanvas, MAX_PHOTO_BYTES, bytesOf, photoImg, byId, okPhoto };
 })(window);
 
