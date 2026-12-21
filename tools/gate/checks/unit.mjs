@@ -370,6 +370,34 @@ export async function runUnit() {
       const after = DR.list().length + DR.legacyLeft();
       return { ok: before === 2 && removed === 1 && after === 0, detail: JSON.stringify({ before, removed, after }) };
     });
+
+    r.check('I223', 'the base comes from the newest write, including one still in the debounce', () => {
+      DR.clearAll();
+      scope = 'u-A';
+      /* مفيش مسودة في المخزن بعد: أول كتابة بتاخد أساسها من الاجتماع (H2)، والتانية في نفس
+         الـdebounce لازم تلاقي الأولى في الانتظار — لو قرأت المخزن بس، الأساس يبقى H3. */
+      DR.setKeepingBase('distribution', 'W30', { segments: [{ id: 'G1' }] }, 'H2');
+      DR.setKeepingBase('distribution', 'W30', { segments: [{ id: 'G1' }, { id: 'G2' }] }, 'H3');
+      DR.flush();
+      const v = DR.value('distribution', 'W30');
+      DR.clearAll();
+      return { ok: v && v.base && v.base.hash === 'H2' && v.segments.length === 2, detail: JSON.stringify({ base: v && v.base && v.base.hash, segs: v && v.segments && v.segments.length }) };
+    });
+
+    r.check('I224', 'a legacy draft blocked by a newer one still reads as blocked after a reload', () => {
+      DR.clearAll();
+      scope = 'u-A';
+      DR.setNow('exam', 'E8', { title: 'الجديد', questions: [] });
+      sb.localStorage.setItem('kt_exam_draft_E8', JSON.stringify({ title: 'القديم', questions: [] }));
+      DR.sweepLegacy();
+      const before = DR.legacyBlocked();
+      const sb2 = makeSandbox({ KTData: { accountScopeId: () => scope }, localStorage: sb.localStorage });
+      load(sb2, 'drafts.js');
+      const after = sb2.KTDrafts.legacyBlocked();
+      DR.clearAll();
+      sb2.KTDrafts.clearLegacy();
+      return { ok: before.indexOf('E8') >= 0 && after.indexOf('E8') >= 0, detail: JSON.stringify({ before, after }) };
+    });
   }
 
     return (async () => {

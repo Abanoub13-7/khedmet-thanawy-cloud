@@ -306,7 +306,7 @@
   /* ===================== المسودات المحفوظة على الجهاز =====================
      المسودة بتفضل بعد تسجيل الخروج (استثناء مكتوب في INVARIANTS)، فالمستخدم لازم يشوفها ويعرف
      يمسحها بنفسه. القائمة بتقول نوع المسودة وعمرها، والمسح هنا قراره هو. */
-  const DRAFT_KIND_LABEL = { exam: 'امتحان', distribution: 'توزيعة اجتماع' };
+  const DRAFT_KIND_LABEL = { exam: 'امتحان', distribution: 'توزيعة اجتماع', scores: 'درجات مسابقة', attendance: 'تسجيل حضور' };
   function draftAge(at) {
     const t = Date.parse(at || '');
     if (!isFinite(t)) return '';

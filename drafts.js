@@ -46,7 +46,10 @@
   /* الكتابة العادية بتحافظ على أساس المسودة: الأساس بيتحسب أول مرة، وبيفضل زي ما هو بعد كده.
      لو الأساس اتحدّث مع كل تعديل، مسودة قديمة كانت هتتصلّح لوحدها بعد أول ضغطة. */
   function setKeepingBase(kind, id, v, currentHash) {
-    const cur = value(kind, id);
+    /* اللي في الـdebounce هو الأحدث: لو قرينا المخزن بس، تعديلين ورا بعض في أقل من ٤٠٠ مللي
+       كان التاني ياخد أساسًا جديد ويصلّح أساس المسودة من غير ما حد يشوف التحذير. */
+    const k = key(kind, id);
+    const cur = (k && pending[k]) ? pending[k].value : value(kind, id);
     const base = (cur && cur.base && cur.base.hash) ? cur.base : { hash: currentHash || '', at: new Date().toISOString() };
     return set(kind, id, Object.assign({}, v, { base }));
   }
@@ -88,6 +91,9 @@
   /* المسودة القديمة بتتحوّل مرة واحدة: بنكتب الجديدة الأول، وبنشيل القديمة بعد ما الكتابة تنجح.
      لو الكتابة فشلت (مساحة/منع)، القديمة تفضل مكانها وتظهر في قائمة الإعدادات — مش تضيع. */
   const legacyNewer = {};
+  const BLOCKED_KEY = 'kt-draft-legacy-blocked-v1';
+  function readBlocked() { try { const raw = localStorage.getItem(BLOCKED_KEY); const a = raw ? JSON.parse(raw) : []; return Array.isArray(a) ? a.filter(x => typeof x === 'string') : []; } catch (_) { return []; } }
+  function writeBlocked(list) { try { localStorage.setItem(BLOCKED_KEY, JSON.stringify(list)); } catch (_) { } }
   function adoptLegacyExam(id) {
     const k = id || 'new';
     try {
@@ -96,17 +102,28 @@
       const v = JSON.parse(raw);
       /* مسودة أحدث موجودة لنفس الامتحان: القديمة ما تتكتبش فوقها وما تتمسحش. الأحدث هو اللي
          بيفتح، والقديمة تفضل ظاهرة في الإعدادات لحد ما المستخدم يقرر. */
-      if (value('exam', k) != null) { legacyNewer[k] = true; return null; }
+      if (value('exam', k) != null) { legacyNewer[k] = true; const b = readBlocked(); if (b.indexOf(k) < 0) { b.push(k); writeBlocked(b); } return null; }
       if (!setNow('exam', k, v)) return null;      /* ما اتحفظتش: ما نمسحش القديمة */
       localStorage.removeItem(LEGACY_EXAM + k);
       return v;
     } catch (_) { return null; }
   }
   /* القديمة اللي ليها مسودة أحدث: ظاهرة، وما اتنقلتش، وما اتمسحتش */
-  function legacyBlocked() { return Object.keys(legacyNewer).filter(k => localStorage.getItem(LEGACY_EXAM + k) != null); }
+  /* الحالة دي بتفضل بعد إعادة التحميل: مسودة قديمة ليها مسودة أحدث لازم تفضل معروضة كده،
+     مش ترجع «لسه ما اتنقلتش» أول ما الصفحة تتعاد. */
+  function legacyBlocked() {
+    const all = readBlocked().concat(Object.keys(legacyNewer));
+    const out = [];
+    all.forEach(k => { if (out.indexOf(k) < 0 && localStorage.getItem(LEGACY_EXAM + k) != null) out.push(k); });
+    if (readBlocked().some(k => localStorage.getItem(LEGACY_EXAM + k) == null)) {
+      writeBlocked(readBlocked().filter(k => localStorage.getItem(LEGACY_EXAM + k) != null));
+    }
+    return out;
+  }
   function clearLegacy() {
     let n = 0;
     legacyKeys().forEach(id => { try { localStorage.removeItem(LEGACY_EXAM + id); n++; delete legacyNewer[id]; } catch (_) { } });
+    writeBlocked([]);
     return n;
   }
   function legacyKeys() {

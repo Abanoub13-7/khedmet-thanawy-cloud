@@ -1431,6 +1431,53 @@ export async function runBrowser() {
       };
     });
 
+    /* I225: المسودة بتحمل الفرق بس — مسح درجة محفوظة يفضل ممسوح بعد إعادة الرسم،
+       والخانة اللي المستخدم ما لمسهاش ما تدخلش المسودة أصلًا */
+    await step('I225', 'a cleared contest mark stays cleared, and an untouched mark never enters the draft', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        window.KTData.setAccountScope('gate-account');
+        window.KTDrafts.clearAll();
+        const st = window.KTData.state;
+        const keep = { students: st.students, contests: (st.settings || {}).contests };
+        st.students = [
+          { id: 'SB1', name: 'مخدوم أ', grade: 'أولى ثانوي', active: true },
+          { id: 'SB2', name: 'مخدوم ب', grade: 'أولى ثانوي', active: true },
+        ];
+        st.settings = st.settings || {};
+        st.settings.contests = st.settings.contests || [];
+        const c = { id: 'CT-CLR', name: 'مسابقة المسح', from: '2026-12-01', to: '2026-12-31', teams: [], exams: [{ id: 'EX-CLR', name: 'اختبار', max: 20, points: 10 }], scores: { 'EX-CLR': { SB1: 12, SB2: 9 } }, prizes: [] };
+        st.settings.contests.push(c);
+        const S = window.KTContestUI._state;
+        S.mode = 'scores'; S.cid = c.id; S.exam = 'EX-CLR';
+        window.KTContestUI.render();
+        await wait(80);
+        const a = document.querySelector('#contestsRoot [data-sid="SB1"]');
+        const b = document.querySelector('#contestsRoot [data-sid="SB2"]');
+        if (!a || !b) { st.students = keep.students; st.settings.contests = keep.contests; return { err: 'no inputs' }; }
+        a.value = ''; a.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(80);
+        window.KTDrafts.flush();
+        const draft = window.KTDrafts.value('scores', c.id + ':EX-CLR');
+        window.KTContestUI.render();
+        await wait(100);
+        const a2 = document.querySelector('#contestsRoot [data-sid="SB1"]');
+        const b2 = document.querySelector('#contestsRoot [data-sid="SB2"]');
+        const res = { marks: draft && draft.marks, afterClear: a2 ? a2.value : 'missing', untouched: b2 ? b2.value : 'missing' };
+        window.KTDrafts.clearAll();
+        st.students = keep.students;
+        st.settings.contests = (keep.contests || []).filter(x => x.id !== 'CT-CLR');
+        S.mode = 'list'; S.cid = null; S.exam = null;
+        window.KTContestUI.render();
+        return res;
+      });
+      const marks = out.marks || {};
+      return {
+        ok: out.afterClear === '' && out.untouched === '9' && marks.SB1 === null && !('SB2' in marks),
+        detail: JSON.stringify(out),
+      };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
