@@ -2588,7 +2588,7 @@ export async function runUnit() {
       };
     });
 
-    await runS('I145', 'corruption does not follow the account into a healthy second account', async () => {
+    await runS('I150', 'corruption does not follow the account into a healthy second account', async () => {
       const store = mkStore();
       const { D } = mk(store);
       D.setAccountScope('acc-a');
@@ -2671,6 +2671,27 @@ export async function runUnit() {
           && literalUnlock === false && readUnlock === true && stillCorrupt === false
           && noProofRemove === false && askedRemove === true && unknown === false && refusals === 5,
         detail: JSON.stringify({ literalStored, readStored, failedRead, literalUnlock, readUnlock, stillCorrupt, noProofRemove, askedRemove, unknown, refusals }),
+      };
+    });
+
+    await runS('I151', 'a scope change in the middle of a load writes nothing into the other account', async () => {
+      const store = mkStore();
+      /* مخزن بطيء: القراءة بتستغرق وقت، فالحساب بيتغيّر في النص */
+      const slowGet = store.get;
+      store.get = async k => { await new Promise(r => setTimeout(r, 30)); return slowGet(k); };
+      const { D } = mk(store);
+      D.setAccountScope('acc-a');
+      await store.set('queue:acc-a', { at: '2026-01-01T00:00:00Z', seq: 2, ops: [qop('A1', '2026-01-01T00:00:00Z', 1)] });
+      const pendingLoad = D.loadQueue();          /* بدأت لحساب A */
+      await new Promise(r => setTimeout(r, 5));
+      D.setAccountScope('acc-b');                 /* الحساب اتغيّر قبل ما القراءة تخلص */
+      const out = await pendingLoad;
+      await new Promise(r => setTimeout(r, 40));
+      const bRecord = await slowGet('queue:acc-b');
+      const info = D.pendingInfo();
+      return {
+        ok: out === null && !bRecord && info.count === 0,
+        detail: JSON.stringify({ out: out === null ? 'null' : 'value', bRecord: !!bRecord, count: info.count }),
       };
     });
 

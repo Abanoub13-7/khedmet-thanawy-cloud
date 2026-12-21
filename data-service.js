@@ -282,6 +282,14 @@
   /* فساد قائم في مخزن IDB نفسه: القفل بيفضل مقفول لحد ما البايتات دي تتحل */
   let idbQueueCorrupt = false;
   let scopeGen = 0;                       /* جيل النطاق: أي تغيير حساب في النص بيبطل العمل الجاري */
+  /* ---------- قاعدة النطاق عبر الـawait ----------
+     أي دالة async بتقرا أو بتكتب الطابور: بتاخد تذكرة مرة واحدة على الدخول (الجيل + المفاتيح)،
+     وبعد كل await بتتأكد إن الجيل ما اتغيّرش قبل أي كتابة أو تخزين في الكاش. لو اتغيّر، العملية
+     بتترفض بالكامل — مش بتكتب شغل حساب تحت حساب تاني. */
+  function scopeTicket() { return { gen: scopeGen, scope: accountScope, qKey: queueKey(), pKey: pendingKey() }; }
+  function scopeStill(t) { return !!t && t.gen === scopeGen && t.scope === accountScope; }
+  function staleScope() { const e = new Error('scope-changed'); e.staleScope = true; return e; }
+  async function afterScope(t) { if (!scopeStill(t)) throw staleScope(); return true; }
   /* البايتات تالفة ولا لأ — الوجود لوحده مش دليل. القفل والمسح الاتنين بيعتمدوا على الفحص ده،
      وإلا تنظيف نسخة جانبية بيقفل الحفظ ويحط طابور سليم تحت زر مسح (مراجعة Muse REV-035). */
   function queueLooksCorrupt(raw) {
@@ -366,8 +374,10 @@
     if (userAsked && idbQueueCorrupt) {
       /* مش بنمسح على قديمة العلم: بنقرا السجل الحالي ونصنّفه من جديد.
          لو بقى طابورًا سليمًا (مثلًا دمج ناجح كتب فوقه) ما بنمسحوش — بنصفّر العلم بس. */
-      const key = queueKey();
+      const t = scopeTicket();
+      const key = t.qKey;
       Promise.resolve(root.KTDB.queueGet(key)).then(rec => {
+        if (!scopeStill(t)) return null;
         const corruptNow = !!rec && !Array.isArray(rec.ops);
         if (decide('unlocked', { classified: true, corrupt: corruptNow, from: 'read' }, 'idb clear')) {
           idbQueueCorrupt = false;
@@ -422,15 +432,18 @@
   /* فحص سجل IDB في أي وقت: بيكتشف الفساد اللي بيظهر بعد الفتح، وبيحفظ نسخة منه جانبًا قبل أي كتابة.
      بيرجّع { corrupt: bool } — وبيستخدمه loadQueue وflushPending. */
   async function inspectQueueStore() {
+    const t = scopeTicket();
     if (!idbQueue()) return { corrupt: false };
     let stored = null;
-    try { stored = await root.KTDB.queueGet(queueKey()); } catch (_) { return { corrupt: false }; }
+    try { stored = await root.KTDB.queueGet(t.qKey); } catch (_) { return { corrupt: false }; }
+    if (!scopeStill(t)) return { corrupt: false, stale: true };
     if (!stored) return { corrupt: false };
     if (Array.isArray(stored.ops)) return { corrupt: false };
     const at = nowIso();
-    const dest = pendingKey() + ':corrupt:' + at.replace(/[:.]/g, '-');
+    const dest = t.pKey + ':corrupt:' + at.replace(/[:.]/g, '-');
     let kept = '';
     try { localStorage.setItem(dest, JSON.stringify(stored)); kept = localStorage.getItem(dest) === JSON.stringify(stored) ? dest : ''; } catch (_) { }
+    if (!scopeStill(t)) return { corrupt: true, stale: true };
     idbQueueCorrupt = true;
     corruptBlocked = true;
     corruptInfo = { at, bytes: JSON.stringify(stored).length, movedTo: kept, keptInPlace: !kept, why: 'idb queue corrupt (seen while open)' };
@@ -447,16 +460,18 @@
      لأن التطبيق ممكن يفتح من اللقطة (ومسار اللقطة مش بيمر على init)، فيتكتب تعديل في localStorage
      وIDB فيه شغل تاني. من غير الدمج ده التعديل يفضل يتيم للأبد وما يت uploadش. */
   async function loadQueue() {
+    const t = scopeTicket();
     if (!idbQueue()) { queueBackend = 'localStorage'; queueLoaded = true; const q = readLegacyQueue(); notifyPending(); return q; }
     queueBackend = 'idb';
     /* ١) اللي في IDB */
     let stored = null, storedCorrupt = null;
-    try { stored = await root.KTDB.queueGet(queueKey()); } catch (_) { stored = null; }
+    try { stored = await root.KTDB.queueGet(t.qKey); } catch (_) { stored = null; }
+    if (!scopeStill(t)) return null;                 /* الحساب اتغيّر في النص: ما نكمّلش */
     if (stored && (!Array.isArray(stored.ops) || typeof stored !== 'object')) storedCorrupt = stored;
     /* ٢) اللي في localStorage، ولو تالف بيتحفظ جانبًا بدل ما يتمسح أو يتجاهل */
     let legacy = null, legacyCorrupt = null;
     let raw = null;
-    try { raw = localStorage.getItem(pendingKey()); } catch (_) { raw = null; }
+    try { raw = localStorage.getItem(t.pKey); } catch (_) { raw = null; }
     if (raw) {
       try {
         const o = JSON.parse(raw);
@@ -468,7 +483,7 @@
       /* سجل IDB تالف: بنحفظ شكله في نفس مكان المحجوز، وما بنكتبش فوقه قبل ما يتحفظ */
       const at = nowIso();
       /* تحت مفتاح الطابور مش مفتاح IDB: ده اللي بيخلي النسخة تتعرض وتتشال زي نسخ localStorage */
-      const dest = pendingKey() + ':corrupt:' + at.replace(/[:.]/g, '-');
+      const dest = t.pKey + ':corrupt:' + at.replace(/[:.]/g, '-');
       let kept = '';
       try { localStorage.setItem(dest, JSON.stringify(storedCorrupt)); kept = localStorage.getItem(dest) === JSON.stringify(storedCorrupt) ? dest : ''; } catch (_) { }
       if (!kept) {
@@ -494,8 +509,10 @@
     if (!merged.length) { queueCache = null; queueLoaded = true; queueMigrated = { ok: true, ops: 0, merged: 0 }; notifyPending(); return null; }
     const next = { at: (fromIdb && fromIdb.at) || (fromLegacy && fromLegacy.at) || nowIso(), ops: merged, seq: opSeq };
     try {
-      await root.KTDB.queueSet(queueKey(), next);
-      const check = await root.KTDB.queueGet(queueKey());
+      await afterScope(t);
+      await root.KTDB.queueSet(t.qKey, next);
+      await afterScope(t);
+      const check = await root.KTDB.queueGet(t.qKey);
       /* التحقق لازم يثبت إن كل عملية مدمجة وصلت: العدد + بصمة كل عملية + الترتيب.
          «فيه مصفوفة» مش دليل — كتابة ناقصة كانت بتعدّي ويتشال المصدر بعدها. */
       if (!check || !Array.isArray(check.ops)) throw new Error('verify-failed: shape');
@@ -504,7 +521,7 @@
       const want = next.ops.map(o => opPrint(o) + '#' + (Number(o.seq) || 0)).join('\n');
       if (got !== want) throw new Error('verify-failed: ops differ');
       /* البايتات القديمة بتتمسح من البوابة: لازم نسخة متحققة، وما تكونش محجوزة */
-      releaseQueueBytes({ store: 'ls', key: pendingKey() }, { reason: 'merged', verified: true, blocked: corruptBlocked });
+      releaseQueueBytes({ store: 'ls', key: t.pKey }, { reason: 'merged', verified: true, blocked: corruptBlocked });
       idbQueueCorrupt = false;            /* السجل بقى طابورًا سليمًا متحققًا بعد الكتابة */
       decide('unlocked', { classified: true, corrupt: false, from: 'read' }, 'merge read-back');
       queueCache = adoptQueue(next); queueBackend = 'idb'; queueLoaded = true;
@@ -550,8 +567,10 @@
 
   /* الكتابة على IDB بالخلفية، وبنتابع فشلها زي فشل localStorage بالظبط */
   function persistQueue() {
-    const key = queueKey(), value = queueCache;
+    const t = scopeTicket();
+    const key = t.qKey, value = queueCache;
     persistChain = persistChain.then(async () => {
+      if (!scopeStill(t)) return;                 /* الحساب اتغيّر: مفيش كتابة تحت حساب تاني */
       try {
         /* قبل أي كتابة فوق سجل موجود: يتصنّف. سجل تالف ما يتكتبش فوقه — بتتحفظ نسخة منه ويقفل الحفظ. */
         const before = await root.KTDB.queueGet(key).catch(() => null);
@@ -566,7 +585,9 @@
           throw new Error('queue store corrupt');
         }
         if (value) {
+          if (!scopeStill(t)) return;
           await root.KTDB.queueSet(key, value);
+          if (!scopeStill(t)) return;
           /* التحقق: بنقرا اللي اتكتب فعلًا ونقارنه باللي بعتناه — الدليل من القراءة مش من النداء */
           const back = await root.KTDB.queueGet(key).catch(() => null);
           const print = q => (q && Array.isArray(q.ops)) ? q.ops.map(o => opPrint(o) + '#' + (Number(o.seq) || 0)).join('\n') : null;
@@ -1237,10 +1258,12 @@
     const at = pulled ? new Date(pulled).toISOString() : nowIso();
     let me = null;
     try { me = root.KTRole && root.KTRole.get ? root.KTRole.get() : null; } catch (_) { me = null; }
+    const t = scopeTicket();
     const r = await root.KTDB.snapshotSave({
       uid, role, me: me || null, at, appVersion: (root.KT_VERSION || (root.KTCloudConfig && root.KTCloudConfig.version) || ''),
       dataVersion: hooks.dataVersion, counts, data,
     });
+    if (!scopeStill(t)) return { ok: false, reason: 'scope-changed' };
     if (r && r.ok) snapshotState = { at, role, appVersion: '', dataVersion: hooks.dataVersion, counts, which: 'current' };
     return r;
   }

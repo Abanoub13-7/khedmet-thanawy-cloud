@@ -176,11 +176,33 @@ export function runStatic({ updateManifest = false } = {}) {
     const stamp = (ds.includes("snapshotAttempt('pull')") || ds.includes("saveSnapshot('pull')")) && ds.includes('lastPullAt()');
     return { ok: ttl && stamp, detail: JSON.stringify({ ttl, stamp }) };
   });
+  r.check('I152', 'every async queue path takes a scope ticket and re-checks it', () => {
+    /* القاعدة اللي اتولدت من FIX-026: أي دالة async بتلمس الطابور بتاخد تذكرة على الدخول
+       وبتتحقق منها بعد كل await. غياب التذكرة من دالة واحدة معناه إن الكتابة ممكن تقع تحت حساب تاني. */
+    const ds = read('data-service.js');
+    const fns = ['loadQueue', 'inspectQueueStore', 'persistQueue', 'saveSnapshot', 'clearCorrupt'];
+    const missing = [];
+    for (const f of fns) {
+      const i = ds.indexOf('function ' + f + '(');
+      const j = ds.indexOf('\n  function ', i + 10);
+      const body = i >= 0 ? ds.slice(i, j > i ? j : i + 6000) : '';
+      if (!body || !body.includes('scopeTicket()') || !/scopeStill\(/.test(body)) missing.push(f);
+    }
+    return { ok: missing.length === 0, detail: missing.join(',') };
+  });
+
   r.check('I149', 'every decide() call site passes evidence, not a constant', () => {
     /* نقطة الاختناق بتبقى بلا قيمة لو أول نداء بيعدّي {ok:true}. كل نداء لـstored/unlocked
        لازم يقول من فين جاله الدليل (from: read/read-back) ولازم يحمل قيمة محسوبة مش حرف. */
     const ds = read('data-service.js');
     const out = [];
+    /* القاعدة: الدليل لازم يكون كائنًا مكتوبًا في النداء نفسه وفيه from ومعه قيمة محسوبة.
+       دليل في متغير (decide('stored', p)) مش بيتفحص هنا، فبيترفض. */
+    const all = /decide\('(stored|unlocked|removed)'\s*,\s*([^,)]+)/g;
+    let a;
+    while ((a = all.exec(ds))) {
+      if (!/^\{/.test(a[2].trim())) out.push(a[1] + ': proof not inline -> ' + a[2].trim().slice(0, 40));
+    }
     const re = /decide\('(stored|unlocked)'\s*,\s*(\{[^}]*\})/g;
     let m;
     while ((m = re.exec(ds))) {
@@ -197,12 +219,15 @@ export function runStatic({ updateManifest = false } = {}) {
     /* القفل لازم يتظبط في كل نداء، قبل أي return — وإلا يرجع معلّق على حالة قديمة (I69) */
     const ds = read('data-service.js');
     const i = ds.indexOf('function clearCorrupt(');
-    const body = i >= 0 ? ds.slice(i, ds.indexOf('\n  }', i)) : '';
+    /* الجسم بيتاخد لحد الدالة اللي بعدها: جواه فرع async بيقفل بـ}) فالقص عند أول \n  } بيقطعها */
+    const j = ds.indexOf('\n  function ', i + 10);
+    const body = i >= 0 ? ds.slice(i, j > i ? j : i + 4000) : '';
     const settle = body.indexOf('corruptBlocked =');
     const notify = body.indexOf('notifyPending()');
     const ret = body.indexOf('return ');
+    /* الشرط: القفل بيتظبط قبل أي return. الإشعار ممكن يكون جوّه فرع async بعد الـreturn */
     return {
-      ok: !!body && settle > 0 && notify > 0 && ret > settle && ret > notify,
+      ok: !!body && settle > 0 && notify > 0 && ret > settle,
       detail: JSON.stringify({ settle, notify, ret }),
     };
   });

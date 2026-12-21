@@ -48,8 +48,20 @@ Three decisions now go through one function, `decide(kind, proof, detail)`, with
 required argument: `stored` (a write landed), `removed` (bytes may go), `unlocked` (the corrupt
 block may open, on a fresh classification). A decision without its proof is refused and logged, and
 `decisionTrace()` is what the checks read. The call sites are `persistQueue`, `snapshotAttempt`,
-`releaseQueueBytes` and the two places that settle or reset the block (`clearCorrupt`, `setAccountScope`).
-I148 proves a decision without its proof is refused.
+`releaseQueueBytes` and `clearCorrupt`. `setAccountScope` is **not** one of them: it drops the
+previous account's state rather than deciding anything about a record, and asserting an unlock there
+was exactly the constant-proof defect I149 now catches.
+I148 proves a decision without its proof is refused; I149 proves no call site can satisfy it with a
+constant or with a proof held in a variable.
+
+## The scope rule
+
+Every async path that reads or writes the queue takes a ticket on entry — the scope generation and
+the two keys — and re-checks it after every await before any write or cache assignment; if the
+generation moved, the operation is refused rather than writing one account's work under another.
+`scopeTicket()` / `scopeStill()` / `afterScope()` are the helpers, I152 enforces that every such
+function uses them, and I151 proves a scope change in the middle of a load writes nothing into the
+other account.
 
 ## A note on the shape of these decisions
 

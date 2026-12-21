@@ -474,7 +474,13 @@
       await snapSet(key, rec);
       /* التحقق: بنقرا اللي اتكتب فعلًا قبل ما نقول إنه اتحفظ */
       const back = await snapGet(key);
-      if (!back || String(back.at || '') !== String(rec.at || '') || String(back.role || '') !== String(rec.role || '')) {
+      /* المقارنة على المحتوى مش على الختم: نفس الوقت والدور ممكن يخبّوا كتابة ناقصة */
+      const sameCounts = JSON.stringify((back && back.counts) || null) === JSON.stringify(rec.counts || null);
+      if (!back
+        || String(back.at || '') !== String(rec.at || '')
+        || String(back.role || '') !== String(rec.role || '')
+        || Number(back.dataVersion || 0) !== Number(rec.dataVersion || 0)
+        || !sameCounts) {
         return { ok: false, reason: 'verify-failed' };
       }
       return { ok: true, bytes };
