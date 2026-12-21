@@ -137,7 +137,7 @@
       k.addText(pg, 'خدمة ثانوي', { x: tx, y: y + 30, size: 15, font: 'bold', color: C.navy });
       k.addText(pg, 'كنيسة الملكة والأنبا إبرام', { x: tx, y: y + 42, size: 7.6, color: C.goldDark });
       k.addText(pg, 'بالتحدي', { x: tx, y: y + 51, size: 7.6, color: C.goldDark });
-      k.addText(pg, 'كارنيه المخدوم', { x: tx, y: y + 62, size: 7.6, font: 'bold', color: C.muted });
+      k.addText(pg, 'كارنيه الخدمة', { x: tx, y: y + 62, size: 7.6, font: 'bold', color: C.muted });
       /* الاسم */
       const nameX = R - 12, nameW = CW - 12 - 100 - 16;
       let size = 16, lines = k.wrapText(s.name || '', 'bold', size, nameW);

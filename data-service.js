@@ -1279,7 +1279,12 @@
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: 0, pending: (readPending() || { ops: [] }).ops.length };
       if (pendingStoreFailed) { const q = readPending(); return { ok: false, notStored: true, kind: 'storage', written: 0, pending: q ? q.ops.length : 0 }; }
     }
-    /* ٢) نحاول نرفع كل حاجة؛ لو نجح، بنمسح اللي اتبعت بس — مش الطابور كله */
+    /* ٢) نحاول نرفع كل حاجة؛ لو نجح، بنمسح اللي اتبعت بس — مش الطابور كله.
+       والجهاز اللي بيقول إنه مش متصل ما بنستناش مهلة الشبكة عليه: الشغل اتكتب على الجهاز
+       فوق، وهيروح مع أول محاولة تنجح. ده اللي بيخلّي المسح السريع ما يستناش 15 ثانية. */
+    if (typeof navigator !== 'undefined' && navigator && navigator.onLine === false) {
+      return { ok: true, written: 0, pending: (readPending() || { ops: [] }).ops.length, conflicts: 0, offline: true };
+    }
     try {
       const r = await commit();
       /* الحساب ممكن يتبدّل أثناء الإرسال: ما نمسحش ولا نكتب في طابور الحساب الجديد بعمليات A */
@@ -1331,6 +1336,10 @@
     const p = readPending();
     if (!p) return withStorage({ ok: true, written: 0, pending: 0, rejected: 0 });
     opsToState(p.ops);                        // بس للصفوف اللي ملهاش تعديل محلي أحدث
+    /* نفس السبب: جهاز مش متصل ما يستناش مهلة الشبكة، والطابور يفضل زي ما هو */
+    if (typeof navigator !== 'undefined' && navigator && navigator.onLine === false) {
+      return withStorage({ ok: true, written: 0, pending: p.ops.length, rejected: 0, offline: true });
+    }
     try {
       const r = await commit();
       /* الإرسال ممكن يطول، والحساب ممكن يتبدّل في النص: الطابور اللي هنمسح منه مش طابور A */
