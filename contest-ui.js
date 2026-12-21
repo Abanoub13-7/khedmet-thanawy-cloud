@@ -12,6 +12,13 @@
   const STAT = { upcoming: ['لسه ما بدأتش', 'chip'], active: ['شغالة دلوقتي', 'chip green'], ended: ['انتهت', 'chip orange'] };
   const CUP = '<svg viewBox="0 0 64 64" width="58" height="58" aria-hidden="true" focusable="false"><path d="M18 8h28v16a14 14 0 0 1-28 0z" fill="#fff"/><path d="M18 12H8v6a10 10 0 0 0 11 10M46 12h10v6a10 10 0 0 1-11 10" fill="none" stroke="#C9973A" stroke-width="4" stroke-linecap="round"/><rect x="28" y="38" width="8" height="10" fill="#C9973A"/><rect x="20" y="48" width="24" height="7" rx="3" fill="#C9973A"/><path d="M32 13l2.6 5.2 5.7.8-4.1 4 1 5.7-5.2-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z" fill="#C9973A"/></svg>';
   async function persist(msg) { try { contests().forEach(c => { if ((c.exams || []).some(e => e.online)) C().refreshPub(c, st()); }); } catch (_) {} const ok = await trySave(); if (!ok) { toast('تعذر الحفظ، حاول تاني'); return false; } if (msg) toast(msg); return true; }
+  /* حفظ تغيير مع رجوع: لو الحفظ فشل، الصف يرجع زي ما كان والشاشة ترسم من الحالة الصح */
+  async function persistOrRevert(msg, undo) {
+    if (await persist(msg)) return true;
+    try { undo(); } catch (_) { }
+    render();
+    return false;
+  }
 
   /* ---------- الأجزاء ---------- */
   function hero(title, sub, extra) {
@@ -194,22 +201,22 @@
   }
   async function teamEdit(c, t) {
     const v = await askForm({ title: 'تعديل الفريق', okText: 'حفظ', fields: [{ name: 'name', label: 'اسم الفريق', value: t.name, required: true, maxLength: 30 }, { name: 'max', label: 'أقصى عدد أعضاء لهذا الفريق (اختياري)', value: t.max ? String(t.max) : '', inputMode: 'numeric', hint: c.maxPerTeam ? 'فاضي = حد المسابقة (' + c.maxPerTeam + ')' : 'فاضي = بدون حد' }, { name: 'color', label: 'لون الفريق', type: 'select', value: t.color, options: C().TEAM_COLORS.map((x, i) => ({ v: x, t: ['أحمر', 'أزرق', 'أخضر', 'برتقالي', 'بنفسجي', 'تركواز', 'وردي', 'بني'][i] })) }], validate: x => C().validateTeamName(c, x.name, t.id) || (x.max && (!/^\d+$/.test(x.max) || Number(x.max) < t.members.length) ? 'الحد الأقصى لازم يكون رقم مش أقل من عدد الأعضاء الحاليين (' + t.members.length + ').' : null) });
-    if (!v) { if (c.teams.length > 2 && await askDialog({ title: 'حذف الفريق', message: 'تحب تحذف فريق «' + t.name + '»؟ أعضاؤه هيرجعوا غير موزعين.', okText: 'حذف الفريق', cancelText: 'لأ', danger: true })) { c.teams = c.teams.filter(x => x !== t); await persist('اتحذف الفريق'); render(); } return; }
-    t.name = v.name; t.color = v.color; t.max = Number(v.max) || 0; await persist('اتحفظ'); render();
+    if (!v) { if (c.teams.length > 2 && await askDialog({ title: 'حذف الفريق', message: 'تحب تحذف فريق «' + t.name + '»؟ أعضاؤه هيرجعوا غير موزعين.', okText: 'حذف الفريق', cancelText: 'لأ', danger: true })) { const before = c.teams.slice(); c.teams = c.teams.filter(x => x !== t); await persistOrRevert('اتحذف الفريق', () => { c.teams = before; }); } return; }
+    const prevT = { name: t.name, color: t.color, max: t.max }; t.name = v.name; t.color = v.color; t.max = Number(v.max) || 0; await persistOrRevert('اتحفظ', () => Object.assign(t, prevT));
   }
   async function editInfo(c) {
     const v = await askForm({ title: 'بيانات المسابقة', okText: 'حفظ', fields: [{ name: 'name', label: 'اسم المسابقة', value: c.name, required: true, maxLength: 60 }, { name: 'from', label: 'من تاريخ', type: 'date', value: c.from, required: true }, { name: 'to', label: 'إلى تاريخ', type: 'date', value: c.to, required: true }, ...(C().isTeams(c) ? [{ name: 'maxPerTeam', label: 'أقصى عدد أعضاء في الفريق (اختياري)', value: c.maxPerTeam ? String(c.maxPerTeam) : '', inputMode: 'numeric', hint: 'فاضي = بدون حد. تقدر تحدد حد مختلف لفريق معين من «تعديل» الفريق.' }] : [])], validate: x => C().validateRange(x.from, x.to) || (x.maxPerTeam && !/^\d+$/.test(x.maxPerTeam) ? 'الحد الأقصى لازم يكون رقم صحيح.' : null) });
-    if (!v) return; Object.assign(c, { name: v.name, from: v.from, to: v.to }); if (C().isTeams(c)) c.maxPerTeam = Number(v.maxPerTeam) || 0; await persist('اتحفظ'); render();
+    if (!v) return; const prevC = { name: c.name, from: c.from, to: c.to, maxPerTeam: c.maxPerTeam }; Object.assign(c, { name: v.name, from: v.from, to: v.to }); if (C().isTeams(c)) c.maxPerTeam = Number(v.maxPerTeam) || 0; await persistOrRevert('اتحفظ', () => Object.assign(c, prevC));
   }
   async function editRules(c) {
     const R = c.rules;
     const v = await askForm({ title: 'نظام النقط', okText: 'حفظ', fields: [numField('present', 'نقط الحضور لكل اجتماع', R.present), numField('excused', 'نقط الاعتذار', R.excused), numField('streakN', 'بونص الالتزام: كل كام اجتماع ورا بعض (0 = بدون بونص)', R.streakN), numField('streakBonus', 'نقط البونص', R.streakBonus)],
       validate: x => ['present', 'excused', 'streakN', 'streakBonus'].some(k => !(Number(x[k]) >= 0)) ? 'اكتب أرقام صحيحة (صفر أو أكتر).' : null });
-    if (!v) return; ['present', 'excused', 'streakN', 'streakBonus'].forEach(k => { R[k] = Number(v[k]); }); R.streakN = Math.floor(R.streakN); await persist('اتحفظ النظام'); render();
+    if (!v) return; const prevR = { present: R.present, excused: R.excused, streakN: R.streakN, streakBonus: R.streakBonus }; ['present', 'excused', 'streakN', 'streakBonus'].forEach(k => { R[k] = Number(v[k]); }); R.streakN = Math.floor(R.streakN); await persistOrRevert('اتحفظ النظام', () => Object.assign(R, prevR));
   }
   async function editPrizes(c) {
     const v = await askForm({ title: 'الجوايز', okText: 'حفظ', fields: ['الأول', 'التاني', 'التالت'].map((n, i) => ({ name: 'p' + i, label: 'جايزة المركز ' + n, value: c.prizes[i] || '', maxLength: 60 })) });
-    if (!v) return; c.prizes = [v.p0, v.p1, v.p2]; await persist('اتحفظت الجوايز'); render();
+    if (!v) return; const prevP = (c.prizes || []).slice(); c.prizes = [v.p0, v.p1, v.p2]; await persistOrRevert('اتحفظت الجوايز', () => { c.prizes = prevP; });
   }
   async function examForm(c, ex) {
     const v = await askForm({ title: ex ? 'تعديل الاختبار' : 'اختبار جديد', okText: 'حفظ', fields: [{ name: 'name', label: 'اسم الاختبار', value: ex ? ex.name : '', required: true, maxLength: 60, placeholder: 'مثلا: اختبار إنجيل مرقس' }, numField('max', 'الدرجة الكاملة', ex ? ex.max : C().DEFAULT_EXAM.max), numField('points', 'قيمة الاختبار بالنقط', ex ? ex.points : C().DEFAULT_EXAM.points, 'أقصى نقط ممكن ياخدها المخدوم من الاختبار ده'), { name: 'date', label: 'التاريخ (اختياري)', type: 'date', value: ex ? ex.date || '' : '' }],
@@ -272,8 +279,8 @@
     if (a === 'edit-exam') { const ex0 = c.exams.find(x => x.id === id); return ex0 && ex0.online ? onlinePoints(c, ex0) : examForm(c, ex0); }
     if (a === 'scores') { S.exam = id; S.mode = 'scores'; return render(); }
     if (a === 'save-scores') return saveScores(c, c.exams.find(x => x.id === S.exam));
-    if (a === 'del-exam') { const ex = c.exams.find(x => x.id === id); if (ex && await askDialog({ title: ex.online ? 'فك ربط الامتحان' : 'حذف الاختبار', message: ex.online ? 'هيتشال «' + ex.name + '» من نقط المسابقة دي. الامتحان نفسه ونتايجه مش هيتأثروا، وتقدر تربطه تاني من «الامتحانات».' : 'هيتحذف «' + ex.name + '» وكل درجاته، والنقط هتتعدل.', okText: ex.online ? 'فك الربط' : 'حذف', cancelText: 'إلغاء', danger: true })) { c.exams = c.exams.filter(x => x.id !== id); delete c.scores[id]; await persist('اتحذف الاختبار'); render(); } return; }
-    if (a === 'del') { if (await askDialog({ title: 'حذف المسابقة', message: 'هتتحذف «' + c.name + '» بكل اختباراتها ودرجاتها. بيانات الحضور نفسها ما بتتأثرش.', okText: 'حذف المسابقة', cancelText: 'إلغاء', danger: true })) { const i = contests().indexOf(c); contests().splice(i, 1); S.mode = 'list'; await persist('اتحذفت المسابقة'); render(); } }
+    if (a === 'del-exam') { const ex = c.exams.find(x => x.id === id); if (ex && await askDialog({ title: ex.online ? 'فك ربط الامتحان' : 'حذف الاختبار', message: ex.online ? 'هيتشال «' + ex.name + '» من نقط المسابقة دي. الامتحان نفسه ونتايجه مش هيتأثروا، وتقدر تربطه تاني من «الامتحانات».' : 'هيتحذف «' + ex.name + '» وكل درجاته، والنقط هتتعدل.', okText: ex.online ? 'فك الربط' : 'حذف', cancelText: 'إلغاء', danger: true })) { const prevE = c.exams.slice(), prevS = c.scores[id]; c.exams = c.exams.filter(x => x.id !== id); delete c.scores[id]; await persistOrRevert('اتحذف الاختبار', () => { c.exams = prevE; if (prevS !== undefined) c.scores[id] = prevS; }); } return; }
+    if (a === 'del') { if (await askDialog({ title: 'حذف المسابقة', message: 'هتتحذف «' + c.name + '» بكل اختباراتها ودرجاتها. بيانات الحضور نفسها ما بتتأثرش.', okText: 'حذف المسابقة', cancelText: 'إلغاء', danger: true })) { const i = contests().indexOf(c), prevMode = S.mode; contests().splice(i, 1); S.mode = 'list'; await persistOrRevert('اتحذفت المسابقة', () => { contests().splice(i, 0, c); S.mode = prevMode; }); } }
   }
   function init() { const r = $('contestsRoot'); if (r) r.addEventListener('click', onClick); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();

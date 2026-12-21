@@ -1052,6 +1052,13 @@
   }
   /* مسحة على كارنيه قديم شايل الرمز لوحده: الجهاز ما يعرفش مين صاحبه، فالعملية بتتحط في الطابور
      بالبصمة وبلا studentId، والسيرفر هو اللي يحدد صاحب الكارنيه قبل ما يكتب (0016). */
+  /* هل العملية دي لسه في الطابور؟ الحكم على المسحة نفسها، مش على وجود بصمتها: البصمة بتتشال
+     أول ما العملية تخرج من الطابور (اتبعتت أو اترفضت)، فغيابها مش دليل فشل. */
+  function pendingHas(store, id) {
+    if (!store || id == null) return false;
+    const p = readPending();
+    return !!((p && p.ops) || []).some(o => o && o.n === store && String(o.id) === String(id));
+  }
   function scanSeen(meetingId, hash) {
     if (!meetingId || !hash) return false;
     const p = readPending();
@@ -1888,7 +1895,7 @@
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
     state, init, reload, reconcile, commit, commitOrRollback, commitQueued, queueScan, flushPending, pendingInfo,
     accountScopeId,
-    noteScanHash, dropScanHash, scanHashOf, scanSeen, pruneScanHashes, rejectionFor, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
+    noteScanHash, dropScanHash, scanHashOf, scanSeen, pendingHas, pruneScanHashes, rejectionFor, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
