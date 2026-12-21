@@ -1283,6 +1283,9 @@
        والجهاز اللي بيقول إنه مش متصل ما بنستناش مهلة الشبكة عليه: الشغل اتكتب على الجهاز
        فوق، وهيروح مع أول محاولة تنجح. ده اللي بيخلّي المسح السريع ما يستناش 15 ثانية. */
     if (typeof navigator !== 'undefined' && navigator && navigator.onLine === false) {
+      /* مهم: نسلّح المؤقت هنا. المسار ده بيرجع قبل الـcatch، فلو ما سلّحناهوش مفيش حاجة هتعيد
+         المحاولة غير حدث online — وده مش بييجي لو المتصفح غلط في onLine أو الشبكة اتنقلت. */
+      if ((readPending() || { ops: [] }).ops.length) scheduleRetry();
       return { ok: true, written: 0, pending: (readPending() || { ops: [] }).ops.length, conflicts: 0, offline: true };
     }
     try {
@@ -1338,6 +1341,7 @@
     opsToState(p.ops);                        // بس للصفوف اللي ملهاش تعديل محلي أحدث
     /* نفس السبب: جهاز مش متصل ما يستناش مهلة الشبكة، والطابور يفضل زي ما هو */
     if (typeof navigator !== 'undefined' && navigator && navigator.onLine === false) {
+      if (p.ops.length) scheduleRetry();
       return withStorage({ ok: true, written: 0, pending: p.ops.length, rejected: 0, offline: true });
     }
     try {

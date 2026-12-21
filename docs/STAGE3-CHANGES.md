@@ -37,6 +37,20 @@ because the final review is one pass over the whole surface, not one per pass.
 ## 0016 (written, NOT applied) — a scanned card is proved by its token hash
 - The card carries the id and the token; the device hashes the token and sends only the hash with the attendance op. `kt_apply` resolves it, refuses an unknown card or another student's card, and takes the student id from the resolution. The key never reaches the device. I181–I182 proven red. Awaiting review; the client half waits for the server semantics.
 
-## Owed / open
-- The conflict card and the QR flow have not been seen on a real screen: production still serves 2.6.99 and the deploy window is closed. Visual re-checks are the first thing after the deploy lands.
-- Polish (recorded, not built): a refused save should reopen the edit with the user's text.
+
+## 2.7.5 — the offline save retries itself, and the door tells the truth
+- The offline fast path returns before the catch block, so it never armed the retry timer: a device whose `navigator.onLine` was wrong (some Android builds, a network handover) would have sat on queued work until an `online` event that never comes. Both fast paths now arm `scheduleRetry()` (backoff 2 s, 5 s, 15 s, 60 s, 300 s, re-arming while anything is pending). Check I183, proven red.
+- The scan screen said «تم تسجيل الحضور» for a mark that was only on the device. It now reports `queued` — «اتسجل على الجهاز» / «هيوصل السيرفر أول ما النت يرجع» — while still counting the mark. Check I184, proven red.
+- FIX-034 (Muse, by mutation): deleting `phone` from the `kt_servants` hidden list passed the gate because nothing pinned the lists. I185 now writes both lists out — the eight student fields and the three servant fields — so any change to what a role may read has to be deliberate. Proven red by removing `phone`.
+
+## Open and owed (the closeout review builds on this section)
+- **FIX-033** (Muse): the two questions above — the offline save's retry, and the scan screen's wording. Both answered from the code and fixed in 2.7.5. If Muse's row means something else by FIX-033, the number is wrong here and the two items are what I fixed.
+- **FIX-034**: closed by I185, above.
+- **The 42703 window.** The 0012 body mapped `auditLog` to `kt_auditlog` inside its revs loop; `kt_auditlog` has no `rev` column, so any `kt_apply` call carrying an `auditLog` put raised `42703 column "rev" does not exist` and failed the whole save. It was live from the moment 0012 was applied until 0013 was applied at 11:19Z, which dropped the mapping. The exact 0012 apply time was never written into §5 — that is a defect in the record itself, not only in the function, and it is why this section exists.
+- **The version-gate decision.** Refusing a stale base was deliberately kept out of 0012 and shipped in 0013 with the client that sends a base, because production was serving 2.6.99, which sends none: enforcing it first would have refused every write. The rule that follows: a migration that changes what a client must send lands with the client that sends it, or behind a version gate. 0013, 0014 and 0015 all hold to it.
+- **Staging drift.** Staging serves `v1-2.6.28-cloud` while production serves `v1-2.6.99-cloud`, and the deploy cap stops both from moving. Staging has not verified anything since 2.6.28, so every check in this stage rests on the gate and on production measurements, not on a staging run. Nothing in this stage was verified on staging.
+- **Owed visual re-checks** (cannot be closed by a check): the conflict card and the QR scan screen, both needing a real screen after the deploy lands. Production still serves 2.6.99; the deploy window is closed.
+- **Owed behaviour, not yet measured:** a successful flush after the connection returns (the harness proves a failing network never claims success, not that a flush drains), and the true airplane-mode cold start on the owner's own phone.
+- **QR client half**: 0016 is written, proven and NOT applied; the payload carrying the id and the scanner hashing the token wait for Muse on the server semantics.
+- **Polish (recorded, not built)**: a refused save should reopen the edit with the user's text.
+

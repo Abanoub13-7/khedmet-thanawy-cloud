@@ -2008,5 +2008,43 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: !problems.length, detail: problems.join(' | ') || 'no echo, not a client API' };
   });
 
+
+  /* ---- FIX-033/FIX-034: what the screen says, and the lists nobody pinned ---- */
+  r.check('I184', 'the scan screen tells «saved on the device» apart from «sent»', () => {
+    const q = read('qr-attendance.js');
+    const parts = [
+      truthy(/kind: 'queued'/.test(q), 'the scan never reports a device-only save'),
+      truthy(/case 'queued': title = 'اتسجل على الجهاز'/.test(q), 'the device-only case has no wording of its own'),
+      truthy(/هيوصل السيرفر أول ما النت يرجع/.test(q), 'the device-only case does not say the server has not got it yet'),
+      truthy(/case 'ok': title = 'تم تسجيل الحضور'/.test(q), 'the sent case lost its wording'),
+      truthy(/res\.kind === 'ok' \|\| res\.kind === 'queued'/.test(q), 'the device-only scan is not counted as a mark'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'two states, two sentences' };
+  });
+  r.check('I185', 'the hidden lists are pinned in both directions', () => {
+    /* FIX-034: deleting a field from a hidden list passed the gate because nothing pinned the list.
+       A change to what a role may read has to be deliberate, so the list is written out here. */
+    const hidden = latestFnMigration('kt__hidden_fields');
+    if (!hidden) return { ok: false, detail: 'no kt__hidden_fields definition' };
+    const grab = tbl => {
+      const m = new RegExp("p_tbl = '" + tbl + "' then array\\[([\\s\\S]*?)\\]").exec(hidden.txt);
+      return m ? (m[1].match(/'([^']+)'/g) || []).map(x => x.replace(/'/g, '')) : null;
+    };
+    const want = {
+      kt_students: ['examToken', 'photo', 'address', 'notes', 'additionalPhones', 'legacyPhone', 'legacyPhoneOwner', 'birthDateLegacy'],
+      kt_servants: ['phone', 'notes', 'photo'],
+    };
+    const problems = [];
+    Object.keys(want).forEach(tbl => {
+      const got = grab(tbl);
+      if (!got) return problems.push(tbl + ': no hidden list');
+      const missing = want[tbl].filter(x => !got.includes(x));
+      const extra = got.filter(x => !want[tbl].includes(x));
+      if (missing.length) problems.push(tbl + ' no longer hides: ' + missing.join(','));
+      if (extra.length) problems.push(tbl + ' hides more than recorded: ' + extra.join(','));
+    });
+    return { ok: !problems.length, detail: problems.join(' | ') || 'both lists as recorded' };
+  });
+
   return r;
 }
