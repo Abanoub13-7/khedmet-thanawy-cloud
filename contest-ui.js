@@ -114,10 +114,35 @@
     const teamsOn = C().isTeams(c); const tabs = [...(teamsOn ? [['teams', 'الفرق']] : []), ['rank', 'الترتيب'], ['badges', 'الشارات'], ['exams', 'الاختبارات'], ['rules', 'النظام والجوايز']].map(t => `<button type="button" class="tab ${S.tab === t[0] ? 'active' : ''}" data-act="tab" data-id="${t[0]}">${t[1]}</button>`).join('');
     $('contestsRoot').innerHTML = `<button type="button" class="ct-back" data-act="back">رجوع للمسابقات</button>` + hero(c.name, dmy(c.from) + ' إلى ' + dmy(c.to), stats) + `<div class="tabs ct-tabs">${tabs}</div><div class="ct-body">${S.tab === 'teams' && teamsOn ? teamsTab(c) : S.tab === 'exams' ? examsTab(c) : S.tab === 'badges' ? (teamsOn ? teamBadgesTab(c, res) : badgesTab(c, res)) : S.tab === 'rules' ? rulesTab(c) : (teamsOn ? teamRankTab(c, res) : rankTab(c, res))}</div>`;
   }
+  /* ---------- مسودة درجات غير محفوظة (drafts.js) ----------
+     الدرجات سطح كتابة تاني: قفل التطبيق في النص ما يضيّعش الشغل. المسودة مربوطة بالحساب
+     وبالمسابقة والاختبار، وبتحمل بصمة الدرجات المحفوظة وقت الكتابة، فلو حد تاني حفظ في النص
+     المستخدم يعرف إن مسودته أقدم. */
+  const scoresKey = (c, ex) => c.id + ':' + ex.id;
+  const scoresHash = sc => JSON.stringify(Object.keys(sc || {}).sort().map(k => [k, String(sc[k])]));
+  function scoresValues() {
+    const out = {};
+    document.querySelectorAll('#contestsRoot [data-sid]').forEach(i => { const raw = String(i.value == null ? '' : i.value).trim(); if (raw !== '') out[i.dataset.sid] = raw; });
+    return out;
+  }
+  function saveScoresDraft(c, ex) {
+    if (!root.KTDrafts || !c || !ex) return;
+    const values = scoresValues();
+    if (!Object.keys(values).length) { root.KTDrafts.clear('scores', scoresKey(c, ex)); return; }
+    root.KTDrafts.setKeepingBase('scores', scoresKey(c, ex), { values, max: ex.max }, scoresHash(c.scores[ex.id]));
+  }
+  function scoresDraft(c, ex) {
+    const d = root.KTDrafts ? root.KTDrafts.value('scores', scoresKey(c, ex)) : null;
+    if (!d || !d.values || !Object.keys(d.values).length) return null;
+    const stale = !(d.base && d.base.hash && d.base.hash === scoresHash(c.scores[ex.id]));
+    return { values: d.values, stale, at: d.base && d.base.at };
+  }
   function renderScores() {
     const c = cur(), ex = c && c.exams.find(e => e.id === S.exam); if (!ex) { S.mode = 'detail'; return renderDetail(); }
-    const sc = c.scores[ex.id] || {}, studs = st().students.filter(s => s.active !== false).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+    const dr = scoresDraft(c, ex);
+    const sc = Object.assign({}, c.scores[ex.id] || {}, dr ? dr.values : {}), studs = st().students.filter(s => s.active !== false).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
     $('contestsRoot').innerHTML = `<button type="button" class="ct-back" data-act="back-exams">رجوع للاختبارات</button>` + hero(ex.name, 'اكتب درجة كل مخدوم من ' + fmt(ex.max) + '. سيب الخانة فاضية لو ما امتحنش.') +
+      (dr ? `<div class="panel ct-draft-note">عندك درجات مكتوبة ولسه ما اتحفظتش، رجّعتها من مسودة على الجهاز.${dr.stale ? ' في درجات محفوظة اتغيّرت بعد المسودة دي، فالمقارنة محتاجة نظرة قبل الحفظ.' : ''}</div>` : '') +
       `<div class="panel"><div class="ct-sc-list">${studs.map((s, i) => `<label class="ct-sc" style="--i:${Math.min(i, 14)}"><span class="ct-av" aria-hidden="true">${initial(s)}</span><span class="ct-who"><strong>${esc(s.name)}</strong><small>${esc(s.grade || '')}</small></span><input type="number" inputmode="decimal" min="0" max="${ex.max}" step="any" data-sid="${esc(s.id)}" value="${sc[s.id] == null ? '' : esc(sc[s.id])}" aria-label="درجة ${esc(s.name)}"><span class="ct-of">/ ${fmt(ex.max)}</span></label>`).join('')}</div><div class="ct-savebar"><button type="button" class="primary-btn" data-act="save-scores">حفظ الدرجات</button></div></div>`;
   }
   function render() { if (!$('contestsRoot')) return; (S.mode === 'scores' ? renderScores : S.mode === 'detail' ? renderDetail : renderList)(); }
@@ -239,7 +264,7 @@
     document.querySelectorAll('#contestsRoot [data-sid]').forEach(i => { const raw = i.value.trim(); if (raw === '') return; const n = Number(raw.replace(',', '.')); if (!(n >= 0) || n > ex.max) bad.push(i); else out[i.dataset.sid] = n; });
     if (bad.length) { bad[0].focus(); toast('في درجة غلط: لازم تكون من صفر لـ ' + fmt(ex.max)); return; }
     const old = c.scores[ex.id]; c.scores[ex.id] = out;
-    if (await persist('اتحفظت الدرجات (' + Object.keys(out).length + ')')) { S.mode = 'detail'; S.tab = 'exams'; render(); } else c.scores[ex.id] = old;
+    if (await persist('اتحفظت الدرجات (' + Object.keys(out).length + ')')) { if (root.KTDrafts) root.KTDrafts.clear('scores', scoresKey(c, ex)); S.mode = 'detail'; S.tab = 'exams'; render(); } else c.scores[ex.id] = old;
   }
   /* ---------- درجات الامتحانات الأونلاين: بتتسحب من السيرفر وتتحفظ زي درجات الاختبارات العادية ---------- */
   const lastSync = {};
@@ -284,7 +309,13 @@
     if (a === 'del-exam') { const ex = c.exams.find(x => x.id === id); if (ex && await askDialog({ title: ex.online ? 'فك ربط الامتحان' : 'حذف الاختبار', message: ex.online ? 'هيتشال «' + ex.name + '» من نقط المسابقة دي. الامتحان نفسه ونتايجه مش هيتأثروا، وتقدر تربطه تاني من «الامتحانات».' : 'هيتحذف «' + ex.name + '» وكل درجاته، والنقط هتتعدل.', okText: ex.online ? 'فك الربط' : 'حذف', cancelText: 'إلغاء', danger: true })) { const prevE = c.exams.slice(), prevS = c.scores[id]; c.exams = c.exams.filter(x => x.id !== id); delete c.scores[id]; await persistOrRevert('اتحذف الاختبار', () => { c.exams = prevE; if (prevS !== undefined) c.scores[id] = prevS; }); } return; }
     if (a === 'del') { if (await askDialog({ title: 'حذف المسابقة', message: 'هتتحذف «' + c.name + '» بكل اختباراتها ودرجاتها. بيانات الحضور نفسها ما بتتأثرش.', okText: 'حذف المسابقة', cancelText: 'إلغاء', danger: true })) { const i = contests().indexOf(c), prevMode = S.mode; contests().splice(i, 1); S.mode = 'list'; await persistOrRevert('اتحذفت المسابقة', () => { contests().splice(i, 0, c); S.mode = prevMode; }); } }
   }
-  function init() { const r = $('contestsRoot'); if (r) r.addEventListener('click', onClick); }
+  function onScoreInput(e) {
+    const i = e.target && e.target.closest ? e.target.closest('[data-sid]') : null;
+    if (!i) return;
+    const c = cur(); const ex = c && c.exams.find(x => x.id === S.exam);
+    if (c && ex) saveScoresDraft(c, ex);
+  }
+  function init() { const r = $('contestsRoot'); if (r) { r.addEventListener('click', onClick); r.addEventListener('input', onScoreInput); } }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
   root.KTContestUI = { render, syncOnline, _state: S };
 })(window);

@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.8.8-cloud",
+  "version": "v1-2.8.9-cloud",
   "files": {
-    "index.html": "14248dd89d33c347901c44950c8433dd48f7d71853897ff3ecbee3ebe2bc8610",
+    "index.html": "1bf82a4c793603363522fb04b183a3c6a7acf07175711732d3a75aee8b9709f7",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
     "cloud-auth.js": "e2aa85280f2999215c60d9e9a6c740f60e35eea9cb1095b1114744a353b4be5f",
@@ -20,7 +20,7 @@
     "outreach-pro.css": "25e283af6165257de8c98270239fc480c703baaab5a344e3c55164e3f02f9e0c",
     "contest.css": "29439aa71b08fb76bf000074a51b9ea4311f88279d6331db08c3ac7f3f3cd223",
     "contest-service.js": "bbd84f4b8b9d2cb7c27d5833aa382833db96142f7052719e7983ba5f111365c4",
-    "contest-ui.js": "306b0b362dd8baac6bd9520774e336ac52c31394e20defa22ee667a5d0389e3d",
+    "contest-ui.js": "c25d6a57492761f7d8834a3e0238e529f13d6a9dddb3beb01888fefdfdf4f3c0",
     "contest-cert.js": "2cd78b18efbdf44307c2f2c65aa1df42509f58902166b8fb6b62603d5e91469a",
     "exam.css": "54173a80d5b19548571bd17ca22692c5128a4e9f3f04ac6207952051e150e4a7",
     "exam-ui.js": "e96f68ccbf4341949bad894cf4c2d13612a9dcce0774b6ace13d1597c3dd4c15",
@@ -55,7 +55,7 @@
     "birthday.css": "60bebb2e2410a88709efa29305232b82b2018e287eae260f3b600e03cb840a2f",
     "design-system.css": "033881475807d2afc3e386e6243979420e51b098e914ef84e8efb14690ad3b54",
     "shell.js": "5fadac29fad8ac37db1e726c517f4e3093a3dc2af9ed2e1f69c2be7e92a36146",
-    "backup-service.js": "1b777bcd101e100e08fcb6e7a41abd4f170f2b0584f5e115b3f69eb02cbb0870",
+    "backup-service.js": "1164fcbb8c9c8f2127e408e1612b1e17196192bfa10233a906094cc8bcecfd70",
     "app.js": "7c2f3714de83feee6c9c8d52fe75bacecaeb551727cc0c57b2f54c26cb09dd99",
     "attendance.js": "757c0a1fcf8c3e5f60d2d749326e38031ed210d638b90ec63854bba6539f944f",
     "jsqr.js": "9fe288a770b80532943291c7f756ad0df4e8e98ad52403f8dd3848260838d090",
@@ -90,6 +90,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "d3d3142445e8394e62829b67be70b0bf9b823e6c6bca07db2cdc395cf48fe083"
+    "service-worker.js": "3648f09cff18c869db59038e89a4ed807b9d4cb33ab403e3676bf5155f4376a8"
   }
 }

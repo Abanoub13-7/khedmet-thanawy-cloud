@@ -459,6 +459,48 @@ export async function runBrowser() {
       };
     });
 
+    /* I224: درجات المسابقة سطح كتابة تاني: اللي اتكتب ولسه ما اتحفظش بيرجع بعد إعادة الرسم */
+    await step('I224', 'contest marks typed but not saved come back from the device draft', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        window.KTData.setAccountScope('gate-account');
+        window.KTDrafts.clearAll();
+        const st = window.KTData.state;
+        st.settings = st.settings || {};
+        st.settings.contests = st.settings.contests || [];
+        const studs = (st.students || []).slice(0, 2);
+        if (studs.length < 1) return { err: 'no students' };
+        const c = { id: 'CT-GATE', name: 'مسابقة الفحص', from: '2026-12-01', to: '2026-12-31', teams: [], exams: [{ id: 'EX-GATE', name: 'اختبار الفحص', max: 20, points: 10 }], scores: {}, prizes: [] };
+        st.settings.contests.push(c);
+        const S = window.KTContestUI._state;
+        S.mode = 'scores'; S.cid = c.id; S.exam = 'EX-GATE';
+        window.KTContestUI.render();
+        await wait(60);
+        const input = document.querySelector('#contestsRoot [data-sid="' + studs[0].id + '"]');
+        if (!input) return { err: 'no score input' };
+        input.value = '17';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await wait(60);
+        window.KTDrafts.flush();
+        const draft = window.KTDrafts.value('scores', c.id + ':EX-GATE');
+        window.KTContestUI.render();
+        await wait(80);
+        const again = document.querySelector('#contestsRoot [data-sid="' + studs[0].id + '"]');
+        const root = document.getElementById('contestsRoot');
+        const note = /مسودة/.test(root.textContent || '');
+        const restored = again ? again.value : '';
+        window.KTDrafts.clearAll();
+        st.settings.contests = st.settings.contests.filter(x => x.id !== 'CT-GATE');
+        S.mode = 'list'; S.cid = null; S.exam = null;
+        window.KTContestUI.render();
+        return { draft: !!draft, values: draft && draft.values, restored, note };
+      });
+      return {
+        ok: out.draft === true && out.restored === '17' && out.note === true,
+        detail: JSON.stringify({ draft: out.draft, restored: out.restored, note: out.note, err: out.err }),
+      };
+    });
+
     /* I223: من غير pendingInfo ما نعرفش إذا كانت المسحة اتحفظت — إجابة ناقصة مش نجاح */
     await step('I223', 'a scan with no pending answer is not reported as saved', async p => {
       const out = await p.evaluate(async () => {
