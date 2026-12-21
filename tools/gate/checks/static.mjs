@@ -1027,6 +1027,7 @@ export function runStatic({ updateManifest = false } = {}) {
       'kt_push_remove(p_endpoint text)': 'deletes only own endpoint row',
       'kt_stage_abort(batch uuid)': 'deletes staging chunks by batch uuid; no data rows',
       'kt_stage_commit(batch uuid)': 'replays through kt__apply under committer role; cross-side refused there',
+      'kt_apply(ops jsonb)': 'reads a row only to compare the client base with the server revision, writes nothing itself; every write and the whole test-lab isolation stay in kt__apply, which it calls',
     };
     const { functions } = parseSchema(read('supabase/schema.sql'));
     const problems = [];

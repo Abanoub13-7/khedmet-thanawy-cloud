@@ -59,10 +59,19 @@ begin
     execute format('select rev, data from public.%I where id = $1', tbl)
       into cur_rev, cur_data using (op->>'id');
 
-    /* وقت الضغطة: العلامة الأقدم بتتجاهل، لأن الحضور حالة بتفوز بأحدث وقت حدث مش بأحدث رفع */
+    /* وقت الضغطة: العلامة الأقدم بتتجاهل، لأن الحضور حالة بتفوز بأحدث وقت حدث مش بأحدث رفع.
+       القيمة غير المقروءة = مفيش علامة: ما ينفعش حقل بايظ يوقّع الحفظ كله. */
     if tbl = 'kt_attendance' then
-      my_mark := (op->>'markedAt')::timestamptz;
-      their_mark := coalesce((cur_data->>'markedAt')::timestamptz, (select marked_at from public.kt_attendance where id = op->>'id'));
+      begin
+        my_mark := (op->>'markedAt')::timestamptz;
+      exception when others then
+        my_mark := null;
+      end;
+      begin
+        their_mark := coalesce((cur_data->>'markedAt')::timestamptz, (select marked_at from public.kt_attendance where id = op->>'id'));
+      exception when others then
+        their_mark := null;
+      end;
       if my_mark is not null and their_mark is not null and my_mark < their_mark then
         ignored := ignored || jsonb_build_array(jsonb_build_object(
           'store', op->>'s', 'id', op->>'id', 'mine', op->>'markedAt', 'theirs', their_mark, 'why', 'older-mark'));
@@ -77,7 +86,17 @@ begin
       continue;
     end if;
 
-    base := (op->>'baseRev')::bigint;
+    /* أساس مش رقم = مفيش أساس: عميل بايظ أو نسخة قديمة، والحفظ بيمشي زي النهارده */
+    begin
+      base := (op->>'baseRev')::bigint;
+    exception when others then
+      base := null;
+    end;
+    if base is null then
+      blind := blind || jsonb_build_array(jsonb_build_object('store', op->>'s', 'id', op->>'id', 'why', 'bad-base'));
+      keep := keep || jsonb_build_array(op);
+      continue;
+    end if;
     if cur_rev is null or base >= cur_rev then
       keep := keep || jsonb_build_array(op);
       continue;

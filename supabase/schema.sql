@@ -1284,22 +1284,121 @@ CREATE OR REPLACE FUNCTION public.kt_apply(ops jsonb)
  SET search_path TO 'public'
 AS $function$
 declare
-  op jsonb; tbl text; rev bigint; revs jsonb := '[]'::jsonb;
+  op jsonb;
+  tbl text;
+  keep jsonb := '[]'::jsonb;
+  revs jsonb := '[]'::jsonb;
+  conflicts jsonb := '[]'::jsonb;
+  ignored jsonb := '[]'::jsonb;
+  blind jsonb := '[]'::jsonb;
+  cur_rev bigint;
+  cur_data jsonb;
+  base bigint;
+  touched jsonb;
+  k text;
+  differs boolean;
+  my_mark timestamptz;
+  their_mark timestamptz;
 begin
-  perform public.kt__apply(ops, true);
   for op in select * from jsonb_array_elements(ops) loop
     tbl := case op->>'s'
       when 'servants' then 'kt_servants' when 'students' then 'kt_students'
       when 'meetings' then 'kt_meetings' when 'attendance' then 'kt_attendance'
-      when 'auditLog' then 'kt_auditlog' when 'outreach' then 'kt_outreach'
+      when 'outreach' then 'kt_outreach'
       else null end;
-    if tbl is null or coalesce(op->>'o','') <> 'put' then continue; end if;
-    if tbl in ('kt_settings','kt_metadata') then continue; end if;
-    rev := null;
-    execute format('select rev from public.%I where id = $1', tbl) into rev using (op->>'id');
-    revs := revs || jsonb_build_array(jsonb_build_object('store', op->>'s', 'id', op->>'id', 'rev', coalesce(rev, 0)));
+
+    /* غير الجداول ذات النسخ (إعدادات/تدقيق/ميتاداتا): تمر زي ما هي */
+    if tbl is null or coalesce(op->>'o','') <> 'put' then
+      keep := keep || jsonb_build_array(op);
+      continue;
+    end if;
+
+    execute format('select rev, data from public.%I where id = $1', tbl)
+      into cur_rev, cur_data using (op->>'id');
+
+    /* وقت الضغطة: العلامة الأقدم بتتجاهل، لأن الحضور حالة بتفوز بأحدث وقت حدث مش بأحدث رفع.
+       القيمة غير المقروءة = مفيش علامة: ما ينفعش حقل بايظ يوقّع الحفظ كله. */
+    if tbl = 'kt_attendance' then
+      begin
+        my_mark := (op->>'markedAt')::timestamptz;
+      exception when others then
+        my_mark := null;
+      end;
+      begin
+        their_mark := coalesce((cur_data->>'markedAt')::timestamptz, (select marked_at from public.kt_attendance where id = op->>'id'));
+      exception when others then
+        their_mark := null;
+      end;
+      if my_mark is not null and their_mark is not null and my_mark < their_mark then
+        ignored := ignored || jsonb_build_array(jsonb_build_object(
+          'store', op->>'s', 'id', op->>'id', 'mine', op->>'markedAt', 'theirs', their_mark, 'why', 'older-mark'));
+        continue;
+      end if;
+    end if;
+
+    /* مفيش أساس: العميل ده ما بيدّعيش حاجة، فبيتصرّف زي النهارده بالحرف */
+    if op->'baseRev' is null or jsonb_typeof(op->'baseRev') = 'null' then
+      blind := blind || jsonb_build_array(jsonb_build_object('store', op->>'s', 'id', op->>'id'));
+      keep := keep || jsonb_build_array(op);
+      continue;
+    end if;
+
+    /* أساس مش رقم = مفيش أساس: عميل بايظ أو نسخة قديمة، والحفظ بيمشي زي النهارده */
+    begin
+      base := (op->>'baseRev')::bigint;
+    exception when others then
+      base := null;
+    end;
+    if base is null then
+      blind := blind || jsonb_build_array(jsonb_build_object('store', op->>'s', 'id', op->>'id', 'why', 'bad-base'));
+      keep := keep || jsonb_build_array(op);
+      continue;
+    end if;
+    if cur_rev is null or base >= cur_rev then
+      keep := keep || jsonb_build_array(op);
+      continue;
+    end if;
+
+    /* أساس أقدم: لو الحقول اللي بيكتبها ما اتغيّرتش على السيرفر، ده دمج حقل بحقل ويمرّ */
+    differs := false;
+    touched := coalesce(op->'d', '{}'::jsonb);
+    for k in select jsonb_object_keys(touched) loop
+      if coalesce(cur_data->k, 'null'::jsonb) is distinct from touched->k then differs := true; exit; end if;
+    end loop;
+
+    if differs then
+      /* ما بنكتبش: بنرجّع نسخة السيرفر كاملة عشان الشاشة تعرضها جنب نسخة المستخدم */
+      conflicts := conflicts || jsonb_build_array(jsonb_build_object(
+        'store', op->>'s', 'id', op->>'id', 'rev', cur_rev,
+        'server', cur_data, 'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')));
+      continue;
+    end if;
+    keep := keep || jsonb_build_array(op);
   end loop;
-  return jsonb_build_object('ok', true, 'ops', jsonb_array_length(ops), 'revs', revs);
+
+  if jsonb_array_length(keep) > 0 then
+    perform public.kt__apply(keep, true);
+    for op in select * from jsonb_array_elements(keep) loop
+      tbl := case op->>'s'
+        when 'servants' then 'kt_servants' when 'students' then 'kt_students'
+        when 'meetings' then 'kt_meetings' when 'attendance' then 'kt_attendance'
+        when 'outreach' then 'kt_outreach'
+        else null end;
+      if tbl is null or coalesce(op->>'o','') <> 'put' then continue; end if;
+      cur_rev := null;
+      execute format('select rev from public.%I where id = $1', tbl) into cur_rev using (op->>'id');
+      revs := revs || jsonb_build_array(jsonb_build_object('store', op->>'s', 'id', op->>'id', 'rev', coalesce(cur_rev, 0)));
+    end loop;
+  end if;
+
+  return jsonb_build_object(
+    'ok', true,
+    'ops', jsonb_array_length(ops),
+    'applied', jsonb_array_length(keep),
+    'revs', revs,
+    'conflicts', conflicts,
+    'ignored', ignored,
+    'unknownBase', blind);
 end $function$;
 revoke execute on function public.kt_apply(ops jsonb) from public;
 grant execute on function public.kt_apply(ops jsonb) to authenticated;
