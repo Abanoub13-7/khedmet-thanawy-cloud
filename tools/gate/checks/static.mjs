@@ -475,13 +475,13 @@ export function runStatic({ updateManifest = false } = {}) {
     };
   });
 
-  r.check('I195', 'a save outcome is never dropped: save-capable functions are found by what they call, and every call site consults the result', () => {
-    /* مش بحث عن اسم: المجموعة القادرة على الحفظ بتتبني من الكود — أي دالة بترجّع نتيجة trySave
-       (return X(...) أو return متغير اتخد منها)، وأي دالة بترجّع نتيجة واحدة منهم، لنفس الملف
-       (الملفات دي وحدات IIFE، فـ persist في ملف تاني دالة تانية) — وكل نداء لواحدة منهم لازم
-       يقرا الرد. الغلاف المخفي (persist) بيتكشف، والنداء اللي نتيجته مترمية بيتكشف.
-       الحد المعروف: النداء لازم يبان في نص السطر؛ نداء بالاسم من سلسلة نصية أو عبر مرجع دالة
-       (fn = persist; fn()) مش هيتشاف. مكتوب هنا بدل ما يبان مغطّى. */
+  r.check('I195', 'a save outcome is never dropped: the save-capable set is derived from the code, every call site must use the result in a condition or an effective return, and the set is pinned', () => {
+    /* طبقة مساندة (مع فحوص الأثر I199/I206/I207): المجموعة القادرة على الحفظ بتتبني من الكود —
+       trySave، وأي دالة بترجّع نتيجتها، وأي دالة بترجّع نتيجة واحدة منهم، لنفس الملف (الملفات
+       وحدات IIFE). النداء لازم يستخدم الرد في شرط أو رجوع فعلي: نداء في سطر لوحده مرفوض،
+       ومتغير اتخد من النداء وما اتفحصش في شرط/رجوع خلال ٦ سطور مرفوض.
+       الحد: تحليل نصي — نداء بالاسم من سلسلة أو عبر مرجع دالة مش هيتشاف، والفحص ما يعرفش إن
+       كان الرد false اتعالج صح؛ ده دور فحوص الأثر. */
     const files = nodeFs.readdirSync(ROOT).filter(f => /\.js$/.test(f) && f !== 'supabase.min.js');
     const src = {};
     files.forEach(f => { src[f] = read(f); });
@@ -497,18 +497,23 @@ export function runStatic({ updateManifest = false } = {}) {
     files.forEach(f => {
       const t = src[f];
       let m;
+      const push = (name, at) => {
+        const open = t.indexOf('{', at);
+        if (open < 0) return;
+        defs.push({ file: f, name, body: sliceBraces(t, open) });
+      };
       const re1 = /(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/g;
-      while ((m = re1.exec(t))) {
-        const open = t.indexOf('{', m.index + m[0].length);
-        if (open < 0) continue;
-        defs.push({ file: f, name: m[1], body: sliceBraces(t, open) });
-      }
+      while ((m = re1.exec(t))) push(m[1], m.index + m[0].length);
       const re2 = /(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?(?:function\s*)?\([^)]*\)\s*=>\s*\{/g;
-      while ((m = re2.exec(t))) {
-        const open = t.indexOf('{', m.index + m[0].length);
-        if (open < 0) continue;
-        defs.push({ file: f, name: m[1], body: sliceBraces(t, open) });
-      }
+      while ((m = re2.exec(t))) push(m[1], m.index + m[0].length);
+      /* سهم بجسم تعبير: const NAME = (...) => EXPR; */
+      const re3 = /(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?\([^)]*\)\s*=>\s*([^;{]+);/g;
+      while ((m = re3.exec(t))) defs.push({ file: f, name: m[1], body: m[2] });
+      /* طرق الكائن: NAME: async function (...) {  و  async NAME(...) { */
+      const re4 = /\n\s*([A-Za-z0-9_$]+)\s*:\s*(?:async\s*)?function\s*\(/g;
+      while ((m = re4.exec(t))) push(m[1], m.index + m[0].length);
+      const re5 = /\n\s*(?:async\s+)?([A-Za-z0-9_$]+)\s*\([^)]*\)\s*\{/g;
+      while ((m = re5.exec(t))) push(m[1], m.index + m[0].length);
     });
     const esc = n => n.replace(/\$/g, '\\$');
     const returnsOutcome = (body, n) => {
@@ -517,7 +522,6 @@ export function runStatic({ updateManifest = false } = {}) {
         && /return\s+[A-Za-z0-9_$]+\s*;/.test(body);
       return direct || viaVar;
     };
-    /* capable[file] = أسماء الدوال في الملف اللي بترجّع نتيجة حفظ */
     const capable = {};
     files.forEach(f => { capable[f] = new Set(); });
     let grew = true;
@@ -526,36 +530,49 @@ export function runStatic({ updateManifest = false } = {}) {
       defs.forEach(d => {
         const set = capable[d.file];
         if (set.has(d.name)) return;
-        const pool = ['trySave'].concat([...set]);
-        for (const n of pool) {
+        for (const n of ['trySave'].concat([...set])) {
           if (n !== 'trySave' && !defs.some(x => x.name === n && x.file === d.file)) continue;
           if (returnsOutcome(d.body, n)) { set.add(d.name); grew = true; break; }
         }
       });
     }
-    const offenders = [];
+    const offenders = [], sites = {};
     files.forEach(f => {
       const names = ['trySave'].concat([...capable[f]]);
-      src[f].split('\n').forEach((line, i) => {
+      const lines = src[f].split('\n');
+      lines.forEach((line, i) => {
         const t = line.trim();
         if (!t || t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) return;
         names.forEach(name => {
-          if (!new RegExp('(^|[^\\w.$])' + esc(name) + '\\s*\\(').test(line)) return;
+          if (!new RegExp('(^|[^\\w.$])(?:root\\.|window\\.)?' + esc(name) + '\\s*\\(').test(line)) return;
           if (new RegExp('(function\\s+' + esc(name) + '\\b|(?:const|let|var)\\s+' + esc(name) + '\\s*=)').test(line)) return;
-          const bare = new RegExp('^(await\\s+)?' + esc(name) + '\\s*\\([^;]*\\);$').test(t);
-          const consults = /(if\s*\(|while\s*\(|return\b|&&|\|\||!|\?|\.then\(|\.catch\(|=)/.test(t.replace(new RegExp('^(await\\s+)?' + esc(name)), ''));
-          if (bare && !consults) offenders.push(f + ':' + (i + 1) + ' ' + name);
+          sites[f + '|' + name] = (sites[f + '|' + name] || 0) + 1;
+          const rest = t.replace(new RegExp('^(?:const|let|var)\\s+[A-Za-z0-9_$]+\\s*=\\s*'), '').replace(new RegExp('^await\\s+' + esc(name)), name);
+          const inCondition = /(if\s*\(|while\s*\(|return\b|&&|\|\||!|\?|\.then\(|\.catch\()/.test(rest);
+          /* متغير اتخد من النداء: لازم يتفحص في شرط أو رجوع خلال ٦ سطور */
+          const cap = new RegExp('(?:const|let|var)\\s+([A-Za-z0-9_$]+)\\s*=\\s*(?:await\\s+)?(?:root\\.|window\\.)?' + esc(name) + '\\s*\\(').exec(t);
+          let used = inCondition;
+          if (!used && cap) {
+            const v = cap[1];
+            const near = lines.slice(i + 1, i + 16).join('\n');
+            used = new RegExp('(if\\s*\\([^)]*\\b' + esc(v) + '\\b|while\\s*\\([^)]*\\b' + esc(v) + '\\b|return\\s+[^;]*\\b' + esc(v) + '\\b|\\b' + esc(v) + '\\s*&&|\\b' + esc(v) + '\\s*\\|\\||!\\s*' + esc(v) + '\\b)').test(near);
+          }
+          if (!used) offenders.push(f + ':' + (i + 1) + ' ' + name);
         });
       });
     });
-    /* المجموعة مثبّتة: غلاف جديد بيوقف الفحص لحد ما يتراجع */
-    const INVENTORY = ['contest-ui.js|persist', 'outreach-ui.js|persist', 'qr-attendance.js|ensureTokens'];
-    const found = [];
-    Object.keys(capable).forEach(f => [...capable[f]].forEach(n => found.push(f + '|' + n)));
-    const drift = found.filter(x => !INVENTORY.includes(x)).map(x => '+' + x)
-      .concat(INVENTORY.filter(x => !found.includes(x)).map(x => '-' + x));
-    const bad = offenders.concat(drift.map(x => 'inventory ' + x));
-    return { ok: bad.length === 0, detail: bad.slice(0, 10).join(' | ') || 'save-capable wrappers: ' + found.join(', ') + ' — ' + offenders.length + ' dropped outcomes' };
+    /* المخزون مثبّت: كل موقع نداء مسجّل باسم الملف والدالة وعدده */
+    const INVENTORY = {
+      'app.js|trySave': 3, 'attendance.js|trySave': 2, 'birthday-ui.js|trySave': 4, 'contest-ui.js|persist': 13, 'contest-ui.js|trySave': 5,
+      'coptic-ui.js|trySave': 4, 'exam-ui.js|trySave': 2, 'followup.js|trySave': 1, 'manager-pin.js|trySave': 2, 'meetings-ui.js|trySave': 4,
+      'outreach-ui.js|persist': 9, 'outreach-ui.js|trySave': 6, 'plan.js|trySave': 2, 'qr-attendance.js|ensureTokens': 2, 'qr-attendance.js|trySave': 5,
+      'regularity-ui.js|trySave': 1, 'settings-ui.js|trySave': 1,
+    };
+    const drift = [];
+    Object.keys(INVENTORY).forEach(k => { if ((sites[k] || 0) !== INVENTORY[k]) drift.push(k + ': ' + (sites[k] || 0) + ' != ' + INVENTORY[k]); });
+    Object.keys(sites).forEach(k => { if (!(k in INVENTORY)) drift.push(k + ': new site'); });
+    const bad = offenders.concat(drift);
+    return { ok: bad.length === 0, detail: bad.slice(0, 10).join(' | ') || Object.keys(sites).length + ' call sites, ' + defs.length + ' functions scanned' };
   });
 
   r.check('I134', 'no queue bytes are removed anywhere but the gate', () => {

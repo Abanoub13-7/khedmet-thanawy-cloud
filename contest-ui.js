@@ -216,7 +216,8 @@
       validate: x => !(Number(x.max) > 0) ? 'الدرجة الكاملة لازم تكون أكبر من صفر.' : !(Number(x.points) >= 0) ? 'قيمة النقط لازم تكون صفر أو أكتر.' : null });
     if (!v) return; const o = { name: v.name, max: Number(v.max), points: Number(v.points), date: v.date || '' };
     if (ex) Object.assign(ex, o); else c.exams.push({ id: C().uid('E'), ...o });
-    await persist('اتحفظ الاختبار'); render();
+    if (!await persist('اتحفظ الاختبار')) return;
+    render();
   }
   async function onlinePoints(c, ex) {
     const v = await askForm({ title: 'قيمة الامتحان في المسابقة', message: 'درجة كل مخدوم بتتحسب بالنسبة: (درجته ÷ ' + fmt(ex.max) + ') × القيمة دي.', okText: 'حفظ', fields: [numField('points', 'عدد النقط للامتحان كله', ex.points)],
