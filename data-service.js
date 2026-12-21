@@ -77,13 +77,18 @@
     return err;
   }
   async function reload() {
+    const t = scopeTicket();
     const d = await readAll();
+    /* القراءة ممكن تطول، والحساب ممكن يتبدّل في النص: حالة حساب A ما تتحطش تحت B،
+       واللقطة ما تتكتبش على uid الحساب الجديد */
+    if (!scopeStill(t)) return state;
     const had = ENTITY_STORES.some(n => (state[n] || []).length > 0);
     const empty = ENTITY_STORES.every(n => (d[n] || []).length === 0);
     if (had && empty) throw emptyPullError();
     assignState(d);
     snap = snapshotFromState();
     const ls = await DB.getMeta('lastSave');
+    if (!scopeStill(t)) return state;
     lastSaveAt = ls || null;
     await snapshotAttempt('pull');
     return state;
@@ -1601,7 +1606,12 @@
     try { await DB.open(); }
     catch (e) { throw e; }
     /* الطابور بيتقرا من IDB قبل أي قراءة أو إرسال، والترحيل من localStorage بيحصل هنا مرة واحدة */
-    try { await loadQueue(); } catch (_) { queueBackend = 'localStorage'; }
+    try { await loadQueue(); }
+    catch (_) {
+      /* الفشل ده ممكن يكون بعد تبديل حساب: الأعلام ما تتظبطش على الحساب الجديد */
+      if (!scopeStill(t)) return { source: 'scope-changed', migration: { status: 'scope-changed' }, warnings: [] };
+      queueBackend = 'localStorage';
+    }
     /* تحميل الطابور بيمر على الـawait: لو الحساب اتبدّل، اللي بعده يخص حساب تاني */
     if (!scopeStill(t)) return { source: 'scope-changed', migration: { status: 'scope-changed' }, warnings: [] };
     const stop = () => ({ source: 'scope-changed', migration: { status: 'scope-changed' }, warnings: [] });
@@ -1659,13 +1669,17 @@
   }
 
   async function firstRun(clearPartial) {
+    const t = scopeTicket();
     const initial = await fetchInitialData();
+    /* السحب ممكن يطول: أي كتابة بعد كده لازم تتأكد إن النطاق هو اللي بدأ بيه */
+    if (!scopeStill(t)) return { status: 'scope-changed', at: nowIso(), source: 'fresh' };
     const raw = readLegacyRaw();
 
     /* ---- لا بيانات قديمة: تثبيت جديد ---- */
     if (!raw) {
       const d = hooks.normalize({ students: [], meetings: [], attendance: [], servants: [], settings: {} }, { initial, legacyVersion: 0, fresh: true });
       const rec = { status: 'fresh-install', at: nowIso(), source: 'fresh', initialDataLoaded: !!initial, counts: countsOf(d) };
+      if (!scopeStill(t)) return { status: 'scope-changed', at: nowIso(), source: 'fresh' };
       await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
         await writeFull(s, d, { clearFirst: clearPartial });
         await DB.reqP(s.metadata.put({ key: 'migration', value: rec }));
@@ -1680,6 +1694,7 @@
       const d = hooks.normalize({ students: [], meetings: [], attendance: [], servants: [], settings: {} }, { initial, legacyVersion: 0, fresh: true });
       const rec = { status: 'legacy-invalid', at: nowIso(), source: 'fresh', reason: parsed.reason, initialDataLoaded: !!initial, counts: countsOf(d),
         note: 'تعذر ترحيل البيانات القديمة. حُفظت نسخة منها داخل قاعدة البيانات ولم تُحذف من المتصفح.' };
+      if (!scopeStill(t)) return { status: 'scope-changed', at: nowIso(), source: 'fresh' };
       await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
         await writeFull(s, d, { clearFirst: clearPartial });
         await DB.reqP(s.metadata.put({ key: 'legacyRaw', value: { key: LEGACY_KEY, raw, savedAt: nowIso(), valid: false } }));
@@ -1694,6 +1709,7 @@
     catch (e) { throw new KTMigrationError('فشل تحويل البيانات القديمة. لم يتم حذف أي شيء، وبياناتك ما زالت في المتصفح.', e); }
 
     const rec = { status: 'complete', at: nowIso(), source: 'localStorage', legacyKey: LEGACY_KEY, legacyVersion: legacy.version || 1, counts: countsOf(d), verified: false };
+    if (!scopeStill(t)) return { status: 'scope-changed', at: nowIso(), source: 'fresh' };
     try {
       await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
         await DB.reqP(s.metadata.put({ key: 'migration', value: { status: 'in-progress', at: rec.at } }));

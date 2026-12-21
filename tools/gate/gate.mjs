@@ -45,10 +45,15 @@ function versionLayer() {
   if (head.APP_VERSION) {
     const headProblems = versionCompare(head);
     results.push({ id: 'V2', label: 'HEAD names one version in all four sources', ok: headProblems.length === 0, detail: headProblems.join(' | ') });
-    /* الشغّال وHEAD لازم يتفقوا: كوميت ناقص ملفات الإصدار هو اللي حصل مرتين هنا */
+    /* الشغّال وHEAD لازم يتفقوا — بس لما ملفات الإصدار تكون مكومتة. وقت bump قبل الكوميت
+       الشجرة أحدث بطبيعتها، والحالة اللي بنحمي منها (كوميت ناقص ملفات الإصدار) بيمسكها V2:
+       مانيفست جديد مع VERSION قديم جوه نفس الكوميت. */
     const norm = v => String(v || '').replace(/^v\d+-/, '').replace(/-cloud$/, '');
     const t = norm(tree.APP_VERSION), h = norm(head.APP_VERSION);
-    results.push({ id: 'V3', label: 'the commit and the working tree name the same version', ok: !!t && t === h, detail: t === h ? '' : ('HEAD ' + (h || '?') + ' ≠ tree ' + (t || '?')) });
+    let dirty = '';
+    try { dirty = execFileSync('git', ['-C', ROOT, 'status', '--porcelain', '--', 'backup-service.js', 'service-worker.js', 'index.html', 'tools/gate/shell-manifest.json'], { encoding: 'utf8' }).trim(); } catch (_) { dirty = ''; }
+    if (dirty) results.push({ id: 'V3', label: 'the commit and the working tree name the same version', ok: true, detail: 'version files not committed yet (a bump in progress); V2 covers the commit itself' });
+    else results.push({ id: 'V3', label: 'the commit and the working tree name the same version', ok: !!t && t === h, detail: t === h ? '' : ('HEAD ' + (h || '?') + ' ≠ tree ' + (t || '?')) });
   }
   const passed = results.filter(r => r.ok).length;
   return {

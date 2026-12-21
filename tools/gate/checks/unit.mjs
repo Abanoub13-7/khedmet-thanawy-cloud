@@ -2964,6 +2964,30 @@ export async function runUnit() {
       };
     });
 
+    await runS('I170', 'a scope change during a reload does not put one account\'s rows into the other, and writes no snapshot for it', async () => {
+      const store = mkStore();
+      const { D, fake } = mk(store);
+      D.setAccountScope('acc-a');
+      /* بيانات A في القاعدة، والذاكرة فاضية */
+      fake.tables.students.push({ id: 'A1', data: { id: 'A1', name: 'اسم A', grade: 'أولى ثانوي', active: true } });
+      const realTx = fake.DB.transaction;
+      let switched = false;
+      /* التبديل يقع بعد ما القراءة ترجع، وقبل ما الحالة تتغيّر أو اللقطة تتكتب */
+      fake.DB.transaction = async (names, mode, fn) => {
+        const r = await realTx(names, mode, fn);
+        if (!switched && mode !== 'readwrite') { switched = true; D.setAccountScope('acc-b'); }
+        return r;
+      };
+      await D.reload();
+      await settle();
+      const ids = (D.state.students || []).map(r => r.id);
+      const snap = D.pendingInfo().snapshot;
+      return {
+        ok: switched && !ids.includes('A1') && !snap,
+        detail: JSON.stringify({ switched, ids, snapshot: snap }),
+      };
+    });
+
     /* ---------- الحالة الكاملة: أوفلاين، قفل، فتح أوفلاين تاني، رجوع النت ---------- */
     await runS('I126', 'close and reopen offline, then reconnect: both edits upload, in order, once each', async () => {
       const store = mkStore();
