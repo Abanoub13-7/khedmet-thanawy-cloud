@@ -78,16 +78,25 @@ its queue load) and I160 (the boot in `init`, before its pending send).
 
 The discovery covers functions however they are declared (`function`, `async function`,
 `const x = async`) and treats a queue *read* or a corruption/storage/loaded flag as touching the
-queue, not only a write. The allow list has one entry: `scheduleRetry`, whose only queue touch is a
-call to `flushPending`, which takes its own ticket — and the check verifies that property of the
-body rather than trusting the sentence. Functions that are simply synchronous (`scopeTicket`,
-`readPending`, `writePending`, `setAccountScope`, `dropPending`) are excluded because the check
-proves their body contains no `await`, so no scope switch can happen inside them; if one of them
-grows an await the check fails and says its exclusion no longer holds.
+queue, not only a write. The allow list holds **six** entries, and every one is evaluated on each
+run with its predicate — none of them is a written sentence:
 
-`tools/gate/check-version-unified.mjs` (installed as a pre-push hook by
-`tools/gate/install-hooks.sh`) reads the four version sources from the working tree and from `HEAD`
-and refuses a push whose versions disagree. It exists because a commit went out with `VERSION` still
+- `scopeTicket`, `readPending`, `writePending`, `dropPending`: their body must contain no `await`
+  **and** no call to an async helper without one (a fire-and-forget call to a self-ticketed helper
+  such as `persistQueue` or `flushPending` is allowed, because the ticket is taken at the call
+  itself). Adding `commit();` to `readPending` fails the check.
+- `setAccountScope`: `scopeGen++` and `accountScope = next` must sit at statement level in the body —
+  brace depth one, no `if`/`for`/`while`/`?`/`&&` on the line. Putting the bump inside
+  `if (false) { … }`, on one line or on three, fails the check.
+- `scheduleRetry`: its only queue touch must be a call to `flushPending`, which takes its own ticket;
+  the check verifies the body contains no direct queue write.
+
+`init` and `initFromSnapshot` are inside the rule, not exempt.
+
+`tools/gate/check-version-unified.mjs` is a step in the gate itself (`L0 version`, V1 for the
+working tree and V2 for `HEAD`), so a non-unified tree fails CI on the push, whatever the pusher's
+local hooks; `tools/gate/install-hooks.sh` installs the same script as an optional pre-push hook for
+local convenience. It reads the four version sources and refuses when they disagree. It exists because a commit went out with `VERSION` still
 at the previous number: this filesystem's stat cache hid the bumped files from `git status`, so the
 version gate has to read the files, not the index. I161 proves it fails on a stale service-worker
 version, a stale about line and a missing `APP_VERSION`.

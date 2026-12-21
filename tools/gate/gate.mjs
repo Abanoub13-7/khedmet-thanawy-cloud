@@ -10,6 +10,11 @@
  * counts as a failure under --strict (used by CI).
  */
 import { runStatic } from './checks/static.mjs';
+import { versionsOf as versionVersionsOf, compare as versionCompare } from './check-version-unified.mjs';
+import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
 
 const args = new Set(process.argv.slice(2));
 const fast = args.has('--fast');
@@ -23,6 +28,33 @@ const layers = [];
 function record(layer) { layers.push(layer); }
 
 record(runStatic({ updateManifest }));
+
+/* ---------------------------------------------------- version unification (L0)
+   بوابة الإصدار بتتنفّذ هنا كخطوة في البوابة نفسها، مش بس كـhook محلي اختياري:
+   أي شجرة إصدارها غير موحّد تفشل في CI على الدفع نفسه، حتى لو الدفع حصل بـ--no-verify
+   أو من نسخة ما شغّلتش install-hooks.sh. الفحص بيقرا الملفات (شغّالة وHEAD)، مش git status. */
+function versionLayer() {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const fromTree = rel => { try { return readFileSync(join(ROOT, rel), 'utf8'); } catch (_) { return null; } };
+  const fromHead = rel => { try { return execFileSync('git', ['-C', ROOT, 'show', 'HEAD:' + rel], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) { return null; } };
+  const results = [];
+  const tree = versionVersionsOf(fromTree);
+  const treeProblems = tree.APP_VERSION ? versionCompare(tree) : ['APP_VERSION: not found'];
+  results.push({ id: 'V1', label: 'the working tree names one version in all four sources', ok: treeProblems.length === 0, detail: treeProblems.join(' | ') });
+  const head = versionVersionsOf(fromHead);
+  if (head.APP_VERSION) {
+    const headProblems = versionCompare(head);
+    results.push({ id: 'V2', label: 'HEAD names one version in all four sources', ok: headProblems.length === 0, detail: headProblems.join(' | ') });
+  }
+  const passed = results.filter(r => r.ok).length;
+  return {
+    name: 'L0 version',
+    passed, total: results.length,
+    print: () => results.forEach(r => console.log((r.ok ? 'ok    ' : 'FAIL  ') + '[' + r.id + '] ' + r.label + (r.detail ? '  — ' + r.detail : ''))),
+    results,
+  };
+}
+record(versionLayer());
 
 if (!fast) {
   const { runUnit } = await import('./checks/unit.mjs');

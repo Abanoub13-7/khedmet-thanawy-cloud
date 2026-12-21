@@ -207,17 +207,44 @@ export function runStatic({ updateManifest = false } = {}) {
     /* --- ما الذي يعتبر «تغيير حالة الطابور» --- */
     const MUTATION = /(queueCache\s*=|root\.KTDB\.queue(?:Set|Del)\(|writePending\(|clearSentOps\(|deadLetter\(|idbQueueCorrupt\s*=|corruptBlocked\s*=|queueLoaded\s*=|pendingStoreFailed\s*=|flushPending\()/;
     /* الاكتشاف أوسع من الكتابة: قراءة الطابور بعد await كمان بتخلي قرار الكتابة يخص حساب تاني */
-    const TOUCH = /(queueCache\b|root\.KTDB\.queue(?:Set|Get|Del)\(|writePending\(|readPending\(|clearSentOps\(|deadLetter\(|flushPending\(|idbQueueCorrupt\s*=|corruptBlocked\s*=|queueLoaded\s*=|pendingStoreFailed\s*=)/;
+    const TOUCH = /(queueCache\b|root\.KTDB\.queue(?:Set|Get|Del)\(|(?:pendingKey|queueKey)\(\)|writePending\(|readPending\(|clearSentOps\(|deadLetter\(|flushPending\(|idbQueueCorrupt\s*=|corruptBlocked\s*=|queueLoaded\s*=|pendingStoreFailed\s*=)/;
     const CHECK = /scopeStill\(|afterScope\(/;
 
-    /* --- الاستثناءات: لازم سبب، ولازم يكون مفحوصًا لا مكتوبًا ---
-       كل استثناء بيقول الشرط اللي بيثبت استحالة تبديل النطاق جواه، والفحص بيتأكد منه. */
+    /* --- الاستثناءات: كل واحد بسبب وشرط مفحوص، والشرط بيفشل على الأشكال الملتوية --- */
+    /* أسماء الدوال async في الملف + واجهة الطابور في db.js (بترجع Promise): النداء بدون await
+       على واحدة منها معناه إن الشغل بيكمل بعد ما الدالة المتزامنة ترجع — يعني حدّ تبديل نطاق. */
+    const asyncNames = new Set(['queueGet', 'queueSet', 'queueDel', 'loadQueue', 'flushPending', 'commit', 'snapshotAttempt', 'persistQueue']);
+    {
+      const reA = /(?:async\s+function\s+([A-Za-z0-9_$]+))|(?:(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*async)/g;
+      let a2;
+      while ((a2 = reA.exec(ds))) asyncNames.add(a2[1] || a2[2]);
+    }
+    /* الدوال اللي بتاخد تذكرتها بنفسها على الدخول: ندائها بدون await آمن، لأن التذكرة بتتاخد
+       في نفس اللحظة اللي بيتنادى فيها (persistQueue وflushPending وloadQueue). */
+    const SELF_TICKETED = new Set(['persistQueue', 'flushPending', 'loadQueue', 'snapshotAttempt', 'inspectQueueStore', 'clearCorrupt']);
+    const callsAsyncHelper = b => [...asyncNames].filter(n => !SELF_TICKETED.has(n)).some(n => new RegExp('(^|[^\\w.$])' + n + '\\s*\\(').test(b));
+    /* «مفيش await» لوحدها مش كفاية: نداء دالة async بدون await بيسيب الشغل مكمّل بره الدالة */
+    const provablySync = b => !/\bawait\b/.test(b) && !callsAsyncHelper(b);
+    /* بيغيّر النطاق بنفسه: لازم البمب والتصفير على مستوى الجملة، مش جوه فرع ممكن ما يتنفّذش */
+    /* على مستوى جسم الدالة: العمق 1 بالضبط (مش جوه if/for/while)، ومفيش شرط على نفس السطر.
+       ده بيفشل على الشكل اللي بيدّعي التغيير جوه فرع ممكن ما يتنفّذش. */
+    const statementLevel = (b, needle) => {
+      const lines = b.split('\n');
+      let depth = 0;
+      for (const l of lines) {
+        const bare = l.replace(/\/\*[^]*?\*\//g, '').replace(/\/\/.*$/, '');
+        const before = bare.indexOf(needle) >= 0 ? bare.slice(0, bare.indexOf(needle)) : null;
+        if (before !== null && depth === 1 && !/\b(if|for|while|switch|catch)\s*\(|\?|&&|\|\|/.test(before)) return true;
+        depth += (bare.match(/\{/g) || []).length - (bare.match(/\}/g) || []).length;
+      }
+      return false;
+    };
     const ALLOW = {
-      scopeTicket: { why: 'الـhelper نفسه اللي بيبني التذكرة: مفيش await جواه', prove: b => !/\bawait\b/.test(b) },
-      readPending: { why: 'قارئ متزامن: مفيش await جواه، فمفيش حدّ يقدر النطاق يتبدّل عنده', prove: b => !/\bawait\b/.test(b) },
-      writePending: { why: 'كاتب متزامن: مفيش await جواه، والتذكرة بتتاخد في المستدعي قبل النداء', prove: b => !/\bawait\b/.test(b) },
-      setAccountScope: { why: 'هي اللي بتغيّر النطاق بنفسها: بتبمب الجيل وتصفّر الذاكرة وتفتح تحميل الحساب الجديد', prove: b => b.includes('scopeGen++') },
-      dropPending: { why: 'إجراء مستخدم متزامن: مفيش await جواه، والكتابة اللي بيبدأها بتمر من persistQueue المذرّى', prove: b => !/\bawait\b/.test(b) },
+      scopeTicket: { why: 'الـhelper نفسه اللي بيبني التذكرة، ومفيش فيه await ولا نداء async بدون await', prove: provablySync },
+      readPending: { why: 'قارئ متزامن: مفيش await ولا نداء async بدون انتظار', prove: provablySync },
+      writePending: { why: 'كاتب متزامن: مفيش await ولا نداء async بدون انتظار، والتذكرة بتتاخد في المستدعي', prove: provablySync },
+      setAccountScope: { why: 'هي اللي بتغيّر النطاق بنفسها: البمب والتصفير على مستوى الجملة، مش جوه فرع', prove: b => statementLevel(b, 'scopeGen++') && statementLevel(b, 'accountScope = next') },
+      dropPending: { why: 'إجراء مستخدم متزامن: مفيش await ولا نداء async بدون انتظار', prove: provablySync },
       scheduleRetry: { why: 'مؤقّت: بيستدعي flushPending اللي بياخد تذكرته على الدخول، ومفيش كتابة طابور جواه', prove: b => !/(queueCache\s*=|queueSet\(|queueDel\(|writePending\(|clearSentOps\(|deadLetter\()/.test(b) },
     };
 
@@ -228,14 +255,16 @@ export function runStatic({ updateManifest = false } = {}) {
       checked.add(h.name);
       const body = bodyOf(h);
       if (!body || !TOUCH.test(body)) continue;
-      if (!/\bawait\b/.test(body)) continue;         /* متزامن: مفيش حدّ await جواه */
-      seen.push(h.name);
+      /* الاستثناءات بتتفحص كلها — حتى المتزامنة منها — عشان الشرط يفضل مفحوص ومش مجرد مكتوب */
       if (ALLOW[h.name]) {
+        seen.push(h.name);
         const ok = ALLOW[h.name].prove(body);
         if (ok) allowed.push(h.name + ': ' + ALLOW[h.name].why);
         else bad.push(h.name + ' -> استثناء غير مثبت: ' + ALLOW[h.name].why);
         continue;
       }
+      if (!/\bawait\b/.test(body)) continue;         /* متزامن ومفيش استثناء: مفيش حدّ await جواه */
+      seen.push(h.name);
       const problems = [];
       if (!body.includes('scopeTicket()')) problems.push('no ticket');
       /* بعد كل await: لازم فحص قبل أي كتابة طابور. النداء المتزامن لـflushPending بياخد تذكرته بنفسه. */
