@@ -475,28 +475,87 @@ export function runStatic({ updateManifest = false } = {}) {
     };
   });
 
-  r.check('I195', 'every trySave caller consumes the result, and the inventory is pinned', () => {
-    /* trySave بترجع false على رفض دائم أو تعارض. أي مستدعي بيعلن نجاح أو بيمسح مسودة لازم يقرا
-       الرد — ده اللي منع مسح مسودة امتحان على حفظ مرفوض. الفحص بيدوّر على النداء نفسه في كل
-       ملفات التطبيق: نداء نتيجته مش مستعملة = فشل، وعدّ النداءات لكل ملف متثبّت، فأي مستدعي
-       جديد بيوقف الفحص لحد ما يتراجع. */
-    const INVENTORY = { 'app.js': 3, 'attendance.js': 2, 'birthday-ui.js': 4, 'contest-ui.js': 5, 'coptic-ui.js': 4, 'exam-ui.js': 2, 'followup.js': 1, 'manager-pin.js': 2, 'meetings-ui.js': 4, 'outreach-ui.js': 6, 'plan.js': 2, 'qr-attendance.js': 5, 'regularity-ui.js': 1, 'settings-ui.js': 1 };
-    const files = nodeFs.readdirSync(ROOT).filter(f => /\.js$/.test(f));
-    const counts = {}, bare = [];
+  r.check('I195', 'a save outcome is never dropped: save-capable functions are found by what they call, and every call site consults the result', () => {
+    /* مش بحث عن اسم: المجموعة القادرة على الحفظ بتتبني من الكود — أي دالة بترجّع نتيجة trySave
+       (return X(...) أو return متغير اتخد منها)، وأي دالة بترجّع نتيجة واحدة منهم، لنفس الملف
+       (الملفات دي وحدات IIFE، فـ persist في ملف تاني دالة تانية) — وكل نداء لواحدة منهم لازم
+       يقرا الرد. الغلاف المخفي (persist) بيتكشف، والنداء اللي نتيجته مترمية بيتكشف.
+       الحد المعروف: النداء لازم يبان في نص السطر؛ نداء بالاسم من سلسلة نصية أو عبر مرجع دالة
+       (fn = persist; fn()) مش هيتشاف. مكتوب هنا بدل ما يبان مغطّى. */
+    const files = nodeFs.readdirSync(ROOT).filter(f => /\.js$/.test(f) && f !== 'supabase.min.js');
+    const src = {};
+    files.forEach(f => { src[f] = read(f); });
+    const sliceBraces = (text, open) => {
+      let depth = 0;
+      for (let i = open; i < text.length; i++) {
+        if (text[i] === '{') depth++;
+        else if (text[i] === '}') { depth--; if (!depth) return text.slice(open, i + 1); }
+      }
+      return text.slice(open);
+    };
+    const defs = [];
     files.forEach(f => {
-      read(f).split('\n').forEach((l, i) => {
-        const t = l.trim();
-        if (!/trySave\(/.test(l)) return;
-        if (/^\/\//.test(t) || /^\*/.test(t) || /^\/\*/.test(t)) return;
-        if (/function trySave\b/.test(l)) return;
-        counts[f] = (counts[f] || 0) + 1;
-        if (/^(if \(typeof trySave === 'function'\) )?await trySave\(\);$/.test(t)) bare.push(f + ':' + (i + 1));
+      const t = src[f];
+      let m;
+      const re1 = /(?:async\s+)?function\s+([A-Za-z0-9_$]+)\s*\(/g;
+      while ((m = re1.exec(t))) {
+        const open = t.indexOf('{', m.index + m[0].length);
+        if (open < 0) continue;
+        defs.push({ file: f, name: m[1], body: sliceBraces(t, open) });
+      }
+      const re2 = /(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s*)?(?:function\s*)?\([^)]*\)\s*=>\s*\{/g;
+      while ((m = re2.exec(t))) {
+        const open = t.indexOf('{', m.index + m[0].length);
+        if (open < 0) continue;
+        defs.push({ file: f, name: m[1], body: sliceBraces(t, open) });
+      }
+    });
+    const esc = n => n.replace(/\$/g, '\\$');
+    const returnsOutcome = (body, n) => {
+      const direct = new RegExp('return\\s+(await\\s+)?' + esc(n) + '\\s*\\(').test(body);
+      const viaVar = new RegExp('(?:const|let|var)\\s+([A-Za-z0-9_$]+)\\s*=\\s*(?:await\\s+)?' + esc(n) + '\\s*\\(').test(body)
+        && /return\s+[A-Za-z0-9_$]+\s*;/.test(body);
+      return direct || viaVar;
+    };
+    /* capable[file] = أسماء الدوال في الملف اللي بترجّع نتيجة حفظ */
+    const capable = {};
+    files.forEach(f => { capable[f] = new Set(); });
+    let grew = true;
+    while (grew) {
+      grew = false;
+      defs.forEach(d => {
+        const set = capable[d.file];
+        if (set.has(d.name)) return;
+        const pool = ['trySave'].concat([...set]);
+        for (const n of pool) {
+          if (n !== 'trySave' && !defs.some(x => x.name === n && x.file === d.file)) continue;
+          if (returnsOutcome(d.body, n)) { set.add(d.name); grew = true; break; }
+        }
+      });
+    }
+    const offenders = [];
+    files.forEach(f => {
+      const names = ['trySave'].concat([...capable[f]]);
+      src[f].split('\n').forEach((line, i) => {
+        const t = line.trim();
+        if (!t || t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) return;
+        names.forEach(name => {
+          if (!new RegExp('(^|[^\\w.$])' + esc(name) + '\\s*\\(').test(line)) return;
+          if (new RegExp('(function\\s+' + esc(name) + '\\b|(?:const|let|var)\\s+' + esc(name) + '\\s*=)').test(line)) return;
+          const bare = new RegExp('^(await\\s+)?' + esc(name) + '\\s*\\([^;]*\\);$').test(t);
+          const consults = /(if\s*\(|while\s*\(|return\b|&&|\|\||!|\?|\.then\(|\.catch\(|=)/.test(t.replace(new RegExp('^(await\\s+)?' + esc(name)), ''));
+          if (bare && !consults) offenders.push(f + ':' + (i + 1) + ' ' + name);
+        });
       });
     });
-    const drift = [];
-    Object.keys(INVENTORY).forEach(f => { if ((counts[f] || 0) !== INVENTORY[f]) drift.push(f + ': ' + (counts[f] || 0) + ' != ' + INVENTORY[f]); });
-    Object.keys(counts).forEach(f => { if (!(f in INVENTORY)) drift.push(f + ': new caller'); });
-    return { ok: bare.length === 0 && drift.length === 0, detail: bare.length ? 'result unused: ' + bare.join(', ') : drift.join(' | ') || 'inventory ' + Object.keys(counts).length + ' files' };
+    /* المجموعة مثبّتة: غلاف جديد بيوقف الفحص لحد ما يتراجع */
+    const INVENTORY = ['contest-ui.js|persist', 'outreach-ui.js|persist', 'qr-attendance.js|ensureTokens'];
+    const found = [];
+    Object.keys(capable).forEach(f => [...capable[f]].forEach(n => found.push(f + '|' + n)));
+    const drift = found.filter(x => !INVENTORY.includes(x)).map(x => '+' + x)
+      .concat(INVENTORY.filter(x => !found.includes(x)).map(x => '-' + x));
+    const bad = offenders.concat(drift.map(x => 'inventory ' + x));
+    return { ok: bad.length === 0, detail: bad.slice(0, 10).join(' | ') || 'save-capable wrappers: ' + found.join(', ') + ' — ' + offenders.length + ' dropped outcomes' };
   });
 
   r.check('I134', 'no queue bytes are removed anywhere but the gate', () => {
