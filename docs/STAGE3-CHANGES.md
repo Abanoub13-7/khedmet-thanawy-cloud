@@ -34,6 +34,9 @@ because the final review is one pass over the whole surface, not one per pass.
 - `commitQueued` and `flushPending` return at once when the device says it is offline, leaving the work in the queue instead of waiting out the 15 s network timeout. Check I180, proven red.
 - Cards PDF: the per-card label reads «كارنيه الخدمة» instead of «كارنيه المخدوم» (`cards-render.js:140`, the only place the PDF produces that string). Rendered sheet inspected at 200 dpi: `/downloads/card-label.png`.
 
+## 0016 (written, NOT applied) — a scanned card is proved by its token hash
+- The card carries the id and the token; the device hashes the token and sends only the hash with the attendance op. `kt_apply` resolves it, refuses an unknown card or another student's card, and takes the student id from the resolution. The key never reaches the device. I181–I182 proven red. Awaiting review; the client half waits for the server semantics.
+
 ## Owed / open
 - The conflict card and the QR flow have not been seen on a real screen: production still serves 2.6.99 and the deploy window is closed. Visual re-checks are the first thing after the deploy lands.
 - Polish (recorded, not built): a refused save should reopen the edit with the user's text.
