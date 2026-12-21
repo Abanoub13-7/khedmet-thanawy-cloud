@@ -140,9 +140,14 @@ export function runStatic({ updateManifest = false } = {}) {
   /* ---- sign-out path ---- */
   const auth = read('cloud-auth.js');
   const signOutBlock = auth.slice(auth.indexOf("ev === 'SIGNED_OUT'"), auth.indexOf("ev === 'SIGNED_OUT'") + 700);
-  r.check('I1', 'SIGNED_OUT drops profile, scope and queue', () =>
-    ['dropMe()', 'dropScope()', 'dropPending()'].every(s => signOutBlock.includes(s)) ? true
-      : { ok: false, detail: 'missing one of dropMe/dropScope/dropPending' });
+  r.check('I1', 'SIGNED_OUT drops profile and scope and freezes the queue instead of deleting it', () =>
+    ['dropMe()', 'dropScope()'].every(s => signOutBlock.includes(s)) && !signOutBlock.includes('dropPending()')
+      ? true
+      : { ok: false, detail: 'needs dropMe + dropScope and no dropPending in the sign-out block' });
+  r.check('I1', 'no sign-in, sign-out or account-switch path deletes the pending queue', () => {
+    const calls = (auth.match(/dropPending\(\)/g) || []).length;
+    return { ok: calls === 0, detail: 'dropPending() calls left in cloud-auth.js: ' + calls };
+  });
 
   /* ---- I31: a render failure reaches the user, not only the console ---- */
   const appjs = read('app.js');

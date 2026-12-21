@@ -53,7 +53,11 @@
     try {
       const r = await root.KTData.flushPending();
       const left = (r && r.pending) || 0;
-      try { root.toast && root.toast(left ? 'لسه مفيش نت — الشغل محفوظ على الجهاز' : 'اترفع كل اللي كان مستني'); } catch (_) { }
+      const msg = (r && r.kind === 'auth') ? 'انتهت الجلسة — الشغل محفوظ على الجهاز، سجّل دخولك تاني'
+        : (r && r.kind === 'permanent') ? ('السيرفر رفض ' + ((r && r.rejected) || 1) + ' تعديل — السبب في الإعدادات')
+        : left ? 'لسه مفيش نت — الشغل محفوظ على الجهاز'
+        : 'اترفع كل اللي كان مستني';
+      try { root.toast && root.toast(msg); } catch (_) { }
     } catch (e) {
       try { root.toast && root.toast('تعذر الإرسال — الشغل لسه محفوظ على الجهاز'); } catch (_) { }
     }

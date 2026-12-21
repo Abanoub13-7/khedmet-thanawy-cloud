@@ -117,7 +117,7 @@
 
   async function doCommit() {
     const diff = computeDiff();
-    if (!diff.count) return { written: 0 };
+    if (!diff.count) return { written: 0, sent: [] };
     const touched = ALL_DATA_STORES.filter(n => diff.puts[n].length || diff.dels[n].length);
     const stamp = nowIso();
     await DB.transaction([...touched, 'metadata'], 'readwrite', async s => {
@@ -148,7 +148,7 @@
     }
     lastSaveAt = stamp;
     notifyOthers();
-    return { written: diff.count };
+    return { written: diff.count, sent: diffToOps(diff) };
   }
 
   /* يحفظ كل تغييرات الذاكرة. طلبات الحفظ تُنفَّذ بالتتابع. يرمي خطأً إن فشل (بعد التراجع الكامل في القاعدة). */
@@ -177,12 +177,20 @@
   function setAccountScope(id) {
     const next = id ? String(id) : '';
     if (next === accountScope) return;
-    /* لو فيه طابور قديم غير مربوط بحساب، ننقله للحساب ده مرة واحدة */
-    try {
-      const legacy = localStorage.getItem(PENDING_KEY_BASE);
-      if (legacy && next) { localStorage.setItem(PENDING_KEY_BASE + ':' + next, legacy); localStorage.removeItem(PENDING_KEY_BASE); }
-    } catch (_) { /* تجاهل */ }
+    /* مفيش ترحيل: طابور قديم غير مربوط بحساب ما يترفعش لحساب بيدخل بعده على جهاز مشترك.
+       بيفضل مكانه زي ما هو، وبيتعرض في الإعدادات (legacyPending)، وما بيتمسحش. */
     accountScope = next;
+  }
+  /* الطابور القديم اللي ملهوش حساب: بيتعرض، وما بيتبعتش، وما بيتمسحش */
+  function legacyPending() {
+    let raw = null;
+    try { raw = localStorage.getItem(PENDING_KEY_BASE); } catch (_) { return null; }
+    if (!raw) return null;
+    try {
+      const o = JSON.parse(raw);
+      const ops = o && Array.isArray(o.ops) ? o.ops : [];
+      return { count: ops.length, at: (o && o.at) || null, corrupt: !ops.length };
+    } catch (_) { return { count: 0, at: null, corrupt: true }; }
   }
   function dropPending() {
     try {
@@ -193,16 +201,36 @@
   }
   let lastSaveError = null;
   let opSeq = 0;
+  let corruptInfo = null, corruptNotified = false;
 
+  /* فساد الطابور مش «مفيش طابور»: البايتات اللي كانت على الجهاز بتتحفظ جانبًا،
+     وبنقول للمستخدم مرة واحدة، والحفظ الجديد ما بيكتبش فوقها. */
+  function quarantinePending(raw, why) {
+    const at = nowIso();
+    const dest = pendingKey() + ':corrupt:' + at.replace(/[:.]/g, '-');
+    let moved = false;
+    try { localStorage.setItem(dest, String(raw)); localStorage.removeItem(pendingKey()); moved = true; } catch (_) { /* منع تخزين أو مساحة */ }
+    corruptInfo = { at, bytes: String(raw || '').length, movedTo: moved ? dest : '', why: String(why || '') };
+    if (!corruptNotified) {
+      corruptNotified = true;
+      try { if (root.toast) root.toast('الطابور المحفوظ على الجهاز اتلف، وحفظناه جانبًا بدل ما يتمسح. راجع التعديلات المعلّقة.'); } catch (_) { }
+    }
+  }
   function readPending() {
+    let raw;
+    try { raw = localStorage.getItem(pendingKey()); } catch (_) { return null; }
+    if (!raw) return null;
     try {
-      const raw = localStorage.getItem(pendingKey());
-      const o = raw ? JSON.parse(raw) : null;
-      return o && Array.isArray(o.ops) && o.ops.length ? o : null;
-    } catch (_) { return null; }
+      const o = JSON.parse(raw);
+      if (!o || !Array.isArray(o.ops)) throw new Error('shape');
+      /* التسلسل بيكمل من آخر قيمة محفوظة، مش من صفر بعد كل إعادة تحميل */
+      opSeq = Math.max(opSeq, Number(o.seq) || 0, ...o.ops.map(x => Number(x && x.seq) || 0));
+      return o.ops.length ? o : null;
+    } catch (e) { quarantinePending(raw, e && e.message); return null; }
   }
   let pendingStoreFailed = false, pendingStoreFailedNotified = false;
   function writePending(o) {
+    if (o) o = Object.assign({}, o, { seq: Math.max(opSeq, Number(o.seq) || 0) });
     try { if (!o) localStorage.removeItem(pendingKey()); else localStorage.setItem(pendingKey(), JSON.stringify(o)); pendingStoreFailed = false; }
     catch (e) {
       /* مساحة المتصفح ممتلئة أو التخزين ممنوع: الطابور في الذاكرة بس، ولو الصفحة اتقفلت الشغل يضيع.
@@ -225,6 +253,17 @@
     return ops;
   }
   const opKey = o => o.n + '|' + (o.id != null ? o.id : '');
+  /* الحفظ الناجح ما بيمسحش الطابور كله: بيمسح بس العمليات اللي اتبعتت فعلًا.
+     عملية لسه ما اتبعتتش (حفظ من نافذة تانية، أو إعادة تحميل خارجية) بتفضل مكانها. */
+  function clearSentOps(sentOps) {
+    const p = readPending();
+    if (!p) return 0;
+    const sent = new Set((sentOps || []).map(opKey));
+    if (!sent.size) return p.ops.length;
+    const left = p.ops.filter(o => !sent.has(opKey(o)));
+    writePending(left.length ? { at: p.at, ops: left, error: null, tries: 0 } : null);
+    return left.length;
+  }
   /* دمج الطابور القديم مع الجديد: لكل صف عملية واحدة بأحدث قيمة، وترتيب حسب التسلسل.
      كده إعادة الإرسال ما تقدرش ترجّع صف لقيمة أقدم. */
   function mergeOps(oldOps, newOps) {
@@ -271,7 +310,8 @@
     return {
       count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, notStored: pendingStoreFailed,
       rejected: rj.length, rejectedDropped: readDropped(),
-      lastRejected: last ? { label: last.label || opLabel(last.op), reason: last.reason, at: last.at } : null
+      lastRejected: last ? { label: last.label || opLabel(last.op), reason: last.reason, at: last.at } : null,
+      corrupt: corruptInfo, legacy: legacyPending()
     };
   }
   function notifyPending() {
@@ -318,6 +358,7 @@
   let rejectedSeq = 0;
   const rejectedKey = () => accountScope ? REJECTED_KEY_BASE + ':' + accountScope : REJECTED_KEY_BASE;
   function readRejected() {
+    if (rejectedStoreFailed && rejectedMemory) return rejectedMemory.slice();
     try { const raw = localStorage.getItem(rejectedKey()); const a = raw ? JSON.parse(raw) : []; return Array.isArray(a) ? a : []; }
     catch (_) { return []; }
   }
@@ -328,15 +369,26 @@
   function writeDropped(n) {
     try { if (n > 0) localStorage.setItem(droppedKey(), String(n)); else localStorage.removeItem(droppedKey()); } catch (_) { }
   }
+  let rejectedStoreFailed = false, rejectedStoreNotified = false, rejectedMemory = null;
   function writeRejected(list) {
+    const all = list || [];
+    const a = all.slice(-REJECTED_MAX);
+    rejectedMemory = a;              /* نسخة الجلسة: القائمة ما تضيعش من قدام المستخدم لو التخزين رفض */
     try {
-      const all = list || [];
-      const a = all.slice(-REJECTED_MAX);
       const over = all.length - a.length;
       if (over > 0) writeDropped(readDropped() + over);
       if (!a.length) localStorage.removeItem(rejectedKey());
       else localStorage.setItem(rejectedKey(), JSON.stringify(a));
-    } catch (_) { /* التخزين ممتلئ: أسوأ حالة نخسر القائمة نفسها، والشغل الأصلي مش هنا أصلًا */ }
+      rejectedStoreFailed = false;
+    } catch (e) {
+      /* التخزين ممتلئ أو ممنوع: ده مش تفصيلة تتجاهل — القائمة معروضة من الذاكرة، وبنقول إنها مش محفوظة */
+      rejectedStoreFailed = true;
+      try { console.warn('[data-service] تعذر حفظ قائمة المرفوض على الجهاز:', e && e.message); } catch (_) { }
+      if (!rejectedStoreNotified) {
+        rejectedStoreNotified = true;
+        try { if (root.toast) root.toast('تعذر حفظ قائمة التعديلات المرفوضة على الجهاز — هي معروضة دلوقتي بس، وهتضيع لو قفلت التطبيق.'); } catch (_) { }
+      }
+    }
     notifyPending();
   }
   function rejectedDropped() { return readDropped(); }
@@ -447,22 +499,29 @@
   }
   /* عزل العملية المرفوضة: نقسم الدفعة نصين ونجرّب، لحد ما نوصل لعملية واحدة لوحدها.
      الترتيب النسبي للعمليات الناجحة بيفضل زي ما هو (يسار قبل يمين) — مش بنعيد ترتيب حاجة. */
-  async function isolateRejected(ops, depth) {
+  async function isolateRejected(ops, depth, cap) {
     if (!ops.length) return { good: [], bad: [] };
     if (ops.length === 1) {
       try { await sendOps(ops); return { good: ops, bad: [] }; }
       catch (_) { return { good: [], bad: ops }; }
     }
-    if (depth >= 6) return { good: [], bad: ops };     /* سقف: ما نعملش دوامة محاولات */
+    /* السقف بيتحسب من حجم الدفعة نفسها، لأن لازم نوصل لعملية واحدة قبل ما نحكم عليها.
+       السقف الثابت القديم (6) كان بيحكم على دفعة فيها لحد 64 عملية إنها مرفوضة من غير تجربة. */
+    const limit = cap || Math.ceil(Math.log2(ops.length)) + 1;
+    if (depth >= limit) {
+      const good = [], bad = [];
+      for (const op of ops) { const one = await isolateRejected([op], depth + 1, limit); good.push(...one.good); bad.push(...one.bad); }
+      return { good, bad };
+    }
     const mid = Math.ceil(ops.length / 2);
     const left = ops.slice(0, mid), right = ops.slice(mid);
     try {
       await sendOps(left);
-      const r = await isolateRejected(right, depth + 1);
+      const r = await isolateRejected(right, depth + 1, limit);
       return { good: left.concat(r.good), bad: r.bad };
     } catch (_) {
-      const l = await isolateRejected(left, depth + 1);
-      const r = await isolateRejected(right, depth + 1);
+      const l = await isolateRejected(left, depth + 1, limit);
+      const r = await isolateRejected(right, depth + 1, limit);
       return { good: l.good.concat(r.good), bad: l.bad.concat(r.bad) };
     }
   }
@@ -476,17 +535,27 @@
       const cur = readPending();
       writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], diffToOps(diff)), error: null, tries: cur ? (cur.tries || 0) : 0 });
     }
-    /* ٢) نحاول نرفع كل حاجة؛ لو نجح، الطابور بيخلص */
+    /* ٢) نحاول نرفع كل حاجة؛ لو نجح، بنمسح اللي اتبعت بس — مش الطابور كله */
     try {
       const r = await commit();
       lastSaveError = null;
-      writePending(null);
-      return { ok: true, written: r.written || 0, pending: 0 };
+      const left = clearSentOps((r && r.sent) || []);
+      return { ok: true, written: (r && r.written) || 0, pending: left };
     } catch (e) {
       lastSaveError = e;
+      const kind = classifySaveError(e);
+      /* الرفض الدائم مش «مستني النت»: بنعزل العملية المرفوضة فورًا بنفس مسار flushPending،
+         فالشغل السليم بيفضل ماشي والمرفوض بيتعرض بسببه بدل ما الطابور يتزنق للأبد. */
+      if (kind === 'permanent') {
+        try {
+          const f = await flushPending();
+          const p = readPending();
+          return { ok: false, written: (f && f.written) || 0, pending: p ? p.ops.length : 0, rejected: (f && f.rejected) || 0, kind: 'permanent', error: e, reason: serverReason(e) };
+        } catch (_) { /* نكمّل: الطابور زي ما هو */ }
+      }
       const p = readPending();
       notifyPending();
-      return { ok: true, written: 0, pending: p ? p.ops.length : 0, error: e };
+      return { ok: false, written: 0, pending: p ? p.ops.length : 0, kind, error: e, reason: serverReason(e) };
     }
   }
 
@@ -497,8 +566,9 @@
     opsToState(p.ops);                        // بس للصفوف اللي ملهاش تعديل محلي أحدث
     try {
       const r = await commit();
-      writePending(null); lastSaveError = null;
-      return { ok: true, written: r.written || 0, pending: 0, rejected: 0 };
+      lastSaveError = null;
+      const left = clearSentOps((r && r.sent) || []);
+      return { ok: left === 0, written: (r && r.written) || 0, pending: left, rejected: 0 };
     } catch (e) {
       lastSaveError = e;
       const kind = classifySaveError(e);
@@ -524,21 +594,36 @@
       const diff = computeDiff();
       const merged = mergeOps(split.good, diffToOps(diff));
       writePending(merged.length ? { at: p.at, ops: merged, error: null, tries: 0 } : null);
+      /* العملية المرفوضة بترجع للمستخدم بسببها، فالحفظ ده مش «تم» حتى لو الباقي اترفع */
+      const refused = split.bad.length, why = refused ? serverReason(e) : '';
       if (merged.length) {
         try {
           const r2 = await commit();
-          writePending(null); lastSaveError = null;
-          return { ok: true, written: (r2.written || 0) + split.good.length, pending: 0, rejected: split.bad.length };
+          /* split.good اتبعتت واحدة واحدة بالفعل — تتحسب مرسلة، وإلا تفضل في الطابور للأبد */
+          clearSentOps([...((r2 && r2.sent) || []), ...split.good]);
+          const left = readPending();
+          lastSaveError = null;
+          return { ok: refused === 0 && !(left && left.ops.length), written: ((r2 && r2.written) || 0) + split.good.length, pending: left ? left.ops.length : 0, rejected: refused, kind: refused ? 'permanent' : '', reason: why };
         } catch (e2) {
           lastSaveError = e2;
           const again = mergeOps(merged, diffToOps(computeDiff()));
           writePending(again.length ? { at: p.at, ops: again, error: String(e2 && e2.message || e2), tries: (p.tries || 0) + 1 } : null);
-          return { ok: false, written: split.good.length, pending: again.length, rejected: split.bad.length, kind: classifySaveError(e2), error: e2 };
+          return { ok: false, written: split.good.length, pending: again.length, rejected: refused, kind: classifySaveError(e2), error: e2 };
         }
       }
       lastSaveError = null;
-      return { ok: true, written: split.good.length, pending: 0, rejected: split.bad.length };
+      return { ok: refused === 0, written: split.good.length, pending: 0, rejected: refused, kind: refused ? 'permanent' : '', reason: why };
     }
+  }
+
+  /* تعديل خارجي (نافذة تانية): القراءة من القاعدة، وبعدها المعلّق يترجع فوقها ويترفع.
+     قبل كده كان reload لوحده: الذاكرة تنسى المعلّق، وأول حفظ ناجح يمسح طابور ما اتبعتش. */
+  async function reconcile() {
+    const p = readPending();
+    await reload();
+    if (!p) return { ok: true, pending: 0 };
+    opsToState(p.ops);
+    try { return await flushPending(); } catch (e) { return { ok: false, pending: p.ops.length, error: e }; }
   }
 
   /* ---------- التزامن بين تبويبات المتصفح ---------- */
@@ -756,7 +841,7 @@
 
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
-    state, init, reload, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, setAccountScope, dropPending, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
+    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, setAccountScope, dropPending, legacyPending, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,

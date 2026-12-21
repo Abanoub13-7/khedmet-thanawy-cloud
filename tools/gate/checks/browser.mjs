@@ -175,6 +175,45 @@ export async function runBrowser() {
       };
     });
 
+    /* stage 0: the queue has to be visible, not just stored — a silent drop is the bug */
+    await step('I81', 'after a reload, the bar still names the work that is stored on the device', async p => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      await p.evaluate(() => localStorage.setItem('kt-pending-writes-v1', JSON.stringify({
+        at: new Date().toISOString(), seq: 2, ops: [
+          { n: 'students', k: 'put', id: 'S-Q1', rec: { id: 'S-Q1', name: 'معلّق واحد', grade: 'أولى ثانوي', active: true }, seq: 1 },
+          { n: 'students', k: 'put', id: 'S-Q2', rec: { id: 'S-Q2', name: 'معلّق اتنين', grade: 'أولى ثانوي', active: true }, seq: 2 },
+        ],
+      })));
+      await p.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const out = await p.evaluate(async () => {
+        await new Promise(r => setTimeout(r, 400));
+        const box = document.getElementById('saveState') || {};
+        const info = window.KTData.pendingInfo();
+        localStorage.removeItem('kt-pending-writes-v1');
+        return { bar: box.textContent || '', hidden: !!box.hidden, count: info.count };
+      });
+      return { ok: out.count === 2 && !out.hidden && out.bar.includes('2'), detail: JSON.stringify({ count: out.count, hidden: out.hidden, bar: out.bar.slice(0, 70) }) };
+    });
+
+    await step('I82', 'the sign-out dialog says how many edits are still unsent', async p => {
+      await p.evaluate(() => localStorage.setItem('kt-pending-writes-v1', JSON.stringify({
+        at: new Date().toISOString(), seq: 2, ops: [
+          { n: 'students', k: 'put', id: 'S-Q1', rec: { id: 'S-Q1' }, seq: 1 },
+          { n: 'students', k: 'put', id: 'S-Q2', rec: { id: 'S-Q2' }, seq: 2 },
+        ],
+      })));
+      await p.evaluate(async () => { try { await window.KTCloudAuth.renderCard(); } catch (_) { } });
+      /* الضغط برمجيًا: الزر في شاشة الإعدادات اللي مش معروضة في الفحص ده */
+      const hasBtn = await p.evaluate(() => { const b = document.getElementById('cloudSignOut'); if (b) { b.click(); return true; } return false; });
+      if (!hasBtn) return { ok: false, detail: 'no sign-out button rendered' };
+      await p.waitForFunction(() => { const d = document.getElementById('askDialog'); return d && d.open; }, { timeout: 5000 }).catch(() => {});
+      const txt = await p.evaluate(() => (document.getElementById('askMessage') || {}).textContent || '');
+      await p.evaluate(() => { const c = document.getElementById('askCancel'); if (c) c.click(); localStorage.removeItem('kt-pending-writes-v1'); });
+      return { ok: /2/.test(txt) && /ما اترفعش/.test(txt) && /بنفس الحساب/.test(txt), detail: JSON.stringify({ txt: txt.slice(0, 140) }) };
+    });
+
     await step('I30', 'the first-paint splash hands over to the real splash', async p => {
       const res = await p.evaluate(() => ({
         painted: document.documentElement.classList.contains('kt-painted'),

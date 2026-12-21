@@ -293,7 +293,8 @@ export async function runUnit() {
         const inMemory = !!D.state.students.find(x => x.id === 'S-B');
         fake.state.rejectWhen = null;
         return {
-          ok: r.ok && rej.length === 1 && rej[0].recId === 'S-B' && /مُنهى/.test(rej[0].reason) && D.pendingInfo().count === 0
+          /* الرفض مش نجاح: النتيجة لازم تقول permanent، والباقي يترفع، والمرفوض يتعرض بسببه */
+          ok: !r.ok && r.kind === 'permanent' && r.rejected === 1 && rej.length === 1 && rej[0].recId === 'S-B' && /مُنهى/.test(rej[0].reason) && D.pendingInfo().count === 0
             && applied.includes('S-A') && applied.includes('S-C') && !applied.includes('S-B') && !inMemory,
           detail: JSON.stringify({ r, rej: rej.map(x => [x.recId, x.reason]), applied, inMemory }),
         };
@@ -313,7 +314,7 @@ export async function runUnit() {
         const expected = ids.filter(id => id !== 'S-31');
         /* الفحص الخطي كان هيبقى 32 نداء؛ البحث الثنائي حوالي 2*log2(32) */
         return {
-          ok: r.ok && rej.length === 1 && rej[0].recId === 'S-31' && JSON.stringify(applied) === JSON.stringify(expected) && calls <= 14,
+          ok: !r.ok && r.kind === 'permanent' && r.rejected === 1 && rej.length === 1 && rej[0].recId === 'S-31' && JSON.stringify(applied) === JSON.stringify(expected) && calls <= 14,
           detail: JSON.stringify({ applied: applied.length, calls, rej: rej.map(x => x.recId) }),
         };
       });
@@ -367,7 +368,7 @@ export async function runUnit() {
         return { ok: kept === 50 && dropped === 5 && D.rejectedDropped() === 0, detail: JSON.stringify({ kept, dropped }) };
       });
 
-      await run('I43', 'sign-out clears the rejected list too', async () => {
+      await run('I43', 'an explicit reset clears the rejected list too', async () => {
         resetQueues();
         mkQueue([stu('S-Z')]);
         fake.state.rejectWhen = () => true;
@@ -378,6 +379,104 @@ export async function runUnit() {
         D.dropPending();
         const after = D.rejectedInfo().length;
         return { ok: before > 0 && after === 0, detail: before + ' -> ' + after };
+      });
+
+      /* ============================ stage 0: nothing is lost silently in the queue */
+      await run('I81', 'an external reload keeps the unsent queue, and the next save does not clear it', async () => {
+        resetQueues();
+        fake.state.failWrites = true;
+        D.state.students.push({ id: 'S-EXT', name: 'صف معلّق', grade: 'أولى ثانوي', active: true });
+        await D.commitQueued();
+        const queued = D.pendingInfo().count;
+        fake.state.failWrites = false;
+        await D.reload();                                  /* ما كان يفعله onExternalChange: قراءة فقط */
+        D.state.students.push({ id: 'S-NEW', name: 'صف جديد', grade: 'أولى ثانوي', active: true });
+        const r = await D.commitQueued();
+        const raw = JSON.parse(sb.localStorage.getItem('kt-pending-writes-v1:u-1') || '{"ops":[]}');
+        const kept = raw.ops.some(o => o.id === 'S-EXT');
+        const sentExt = fake.state.applied.some(o => o.id === 'S-EXT');
+        return { ok: queued === 1 && kept && !sentExt, detail: JSON.stringify({ queued, kept, sentExt, pending: r.pending }) };
+      });
+
+      await run('I81', 'reconcile puts the pending work back on top and uploads it', async () => {
+        resetQueues();
+        fake.state.failWrites = true;
+        D.state.students.push({ id: 'S-REC', name: 'معلّق', grade: 'أولى ثانوي', active: true });
+        await D.commitQueued();
+        fake.state.failWrites = false;
+        D.state.students = D.state.students.filter(x => x.id !== 'S-REC');   /* الذاكرة تنساه مثل reload */
+        const r = await D.reconcile();
+        const landed = !!fake.tables.students.find(x => x.id === 'S-REC');
+        return { ok: landed && D.pendingInfo().count === 0, detail: JSON.stringify({ landed, pending: D.pendingInfo().count, r }) };
+      });
+
+      await run('I82', 'sign-out freezes the queue under its account and another account never sees it', async () => {
+        resetQueues();
+        fake.state.failWrites = true;
+        D.state.students.push({ id: 'S-FRZ', name: 'مجمّد', grade: 'أولى ثانوي', active: true });
+        await D.commitQueued();
+        fake.state.failWrites = false;
+        D.setAccountScope('');                            /* الخروج */
+        const frozen = !!sb.localStorage.getItem('kt-pending-writes-v1:u-1');
+        D.setAccountScope('u-2');                         /* حساب تاني على نفس الجهاز */
+        const otherSees = D.pendingInfo().count;
+        D.setAccountScope('u-1');                         /* نفس الحساب يرجع */
+        const mine = D.pendingInfo().count;
+        return { ok: frozen && otherSees === 0 && mine === 1, detail: JSON.stringify({ frozen, otherSees, mine }) };
+      });
+
+      await run('I82', 'an unbound queue is reported and never uploaded or migrated', async () => {
+        resetQueues();
+        sb.localStorage.setItem('kt-pending-writes-v1', JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [stu('S-OLD')] }));
+        D.setAccountScope('u-9');
+        const seen = D.pendingInfo().legacy;
+        const migrated = !!sb.localStorage.getItem('kt-pending-writes-v1:u-9');
+        const raw = !!sb.localStorage.getItem('kt-pending-writes-v1');
+        const uploaded = fake.state.applied.some(o => o.id === 'S-OLD');
+        sb.localStorage.removeItem('kt-pending-writes-v1');
+        D.setAccountScope('u-1');                          /* نرجّع النطاق للفحص اللي بعده */
+        return { ok: !!seen && seen.count === 1 && !migrated && raw && !uploaded, detail: JSON.stringify({ seen, migrated, raw, uploaded }) };
+      });
+
+      await run('I83', 'a corrupted queue is reported and its bytes are kept aside', async () => {
+        resetQueues();
+        D.setAccountScope('u-1');
+        sb.localStorage.setItem('kt-pending-writes-v1:u-1', '{ مش JSON');
+        const info = D.pendingInfo();
+        const keys = Object.keys(sb.localStorage._dump());
+        const moved = keys.filter(k => k.includes(':corrupt:'));
+        const keptBytes = moved.length ? sb.localStorage.getItem(moved[0]) : null;
+        /* كتابة جديدة بعد الفساد ما بتمسحش البايتات المحفوظة جانبًا */
+        D.state.students.push({ id: 'S-AFTER', name: 'بعد الفساد', grade: 'أولى ثانوي', active: true });
+        await D.commitQueued();
+        const stillThere = moved.length ? sb.localStorage.getItem(moved[0]) : null;
+        return { ok: !!info.corrupt && info.count === 0 && keptBytes === '{ مش JSON' && stillThere === keptBytes, detail: JSON.stringify({ corrupt: !!info.corrupt, count: info.count, moved: moved.length }) };
+      });
+
+      await run('I84', 'a refusal during a normal save is reported as a refusal, and the good rows still land', async () => {
+        resetQueues();
+        fake.state.rejectWhen = ops => ops.some(o => o.id === 'S-BAD');
+        fake.state.rejectError = rejectErr('المخدوم مُنهى');
+        ['S-GOOD1', 'S-BAD', 'S-GOOD2'].forEach(id => D.state.students.push({ id, name: 'مخدوم ' + id, grade: 'أولى ثانوي', active: true }));
+        const r = await D.commitQueued();
+        const rej = D.rejectedInfo();
+        const applied = fake.state.applied.map(o => o.id);
+        const badInMemory = !!D.state.students.find(x => x.id === 'S-BAD');
+        fake.state.rejectWhen = null;
+        return {
+          ok: r.ok === false && r.kind === 'permanent' && rej.some(x => x.recId === 'S-BAD') && /مُنهى/.test(rej[0].reason)
+            && applied.includes('S-GOOD1') && applied.includes('S-GOOD2') && !applied.includes('S-BAD') && !badInMemory,
+          detail: JSON.stringify({ ok: r.ok, kind: r.kind, rej: rej.map(x => x.recId), applied: applied.filter(x => /^S-(GOOD|BAD)/.test(x)), badInMemory }),
+        };
+      });
+
+      await run('I84', 'a transient failure during a normal save keeps everything and says so', async () => {
+        resetQueues();
+        fake.state.failWrites = true;
+        D.state.students.push({ id: 'S-TMP', name: 'مؤقت', grade: 'أولى ثانوي', active: true });
+        const r = await D.commitQueued();
+        fake.state.failWrites = false;
+        return { ok: r.ok === false && r.kind === 'transient' && r.pending === 1 && D.rejectedInfo().length === 0, detail: JSON.stringify({ ok: r.ok, kind: r.kind, pending: r.pending }) };
       });
 
       await run('I3', 'replay is idempotent (same row, same value)', async () => {

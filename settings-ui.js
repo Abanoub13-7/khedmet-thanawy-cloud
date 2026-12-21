@@ -296,8 +296,18 @@
   async function renderRejectedCard() {
     const box = $('rejectedCard'); if (!box) return;
     const list = (root.KTData && typeof root.KTData.rejectedInfo === 'function') ? root.KTData.rejectedInfo() : [];
-    box.hidden = !list.length;
-    if (!list.length) { box.innerHTML = ''; return; }
+    /* شغل قديم على الجهاز من غير حساب: بيتعرض هنا، وما بيتبعتش، وما بيتمسحش */
+    let legacy = null;
+    try { legacy = (root.KTData && typeof root.KTData.pendingInfo === 'function') ? (root.KTData.pendingInfo().legacy || null) : null; } catch (_) { legacy = null; }
+    const legacyBlock = legacy ? '<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true">' +
+      '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div>' +
+      '<h3>شغل قديم على الجهاز مش مربوط بحساب</h3>' +
+      '<p>' + (legacy.corrupt
+        ? 'فيه طابور قديم على الجهاز تالف ومش مربوط بحساب، ومحفوظ زي ما هو.'
+        : 'فيه ' + legacy.count + (legacy.count === 1 ? ' تعديل قديم' : ' تعديلات قديمة') + ' على الجهاز من غير حساب. مش هتترفع لوحدها، ومش هتتمسح. لو تعرف الحساب اللي كانت شغالة عليه، سجّل دخولك بيه.') +
+      '</p></div></div>' : '';
+    box.hidden = !list.length && !legacy;
+    if (box.hidden) { box.innerHTML = ''; return; }
     const rows = list.map(r =>
       '<div class="rj-row">' +
         '<div class="rj-main"><b>' + esc(r.label || 'تعديل') + '</b>' +
@@ -308,12 +318,12 @@
           '<button type="button" class="secondary-btn" data-rj-drop="' + esc(r.id) + '">تجاهل</button>' +
         '</div>' +
       '</div>').join('');
-    box.innerHTML = '<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true">' +
+    box.innerHTML = legacyBlock + (list.length ? '<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true">' +
       '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div>' +
       '<h3>تعديلات رفضها السيرفر</h3>' +
       '<p>التعديل ده مش هيتحفظ مهما استنينا. «حاول تاني» يبعته مرة كمان، و«تجاهل» يشيله من القائمة.</p>' +
       droppedNote() +
-      '</div></div>' + rows;
+      '</div></div>' + rows : '');
   }
 
   /* القائمة بتشيل الأقدم لما تتملي — لازم يتقال، ما ينفعش يختفي شغل في صمت */
@@ -333,7 +343,7 @@
       try {
         root.KTData.requeueRejected([retryId]);
         const r = await root.KTData.flushPending();
-        if (r && r.ok) toast('تم إرسال التعديل');
+        if (r && r.ok && !r.rejected) toast('تم إرسال التعديل');
         else if (r && r.kind === 'auth') toast('انتهت الجلسة — سجّل دخولك');
         else if (r && r.kind === 'permanent') toast('السيرفر رفضه تاني — السبب ظاهر في القائمة');
         else toast('لسه مفيش نت — التعديل رجع للطابور');

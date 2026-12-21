@@ -24,11 +24,11 @@ An invariant is violated by *any* change that makes it false, including changes 
 
 ### A. Session and the offline queue
 
-**I1 — Sign-out clears the session and the offline queue, completely.**
-- *Why:* a shared phone: the next servant must not inherit the previous one's session, cached profile, account scope, or unsent edits. This broke before (a `ReferenceError` inside `init` meant sign-out never cleared the queue — fixed in `090975c`).
-- *Enforced by:* `cloud-auth.js:169-183` on `SIGNED_OUT` → `dropMe()`, `dropScope()`, `KTData.dropPending()`, sync timer stopped, reload.
-- *Breaks if:* the sign-out path is changed to a plain `signOut()` without the event handler; a new cache key is added and not dropped; the handler is moved back inside `init`.
-- *Checked by:* browser test — fill the queue offline, sign out, assert `kt-pending-writes-v1*`, `kt-me-cache-v1`, `kt-account-scope-v1` are all gone and the login gate is showing.
+**I1 — Sign-out clears the session and the account scope, and freezes the offline queue under its account.**
+- *Why:* a shared phone: the next servant must not inherit the previous one's session, cached profile or account scope. But unsent work is not the session — deleting it loses work the user believes is safe. So it stays, frozen under the account that made it, and resumes when that account signs in again. (Owner decision, 21 Dec 2026, FIX-015 stage 0: «تجميد لحسابه، لا حذف».)
+- *Enforced by:* `cloud-auth.js` on `SIGNED_OUT` → `dropMe()`, `dropScope()`, session uid dropped, sync timer stopped, reload; **no** `dropPending()` on any sign-in, sign-out or account-switch path. The queue, the rejected list and the dropped counter stay under their account-suffixed keys.
+- *Breaks if:* `dropPending()` returns to a sign-out or switch path, or a queue key loses its account suffix.
+- *Checked by:* static check (zero `dropPending()` calls in `cloud-auth.js`), unit check (freeze across a scope change, a second account sees nothing, the same account resumes), browser check (the sign-out dialog names how many edits are unsent).
 
 **I2 — The pending queue is account-scoped, and no write happens before the scope is set.**
 - *Why:* two accounts on one device must never upload each other's work.
@@ -48,11 +48,35 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Breaks if:* ops are sent per store, or an error is swallowed mid-batch.
 - *Checked by:* contract test on the adapter (single `kt_apply` call per commit) + a server-rejection test.
 
-**I5 — A failed save never leaves the UI claiming success.**
-- *Why:* the user must know whether the work is on the server, on the device, or lost.
-- *Enforced by:* `trySave()` → `commitQueued()` returns `{pending}`; the save bar (`save-state.js`) shows the count; a real failure reloads memory from the server.
-- *Breaks if:* a new save path bypasses `trySave`, or the toast is treated as the state.
-- *Checked by:* browser test — force a rejected write and assert the bar text and the retained memory.
+**I5 — A failed save never leaves the UI claiming something the queue cannot back.**
+- *Why:* the user must know whether the work is on the server, on the device, or lost — and a refusal is not "waiting for the network".
+- *Enforced by:* `commitQueued()` returns `{ok, kind, pending, rejected, reason}`, with `kind` from `classifySaveError` (transient / auth / permanent); `trySave()` maps it to three honest messages; `flushPending()` returns `ok:false` with `kind:'permanent'` when the retried op was refused again, so «حاول تاني» stops saying "تم"; the save bar shows the pending count.
+- *Breaks if:* a new save path bypasses `trySave`, `ok` is returned true on a failure, or the toast is treated as the state.
+- *Checked by:* unit checks I84 (a refusal during a normal save, a transient failure), browser check on the bar text.
+
+**I54 — An external change never erases the pending trace, and a successful save clears only what it sent.**
+- *Why:* a change from another window used to call `reload()`, which dropped the queued work from memory; the next successful save then sent nothing and cleared a queue that had never been uploaded (FIX-015 stage 0, the silent loss).
+- *Enforced by:* `KTData.reconcile()` on external change (read the database, put the pending ops back on top, then flush); `doCommit` returns the ops it sent and `clearSentOps()` removes only those, matched by `(store,id)`.
+- *Breaks if:* the external-change handler goes back to `reload()`, or a success path clears the whole key again.
+- *Checked by:* unit checks I81 (external reload then a successful save keeps the unsent op; reconcile uploads it).
+
+**I55 — The queue's order survives a reload, and a corrupted queue is reported, never overwritten.**
+- *Why:* `seq` restarted at 0 on every load, so a reload broke dependency order; and a queue whose JSON was damaged read as "nothing pending" and was overwritten by the next write — both silent.
+- *Enforced by:* the stored queue carries `seq`, and `opSeq` resumes from the largest stored value; `readPending()` distinguishes absent from damaged, moves the damaged bytes to `<key>:corrupt:<time>`, keeps them, and tells the user once.
+- *Breaks if:* `seq` is dropped from the stored shape, or the parse error is swallowed again.
+- *Checked by:* unit check I83 (corrupt payload reported, bytes kept aside, still there after a later write).
+
+**I56 — A queue with no account is reported, never uploaded and never migrated.**
+- *Why:* on a shared device the old unbound queue used to migrate to whichever account signed in next, which uploads one servant's work as another's.
+- *Enforced by:* no migration in `setAccountScope`; `pendingInfo().legacy` exposes it, and the settings card names it without offering to send it.
+- *Breaks if:* a migration or a flush of the legacy key is added.
+- *Checked by:* unit check I82 (unbound queue reported, not migrated, not uploaded).
+
+**I57 — Isolation reaches single operations before anything is called rejected, and a refused-list write failure is reported.**
+- *Why:* the fixed depth cap of 6 declared chunks of up to 64 ops rejected without ever trying them, and a failed write of the rejected list was swallowed — both lose work quietly.
+- *Enforced by:* `isolateRejected` computes its cap from the batch size (`ceil(log2 n)+1`) and always tries a single op alone; `writeRejected` sets a flag and tells the user once when storage refuses, keeping the list in memory for the session.
+- *Breaks if:* the cap becomes a constant again, or the storage failure is swallowed.
+- *Checked by:* unit check I43 (one bad op in 32 is isolated, the other 31 land, call count stays logarithmic).
 
 ### B. Service worker and cache
 

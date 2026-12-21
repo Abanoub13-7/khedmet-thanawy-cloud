@@ -194,7 +194,7 @@
       if (prevUid && prevUid !== bootUid) {
         /* التطبيق اتبنى لحساب، والجلسة بقت لحساب تاني: مفيش تبديل دور في الذاكرة */
         dropMe(); dropScope(); dropSessionUid(); saveSessionUid(bootUid);
-        try { if (root.KTData.dropPending) root.KTData.dropPending(); } catch (_) { }
+        /* الخروج وتبديل الحساب بيجمّدوا الطابور لحسابه (مفتاح مربوط بالحساب) — ما بيتمسحش */
         hardReload();
         return null;
       }
@@ -269,7 +269,7 @@
         if (!uid0) { dropMe(); dropScope(); dropSessionUid(); hardReload(); return; }
         if (was0 && uid0 !== was0) {
           dropMe(); dropScope(); dropSessionUid(); saveSessionUid(uid0);
-          try { if (root.KTData.dropPending) root.KTData.dropPending(); } catch (_) { }
+        /* الخروج وتبديل الحساب بيجمّدوا الطابور لحسابه (مفتاح مربوط بالحساب) — ما بيتمسحش */
           hardReload();
           return;
         }
@@ -282,7 +282,7 @@
         dropMe();
         dropScope();
         dropSessionUid();
-        try { if (root.KTData.dropPending) root.KTData.dropPending(); } catch (_) { }
+        /* الطابور بيتجمّد لحسابه: الخروج ما بيمسحش شغل ما اترفعش (قرار Abn) */
         try { if (syncTimer) { clearInterval(syncTimer); syncTimer = null; } } catch (_) { }
         hardReload();
         return;
@@ -295,7 +295,7 @@
           dropMe();
           dropScope();
           saveSessionUid(uid);
-          try { if (root.KTData.dropPending) root.KTData.dropPending(); } catch (_) { }
+        /* الخروج وتبديل الحساب بيجمّدوا الطابور لحسابه (مفتاح مربوط بالحساب) — ما بيتمسحش */
           hardReload();
         } else if (uid && !was) {
           saveSessionUid(uid);
@@ -350,7 +350,13 @@
     if (root.KTRole && root.KTRole.wireCard) root.KTRole.wireCard(card);
     const out = $('cloudSignOut');
     if (out) out.onclick = async () => {
-      const ok = root.askDialog ? await root.askDialog({ title: 'تسجيل الخروج', message: 'هتسجّل خروجك من الجهاز ده بس. البيانات على السحابة مش هتتأثر.', okText: 'تسجيل الخروج', cancelText: 'إلغاء' }) : true;
+      /* الخروج ما بيمسحش طابور ما اترفعش: لو فيه معلّق، الحوار بيقول عدده قبل ما يخرج */
+      let pendingNow = 0;
+      try { pendingNow = (root.KTData && root.KTData.pendingInfo) ? (root.KTData.pendingInfo().count || 0) : 0; } catch (_) { pendingNow = 0; }
+      const outMsg = pendingNow
+        ? 'فيه ' + pendingNow + (pendingNow === 1 ? ' تعديل' : ' تعديلات') + ' لسه ما اترفعش. لو خرجت، هيفضل محفوظ على الجهاز ويرجع لما تدخل بنفس الحساب. تخرج؟'
+        : 'هتسجّل خروجك من الجهاز ده بس. البيانات على السحابة مش هتتأثر.';
+      const ok = root.askDialog ? await root.askDialog({ title: 'تسجيل الخروج', message: outMsg, okText: 'تسجيل الخروج', cancelText: 'إلغاء' }) : true;
       if (!ok) return;
       await root.KTDB.signOut();
       location.reload();
