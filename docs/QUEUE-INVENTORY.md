@@ -32,24 +32,30 @@ for removals outside it.
 |---|------|-----------------|-----------------------|----------------|-------|
 | B1 | quarantine, localStorage | copies the bytes out, then removes the original | the payload does not parse | copy read back byte-equal before the original is released | I128 |
 | B2 | quarantine, IndexedDB | copies the record out, sets `idbQueueCorrupt` | the record is not a queue shape | copy read back equal, in the namespace `corruptKeys()` lists; a failed copy leaves the record untouched and blocked | I129, I137 |
+| B2b | the same inspection, run while the app is open | `idbQueueCorrupt`, `corruptBlocked`, `corruptInfo` | the queue looks empty but the store is IndexedDB — checked before every flush, not only at open | the record is read and classified; a corrupt one is copied out, blocked and never overwritten | I142 |
 | B3 | settle, `clearCorrupt` | `corruptBlocked`, `corruptInfo` | whatever is in place **in both stores** right now | it re-reads localStorage and consults `idbQueueCorrupt`; the block stays closed while an IDB corruption is unresolved, and opens in the same call that clears it | I135, I136, I138 |
 | B4 | merge read-back | releases the localStorage source | the merged queue is fully in IndexedDB | op count, per-op fingerprint and seq must match exactly; a partial write keeps the source and reports the failure | I139 |
 | B5 | upload release | removes the queue bytes | the send succeeded | the send's own `sent` list drives the release; the log records `uploaded` | I130 |
 | B6 | `dropPending` | clears queue and rejected records | the user asked | `userAsked`, logged | I131, I132 |
-| B7 | `setAccountScope` | clears the in-memory rejected list, corrupt flags and storage flags | the account scope changed | it clears on every change, and I89 checks the second account sees none of the first one's state | I89 |
+| B7 | `setAccountScope` | clears the in-memory rejected list, corrupt flags, storage flags **and the queue cache** | the account scope changed | the queue cache is dropped and the new account's own key is loaded; the second account cannot read, upload or delete the first one's queue | I89, I143 |
 | B8 | sign-out | nothing | — | the dialog reports the pending count from `pendingInfo()` | I82 |
-| B9 | snapshot write (`saveSnapshot`) | writes the cold-open copy and `snapshotState` | a load or a commit happened | `snapshotSave` returns `ok` and `snapshotState` only moves on success — but **both callers swallow a failure**, so a stale cold-open copy is silent | none (see below) |
+| B9 | snapshot write (`snapshotAttempt` → `saveSnapshot`) | writes the cold-open copy, `snapshotState`, and `snapshotError` | a load or a commit happened | `snapshotSave` returns `ok`; on failure the callers record `snapshotError`, tell the user once that the device copy could not be saved, and keep working on the server as the truth | I141 |
+
+## A note on the shape of these decisions
+
+Table B is a list of decisions, and three of the defects in this family came from the same move:
+a decision was taken and the proof that it happened was swallowed, assumed, or checked for shape
+instead of completeness. There should probably be one place that decides "this was stored", the way
+`releaseQueueBytes` decides "these bytes may go" — one function that takes the proof as an argument
+and refuses the decision without it, rather than each caller remembering to check. That is a design
+change, not a fix, so it is written down here rather than built now.
 
 ## Still unproven
 
-- **B9, the snapshot write.** The decision "the cold-open copy is current" has a proof inside
-  `saveSnapshot` (the `ok` from `snapshotSave`), but `init` and `reload` ignore it. Nothing tells the
-  user that their offline copy is older than their data, and no check fails when it is. This is the
-  one path in either table with no check, and it is deliberate to say so rather than list it as covered.
-- **A3/B2, an IDB corruption that appears while the app is already open.** The detection runs in
-  `loadQueue`, which runs at open and after a merge. A record that goes corrupt during a session is
-  only noticed on the next open.
-- **A10/B8, sign-out on a shared device.** Nothing deletes the queue on sign-out by design, and the
-  dialog says so; what is unproven is that the *next* account cannot see it — that is guarded by the
-  account-scoped keys (`kt-pending-writes-v1:<uid>`) and checked for the unscoped legacy key (I98),
-  not by a check on the scoped key of a previous account.
+- **A corruption that appears between two flushes.** It is now caught before every flush and at open
+  (B2b), but a corrupt record that appears while the app is idle and never flushes again is only seen
+  at the next open. I do not think that can lose work — the bytes are still on disk and nothing
+  overwrites them until a write is attempted — but it is not proven.
+- **A failed snapshot on a device that then goes offline.** The user is told the device copy could
+  not be saved, and the server is the truth while they are online; what the cold open shows after a
+  failed snapshot and then losing the network is not covered by a check.

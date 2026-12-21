@@ -2495,6 +2495,78 @@ export async function runUnit() {
       };
     });
 
+    await runS('I141', 'a failed snapshot write is reported, and the app keeps working on the server', async () => {
+      const store = mkStore();
+      const { fake, sb, D, toasts } = mk(store);
+      /* نسخة الجهاز بترفض الكتابة، وده مش بيوقف أي حاجة تانية */
+      sb.KTRole = { get: () => ({ role: 'admin', name: 'أمين' }), isAdmin: () => true };
+      sb.KTDB.snapshotSave = async () => ({ ok: false, reason: 'quota' });
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      const failed = D.pendingInfo().snapshotError;
+      const said = toasts.some(t => /نسخة الجهاز/.test(String(t)));
+      /* وبعد ما الكتابة تنجح، الخطأ بيتشال */
+      sb.KTDB.snapshotSave = async () => ({ ok: true });
+      await D.snapshotAttempt('save');
+      const cleared = D.pendingInfo().snapshotError;
+      const students = D.state.students.length;
+      return {
+        ok: !!failed && failed.reason === 'quota' && said && cleared === null && students === 1,
+        detail: JSON.stringify({ failed, said, cleared, students }),
+      };
+    });
+
+    await runS('I142', 'a corruption that appears after the open is caught before anything is written', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      /* السجل بقى تالفًا والتطبيق مفتوح: الفحص بيحصل عند أول إرسال، مش بس عند الفتح */
+      await store.set(QKEY, { ops: 'not-an-array' });
+      fake.state.failWrites = true;
+      await D.flushPending();
+      const info = D.pendingInfo();
+      const after = await store.get(QKEY);
+      const copies = D.corruptKeys();
+      return {
+        ok: info.blocked === true && /idb/.test(String(info.corrupt && info.corrupt.why))
+          && after && after.ops === 'not-an-array' && copies.length === 1,
+        detail: JSON.stringify({ blocked: info.blocked, why: info.corrupt && info.corrupt.why, untouched: after && after.ops === 'not-an-array', copies: copies.length }),
+      };
+    });
+
+    await runS('I143', 'a second account cannot read, upload or delete the first account queue', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      D.setAccountScope('owner-1');
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      fake.state.failWrites = true;
+      D.state.students.push({ id: 'OWN1', name: 'شغل المالك', grade: 'أولى ثانوي', active: true });
+      await D.commitQueued();
+      await D.awaitQueuePersist();
+      const ownerPending = D.pendingInfo().count;
+      const ownerRecord = await store.get('queue:owner-1');
+      /* حساب تاني على نفس الجهاز */
+      D.setAccountScope('servant-2');
+      const seen = D.pendingInfo().count;
+      fake.state.failWrites = false;
+      fake.state.sentBatches.length = 0;
+      await D.flushPending();
+      const uploadedByB = fake.state.sentBatches.flat().map(o => o.id);
+      D.dropPending({ userAsked: true });
+      await D.awaitQueuePersist();
+      const ownerStillThere = await store.get('queue:owner-1');
+      /* رجوع المالك: شغله لسه مكانه وبيترفع */
+      D.setAccountScope('owner-1');
+      await D.loadQueue();
+      const back = D.pendingInfo().count;
+      await D.flushPending();
+      const uploadedByOwner = fake.state.sentBatches.flat().map(o => o.id);
+      return {
+        ok: ownerPending === 1 && seen === 0 && uploadedByB.length === 0
+          && !!ownerRecord && !!ownerStillThere && back === 1 && uploadedByOwner.indexOf('OWN1') >= 0,
+        detail: JSON.stringify({ ownerPending, seen, uploadedByB, ownerStillThere: !!ownerStillThere, back, uploadedByOwner }),
+      };
+    });
+
     /* ---------- الحالة الكاملة: أوفلاين، قفل، فتح أوفلاين تاني، رجوع النت ---------- */
     await runS('I126', 'close and reopen offline, then reconnect: both edits upload, in order, once each', async () => {
       const store = mkStore();

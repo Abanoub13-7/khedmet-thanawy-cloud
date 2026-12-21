@@ -172,7 +172,8 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I107', 'the pull honours the warm TTL, and the snapshot stamp uses the pull time', () => {
     const dbj = read('db.js'), ds = read('data-service.js');
     const ttl = /const d = \(warmFresh\(\) && warmData\) \|\| await/.test(dbj);
-    const stamp = ds.includes("saveSnapshot('pull')") && ds.includes('lastPullAt()');
+    /* النداء بقى snapshotAttempt('pull') عشان فشل كتابة النسخة يتبلّغ بدل ما يت swall */
+    const stamp = (ds.includes("snapshotAttempt('pull')") || ds.includes("saveSnapshot('pull')")) && ds.includes('lastPullAt()');
     return { ok: ttl && stamp, detail: JSON.stringify({ ttl, stamp }) };
   });
   r.check('I135', 'clearCorrupt settles the block before it returns', () => {

@@ -85,7 +85,7 @@
     snap = snapshotFromState();
     const ls = await DB.getMeta('lastSave');
     lastSaveAt = ls || null;
-    try { await saveSnapshot('pull'); } catch (_) { /* اللقطة مش حرجة للمسار العادي */ }
+    await snapshotAttempt('pull');
     return state;
   }
 
@@ -149,7 +149,7 @@
     }
     lastSaveAt = stamp;
     notifyOthers();
-    try { await saveSnapshot(); } catch (_) { /* اللقطة مش حرجة للمسار العادي */ }
+    await snapshotAttempt('save');
     return { written: diff.count, sent: diffToOps(diff) };
   }
 
@@ -209,6 +209,11 @@
     /* مفيش ترحيل: طابور قديم غير مربوط بحساب ما يترفعش لحساب بيدخل بعده على جهاز مشترك.
        بيفضل مكانه زي ما هو، وبيتعرض في الإعدادات (legacyPending)، وما بيتمسحش. */
     accountScope = next;
+    /* الطابور نفسه كمان: نسخة الذاكرة بتاعة الحساب القديم ما تفضلش مقروءة أو قابلة للرفع
+       تحت الحساب الجديد. بنصفّرها ونقرا طابور الحساب الجديد من مفتاحه. */
+    queueCache = null; queueLoaded = false; queueMigrated = null;
+    if (idbQueue()) { try { loadQueue().catch(() => { queueLoaded = true; }); } catch (_) { queueLoaded = true; } }
+    notifyPending();
   }
   /* الطابور القديم اللي ملهوش حساب: بيتعرض، وما بيتبعتش، وما بيتمسحش */
   function legacyPending() {
@@ -371,6 +376,30 @@
     opSeq = Math.max(opSeq, Number(o.seq) || 0, ...o.ops.map(x => Number(x && x.seq) || 0));
     if (!o.ops.length) return null;
     return Object.assign({}, o, { ops: normalizeOps(o.ops, o.at) });
+  }
+
+  /* فحص سجل IDB في أي وقت: بيكتشف الفساد اللي بيظهر بعد الفتح، وبيحفظ نسخة منه جانبًا قبل أي كتابة.
+     بيرجّع { corrupt: bool } — وبيستخدمه loadQueue وflushPending. */
+  async function inspectQueueStore() {
+    if (!idbQueue()) return { corrupt: false };
+    let stored = null;
+    try { stored = await root.KTDB.queueGet(queueKey()); } catch (_) { return { corrupt: false }; }
+    if (!stored) return { corrupt: false };
+    if (Array.isArray(stored.ops)) return { corrupt: false };
+    const at = nowIso();
+    const dest = pendingKey() + ':corrupt:' + at.replace(/[:.]/g, '-');
+    let kept = '';
+    try { localStorage.setItem(dest, JSON.stringify(stored)); kept = localStorage.getItem(dest) === JSON.stringify(stored) ? dest : ''; } catch (_) { }
+    idbQueueCorrupt = true;
+    corruptBlocked = true;
+    corruptInfo = { at, bytes: JSON.stringify(stored).length, movedTo: kept, keptInPlace: !kept, why: 'idb queue corrupt (seen while open)' };
+    if (!kept) { corruptInfo.why = 'idb queue corrupt (seen while open, copy failed)'; }
+    if (!corruptNotified) {
+      corruptNotified = true;
+      try { if (root.toast) root.toast('الطابور المحفوظ في تخزين الجهاز اتلف، وحفظناه جانبًا بدل ما يتمسح.'); } catch (_) { }
+    }
+    notifyPending();
+    return { corrupt: true, kept };
   }
 
   /* أول قراءة بعد فتح التطبيق: IDB، ثم أي طابور قديم في localStorage — الاتنين بيتدمجوا،
@@ -689,7 +718,7 @@
       rejected: rj.length, rejectedDropped: readDropped(),
       lastRejected: last ? { label: last.label || opLabel(last.op), reason: last.reason, at: last.at } : null,
       corrupt: corruptInfo, corruptKeys: corruptKeys(), blocked: corruptBlocked, legacy: legacyPending(),
-      snapshot: snapshotState, backend: queueBackend, migrated: queueMigrated
+      snapshot: snapshotState, snapshotError, backend: queueBackend, migrated: queueMigrated
     };
   }
   function notifyPending() {
@@ -1020,6 +1049,9 @@
   }
   function flushPending() { return withQueueLock(flushPendingInner); }
   async function flushPendingInner() {
+    /* فساد ظهر بعد الفتح: قبل أي إرسال، لو الطابور باين فاضي والمخزن هو IDB، نتأكد إن السجل فعلًا
+       فاضي مش تالف — وإلا كان هيعدّي كأنه مفيش شغل. */
+    if (idbQueue() && !readPending()) { try { await inspectQueueStore(); } catch (_) { } }
     const p = readPending();
     if (!p) return withStorage({ ok: true, written: 0, pending: 0, rejected: 0 });
     opsToState(p.ops);                        // بس للصفوف اللي ملهاش تعديل محلي أحدث
@@ -1100,6 +1132,22 @@
 
   /* ---------- لقطة آخر مزامنة (الفتح البارد بدون إنترنت) ---------- */
   let snapshotState = null;    /* {at, role, appVersion, dataVersion, counts, which} */
+  /* فشل كتابة نسخة الجهاز: مش بيوقف الحفظ (السيرفر هو الحقيقة)، لكنه بيتقال للمستخدم مرة،
+     وبيبان في التشخيص — نسخة قديمة بصمت هي بالظبط اللي بتخلي الفتح من غير نت يبان كأنه ضيّع شغل. */
+  let snapshotError = null, snapshotNotified = false;
+  async function snapshotAttempt(why) {
+    let r = null;
+    try { r = await saveSnapshot(why); }
+    catch (e) { r = { ok: false, reason: String((e && e.message) || e) }; }
+    if (r && r.ok) { snapshotError = null; snapshotNotified = false; return r; }
+    snapshotError = { at: nowIso(), why: why || 'save', reason: (r && r.reason) || 'unknown' };
+    if (!snapshotNotified) {
+      snapshotNotified = true;
+      try { if (root.toast) root.toast('مقدرناش نحفظ نسخة الجهاز. الشغل محفوظ على السيرفر، بس الفتح من غير نت هيعرض نسخة أقدم.'); } catch (_) { }
+    }
+    notifyPending();
+    return r;
+  }
   function currentRole() {
     try { const me = root.KTRole && root.KTRole.get ? root.KTRole.get() : null; return me && me.role ? String(me.role) : ''; } catch (_) { return ''; }
   }
@@ -1407,7 +1455,7 @@
 
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
-    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
+    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,

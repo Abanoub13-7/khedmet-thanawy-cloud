@@ -114,7 +114,7 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Why:* five rounds of fixes kept landing in state paths - showing a preserved copy, settling a lock, verifying a write - because the first inventory enumerated deletion sites and not decisions (REV-043).
 - *Enforced by:* `docs/QUEUE-INVENTORY.md` lists both families: every path that removes queue bytes (table A) and every path that changes queue state or decides work is stored (table B), each with its authorising condition, the proof that the change happened, and the check that fails when the proof is missing. `releaseQueueBytes` is the only place queue bytes leave, and I134 enforces that by searching the file.
 - *Breaks if:* a path is added without a row, a row's proof is weakened (shape instead of completeness), or a preserved copy lands outside the namespace the listing and the clear path can reach.
-- *Checked by:* I134 (no removals outside the gate), I137 (an IndexedDB corrupt copy is listed, kept bare and removed on request), I138 (an unresolved IndexedDB corruption keeps the block closed), I139 (a partial merge write keeps the source), each proven by mutation.
+- *Checked by:* I134 (no removals outside the gate), I137 (an IndexedDB corrupt copy is listed, kept bare and removed on request), I138 (an unresolved IndexedDB corruption keeps the block closed), I139 (a partial merge write keeps the source), I141 (a failed snapshot write is reported, not swallowed), I142 (a corruption that appears while the app is open is caught before a write), I143 (a second account cannot read, upload or delete the first account's queue), each proven by mutation.
 
 ### B. Service worker and cache
 
