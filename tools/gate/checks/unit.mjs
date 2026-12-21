@@ -2652,23 +2652,25 @@ export async function runUnit() {
       };
     });
 
-    await runS('I148', 'no decision is taken without its proof', async () => {
+    await runS('I148', 'no decision is taken without a proof that came from a read', async () => {
       const store = mkStore();
       const { D } = mk(store);
       D.setAccountScope('u-1');
-      const noProofStored = D.decide('stored', { ok: false }, 'x');
-      const yesProofStored = D.decide('stored', { ok: true }, 'x');
-      const noProofUnlock = D.decide('unlocked', { classified: true, corrupt: true }, 'x');
-      const yesUnlock = D.decide('unlocked', { classified: true, corrupt: false }, 'x');
+      const literalStored = D.decide('stored', { ok: true }, 'x');                       /* حرفي: مرفوض */
+      const readStored = D.decide('stored', { ok: true, from: 'read-back' }, 'x');
+      const failedRead = D.decide('stored', { ok: false, from: 'read-back' }, 'x');
+      const literalUnlock = D.decide('unlocked', { classified: true, corrupt: false }, 'x');
+      const readUnlock = D.decide('unlocked', { classified: true, corrupt: false, from: 'read' }, 'x');
+      const stillCorrupt = D.decide('unlocked', { classified: true, corrupt: true, from: 'read' }, 'x');
       const noProofRemove = D.decide('removed', {}, 'x');
       const askedRemove = D.decide('removed', { userAsked: true }, 'x');
       const unknown = D.decide('nonsense', { ok: true }, 'x');
-      const trace = D.decisionTrace();
-      const refusals = trace.filter(r => !r.ok && r.why === 'no-proof').length;
+      const refusals = D.decisionTrace().filter(r => !r.ok && r.why === 'no-proof').length;
       return {
-        ok: noProofStored === false && yesProofStored === true && noProofUnlock === false && yesUnlock === true
-          && noProofRemove === false && askedRemove === true && unknown === false && refusals === 3,
-        detail: JSON.stringify({ noProofStored, yesProofStored, noProofUnlock, yesUnlock, noProofRemove, askedRemove, unknown, refusals }),
+        ok: literalStored === false && readStored === true && failedRead === false
+          && literalUnlock === false && readUnlock === true && stillCorrupt === false
+          && noProofRemove === false && askedRemove === true && unknown === false && refusals === 5,
+        detail: JSON.stringify({ literalStored, readStored, failedRead, literalUnlock, readUnlock, stillCorrupt, noProofRemove, askedRemove, unknown, refusals }),
       };
     });
 

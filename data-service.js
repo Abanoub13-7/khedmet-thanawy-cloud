@@ -187,9 +187,10 @@
      من غير دليل مطابق القرار بيترفض — مش بيترجع صح افتراضي. */
   const decisionLog = [];
   const PROOF_RULES = {
-    stored: p => p && p.ok === true,                                   /* الكتابة رجعت نجاح */
+    /* الدليل لازم يقول من فين جاله: قراءة راجعة من المخزن، مش مجرد إن نداء الكتابة رجع */
+    stored: p => p && p.ok === true && p.from === 'read-back',
     removed: p => p && (p.verified === true || p.userAsked === true),  /* نسخة متحققة أو طلب مستخدم */
-    unlocked: p => p && p.classified === true && p.corrupt === false,  /* تصنيف حديث للسجل */
+    unlocked: p => p && p.classified === true && p.corrupt === false && p.from === 'read',
   };
   function decide(kind, proof, detail) {
     const rule = PROOF_RULES[kind];
@@ -231,7 +232,6 @@
     accountScope = next;
     scopeGen++;
     idbQueueCorrupt = false;              /* الفساد ملك الحساب اللي اتلقى فيه */
-    decide('unlocked', { classified: true, corrupt: false }, 'scope change');
     snapshotState = null; snapshotError = null; snapshotNotified = false;
     /* الطابور نفسه كمان: نسخة الذاكرة بتاعة الحساب القديم ما تفضلش مقروءة أو قابلة للرفع
        تحت الحساب الجديد. بنصفّرها ونقرا طابور الحساب الجديد من مفتاحه. */
@@ -369,7 +369,7 @@
       const key = queueKey();
       Promise.resolve(root.KTDB.queueGet(key)).then(rec => {
         const corruptNow = !!rec && !Array.isArray(rec.ops);
-        if (decide('unlocked', { classified: true, corrupt: corruptNow }, 'idb clear')) {
+        if (decide('unlocked', { classified: true, corrupt: corruptNow, from: 'read' }, 'idb clear')) {
           idbQueueCorrupt = false;
           if (!queueLooksCorrupt(raw)) { corruptBlocked = false; corruptInfo = null; corruptNotified = false; }
           notifyPending();
@@ -506,6 +506,7 @@
       /* البايتات القديمة بتتمسح من البوابة: لازم نسخة متحققة، وما تكونش محجوزة */
       releaseQueueBytes({ store: 'ls', key: pendingKey() }, { reason: 'merged', verified: true, blocked: corruptBlocked });
       idbQueueCorrupt = false;            /* السجل بقى طابورًا سليمًا متحققًا بعد الكتابة */
+      decide('unlocked', { classified: true, corrupt: false, from: 'read' }, 'merge read-back');
       queueCache = adoptQueue(next); queueBackend = 'idb'; queueLoaded = true;
       queueMigrated = { ok: true, ops: merged.length, merged: fromLegacy ? fromLegacy.ops.length : 0 };
     } catch (e) {
@@ -564,7 +565,14 @@
           notifyPending();
           throw new Error('queue store corrupt');
         }
-        if (value) { await root.KTDB.queueSet(key, value); decide('stored', { ok: true }, 'queue ' + key); }
+        if (value) {
+          await root.KTDB.queueSet(key, value);
+          /* التحقق: بنقرا اللي اتكتب فعلًا ونقارنه باللي بعتناه — الدليل من القراءة مش من النداء */
+          const back = await root.KTDB.queueGet(key).catch(() => null);
+          const print = q => (q && Array.isArray(q.ops)) ? q.ops.map(o => opPrint(o) + '#' + (Number(o.seq) || 0)).join('\n') : null;
+          const okBack = !!back && print(back) === print(value);
+          if (!decide('stored', { ok: okBack, from: 'read-back' }, 'queue ' + key)) throw new Error('queue write not verified');
+        }
         else await releaseQueueBytes({ store: 'idb', key }, { reason: 'uploaded', verified: true });
         pendingStoreFailed = false;
       } catch (e) {
@@ -1196,7 +1204,7 @@
     catch (e) { r = { ok: false, reason: String((e && e.message) || e) }; }
     /* الحساب اتغيّر في النص: النتيجة دي مش بتاعة الحساب الحالي، ما نسجلهاش عليه */
     if (gen !== scopeGen) return { ok: false, reason: 'scope-changed' };
-    if (decide('stored', { ok: !!(r && r.ok) }, 'snapshot ' + (why || 'save'))) { snapshotError = null; snapshotNotified = false; return r; }
+    if (decide('stored', { ok: !!(r && r.ok), from: 'read-back' }, 'snapshot ' + (why || 'save'))) { snapshotError = null; snapshotNotified = false; return r; }
     snapshotError = { at: nowIso(), why: why || 'save', reason: (r && r.reason) || 'unknown' };
     if (!snapshotNotified) {
       snapshotNotified = true;

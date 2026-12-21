@@ -176,6 +176,23 @@ export function runStatic({ updateManifest = false } = {}) {
     const stamp = (ds.includes("snapshotAttempt('pull')") || ds.includes("saveSnapshot('pull')")) && ds.includes('lastPullAt()');
     return { ok: ttl && stamp, detail: JSON.stringify({ ttl, stamp }) };
   });
+  r.check('I149', 'every decide() call site passes evidence, not a constant', () => {
+    /* نقطة الاختناق بتبقى بلا قيمة لو أول نداء بيعدّي {ok:true}. كل نداء لـstored/unlocked
+       لازم يقول من فين جاله الدليل (from: read/read-back) ولازم يحمل قيمة محسوبة مش حرف. */
+    const ds = read('data-service.js');
+    const out = [];
+    const re = /decide\('(stored|unlocked)'\s*,\s*(\{[^}]*\})/g;
+    let m;
+    while ((m = re.exec(ds))) {
+      const kind = m[1], proof = m[2];
+      const saysFrom = /from:\s*'read(-back)?'/.test(proof);
+      const computed = /!!|\b[a-zA-Z_$][\w$]*\b(?!\s*:)/.test(proof.replace(/from:\s*'[^']*'/g, ''));
+      const literalOnly = /^\{\s*(ok|classified):\s*(true|false)(\s*,\s*corrupt:\s*(true|false))?\s*\}$/.test(proof.trim());
+      if (!saysFrom || literalOnly || !computed) out.push(kind + ': ' + proof.replace(/\s+/g, ' ').slice(0, 70));
+    }
+    return { ok: out.length === 0, detail: out.join(' | ') };
+  });
+
   r.check('I135', 'clearCorrupt settles the block before it returns', () => {
     /* القفل لازم يتظبط في كل نداء، قبل أي return — وإلا يرجع معلّق على حالة قديمة (I69) */
     const ds = read('data-service.js');
