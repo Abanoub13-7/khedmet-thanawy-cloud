@@ -841,6 +841,67 @@ export async function runBrowser() {
       return out;
     });
 
+    /* I176: تحميل بارد والشبكة قاطعة من المتصفح نفسه (مش محاكاة لحالة الشاشة).
+       اللي بيتقاس مش إن التطبيق بيفتح، لكن إنه بيقول الحقيقة عن اللي اتحفظ واللي مستني:
+       الشريط بيسمّي عدد التعديلات المستنية، ومفيش أي حاجة بتدّعي إنها اترفعت للسيرفر. */
+    await step('I176', 'a cold start with the network failing says what is saved and what is waiting, and claims no save', async () => {
+      const cctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+      await cctx.route('**/*.supabase.co/**', route => route.abort());
+      await cctx.route('**/supabase.co/**', route => route.abort());
+      const cp = await cctx.newPage();
+      let out = { ok: false, detail: '' };
+      try {
+        /* تحميل أونلاين مرة واحدة عشان القشرة تتخزن */
+        await cp.goto(base + '/', { waitUntil: 'load', timeout: 30000 });
+        await cp.evaluate(() => navigator.serviceWorker.ready.then(r => !!r.active));
+        await cp.waitForTimeout(600);
+        /* تعديلين على الجهاز، مستنيين */
+        await cp.evaluate(() => localStorage.setItem('kt-pending-writes-v1', JSON.stringify({
+          at: new Date().toISOString(), seq: 2, ops: [
+            { n: 'students', k: 'put', id: 'S-Q1', rec: { id: 'S-Q1', name: 'مستني واحد', grade: 'أولى ثانوي', active: true }, seq: 1 },
+            { n: 'students', k: 'put', id: 'S-Q2', rec: { id: 'S-Q2', name: 'مستني اتنين', grade: 'أولى ثانوي', active: true }, seq: 2 },
+          ],
+        })));
+        /* التحميل البارد والشبكة قاطعة */
+        await cctx.setOffline(true);
+        await cp.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
+        await cp.waitForTimeout(2500);
+        const seen = await cp.evaluate(() => {
+          const body = (document.body ? document.body.innerText : '') || '';
+          const bar = document.getElementById('saveState') || {};
+          const txt = (bar.textContent || '').replace(/\s+/g, ' ').trim();
+          return {
+            shell: !!document.getElementById('dashboardView'),
+            hidden: !!bar.hidden,
+            bar: txt.slice(0, 120),
+            retry: !!document.getElementById('ssRetry'),
+            claimsSaved: /تم الحفظ|اترفع|محفوظ على السيرفر|تم الرفع/.test(body),
+            firstWords: body.trim().slice(0, 120),
+          };
+        });
+        /* والشبكة ترجع: الخلفية لسه مش متاحة (كل نداءات Supabase مقطوعة في الفحص ده)، فالمفروض
+           الشاشة تفضل تقول إن الشغل مستني — مش تدّعي إنه اترفع. */
+        await cctx.setOffline(false);
+        await cp.waitForTimeout(2500);
+        const after = await cp.evaluate(() => {
+          const body = (document.body ? document.body.innerText : '') || '';
+          const bar = document.getElementById('saveState') || {};
+          const txt = (bar.textContent || '').replace(/\s+/g, ' ').trim();
+          return {
+            bar: txt.slice(0, 120),
+            waiting: /مستني النت|لسه مستني|مش محفوظ/.test(txt),
+            claimsSaved: /تم الحفظ|اترفع|محفوظ على السيرفر|تم الرفع/.test(body),
+          };
+        });
+        out = {
+          ok: seen.shell && !seen.hidden && /مستني النت/.test(seen.bar) && /2/.test(seen.bar) && seen.retry && !seen.claimsSaved
+            && after.waiting && !after.claimsSaved,
+          detail: JSON.stringify({ offline: seen, backOnline: after }),
+        };
+      } finally { try { await cctx.close(); } catch (_) { } }
+      return out;
+    });
+
     await step('I38', 'the splash shows which version is running', async p => {
       const res = await p.evaluate(() => {
         const v = document.getElementById('bootVer');
