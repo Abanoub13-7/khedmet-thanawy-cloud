@@ -158,6 +158,14 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: i > 0 && j > i && k > j, detail: i > 0 ? '' : 'cloud-auth.js never reads a snapshot on the offline path' };
   });
 
+  r.check('I113', 'the previous-snapshot fallback refuses a copy from another role', () => {
+    const auth = read('cloud-auth.js');
+    const i = auth.indexOf('forcePrev');
+    const near = i >= 0 ? auth.slice(i, i + 420) : '';
+    const guarded = /prev\.rec\.role/.test(near) && /me\.role/.test(near);
+    return { ok: guarded, detail: guarded ? '' : 'the fallback opens a snapshot without comparing its role' };
+  });
+
   r.check('I107', 'the pull honours the warm TTL, and the snapshot stamp uses the pull time', () => {
     const dbj = read('db.js'), ds = read('data-service.js');
     const ttl = /const d = \(warmFresh\(\) && warmData\) \|\| await/.test(dbj);

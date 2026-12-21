@@ -399,13 +399,26 @@
   const SNAP_MAX_BYTES = 4 * 1024 * 1024;
   const snapBytes = json => { try { return new TextEncoder().encode(json).length; } catch (_) { return json.length * 2; } };
   /* الشكل جزء من الصلاحية: لقطة فيها students كنص أو مخزن ناقص مش «لقطة»، والاحتياطي هو اللي يتستخدم */
-  const snapRowOk = r => !!r && typeof r === 'object' && !Array.isArray(r) && r.id != null;
-  const snapRowsOk = a => Array.isArray(a) && a.every(snapRowOk);
+  /* المعرّف لازم يكون قيمة حقيقية: '' و {} و false كانوا بيعدّوا بـ!= null،
+     والتكرار أخطر من كده: Map بتسقط صف، و computeDiff بيرمي «معرّف مكرر» فكل حفظ بعد الفتح يفشل. */
+  const snapIdOk = id => (typeof id === 'string' && id.trim().length > 0) || (typeof id === 'number' && isFinite(id));
+  const snapRowOk = r => !!r && typeof r === 'object' && !Array.isArray(r) && snapIdOk(r.id);
+  const snapRowsOk = a => {
+    if (!Array.isArray(a)) return false;
+    const seen = new Set();
+    for (const r of a) {
+      if (!snapRowOk(r)) return false;
+      const k = String(r.id);
+      if (seen.has(k)) return false;                 /* معرّف مكرر = حفظ بيفشل بعد الفتح */
+      seen.add(k);
+    }
+    return true;
+  };
   const snapShapeOk = d => !!d && typeof d === 'object' && !Array.isArray(d)
     && snapRowsOk(d.students) && snapRowsOk(d.meetings) && snapRowsOk(d.attendance) && snapRowsOk(d.servants)
     && (d.outreach === undefined || snapRowsOk(d.outreach))
     && (d.auditLog === undefined || snapRowsOk(d.auditLog))
-    && (d.settings === undefined || (typeof d.settings === 'object' && !Array.isArray(d.settings)))
+    && (d.settings === undefined || (!!d.settings && typeof d.settings === 'object' && !Array.isArray(d.settings)))
     && Number(d.version) > 0;
   /* اللقطة لازم تكون متسقة مع نفسها (نسخة البيانات جواها = اللي مكتوبة في غلافها)،
      ولو التطبيق عارف النسخة اللي متوقعها بيفرضها كمان */

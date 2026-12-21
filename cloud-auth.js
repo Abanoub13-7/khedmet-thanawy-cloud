@@ -261,8 +261,12 @@
           /* اللقطة الحالية فشلت في الفتح: بنجرّب الاحتياطي صراحةً قبل ما نستسلم */
           let prev = null;
           try { prev = await root.KTDB.snapshotLoad(bootUid, { forcePrev: true, dataVersion: hooks.dataVersion }); } catch (_) { prev = null; }
-          if (prev && prev.rec) {
+          /* الاحتياطي كمان لازم يكون بنفس الدور: لقطة أمين قديمة ما تفتحش في واجهة خادم */
+          if (prev && prev.rec && String(prev.rec.role) === String(me.role)) {
             try { snapInfo = await root.KTData.initFromSnapshot(Object.assign({ which: 'prev' }, prev.rec), hooks); } catch (_) { snapInfo = null; }
+          } else if (prev && prev.rec) {
+            showGate('config', 'النسخة المحفوظة على الجهاز تبع دور تاني، مش هتفتح هنا. اتأكد من النت وافتح التطبيق تاني.');
+            throw openErr;
           }
           if (!snapInfo) {
             showGate('config', 'النسخة المحفوظة على الجهاز مش مقروءة. اتأكد من النت وافتح التطبيق تاني.');

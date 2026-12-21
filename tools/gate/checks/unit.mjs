@@ -832,6 +832,27 @@ export async function runUnit() {
       r.results.push({ id, label, ok, detail });
     };
 
+    await runS('I112', 'a fake id, a duplicate id or a null settings is not a usable snapshot', async () => {
+      const row = id => ({ id, name: 'صف' });
+      const cases = [
+        ['empty id', { version: 7, students: [row('')], meetings: [], attendance: [], servants: [], settings: {} }],
+        ['object id', { version: 7, students: [row({})], meetings: [], attendance: [], servants: [], settings: {} }],
+        ['false id', { version: 7, students: [row(false)], meetings: [], attendance: [], servants: [], settings: {} }],
+        ['duplicate ids', { version: 7, students: [row('S1'), row('S1')], meetings: [], attendance: [], servants: [], settings: {} }],
+        ['null settings', { version: 7, students: [row('S1')], meetings: [], attendance: [], servants: [], settings: null }],
+      ];
+      const out = [];
+      for (const [label, data] of cases) {
+        store.clear();
+        await K.snapshotSave(rec('u-5', 'admin'));
+        await K.snapshotSave(rec('u-5', 'admin', { at: '2026-01-02T00:00:00Z' }));
+        store.set('snapshot:u-5', rec('u-5', 'admin', { at: '2026-01-03T00:00:00Z', data }));
+        const got = await K.snapshotLoad('u-5');
+        out.push({ label, which: got.which });
+      }
+      return { ok: out.every(x => x.which === 'prev'), detail: JSON.stringify(out) };
+    });
+
     await runS('I109', 'element-level corruption and a bad data version both fall back to the previous snapshot', async () => {
       const bad = [
         ['a null element', { version: 7, students: [null], meetings: [], attendance: [], servants: [], settings: {} }, 7],
