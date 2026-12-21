@@ -1,0 +1,120 @@
+name: Daily backup trigger (on time, idempotent)
+
+# Why this exists: the private repo's own schedule fires hours late (its last two runs
+# arrived ~5h after the 01:17 UTC slot). GitHub's scheduler deprioritises quiet repos;
+# this repo is active, so this schedule fires on time and dispatches the private backup
+# only when today's archive is not already there.
+#
+# What "already there" means here: a backup run created today (UTC) that is queued,
+# running, or succeeded. The private workflow only succeeds when the encrypted archive
+# was actually uploaded (the upload step fails the job otherwise), so a successful run
+# today means today's archive exists. A failed run today does not count - that is
+# exactly the day we want retried.
+#
+# One-time setup: secret BACKUP_DISPATCH_TOKEN, a token with repo + workflow scope on
+# the private repo. Nothing else is needed here, and the token is never printed.
+
+on:
+  schedule:
+    - cron: "23 * * * *"        # hourly; the first run of the day that finds no archive dispatches
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Dispatch even if today's archive already exists"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Decide and report, do not dispatch"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-trigger     # two triggers never decide at the same time
+  cancel-in-progress: false
+
+env:
+  BACKUP_REPO: Abanoub13-7/khedmet-thanawy-backup
+  BACKUP_WORKFLOW: backup.yml
+  BACKUP_BRANCH: main
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Decide, dispatch, and confirm the backup started
+        env:
+          GH_TOKEN: ${{ secrets.BACKUP_DISPATCH_TOKEN }}
+          FORCE: ${{ inputs.force }}
+          DRY: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::BACKUP_DISPATCH_TOKEN is not set - the trigger cannot dispatch anything."
+            exit 1
+          fi
+          TODAY=$(date -u +%F)
+          API="https://api.github.com/repos/$BACKUP_REPO/actions/workflows/$BACKUP_WORKFLOW/runs"
+          api() { curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28" "$@"; }
+
+          # 1) does today already have a backup run that is not a failure?
+          RUNS=$(api "$API?per_page=50")
+          EXISTING=$(printf '%s' "$RUNS" | TODAY="$TODAY" python3 -c '
+          import json, os, sys
+          today = os.environ["TODAY"]
+          data = json.load(sys.stdin)
+          for r in data.get("workflow_runs", []):
+              created = (r.get("created_at") or "")[:10]
+              status = r.get("status") or ""
+              concl = r.get("conclusion") or ""
+              if created == today and (status in ("queued", "in_progress", "waiting", "requested", "pending") or concl == "success"):
+                  print("%s %s %s" % (r.get("id"), status or concl, r.get("html_url") or ""))
+                  break
+          ')
+          if [ -n "$EXISTING" ] && [ "${FORCE:-false}" != "true" ]; then
+            echo "Today ($TODAY) already has a backup run: $EXISTING"
+            echo "Nothing to do - this trigger is idempotent per day."
+            exit 0
+          fi
+          if [ -n "$EXISTING" ]; then echo "Today already has a run ($EXISTING) but force was requested."; else echo "No backup run for $TODAY yet."; fi
+
+          if [ "${DRY:-false}" = "true" ]; then
+            echo "dry_run: would dispatch $BACKUP_WORKFLOW on $BACKUP_REPO@$BACKUP_BRANCH now."
+            exit 0
+          fi
+
+          # 2) dispatch, and remember the moment so the confirmation cannot match an older run
+          BEFORE=$(date -u -d '-15 seconds' +%FT%TZ)
+          curl -fsS -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            -H "Content-Type: application/json" \
+            -d "{\"ref\":\"$BACKUP_BRANCH\"}" \
+            "https://api.github.com/repos/$BACKUP_REPO/actions/workflows/$BACKUP_WORKFLOW/dispatches"
+          echo "Dispatch request accepted at $(date -u +%FT%TZ). Confirming a run actually started..."
+
+          # 3) a dispatch request is not a backup: confirm a run exists that was created after it
+          for i in $(seq 1 24); do
+            sleep 5
+            FOUND=$(api "$API?per_page=30" | BEFORE="$BEFORE" TODAY="$TODAY" python3 -c '
+          import json, os, sys
+          before = os.environ["BEFORE"]; today = os.environ["TODAY"]
+          data = json.load(sys.stdin)
+          for r in data.get("workflow_runs", []):
+              created = r.get("created_at") or ""
+              if created >= before and (r.get("event") == "workflow_dispatch"):
+                  print("%s %s %s" % (r.get("id"), r.get("status"), r.get("html_url") or ""))
+                  break
+          ')
+            if [ -n "$FOUND" ]; then
+              echo "Backup run confirmed: $FOUND"
+              exit 0
+            fi
+            echo "  waiting for the dispatched run to appear... ($((i*5))s)"
+          done
+          echo "::error::Dispatch was accepted but no backup run appeared within 120s. Treat today as NOT backed up."
+          exit 1
