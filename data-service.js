@@ -1047,6 +1047,9 @@
         store: (entry && entry.store) || (op && op.n) || '',
         id: String((entry && entry.id != null) ? entry.id : (op && op.id)),
         mine, theirs: server,
+        /* السيرفر بيرجّع حقول العملية بس، والسبب بيقول ليه: حقل مختلف ولا مفتاح ناقص ولا حذف على أساس قديم */
+        partial: !!(entry && entry.partial),
+        why: (entry && entry.why) || '',
         who: (entry && (entry.by || entry.actor)) || '',
         at: (entry && entry.at) || '',
       },
@@ -1075,7 +1078,9 @@
     const c = row && row.conflict;
     if (!c) return [];
     const a = c.mine || {}, b = c.theirs || {};
-    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    /* نسخة السيرفر الجزئية: الفرق بيتقاس على الحقول اللي بعتها العملية، مش على كل حقول نسختي —
+       وإلا كل حقل ما لمستهوش يظهر كأن السيرفر شاله. */
+    const keys = new Set(c.partial ? Object.keys(b) : [...Object.keys(a), ...Object.keys(b)]);
     const out = [];
     keys.forEach(k => {
       if (CONFLICT_IGNORED.has(k)) return;
