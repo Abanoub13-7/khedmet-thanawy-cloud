@@ -224,7 +224,7 @@
   function warmFresh() { return !!warmData && (Date.now() - warmAt) < WARM_TTL_MS; }
   function invalidateWarm() { warmData = null; warmPromise = null; warmAt = 0; pullCache = null; }
   function startWarmPull() {
-    if (!warmPromise && !warmData) {
+    if (!warmPromise && !warmFresh()) {
       warmPromise = rpc('kt_pull').then(d => { warmData = d; warmAt = Date.now(); lastPullMs = warmAt; warmPromise = null; return d; })
         .catch(e => { warmPromise = null; throw e; });
     }
@@ -236,7 +236,10 @@
      من غير أي رسالة. دلوقتي الرد الغلط بيترمي كخطأ واضح، ومستحيل يبقى «بيانات فاضية». */
   async function pullAll() {
     /* النسخة الدافئة بتنفع بس وهي طازة: من غير كده فتح الصفحة من زمان بيفضل يخدم بيانات الفتح للأبد */
-    const d = (warmFresh() && warmData) || await (warmPromise || rpc('kt_pull').then(x => { lastPullMs = Date.now(); return x; }));
+    const d = (warmFresh() && warmData) || await (warmPromise || rpc('kt_pull').then(x => {
+      /* السحب الجديد بيحدّث النسخة الدافئة كمان، وإلا كل إعادة تحميل بعد التوقيت كانت رحلة جديدة */
+      lastPullMs = Date.now(); warmData = x; warmAt = lastPullMs; return x;
+    }));
     if (!d || typeof d !== 'object' || Array.isArray(d)) {
       throw wrap(new Error('pull: response is not an object'), 'تعذر قراءة البيانات من السيرفر: الرد مش صالح.', 'server');
     }
@@ -396,12 +399,20 @@
   const SNAP_MAX_BYTES = 4 * 1024 * 1024;
   const snapBytes = json => { try { return new TextEncoder().encode(json).length; } catch (_) { return json.length * 2; } };
   /* الشكل جزء من الصلاحية: لقطة فيها students كنص أو مخزن ناقص مش «لقطة»، والاحتياطي هو اللي يتستخدم */
+  const snapRowOk = r => !!r && typeof r === 'object' && !Array.isArray(r) && r.id != null;
+  const snapRowsOk = a => Array.isArray(a) && a.every(snapRowOk);
   const snapShapeOk = d => !!d && typeof d === 'object' && !Array.isArray(d)
-    && Array.isArray(d.students) && Array.isArray(d.meetings) && Array.isArray(d.attendance) && Array.isArray(d.servants)
-    && (d.outreach === undefined || Array.isArray(d.outreach))
-    && (d.auditLog === undefined || Array.isArray(d.auditLog))
-    && (d.settings === undefined || (typeof d.settings === 'object' && !Array.isArray(d.settings)));
-  const snapGood = (r, uid) => !!(r && String(r.uid) === String(uid) && r.role && snapShapeOk(r.data));
+    && snapRowsOk(d.students) && snapRowsOk(d.meetings) && snapRowsOk(d.attendance) && snapRowsOk(d.servants)
+    && (d.outreach === undefined || snapRowsOk(d.outreach))
+    && (d.auditLog === undefined || snapRowsOk(d.auditLog))
+    && (d.settings === undefined || (typeof d.settings === 'object' && !Array.isArray(d.settings)))
+    && Number(d.version) > 0;
+  /* اللقطة لازم تكون متسقة مع نفسها (نسخة البيانات جواها = اللي مكتوبة في غلافها)،
+     ولو التطبيق عارف النسخة اللي متوقعها بيفرضها كمان */
+  const snapGood = (r, uid, expectVersion) => !!(r && String(r.uid) === String(uid) && r.role
+    && Number(r.dataVersion) > 0 && Number(r.data && r.data.version) === Number(r.dataVersion)
+    && (!expectVersion || Number(r.dataVersion) === Number(expectVersion))
+    && snapShapeOk(r.data));
 
   /* الحجب بيحصل على العميل كمان، مش بس على السيرفر: الطبقتين مستقلتين عن بعض */
   function stripForRole(role, data) {
@@ -433,21 +444,25 @@
     try {
       const cur = await snapGet(key);
       /* لو الدور اتغيّر، الاحتياطي القديم بيتمسح: لقطة أمين فيها examToken ما يصحّش تفضل على جهاز بقى خادم */
-      if (cur && String(cur.role) !== String(rec.role)) { try { await snapSet(key + ':prev', null); } catch (_) { } }
+      if (cur && String(cur.role) !== String(rec.role)) {
+        /* لو مسح الاحتياطي القديم فشل، ما بنكتبش الجديدة: أحسن من نجاح بيقول تم وبيتسيب بيانات دور قديم */
+        try { await snapSet(key + ':prev', null); } catch (e) { return { ok: false, reason: 'prev-not-cleared', error: e }; }
+      }
       else if (cur) await snapSet(key + ':prev', cur);   /* الاحتياطي بيتحفظ قبل الكتابة الجديدة */
       await snapSet(key, rec);
       return { ok: true, bytes };
     } catch (e) { return { ok: false, reason: 'storage', error: e }; }
   }
   /* الحالي، ولو مش مقروء أو ضاع، الاحتياطي — بنفس الحساب والدور */
-  async function snapshotLoad(uid) {
+  async function snapshotLoad(uid, opts) {
     if (!uid) return { rec: null, which: '' };
     let cur = null;
     try { cur = await snapGet(SNAP_KEY(uid)); } catch (_) { cur = null; }
-    if (snapGood(cur, uid)) return { rec: cur, which: 'current' };
+    const expect = opts && opts.dataVersion ? opts.dataVersion : 0;
+    if (!(opts && opts.forcePrev) && snapGood(cur, uid, expect)) return { rec: cur, which: 'current' };
     let prev = null;
     try { prev = await snapGet(SNAP_KEY(uid) + ':prev'); } catch (_) { prev = null; }
-    if (snapGood(prev, uid)) return { rec: prev, which: 'prev' };
+    if (snapGood(prev, uid, expect)) return { rec: prev, which: 'prev' };
     return { rec: null, which: '' };
   }
   async function snapshotInfo(uid) {

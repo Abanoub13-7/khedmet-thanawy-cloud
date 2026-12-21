@@ -152,7 +152,7 @@ export function runStatic({ updateManifest = false } = {}) {
   /* ---- stage 1: the offline branch opens from the snapshot before any pull ---- */
   r.check('I103', 'the offline boot reads the snapshot and opens through the same init steps', () => {
     const auth = read('cloud-auth.js');
-    const i = auth.indexOf('snapshotLoad(bootUid)');
+    const i = auth.indexOf('snapshotLoad(bootUid');
     const j = auth.indexOf('initFromSnapshot', i);
     const k = auth.indexOf('origInit(hooks)', i);
     return { ok: i > 0 && j > i && k > j, detail: i > 0 ? '' : 'cloud-auth.js never reads a snapshot on the offline path' };

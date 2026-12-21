@@ -217,7 +217,7 @@
       if (cached) { offlineMode = true; me = cached; }
       else if (offline && root.KTDB && typeof root.KTDB.snapshotLoad === 'function') {
         /* مفيش ملف محفوظ في الكاش، بس فيه لقطة للحساب ده: دورها هو اللي يفتح التطبيق */
-        const snap = await root.KTDB.snapshotLoad(sess && sess.user ? sess.user.id : '');
+        const snap = await root.KTDB.snapshotLoad(sess && sess.user ? sess.user.id : '', { dataVersion: hooks.dataVersion });
         if (snap && snap.rec && snap.rec.me && snap.rec.me.role) { offlineMode = true; me = snap.rec.me; }
         else { showGate('config', 'مفيش اتصال بالسيرفر. اتأكد من النت. ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام، رجّعه من لوحة Supabase وبعدها اضغط «حاول تاني».'); throw e; }
       }
@@ -250,11 +250,25 @@
     } catch (_) { }
     /* فتح بارد بدون إنترنت: مفيش سحب ممكن. اللقطة المحفوظة لهذا الحساب بنفس الدور هي اللي بتفتح التطبيق */
     if (offlineMode) {
-      const snap = (root.KTDB && typeof root.KTDB.snapshotLoad === 'function') ? await root.KTDB.snapshotLoad(bootUid) : { rec: null };
+      const snap = (root.KTDB && typeof root.KTDB.snapshotLoad === 'function') ? await root.KTDB.snapshotLoad(bootUid, { dataVersion: hooks.dataVersion }) : { rec: null };
       const rec = snap && snap.rec;
       if (rec && String(rec.role) === String(me.role)) {
         /* نفس مسار init: اللقطة، ثم المعلّق، ثم hooks — مش رجوع مبكر بيسيب الشغل المعلّق مخفي */
-        const snapInfo = await root.KTData.initFromSnapshot(Object.assign({ which: snap.which }, rec), hooks);
+        let snapInfo = null;
+        try {
+          snapInfo = await root.KTData.initFromSnapshot(Object.assign({ which: snap.which }, rec), hooks);
+        } catch (openErr) {
+          /* اللقطة الحالية فشلت في الفتح: بنجرّب الاحتياطي صراحةً قبل ما نستسلم */
+          let prev = null;
+          try { prev = await root.KTDB.snapshotLoad(bootUid, { forcePrev: true, dataVersion: hooks.dataVersion }); } catch (_) { prev = null; }
+          if (prev && prev.rec) {
+            try { snapInfo = await root.KTData.initFromSnapshot(Object.assign({ which: 'prev' }, prev.rec), hooks); } catch (_) { snapInfo = null; }
+          }
+          if (!snapInfo) {
+            showGate('config', 'النسخة المحفوظة على الجهاز مش مقروءة. اتأكد من النت وافتح التطبيق تاني.');
+            throw openErr;
+          }
+        }
         document.body.classList.add('is-offline');
         try { document.body.classList.add('from-snapshot'); } catch (_) { }
         try { toast('مفيش إنترنت — بتشوف بيانات آخر مزامنة.'); } catch (_) { }

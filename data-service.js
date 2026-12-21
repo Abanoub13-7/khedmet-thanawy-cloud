@@ -842,11 +842,20 @@
     const p = readPending();
     if (p) {
       try { opsToState(p.ops); } catch (_) { /* أفضل جهد: العرض أهم */ }
-      try { await flushPending(); } catch (_) { /* أوفلاين: يفضل في الطابور */ }
     }
     setupChannel();
     if (hooks.afterLoad) {
-      try { const changed = hooks.afterLoad(state); if (changed) await commit(); } catch (_) { /* أوفلاين */ }
+      /* الفتح ده أوفلاين بحكم تعريفه: مفيش إرسال ولا انتظار شبكة. أي تغيير بيدخل الطابور */
+      try {
+        const changed = hooks.afterLoad(state);
+        if (changed) {
+          const diff = computeDiff();
+          if (diff.count) {
+            const cur = readPending();
+            writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], diffToOps(diff)), error: null, tries: cur ? (cur.tries || 0) : 0 });
+          }
+        }
+      } catch (_) { /* أوفلاين */ }
     }
     lastInit = { source: 'snapshot', snapshot: { at: rec.at || null, role: rec.role || '', which: rec.which || '' }, migration: { status: 'snapshot' } };
     return lastInit;

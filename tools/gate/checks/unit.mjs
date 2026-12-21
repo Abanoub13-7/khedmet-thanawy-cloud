@@ -735,6 +735,23 @@ export async function runUnit() {
         return { ok: read === null && stillThere === '{ تالف لحساب تاني' && nowRead === '{ تالف لحساب تاني', detail: JSON.stringify({ read, stillThere: !!stillThere, nowRead: !!nowRead }) };
       });
 
+      await run('I110', 'the offline open sends nothing and queues what afterLoad changes', async () => {
+        const { f, s2, D2 } = await freshD();
+        const rec = { uid: 'u-1', role: 'admin', me: { role: 'admin' }, at: '2026-01-01T00:00:00Z', dataVersion: 7, counts: {},
+          data: { version: 7, students: [{ id: 'S1', name: 'الاسم القديم', grade: 'أولى ثانوي', active: true }], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} } };
+        /* طابور موجود قبل الفتح: الفتح ما يصحّ يحاول يرفعه */
+        f.state.failWrites = true;
+        D2.state.students[0].name = 'معلّق قبل الفتح';
+        await D2.commitQueued();
+        f.state.failWrites = false;
+        f.state.rpcCalls.length = 0; f.state.applied.length = 0;
+        const writesBefore = f.state.writes;
+        await D2.initFromSnapshot(rec, { dataVersion: 7, afterLoad: st => { st.students[0].name = 'اتغير أوفلاين'; return true; } });
+        const sent = f.state.rpcCalls.length + f.state.applied.length + (f.state.writes - writesBefore);
+        const queued = D2.pendingInfo().count;
+        return { ok: sent === 0 && queued >= 1 && D2.state.students[0].name === 'اتغير أوفلاين', detail: JSON.stringify({ sent, queued }) };
+      });
+
       await run('I105', 'a cold open from the snapshot re-applies the pending queue instead of hiding it', async () => {
         const { f, s2, D2 } = await freshD();
         f.state.failWrites = true;
@@ -814,6 +831,37 @@ export async function runUnit() {
       catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
       r.results.push({ id, label, ok, detail });
     };
+
+    await runS('I109', 'element-level corruption and a bad data version both fall back to the previous snapshot', async () => {
+      const bad = [
+        ['a null element', { version: 7, students: [null], meetings: [], attendance: [], servants: [], settings: {} }, 7],
+        ['a row without id', { version: 7, students: [{ name: 'بلا معرّف' }], meetings: [], attendance: [], servants: [], settings: {} }, 7],
+        ['a bad dataVersion', { version: 7, students: [{ id: 'S1' }], meetings: [], attendance: [], servants: [], settings: {} }, 5],
+      ];
+      const out = [];
+      for (const [label, data, dv] of bad) {
+        store.clear();
+        await K.snapshotSave(rec('u-8', 'admin'));
+        await K.snapshotSave(rec('u-8', 'admin', { at: '2026-01-02T00:00:00Z' }));
+        store.set('snapshot:u-8', rec('u-8', 'admin', { at: '2026-01-03T00:00:00Z', dataVersion: dv, data }));
+        const got = await K.snapshotLoad('u-8');
+        out.push({ label, which: got.which });
+      }
+      return { ok: out.every(x => x.which === 'prev'), detail: JSON.stringify(out) };
+    });
+
+    await runS('I111', 'a role change whose previous copy cannot be cleared fails the save instead of leaking', async () => {
+      store.clear();
+      await K.snapshotSave(rec('u-6', 'admin'));
+      const realSet = store.set.bind(store);
+      const failing = { get: async k => (store.has(k) ? store.get(k) : null), set: async (k, v) => { if (String(k).indexOf(':prev') > 0) throw new Error('QuotaExceededError'); return realSet(k, v); } };
+      K.__setSnapshotStore(failing);
+      let r;
+      try { r = await K.snapshotSave(rec('u-6', 'servant', { at: '2026-01-02T00:00:00Z' })); }
+      finally { K.__setSnapshotStore({ get: async k => (store.has(k) ? store.get(k) : null), set: async (k, v) => realSet(k, v) }); }
+      const cur = store.get('snapshot:u-6');
+      return { ok: r && r.ok === false && r.reason === 'prev-not-cleared' && cur && cur.role === 'admin', detail: JSON.stringify({ r, keptRole: cur && cur.role }) };
+    });
 
     await runS('I108', 'a role change drops the previous snapshot instead of keeping the old role data', async () => {
       store.clear();

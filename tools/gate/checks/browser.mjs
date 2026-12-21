@@ -224,6 +224,7 @@ export async function runBrowser() {
           uid: 'u-snap', role: 'admin', me: { role: 'admin', name: 'أمين' }, at: new Date().toISOString(),
           appVersion: 'gate', dataVersion: 7, counts: { students: names.length },
           data: {
+            version: 7,
             students: names.map((n, i) => ({ id: 'SNAP-' + i, name: n, grade: 'أولى ثانوي', active: true })),
             meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {},
           },
