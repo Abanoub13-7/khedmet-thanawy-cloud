@@ -245,11 +245,18 @@ export async function runUnit() {
         D.clearRetry();
         D.state.students.push({ id: 'S-OFF2', name: 'كيرلس', grade: 'أولى ثانوي', active: true });
         await D.commitQueued();
-        const scheduled = D.retryState().scheduled;
+        const scheduledCommit = D.retryState().scheduled;
+        /* نفس المسار في flushPending: الطابور فيه شغل والجهاز مش متصل */
+        D.clearRetry();
+        const flushed = await D.flushPending();
+        const scheduledFlush = D.retryState().scheduled;
         sb.navigator.onLine = true;
         D.clearRetry();
         await D.flushPending();
-        return { ok: scheduled === true, detail: JSON.stringify({ scheduled }) };
+        return {
+          ok: scheduledCommit === true && scheduledFlush === true && flushed.offline === true,
+          detail: JSON.stringify({ scheduledCommit, scheduledFlush, offline: flushed.offline }),
+        };
       });
 
       await run('I186', 'an offline save whose device store failed does not claim the work is on the device', async () => {
