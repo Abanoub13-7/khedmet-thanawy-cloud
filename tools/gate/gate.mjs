@@ -45,6 +45,10 @@ function versionLayer() {
   if (head.APP_VERSION) {
     const headProblems = versionCompare(head);
     results.push({ id: 'V2', label: 'HEAD names one version in all four sources', ok: headProblems.length === 0, detail: headProblems.join(' | ') });
+    /* الشغّال وHEAD لازم يتفقوا: كوميت ناقص ملفات الإصدار هو اللي حصل مرتين هنا */
+    const norm = v => String(v || '').replace(/^v\d+-/, '').replace(/-cloud$/, '');
+    const t = norm(tree.APP_VERSION), h = norm(head.APP_VERSION);
+    results.push({ id: 'V3', label: 'the commit and the working tree name the same version', ok: !!t && t === h, detail: t === h ? '' : ('HEAD ' + (h || '?') + ' ≠ tree ' + (t || '?')) });
   }
   const passed = results.filter(r => r.ok).length;
   return {
