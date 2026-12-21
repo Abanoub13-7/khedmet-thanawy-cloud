@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.8.6-cloud",
+  "version": "v1-2.8.7-cloud",
   "files": {
-    "index.html": "fb8c49fa3dbe44340c3cfcaec4331243f5c9919a1225c67daba8969d9c99633c",
+    "index.html": "991996b25596dd3d2e73f5ae0f8c809aae81461990e16731029395ffca03146b",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
     "cloud-auth.js": "e2aa85280f2999215c60d9e9a6c740f60e35eea9cb1095b1114744a353b4be5f",
@@ -20,7 +20,7 @@
     "outreach-pro.css": "25e283af6165257de8c98270239fc480c703baaab5a344e3c55164e3f02f9e0c",
     "contest.css": "29439aa71b08fb76bf000074a51b9ea4311f88279d6331db08c3ac7f3f3cd223",
     "contest-service.js": "bbd84f4b8b9d2cb7c27d5833aa382833db96142f7052719e7983ba5f111365c4",
-    "contest-ui.js": "a21edc10500c09e583e510c050c8d0415bd349d25d1dc6a4fc122bb91b506cc6",
+    "contest-ui.js": "306b0b362dd8baac6bd9520774e336ac52c31394e20defa22ee667a5d0389e3d",
     "contest-cert.js": "2cd78b18efbdf44307c2f2c65aa1df42509f58902166b8fb6b62603d5e91469a",
     "exam.css": "54173a80d5b19548571bd17ca22692c5128a4e9f3f04ac6207952051e150e4a7",
     "exam-ui.js": "e96f68ccbf4341949bad894cf4c2d13612a9dcce0774b6ace13d1597c3dd4c15",
@@ -48,14 +48,14 @@
     "xlsx-export.js": "715b7108aa0c4c49b761c851879762dad9bc8c28e3beb995ce7770a5d7d58b8c",
     "xlsx-import.js": "bbcf02e9f1a2e8651d9927f8144d59b8c19de8e18d030c9c7fe2c5da1b30855f",
     "outreach-service.js": "bac981b67e627b6a9ae240afc1a42944ed482c53b4f96cb200e9283526e55857",
-    "outreach-ui.js": "5908ef5dabcd7d63c0ef00061fb10005dd9c7038777430b64c0df1c1393cf72c",
+    "outreach-ui.js": "ef6d63b8ee4a5747977700363b5b8aebec4bc5467bbad30072ec2441ec11fad7",
     "outreach.css": "19fd1e384195276d9142fe9f7b873a9cca94d75d0389c8cc950404e8ff107e61",
     "birthday-service.js": "2a59f3e713797d43f0395d04d2af6253782386a0b1e14a7a450856419873d30e",
     "birthday-ui.js": "0355716be4182d855fc66494164cba7823548e4025f0c183c16805b33c0155fd",
     "birthday.css": "60bebb2e2410a88709efa29305232b82b2018e287eae260f3b600e03cb840a2f",
     "design-system.css": "033881475807d2afc3e386e6243979420e51b098e914ef84e8efb14690ad3b54",
     "shell.js": "5fadac29fad8ac37db1e726c517f4e3093a3dc2af9ed2e1f69c2be7e92a36146",
-    "backup-service.js": "40b5a6be6010ba3cc85b6ed914aab6bb7ea674281def893869c4a3d5a92c9187",
+    "backup-service.js": "3b75207cded45b85cc78c35b5c52ee0cf9e824de0b94c7b26174bb829b165ef6",
     "app.js": "7c2f3714de83feee6c9c8d52fe75bacecaeb551727cc0c57b2f54c26cb09dd99",
     "attendance.js": "757c0a1fcf8c3e5f60d2d749326e38031ed210d638b90ec63854bba6539f944f",
     "jsqr.js": "9fe288a770b80532943291c7f756ad0df4e8e98ad52403f8dd3848260838d090",
@@ -64,7 +64,7 @@
     "resume.js": "c6add65f83260695193a0c713c906fa1497c0b975d8852ca77ff440a50686abd",
     "face-crop.js": "96875978b15f5c2aee400151053cc002dce570b4718bbdb769488cce4450af2d",
     "cards-render.js": "a43abd5613f81dbec600a5cc3701f688819c58208760e2885b99af2cb4a6fab7",
-    "qr-attendance.js": "5b0f25a10c3278da3db33f3ae03e87a70e8f74f1922c5afc0d2d113dca0dff76",
+    "qr-attendance.js": "b786ad74acca7ee12badc2cca8f280a26d3f177603b4e255b2c371506b5e6dc8",
     "students-ui.js": "133663f65a675ab16d61b3124e111ee2f21f0b866ca44d26b050e02d370b7263",
     "plan.js": "f074033d2855d8c5694a16e54d53c5e40b7dbe74fd34beccb2ad13899c9e3027",
     "settings-ui.js": "e1a63490875134df932389daa7fa98aab185e6330fb72713b9eb849401ad0a52",
@@ -90,6 +90,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "82e35af8d45385ad112ad9238c5e381523b21a9d4eb0823f215a893307c331e3"
+    "service-worker.js": "ebb2f1130c126a496def277bdc25ceb2e3ce15cb3ad260c90ec9cd7a87f12c8e"
   }
 }

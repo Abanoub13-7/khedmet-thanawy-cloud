@@ -14,7 +14,9 @@
   async function persist(msg) { try { contests().forEach(c => { if ((c.exams || []).some(e => e.online)) C().refreshPub(c, st()); }); } catch (_) {} const ok = await trySave(); if (!ok) { toast('تعذر الحفظ، حاول تاني'); return false; } if (msg) toast(msg); return true; }
   /* حفظ تغيير مع رجوع: لو الحفظ فشل، الصف يرجع زي ما كان والشاشة ترسم من الحالة الصح */
   async function persistOrRevert(msg, undo) {
-    if (await persist(msg)) return true;
+    /* نجاح أو فشل: الشاشة بتترسم في الحالتين. قبل كده النجاح كان بيرجع من غير render،
+       فحفظ فريق أو مسابقة أو نقاط كان بيسيب الشاشة على الحالة القديمة. */
+    if (await persist(msg)) { render(); return true; }
     try { undo(); } catch (_) { }
     render();
     return false;

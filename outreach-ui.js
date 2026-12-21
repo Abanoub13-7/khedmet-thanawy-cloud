@@ -196,7 +196,7 @@
     try {
       const it = session.queue[session.idx];
       /* الحالة اللي هنرجع لها لو الحفظ فشل: الشاشة ما تتقدّمش على حاجة مش محفوظة */
-      const prev = { idx: session.idx, ended: session.ended, blocked: session.blocked, status: it.rec ? it.rec.status : null, created: !it.rec };
+      const prev = { idx: session.idx, ended: session.ended, blocked: session.blocked, status: it.rec ? it.rec.status : null, created: !it.rec, confirmedAt: it.rec ? (it.rec.confirmedAt || null) : null, openedAt: it.rec ? (it.rec.openedAt || null) : null };
       if (!it.rec) { it.rec = O().makeRecord(it.student, session.tpl, it.message, session.batchId, 'prepared', extraOf(it)); S().outreach.push(it.rec); }
       O().setStatus(it.rec, status);
       const j = nextPending(session.idx);
@@ -206,7 +206,12 @@
       if (!await persist()) {
         /* رجوع كامل: الصف والسجل والمؤشر يرجعوا زي ما كانوا، والرسالة تقول إن الحفظ فشل */
         if (prev.created) { const k = S().outreach.indexOf(it.rec); if (k >= 0) S().outreach.splice(k, 1); it.rec = null; }
-        else if (prev.status) O().setStatus(it.rec, prev.status);
+        else {
+          if (prev.status) O().setStatus(it.rec, prev.status);
+          /* الأختام اللي الجلسة الفاشلة كتبتها ترجع زي ما كانت: «تم التواصل» مش حقيقة قبل الحفظ */
+          if (prev.confirmedAt) it.rec.confirmedAt = prev.confirmedAt; else delete it.rec.confirmedAt;
+          if (prev.openedAt) it.rec.openedAt = prev.openedAt; else delete it.rec.openedAt;
+        }
         session.idx = prev.idx; session.ended = prev.ended; session.blocked = prev.blocked;
         renderSession();
         toast('تعذر حفظ الحالة على الجهاز. جرّب تاني.');

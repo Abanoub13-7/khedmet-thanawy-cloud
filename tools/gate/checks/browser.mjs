@@ -1303,6 +1303,37 @@ export async function runBrowser() {
       return { ok: del.had && del.gone && st.raf === 1 && !!st.text, detail: JSON.stringify({ del, ...st }) };
     });
 
+    /* I216: كارت المسودات في الإعدادات بيرسم فعلاً. العيب اللي كان: الدالة موجودة
+       ومحدش بينادي عليها، فالمستخدم ما شافش مسوداته ولا قدر يمسحها من الإعدادات. */
+    await step('I216', 'the drafts card draws in Settings with a real draft, and hides when there is none', async p => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        window.KTData.setAccountScope('gate-account');
+        window.KTDrafts.clearAll();
+        window.KTSettings.render();
+        await wait(80);
+        const emptyHidden = !!(document.getElementById('draftsCard') || {}).hidden;
+        window.KTDrafts.setNow('distribution', 'W-GATE', { segments: [{ id: 'G1' }] });
+        window.KTSettings.render();
+        await wait(120);
+        const box = document.getElementById('draftsCard');
+        const hidden = !!box.hidden;
+        const text = (box.textContent || '').trim();
+        const hasButton = !!document.getElementById('draftsClearAll');
+        window.KTDrafts.clearAll();
+        window.KTSettings.render();
+        await wait(80);
+        const afterClear = !!(document.getElementById('draftsCard') || {}).hidden;
+        return { emptyHidden, hidden, text, hasButton, afterClear };
+      });
+      return {
+        ok: out.emptyHidden === true && out.hidden === false && out.text.includes('مسودات محفوظة') && out.text.includes('W-GATE') && out.hasButton && out.afterClear === true,
+        detail: JSON.stringify({ emptyHidden: out.emptyHidden, hidden: out.hidden, hasButton: out.hasButton, afterClear: out.afterClear, text: (out.text || '').slice(0, 70) }),
+      };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
