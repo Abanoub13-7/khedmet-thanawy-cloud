@@ -456,6 +456,71 @@ export async function runBrowser() {
       };
     });
 
+    /* I206: المسحة اللي اتحفظت على الجهاز بس (الرد false، والعملية لسه في الطابور) لازم تقول
+       «اتسجل على الجهاز». الفرع ده كان بيقرا متغير مش في نطاقه، فكان بيرمي ReferenceError. */
+    await step('I206', 'a scan saved on the device only says so instead of throwing', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const real = { commit: window.KTData.commitQueued, hash: window.KTData.scanHashOf, rej: window.KTData.rejectionFor };
+        window.KTData.commitQueued = async () => ({ ok: false, kind: 'permanent', rejected: 1 });
+        window.KTData.scanHashOf = () => 'deadbeef';
+        window.KTData.rejectionFor = () => null;
+        window.KTData.state.attendance = (window.KTData.state.attendance || []).filter(a => !a || a.studentId !== 'SC1');
+        window.KTAttendance.setMeeting('MS1');
+        window.KTQR.openScanner({ noCamera: true });
+        window.KTQR._state.last = { text: '', at: 0 };
+        let res = null, err = '';
+        try { res = await window.KTQR.handleScan('https://app.test/student.html#t=Tok3nAbCdEfGhIjKlMnOp&s=SC1'); }
+        catch (e) { err = String((e && e.message) || e); }
+        await wait(150);
+        const text = (document.getElementById('qsResult') || {}).textContent || '';
+        window.KTData.commitQueued = real.commit;
+        window.KTData.scanHashOf = real.hash;
+        window.KTData.rejectionFor = real.rej;
+        window.KTQR.closeScanner();
+        return { kind: res && res.kind, err, text };
+      });
+      return {
+        ok: out.err === '' && out.kind === 'queued' && out.text.includes('اتسجل على الجهاز'),
+        detail: JSON.stringify({ kind: out.kind, err: out.err, text: (out.text || '').slice(0, 70) }),
+      };
+    });
+
+    /* I207: «حفظ والخروج» بحفظ فاشل ما تقولش «تم حفظ مكانك» وما تقفلش الجلسة */
+    await step('I207', 'pause-and-exit does not announce a save that failed', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const guard = new Promise(r => setTimeout(() => r({ timeout: true }), 6000));
+        const work = (async () => {
+        const st = window.KTData.state;
+        if (!st.students.some(x => x.id === 'SC3')) st.students.push({ id: 'SC3', name: 'مخدوم تالت', grade: 'أولى ثانوي', active: true, whatsappNumber: '+201011000003' });
+        try { window.go('outreach'); } catch (_) { }
+        await wait(300);
+        const student = st.students.find(x => x.id === 'SC3');
+        window.KTOutreachUI.startSession({ students: [student], template: 'أهلاً {{name}}' }).catch(() => { });
+        await wait(250);
+        const okBtn = document.getElementById('askOk');
+        if (okBtn) okBtn.click();
+        await wait(350);
+        const pause = document.getElementById('osPause');
+        if (!pause) return { setup: false, hasSession: window.KTOutreachUI.hasSession(), toast: (document.getElementById('toast') || {}).textContent || '' };
+        const real = window.trySave;
+        window.trySave = async () => false;
+        pause.click();
+        await wait(400);
+        const toastText = (document.getElementById('toast') || {}).textContent || '';
+        const stillIn = window.KTOutreachUI.hasSession();
+        window.trySave = real;
+        return { setup: true, toastText, stillIn };
+        })();
+        return Promise.race([work, guard]);
+      });
+      return {
+        ok: out.setup === true && out.toastText.includes('تعذر حفظ مكانك') && !out.toastText.includes('تم حفظ مكانك') && out.stillIn === true,
+        detail: JSON.stringify({ setup: out.setup, toast: (out.toastText || out.toast || '').slice(0, 80), stillIn: out.stillIn }),
+      };
+    });
+
     await step('I30', 'the first-paint splash hands over to the real splash', async p => {
       const res = await p.evaluate(() => ({
         painted: document.documentElement.classList.contains('kt-painted'),
