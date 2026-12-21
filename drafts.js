@@ -43,6 +43,13 @@
     timers[k] = setTimeout(() => { delete timers[k]; const p = pending[k]; delete pending[k]; if (p) writeKey(p.k, p.value); }, DEBOUNCE_MS);
     return true;
   }
+  /* الكتابة العادية بتحافظ على أساس المسودة: الأساس بيتحسب أول مرة، وبيفضل زي ما هو بعد كده.
+     لو الأساس اتحدّث مع كل تعديل، مسودة قديمة كانت هتتصلّح لوحدها بعد أول ضغطة. */
+  function setKeepingBase(kind, id, v, currentHash) {
+    const cur = value(kind, id);
+    const base = (cur && cur.base && cur.base.hash) ? cur.base : { hash: currentHash || '', at: new Date().toISOString() };
+    return set(kind, id, Object.assign({}, v, { base }));
+  }
   function setNow(kind, id, value) { const k = key(kind, id); if (!k) return false; clearTimeout(timers[k]); delete timers[k]; delete pending[k]; return writeKey(k, value); }
   function flush() { Object.keys(pending).forEach(k => { const p = pending[k]; clearTimeout(timers[k]); delete timers[k]; delete pending[k]; writeKey(p.k, p.value); }); }
   function get(kind, id) {
@@ -80,15 +87,27 @@
      الجديد تحت الحساب الحالي، وبنشيل القديمة بعد ما اتنسخت. */
   /* المسودة القديمة بتتحوّل مرة واحدة: بنكتب الجديدة الأول، وبنشيل القديمة بعد ما الكتابة تنجح.
      لو الكتابة فشلت (مساحة/منع)، القديمة تفضل مكانها وتظهر في قائمة الإعدادات — مش تضيع. */
+  const legacyNewer = {};
   function adoptLegacyExam(id) {
+    const k = id || 'new';
     try {
-      const raw = localStorage.getItem(LEGACY_EXAM + (id || 'new'));
+      const raw = localStorage.getItem(LEGACY_EXAM + k);
       if (!raw) return null;
       const v = JSON.parse(raw);
-      if (!setNow('exam', id || 'new', v)) return null;      /* ما اتحفظتش: ما نمسحش القديمة */
-      localStorage.removeItem(LEGACY_EXAM + (id || 'new'));
+      /* مسودة أحدث موجودة لنفس الامتحان: القديمة ما تتكتبش فوقها وما تتمسحش. الأحدث هو اللي
+         بيفتح، والقديمة تفضل ظاهرة في الإعدادات لحد ما المستخدم يقرر. */
+      if (value('exam', k) != null) { legacyNewer[k] = true; return null; }
+      if (!setNow('exam', k, v)) return null;      /* ما اتحفظتش: ما نمسحش القديمة */
+      localStorage.removeItem(LEGACY_EXAM + k);
       return v;
     } catch (_) { return null; }
+  }
+  /* القديمة اللي ليها مسودة أحدث: ظاهرة، وما اتنقلتش، وما اتمسحتش */
+  function legacyBlocked() { return Object.keys(legacyNewer).filter(k => localStorage.getItem(LEGACY_EXAM + k) != null); }
+  function clearLegacy() {
+    let n = 0;
+    legacyKeys().forEach(id => { try { localStorage.removeItem(LEGACY_EXAM + id); n++; delete legacyNewer[id]; } catch (_) { } });
+    return n;
   }
   function legacyKeys() {
     const out = [];
@@ -115,7 +134,7 @@
   }
   function legacyLeft() { return legacyKeys().length; }
 
-  root.KTDrafts = { set, setNow, get, value, clear, list, newest, clearAll, flush, examValue, sweepLegacy, legacyLeft, keyOf: key };
+  root.KTDrafts = { set, setNow, setKeepingBase, get, value, clear, list, newest, clearAll, flush, examValue, sweepLegacy, legacyLeft, legacyBlocked, clearLegacy, keyOf: key };
 
   /* آخر ٤٠٠ مللي: الكتابة تتم قبل ما الصفحة تختفي (قفل التاب، تبديل التطبيق، الخروج) */
   const flushNow = () => { try { flush(); } catch (_) { } };

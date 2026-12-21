@@ -329,6 +329,47 @@ export async function runUnit() {
       DR.clearAll();
       return { ok: !!stored && fired !== false, detail: JSON.stringify({ stored: !!stored }) };
     });
+
+    r.check('I220', 'a draft keeps the base it was built on, so an edit cannot silence the stale warning', () => {
+      DR.clearAll();
+      scope = 'u-A';
+      DR.setNow('distribution', 'W20', { segments: [{ id: 'G1' }], base: { hash: 'H1', at: '2026-12-21T00:00:00.000Z' } });
+      DR.setKeepingBase('distribution', 'W20', { segments: [{ id: 'G1' }, { id: 'G2' }] }, 'H2');
+      DR.flush();
+      const after = DR.value('distribution', 'W20');
+      DR.setKeepingBase('distribution', 'W21', { segments: [] }, 'H9');
+      DR.flush();
+      const fresh = DR.value('distribution', 'W21');
+      DR.clearAll();
+      return { ok: after && after.base && after.base.hash === 'H1' && after.segments.length === 2 && fresh && fresh.base && fresh.base.hash === 'H9', detail: JSON.stringify({ after: after && after.base && after.base.hash, segs: after && after.segments && after.segments.length, fresh: fresh && fresh.base && fresh.base.hash }) };
+    });
+
+    r.check('I221', 'a legacy draft never overwrites a newer draft, and is never deleted for it', () => {
+      DR.clearAll();
+      scope = 'u-A';
+      DR.setNow('exam', 'E5', { title: 'الجديد', questions: [{ q: 'new' }] });
+      sb.localStorage.setItem('kt_exam_draft_E5', JSON.stringify({ title: 'القديم', questions: [{ q: 'old' }] }));
+      const swept = DR.sweepLegacy();            /* الكنّاس بيشتغل أول ما الحساب يبقى معروف */
+      const seen = DR.examValue('E5');
+      const legacyStill = sb.localStorage.getItem('kt_exam_draft_E5');
+      const blocked = DR.legacyBlocked();
+      const left = DR.legacyLeft();
+      DR.clearAll();
+      sb.localStorage.removeItem('kt_exam_draft_E5');
+      return { ok: !!seen && seen.title === 'الجديد' && !!legacyStill && swept === 0 && blocked.indexOf('E5') >= 0 && left === 1, detail: JSON.stringify({ title: seen && seen.title, legacyStill: !!legacyStill, swept, blocked, left }) };
+    });
+
+    r.check('I222', 'clearing every draft clears the legacy copies too, so the card and the toast agree', () => {
+      DR.clearAll();
+      scope = 'u-A';
+      DR.setNow('exam', 'E6', { title: 'محفوظة', questions: [] });
+      sb.localStorage.setItem('kt_exam_draft_E7', JSON.stringify({ title: 'قديمة', questions: [] }));
+      const before = DR.list().length + DR.legacyLeft();
+      DR.clearAll();
+      const removed = DR.clearLegacy();
+      const after = DR.list().length + DR.legacyLeft();
+      return { ok: before === 2 && removed === 1 && after === 0, detail: JSON.stringify({ before, removed, after }) };
+    });
   }
 
     return (async () => {

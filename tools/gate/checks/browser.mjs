@@ -459,6 +459,30 @@ export async function runBrowser() {
       };
     });
 
+    /* I223: من غير pendingInfo ما نعرفش إذا كانت المسحة اتحفظت — إجابة ناقصة مش نجاح */
+    await step('I223', 'a scan with no pending answer is not reported as saved', async p => {
+      const out = await p.evaluate(async () => {
+        const real = { pend: window.KTData.pendingInfo, commit: window.KTData.commitQueued, has: window.KTData.pendingHas, rej: window.KTData.rejectionFor };
+        window.KTData.commitQueued = async () => ({ ok: false, kind: 'permanent', rejected: 1 });
+        window.KTData.pendingHas = () => false;
+        window.KTData.rejectionFor = () => null;
+        window.KTData.pendingInfo = undefined;
+        window.KTData.state.attendance = (window.KTData.state.attendance || []).filter(a => !a || a.studentId !== 'SC1');
+        window.KTAttendance.setMeeting('MS1');
+        window.KTQR.openScanner({ noCamera: true });
+        window.KTQR._state.last = { text: '', at: 0 };
+        let res = null, err = '';
+        try { res = await window.KTQR.handleScan('https://app.test/student.html#t=Tok3nAbCdEfGhIjKlMnOp&s=SC1'); }
+        catch (e) { err = String((e && e.message) || e); }
+        const text = (document.getElementById('qsResult') || {}).textContent || '';
+        window.KTData.pendingInfo = real.pend; window.KTData.commitQueued = real.commit;
+        window.KTData.pendingHas = real.has; window.KTData.rejectionFor = real.rej;
+        window.KTQR.closeScanner();
+        return { kind: res && res.kind, err, text };
+      });
+      return { ok: out.kind === 'saveFail' && !/تم تسجيل الحضور/.test(out.text), detail: JSON.stringify({ kind: out.kind, text: (out.text || '').slice(0, 50), err: out.err }) };
+    });
+
     /* I206: المسحة اللي اتحفظت على الجهاز بس (الرد false، والعملية لسه في الطابور) لازم تقول
        «اتسجل على الجهاز». الفرع ده كان بيقرا متغير مش في نطاقه، فكان بيرمي ReferenceError. */
     await step('I206', 'a scan saved on the device only says so instead of throwing', async p => {

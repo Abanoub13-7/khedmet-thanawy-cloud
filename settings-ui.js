@@ -322,8 +322,9 @@
     const box = $('draftsCard'); if (!box) return;
     const items = (root.KTDrafts && typeof root.KTDrafts.list === 'function') ? root.KTDrafts.list() : [];
     /* مسودة قديمة ما اتحوّلتش (الكتابة الجديدة فشلت): بتتعرض هنا كمان، وما بتتمسحش لوحدها */
-    let legacy = 0;
+    let legacy = 0, legacyBlocked = [];
     try { legacy = (root.KTDrafts && typeof root.KTDrafts.legacyLeft === 'function') ? root.KTDrafts.legacyLeft() : 0; } catch (_) { legacy = 0; }
+    try { legacyBlocked = (root.KTDrafts && typeof root.KTDrafts.legacyBlocked === 'function') ? root.KTDrafts.legacyBlocked() : []; } catch (_) { legacyBlocked = []; }
     if (!items.length && !legacy) { box.hidden = true; box.innerHTML = ''; return; }
     box.hidden = false;
     box.innerHTML = '<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true">' +
@@ -333,15 +334,18 @@
       '<ul class="draft-list">' + items.map(d =>
         '<li>' + esc(DRAFT_KIND_LABEL[d.kind] || d.kind) + (d.id && d.id !== 'new' ? ' — ' + esc(String(d.id)) : ' — جديد') +
         ' <small>' + esc(draftAge(d.at)) + '</small></li>').join('') +
-        (legacy ? '<li>مسودة امتحان قديمة على الجهاز <small>لسه ما اتنقلتش للحساب — هتتحول أول ما الحساب يفتح، وما بتتمسحش لوحدها</small></li>' : '') + '</ul>' +
+        (legacy ? '<li>مسودة امتحان قديمة على الجهاز <small>' + (legacyBlocked.length ? 'أقدم من المسودة المحفوظة لنفس الامتحان — ما اتنقلتش، وما اتمسحتش' : 'لسه ما اتنقلتش للحساب — هتتحول أول ما الحساب يفتح، وما بتتمسحش لوحدها') + '</small></li>' : '') + '</ul>' +
       '<div class="lk-actions"><button type="button" class="secondary-btn" id="draftsClearAll">امسح كل المسودات</button></div>' +
       '</div></div>';
     const b = $('draftsClearAll');
     if (b) b.addEventListener('click', async () => {
-      const n = (root.KTDrafts.list() || []).length;
+      /* العدد اللي بيتقال هو العدد اللي بيتمسح فعلاً: مسودات المخزن + المسودات القديمة */
+      const n = (root.KTDrafts.list() || []).length + (typeof root.KTDrafts.legacyLeft === 'function' ? root.KTDrafts.legacyLeft() : 0);
       const yes = root.askDialog ? await askDialog({ title: 'مسح المسودات', message: 'هتتمسح ' + n + ' مسودة من على الجهاز ده نهائيًا، واللي كتبته فيها مش هيرجع.', okText: 'امسح', cancelText: 'إلغاء', danger: true }) : confirm('امسح كل المسودات؟');
       if (!yes) return;
       root.KTDrafts.clearAll();
+      /* المسودة القديمة جزء من «كل المسودات»: لو فضلت، الكارت بيفضل ظاهر والرسالة بتكدب */
+      if (typeof root.KTDrafts.clearLegacy === 'function') root.KTDrafts.clearLegacy();
       renderDraftsCard();
       toast('اتمسحت المسودات');
     });
