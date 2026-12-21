@@ -201,6 +201,8 @@
       const stillQueued = (typeof data.pendingHas === 'function') ? data.pendingHas('attendance', aid) : false;
       const pend = (typeof data.pendingInfo === 'function') ? data.pendingInfo() : null;
       if (stillQueued) return { kind: 'queued', student: s, from, pending: (pend && pend.count) || 0 };
+      /* مخزن الجهاز فشل: العملية ما دخلتش الطابور أصلاً، فمفيش «اتقبلت». نفس حكم serverResolve. */
+      if (pend && pend.notStored) return { kind: 'saveFail', student: s, from };
       return { kind: 'ok', student: s, from };
     }
     try { refreshAll(); } catch (e) { /* العرض فقط */ }

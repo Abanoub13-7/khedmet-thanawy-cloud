@@ -528,7 +528,7 @@ export function runStatic({ updateManifest = false } = {}) {
         if (set.has(d.name)) return;
         for (const n of ['trySave'].concat([...set])) {
           if (n !== 'trySave' && !defs.some(x => x.name === n && x.file === d.file)) continue;
-          if (returnsOutcome(d.body, n)) { capable.add ? null : null; set.add(d.name); grew = true; break; }
+          if (returnsOutcome(d.body, n)) { set.add(d.name); grew = true; break; }
         }
       });
     }
@@ -546,8 +546,30 @@ export function runStatic({ updateManifest = false } = {}) {
       if (cap) return { hit: true, kind: 'captured', id: cap[1] };
       if (/(?:^|[\s(,{])(?:if|while|switch)\s*\($/.test(before)) return { hit: true, kind: 'used' };
       if (/(?:^|[\s;{}])return$/.test(before)) return { hit: true, kind: 'used' };
-      if (/(?:&&|\|\||!|\?|:|\(|,|=|\.then\(|\.catch\()$/.test(before)) return { hit: true, kind: 'used' };
+      const assign = /(?:^|[^\w$.])([A-Za-z0-9_$]+)\s*=\s*$/.exec(before);
+      if (assign) return { hit: true, kind: 'captured', id: assign[1] };
+      if (/[(,]$/.test(before)) {
+        const inner = before.slice(0, -1).trimEnd();
+        if (/(?:&&|\|\||!|\?|:)$/.test(inner) || /(?:^|[\s(,{])(?:if|while|switch)\s*\($/.test(inner)) return { hit: true, kind: 'used' };
+        return { hit: true, kind: 'bare' };
+      }
+      if (/(?:&&|\|\||!|\?|:|=|\.then\(|\.catch\()$/.test(before)) return { hit: true, kind: 'used' };
       return { hit: true, kind: 'bare' };
+    };
+    const classifyAll = (t, name) => {
+      const out = [];
+      let rest = t, off = 0;
+      const re = new RegExp('(^|[^\\w.$])(?:root\\.|window\\.)?' + esc(name) + '\\s*\\(');
+      for (;;) {
+        const m = re.exec(rest);
+        if (!m) break;
+        const c = classify(rest, name);
+        if (!c.hit) break;
+        out.push(Object.assign({ offset: off }, c));
+        const adv = m.index + m[0].length;
+        rest = rest.slice(adv); off += adv;
+      }
+      return out;
     };
     const capturedUsed = (lines, i, id) => {
       const near = lines.slice(i, i + 17).join('\n');
@@ -562,11 +584,12 @@ export function runStatic({ updateManifest = false } = {}) {
         if (!t || t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) return;
         names.forEach(name => {
           if (new RegExp('(function\\s+' + esc(name) + '\\b|(?:const|let|var)\\s+' + esc(name) + '\\s*=)').test(line)) return;
-          const c = classify(t, name);
-          if (!c.hit) return;
-          sites[f + '|' + name] = (sites[f + '|' + name] || 0) + 1;
-          if (c.kind === 'bare') offenders.push(f + ':' + (i + 1) + ' ' + name + ' (نتيجة مهملة)');
-          else if (c.kind === 'captured' && !capturedUsed(lines, i, c.id)) offenders.push(f + ':' + (i + 1) + ' ' + name + ' (' + c.id + ' ما اتفحصش)');
+          classifyAll(t, name).forEach(c => {
+            if (!c.hit) return;
+            sites[f + '|' + name] = (sites[f + '|' + name] || 0) + 1;
+            if (c.kind === 'bare') offenders.push(f + ':' + (i + 1) + ' ' + name + ' (نتيجة مهملة)');
+            else if (c.kind === 'captured' && !capturedUsed(lines, i, c.id)) offenders.push(f + ':' + (i + 1) + ' ' + name + ' (' + c.id + ' ما اتفحصش)');
+          });
         });
       });
     });
@@ -578,11 +601,17 @@ export function runStatic({ updateManifest = false } = {}) {
       ["const ok = await persist('اتحفظ'); render();", 'persist', 'captured'],
       ["if (!(await persist('x'))) c.teams.pop();", 'persist', 'used'],
       ["return await persist('x');", 'persist', 'used'],
+      ["ok = await persist('x'); render();", 'persist', 'captured'],
+      ["foo(await persist('x'));", 'persist', 'bare'],
+      ["await persist('a'); await persist('b');", 'persist', 'bare'],
     ];
+    const twoCalls = classifyAll("await persist('a'); await persist('b');", 'persist');
+    const multiOk = twoCalls.length === 2 && twoCalls[0].kind === 'bare' && twoCalls[1].kind === 'bare';
+    const assignOk = !capturedUsed(["ok = await persist('x'); render();"], 0, 'ok');
     const mutBad = muts.filter(([line, name, want]) => classify(line, name).kind !== want).map(([line, name, want]) => want + ' != ' + classify(line, name).kind);
     const INVENTORY = {
       'app.js|trySave': 3, 'attendance.js|trySave': 2, 'birthday-ui.js|trySave': 4, 'contest-ui.js|persist': 7, 'contest-ui.js|trySave': 5,
-      'coptic-ui.js|trySave': 4, 'exam-ui.js|trySave': 2, 'followup.js|trySave': 1, 'manager-pin.js|trySave': 2, 'meetings-ui.js|trySave': 4,
+      'coptic-ui.js|trySave': 5, 'exam-ui.js|trySave': 2, 'followup.js|trySave': 1, 'manager-pin.js|trySave': 2, 'meetings-ui.js|trySave': 4,
       'outreach-ui.js|persist': 9, 'outreach-ui.js|trySave': 6, 'plan.js|trySave': 2, 'qr-attendance.js|ensureTokens': 2, 'qr-attendance.js|trySave': 5,
       'regularity-ui.js|trySave': 1, 'settings-ui.js|trySave': 1,
     };
@@ -591,7 +620,9 @@ export function runStatic({ updateManifest = false } = {}) {
     Object.keys(sites).forEach(k => { if (!(k in INVENTORY)) drift.push(k + ': new site'); });
     const hashVerdict = /scanHashOf/.test(src['qr-attendance.js'] || '') ? ['qr-attendance.js|scanHashOf'] : [];
     const bad = offenders.concat(drift, mutBad.map(x => 'mutation ' + x), hashVerdict);
-    return { ok: bad.length === 0, detail: bad.slice(0, 10).join(' | ') || Object.keys(sites).length + ' call sites, ' + defs.length + ' functions scanned, 6 mutations' };
+    if (!multiOk) bad.push('mutation: a second call on the same line is not classified');
+    if (!assignOk) bad.push('mutation: an unchecked assignment counts as used');
+    return { ok: bad.length === 0, detail: bad.slice(0, 10).join(' | ') || Object.keys(sites).length + ' call sites, ' + defs.length + ' functions scanned, ' + (muts.length + 2) + ' mutations' };
   });
 
   r.check('I134', 'no queue bytes are removed anywhere but the gate', () => {
