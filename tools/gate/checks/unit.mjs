@@ -1863,9 +1863,15 @@ export async function runUnit() {
     /* مخزن طابور مزيّف زي IndexedDB: بيقرا وبيكتب JSON، وبيتقدر تفشّل الكتابة أو تشيل التحقق */
     const mkStore = (o = {}) => {
       const map = new Map();
-      const st = { sets: 0, gets: 0, failSet: !!o.failSet, dropVerify: !!o.dropVerify, map };
+      const st = { sets: 0, gets: 0, failSet: !!o.failSet, dropVerify: !!o.dropVerify, partial: !!o.partial, map };
       st.get = async k => { st.gets++; if (st.dropVerify) return null; return map.has(k) ? JSON.parse(map.get(k)) : null; };
-      st.set = async (k, v) => { st.sets++; if (st.failSet) throw new Error('QuotaExceededError'); map.set(k, JSON.stringify(v)); };
+      st.set = async (k, v) => {
+        st.sets++;
+        if (st.failSet) throw new Error('QuotaExceededError');
+        /* كتابة ناقصة: بيكتب أول عملية بس — الشكل اللي التحقق لازم يمسكه */
+        if (st.partial && v && Array.isArray(v.ops) && v.ops.length > 1) v = Object.assign({}, v, { ops: v.ops.slice(0, 1) });
+        map.set(k, JSON.stringify(v));
+      };
       st.del = async k => { map.delete(k); };
       return st;
     };
@@ -2396,6 +2402,74 @@ export async function runUnit() {
         ok: bare && bare.removed === false && keptAfterBare && refused.length === 1
           && asked && asked.removed === true && goneAfterAsked && okLog.length === 1,
         detail: JSON.stringify({ bare, keptAfterBare, refused: refused.length, asked, goneAfterAsked, okLog: okLog.length }),
+      };
+    });
+
+    await runS('I137', 'the IndexedDB corrupt copy is owned: listed, kept bare, removed on request', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      await store.set(QKEY, { ops: 'not-an-array', keep: 'x' });
+      await D.loadQueue();
+      const copies = D.corruptKeys();
+      const listed = copies.length === 1 && copies[0].indexOf('kt-pending-writes-v1') === 0 && /:corrupt:/.test(copies[0]);
+      const bare = D.clearCorrupt(null);
+      const keptAfterBare = !!sb.localStorage.getItem(copies[0] || 'x');
+      const asked = D.clearCorrupt(null, { userAsked: true });
+      const goneAfterAsked = !sb.localStorage.getItem(copies[0] || 'x');
+      const logged = D.queueDeletionLog().filter(r => r.reason === 'corrupt-copy' && r.ok).length;
+      return {
+        ok: listed && bare && bare.removed === false && keptAfterBare && asked && asked.removed === true && goneAfterAsked && logged === 1,
+        detail: JSON.stringify({ copies, listed, bare, keptAfterBare, asked, goneAfterAsked, logged }),
+      };
+    });
+
+    await runS('I138', 'a corrupt IndexedDB queue keeps the block closed even with localStorage clean', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      await store.set(QKEY, { ops: 'not-an-array' });
+      await D.loadQueue();
+      /* localStorage سليم/فاضي تمامًا، والفساد في IDB */
+      const bare = D.clearCorrupt(null, { userAsked: false });
+      const blockedWhileCorrupt = bare.blocked === true && bare.idbCorrupt === true;
+      const info = D.pendingInfo();
+      const asked = D.clearCorrupt(null, { userAsked: true });
+      await new Promise(r => setTimeout(r, 20));
+      const after = D.pendingInfo();
+      const recordGone = !(await store.get(QKEY));
+      const released = D.queueDeletionLog().filter(r => r.reason === 'user-clear-idb-corrupt' && r.ok).length;
+      return {
+        ok: blockedWhileCorrupt && info.blocked === true && /idb/.test(String(info.corrupt && info.corrupt.why))
+          && recordGone && released === 1 && after.blocked === false,
+        detail: JSON.stringify({ blockedWhileCorrupt, infoBlocked: info.blocked, why: info.corrupt && info.corrupt.why, recordGone, released, afterBlocked: after.blocked }),
+      };
+    });
+
+    await runS('I139', 'a partial write during the merge keeps the old bytes and loses nothing', async () => {
+      const store = mkStore({ partial: true });
+      const { sb, D } = mk(store);
+      const legacy = { at: '2026-01-02T00:00:00Z', seq: 2, ops: [qop('M1', '2026-01-01T00:00:00Z', 1), qop('M2', '2026-01-02T00:00:00Z', 2)] };
+      sb.localStorage.setItem(KEY, JSON.stringify(legacy));
+      await D.loadQueue();
+      const info = D.queueBackendInfo();
+      const sourceKept = !!sb.localStorage.getItem(KEY);
+      const inMemory = D.pendingInfo().count;
+      const stored = (await store.get(QKEY) || {}).ops || [];
+      return {
+        ok: sourceKept && info.migrated && info.migrated.ok === false && /verify-failed/.test(String(info.migrated.reason)) && inMemory === 2 && stored.length === 1,
+        detail: JSON.stringify({ sourceKept, migrated: info.migrated, inMemory, stored: stored.length }),
+      };
+    });
+
+    await runS('I139', 'a complete write releases the old bytes only after every op is verified', async () => {
+      const store = mkStore();
+      const { sb, D } = mk(store);
+      sb.localStorage.setItem(KEY, JSON.stringify({ at: '2026-01-02T00:00:00Z', seq: 2, ops: [qop('M1', '2026-01-01T00:00:00Z', 1), qop('M2', '2026-01-02T00:00:00Z', 2)] }));
+      await D.loadQueue();
+      const info = D.queueBackendInfo();
+      const stored = (await store.get(QKEY) || {}).ops || [];
+      return {
+        ok: info.migrated && info.migrated.ok === true && stored.length === 2 && !sb.localStorage.getItem(KEY) && D.pendingInfo().count === 2,
+        detail: JSON.stringify({ migrated: info.migrated, stored: stored.length, sourceKept: !!sb.localStorage.getItem(KEY) }),
       };
     });
 

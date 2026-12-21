@@ -110,6 +110,12 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Breaks if:* a raw payload is treated as corrupt because it exists, or a delete path runs without the parse check or the scope check.
 - *Checked by:* unit checks I97 (cleanup with a healthy queue), I98 (out-of-scope keys refused), I99 (legacy copies reachable), each proven by mutation.
 
+**I140 — Every queue decision names its proof, and the proof is checked, not assumed.**
+- *Why:* five rounds of fixes kept landing in state paths - showing a preserved copy, settling a lock, verifying a write - because the first inventory enumerated deletion sites and not decisions (REV-043).
+- *Enforced by:* `docs/QUEUE-INVENTORY.md` lists both families: every path that removes queue bytes (table A) and every path that changes queue state or decides work is stored (table B), each with its authorising condition, the proof that the change happened, and the check that fails when the proof is missing. `releaseQueueBytes` is the only place queue bytes leave, and I134 enforces that by searching the file.
+- *Breaks if:* a path is added without a row, a row's proof is weakened (shape instead of completeness), or a preserved copy lands outside the namespace the listing and the clear path can reach.
+- *Checked by:* I134 (no removals outside the gate), I137 (an IndexedDB corrupt copy is listed, kept bare and removed on request), I138 (an unresolved IndexedDB corruption keeps the block closed), I139 (a partial merge write keeps the source), each proven by mutation.
+
 ### B. Service worker and cache
 
 **I6 — The service worker never answers a non-root navigation with the cached app shell.**

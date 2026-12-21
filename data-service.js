@@ -250,6 +250,8 @@
   /* فساد الطابور مش «مفيش طابور»: البايتات اللي كانت على الجهاز بتتحفظ جانبًا،
      وبنقول للمستخدم مرة واحدة، والحفظ الجديد ما بيكتبش فوقها. */
   let corruptBlocked = false;
+  /* فساد قائم في مخزن IDB نفسه: القفل بيفضل مقفول لحد ما البايتات دي تتحل */
+  let idbQueueCorrupt = false;
   /* البايتات تالفة ولا لأ — الوجود لوحده مش دليل. القفل والمسح الاتنين بيعتمدوا على الفحص ده،
      وإلا تنظيف نسخة جانبية بيقفل الحفظ ويحط طابور سليم تحت زر مسح (مراجعة Muse REV-035). */
   function queueLooksCorrupt(raw) {
@@ -282,12 +284,14 @@
   /* نسخ الطابور التالف بتاعة الحساب الحالي بس: جهاز مشترك ما يعرضش ولا يمسح نسخة حساب تاني
      (مراجعة Muse REV-034، البند 1). نسخ الطابور غير المربوط ليها مسارها في بطاقة «شغل قديم». */
   function corruptKeys() {
-    const prefix = pendingKey() + ':corrupt:';
+    /* نسخ الفساد بتتحفظ تحت مفتاح الطابور (pendingKey) في المخزنين، وده النطاق اللي بيتعرض ويتشال.
+       بنقبل كمان النسخ القديمة اللي اتحفظت تحت queueKey — عشان ما يفضلش بايت محفوظ بلا مالك ولا مخرج. */
+    const prefixes = [pendingKey() + ':corrupt:', queueKey() + ':corrupt:'];
     const out = [];
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.indexOf(prefix) === 0) out.push(k);
+        if (k && prefixes.some(x => k.indexOf(x) === 0) && out.indexOf(k) < 0) out.push(k);
       }
     } catch (_) { }
     return out;
@@ -318,10 +322,25 @@
        ده لازم يحصل قبل أي return، وإلا القفل يفضل معلّق على حالة قديمة. */
     let raw = null;
     try { raw = localStorage.getItem(pendingKey()); } catch (_) { }
-    if (queueLooksCorrupt(raw)) { corruptBlocked = true; corruptInfo = Object.assign({}, corruptInfo || {}, { keptInPlace: true }); }
-    else { corruptBlocked = false; corruptInfo = null; corruptNotified = false; }
+    const lsCorrupt = queueLooksCorrupt(raw);
+    /* الحسم بيشمل المخزنين: فساد IDB بيفضل مقفول حتى لو localStorage سليم أو فاضي */
+    if (lsCorrupt || idbQueueCorrupt) {
+      corruptBlocked = true;
+      corruptInfo = Object.assign({}, corruptInfo || {}, { keptInPlace: true, why: idbQueueCorrupt ? 'idb queue corrupt' : (corruptInfo && corruptInfo.why) || 'localStorage queue corrupt' });
+    } else { corruptBlocked = false; corruptInfo = null; corruptNotified = false; }
+    /* البايتات التالفة في IDB بتتشال بس بطلب المستخدم، ومن نفس البوابة، والقفل بيتفتح بعدها */
+    if (userAsked && idbQueueCorrupt) {
+      const p = releaseQueueBytes({ store: 'idb', key: queueKey() }, { reason: 'user-clear-idb-corrupt', userAsked: true });
+      Promise.resolve(p).then(r => {
+        if (r && r.ok) {
+          idbQueueCorrupt = false;
+          if (!queueLooksCorrupt(raw)) { corruptBlocked = false; corruptInfo = null; corruptNotified = false; }
+          notifyPending();
+        }
+      });
+    }
     notifyPending();
-    return { removed: userAsked && wanted.length > 0, why: userAsked ? '' : 'no-proof', blocked: corruptBlocked };
+    return { removed: userAsked && wanted.length > 0, why: userAsked ? '' : 'no-proof', blocked: corruptBlocked, idbCorrupt: idbQueueCorrupt };
   }
 
   /* البايتات التالفة اللي في مكانها: تنزيلها ومسحها — والمسح هو اللي بيرفع القفل */
@@ -378,18 +397,20 @@
     if (storedCorrupt) {
       /* سجل IDB تالف: بنحفظ شكله في نفس مكان المحجوز، وما بنكتبش فوقه قبل ما يتحفظ */
       const at = nowIso();
-      const dest = queueKey() + ':corrupt:' + at.replace(/[:.]/g, '-');
+      /* تحت مفتاح الطابور مش مفتاح IDB: ده اللي بيخلي النسخة تتعرض وتتشال زي نسخ localStorage */
+      const dest = pendingKey() + ':corrupt:' + at.replace(/[:.]/g, '-');
       let kept = '';
       try { localStorage.setItem(dest, JSON.stringify(storedCorrupt)); kept = localStorage.getItem(dest) === JSON.stringify(storedCorrupt) ? dest : ''; } catch (_) { }
       if (!kept) {
         /* البايتات التالفة ما اتحفظتش في مكان تاني: ممنوع نكتب فوقها */
-        corruptBlocked = true;
+        corruptBlocked = true; idbQueueCorrupt = true;
         corruptInfo = { at, bytes: JSON.stringify(storedCorrupt).length, movedTo: '', keptInPlace: true, why: 'idb queue corrupt, copy failed' };
         queueLoaded = true; queueCache = null; queueBackend = 'idb';
         if (!corruptNotified) { corruptNotified = true; try { if (root.toast) root.toast('الطابور المحفوظ اتلف ومقدرناش نحفظ نسخة منه — مش هنكتب فوقه. نزّله أو امسحه من الإعدادات.'); } catch (_) { } }
         notifyPending();
         return null;
       }
+      idbQueueCorrupt = true;
       corruptInfo = { at, bytes: JSON.stringify(storedCorrupt).length, movedTo: kept, keptInPlace: !kept, why: 'idb queue corrupt' };
       if (!corruptNotified) {
         corruptNotified = true;
@@ -405,7 +426,13 @@
     try {
       await root.KTDB.queueSet(queueKey(), next);
       const check = await root.KTDB.queueGet(queueKey());
-      if (!check || !Array.isArray(check.ops)) throw new Error('verify-failed');
+      /* التحقق لازم يثبت إن كل عملية مدمجة وصلت: العدد + بصمة كل عملية + الترتيب.
+         «فيه مصفوفة» مش دليل — كتابة ناقصة كانت بتعدّي ويتشال المصدر بعدها. */
+      if (!check || !Array.isArray(check.ops)) throw new Error('verify-failed: shape');
+      if (check.ops.length !== next.ops.length) throw new Error('verify-failed: count ' + check.ops.length + '/' + next.ops.length);
+      const got = check.ops.map(o => opPrint(o) + '#' + (Number(o.seq) || 0)).join('\n');
+      const want = next.ops.map(o => opPrint(o) + '#' + (Number(o.seq) || 0)).join('\n');
+      if (got !== want) throw new Error('verify-failed: ops differ');
       /* البايتات القديمة بتتمسح من البوابة: لازم نسخة متحققة، وما تكونش محجوزة */
       releaseQueueBytes({ store: 'ls', key: pendingKey() }, { reason: 'merged', verified: true, blocked: corruptBlocked });
       queueCache = adoptQueue(next); queueBackend = 'idb'; queueLoaded = true;
