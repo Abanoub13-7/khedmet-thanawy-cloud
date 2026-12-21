@@ -38,7 +38,7 @@ for removals outside it.
 | B4 | merge read-back | releases the localStorage source | the merged queue is fully in IndexedDB | op count, per-op fingerprint and seq must match exactly; a partial write keeps the source and reports the failure | I139 |
 | B5 | upload release | removes the queue bytes | the send succeeded | the send's own `sent` list drives the release; the log records `uploaded` | I130 |
 | B6 | `dropPending` | clears queue and rejected records | the user asked | `userAsked`, logged | I131, I132 |
-| B7 | `setAccountScope` | clears the in-memory rejected list, the corrupt flags (**including `idbQueueCorrupt`**), the storage flags, the snapshot state, and the queue cache; bumps the scope generation | the account scope changed | the flag is cleared at the switch itself, before any later load could hide it; the queue cache is dropped and the new account's own key is loaded; a second account cannot read, upload or delete the first one's queue | I89, I143, I145 |
+| B7 | `setAccountScope` | clears the in-memory rejected list, the corrupt flags (**including `idbQueueCorrupt`**), the storage flags, the snapshot state, and the queue cache; bumps the scope generation | the account scope changed | the flag is cleared at the switch itself, before any later load could hide it; the queue cache is dropped and the new account's own key is loaded; a second account cannot read, upload or delete the first one's queue | I89, I143, I150 |
 | B8 | sign-out | nothing | — | the dialog reports the pending count from `pendingInfo()` | I82 |
 | B9 | snapshot write (`snapshotAttempt` → `saveSnapshot`) | writes the cold-open copy, `snapshotState`, and `snapshotError` | a load or a commit happened, and the account scope has not changed while it was in flight | `snapshotSave` returns `ok` after reading the record back; the rotation to `prev` only copies a record that is itself good; on failure the callers record `snapshotError`, tell the user once, and keep working on the server as the truth; a result that arrives after a scope change is discarded | I141 |
 
@@ -47,21 +47,33 @@ for removals outside it.
 Three decisions now go through one function, `decide(kind, proof, detail)`, with the proof as a
 required argument: `stored` (a write landed), `removed` (bytes may go), `unlocked` (the corrupt
 block may open, on a fresh classification). A decision without its proof is refused and logged, and
-`decisionTrace()` is what the checks read. The call sites are `persistQueue`, `snapshotAttempt`,
-`releaseQueueBytes` and `clearCorrupt`. `setAccountScope` is **not** one of them: it drops the
+`decisionTrace()` is what the checks read. The call sites are `persistQueue`, `loadQueue` (the merge
+unlock), `snapshotAttempt`, `releaseQueueBytes` and `clearCorrupt`. `setAccountScope` is **not** one of them: it drops the
 previous account's state rather than deciding anything about a record, and asserting an unlock there
 was exactly the constant-proof defect I149 now catches.
 I148 proves a decision without its proof is refused; I149 proves no call site can satisfy it with a
-constant or with a proof held in a variable.
+constant, for every kind: the proof must be an inline object and at least one of its values must be
+computed from a read. A proof made only of literals (`{ok: true, from: 'read-back'}`) is refused, and
+so is a proof held in a variable.
 
 ## The scope rule
 
 Every async path that reads or writes the queue takes a ticket on entry — the scope generation and
 the two keys — and re-checks it after every await before any write or cache assignment; if the
 generation moved, the operation is refused rather than writing one account's work under another.
-`scopeTicket()` / `scopeStill()` / `afterScope()` are the helpers, I152 enforces that every such
-function uses them, and I151 proves a scope change in the middle of a load writes nothing into the
-other account.
+`scopeTicket()` / `scopeStill()` / `afterScope()` are the helpers.
+
+I152 is the rule rather than a list: it discovers the async functions that read or write the queue,
+requires a ticket on entry, a re-check (or `afterScope`) after every await, and forbids re-deriving
+the key (`pendingKey()`/`queueKey()`) after entry. Functions that legitimately sit outside the rule
+(`scopeTicket` itself, `setAccountScope`, the synchronous readers and writers, the retry timer, the
+boot paths) are named in the check with the reason each is outside it; an unnamed function that
+touches the queue fails the check.
+
+The behavioural checks switch the account at one named await boundary each and assert zero effect on
+the other account and that A's ops stay in A's record: I151 (first read), I153 (merge write), I154
+(verify read), I155 (persist classification, including where the quarantine copy is written), I157
+(the deferred clear), I158 (the send, with a permanent rejection).
 
 ## A note on the shape of these decisions
 
@@ -72,6 +84,10 @@ a habit.
 
 ## Still unproven
 
+- **The snapshot proof is weaker than a content comparison.** `snapshotSave` verifies the stored
+  snapshot by `at`, `role`, `dataVersion` and the per-store counts — not by comparing the stored
+  rows with the rows it meant to write. It is recorded here as weaker rather than claimed as a
+  content proof.
 - **A corruption that appears while the app is idle and never writes or flushes again.** It is
   caught before every flush and before every write (B2b, B2c), so nothing can overwrite it unnoticed,
   but a session that sits idle and is then closed is only classified at the next open. It cannot lose

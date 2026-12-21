@@ -387,6 +387,9 @@
         }
         if (!corruptNow) { idbQueueCorrupt = false; notifyPending(); return null; }
         return releaseQueueBytes({ store: 'idb', key }, { reason: 'user-clear-idb-corrupt', userAsked: true }).then(r => {
+          /* الحذف المؤجل بيكمّل بعد ما الدالة خلصت: لو النطاق اتحرك في النص، تصفير الأعلام هنا
+             بيفتح قفل فساد حساب تاني ويخلي الكتابة تدوس على سجله التالف. */
+          if (!scopeStill(t)) return null;
           if (r && r.ok) {
             idbQueueCorrupt = false;
             if (!queueLooksCorrupt(raw)) { corruptBlocked = false; corruptInfo = null; corruptNotified = false; }
@@ -396,7 +399,9 @@
       }).catch(() => { });
     }
     notifyPending();
-    return { removed: userAsked && wanted.length > 0, why: userAsked ? '' : 'no-proof', blocked: corruptBlocked, idbCorrupt: idbQueueCorrupt };
+    /* «اتمسح» معناه إن بايتات في نطاق الحساب ده اتمسح فعلًا — مش إن حد طلب حذف مفتاح مش بتاعه */
+    const inScope = wanted.filter(keyInScope).length;
+    return { removed: userAsked && inScope > 0, why: userAsked ? '' : 'no-proof', blocked: corruptBlocked, idbCorrupt: idbQueueCorrupt };
   }
 
   /* البايتات التالفة اللي في مكانها: تنزيلها ومسحها — والمسح هو اللي بيرفع القفل */
@@ -513,6 +518,9 @@
       await root.KTDB.queueSet(t.qKey, next);
       await afterScope(t);
       const check = await root.KTDB.queueGet(t.qKey);
+      /* حدّ الـawait ده كمان: التحقق نفسه راح لسجل ممكن يكون بقى بتاع حساب تاني في النص.
+         من غير الفحص ده الإفراج عن النسخة القديمة وتصفير القفل وكتابة الكاش بيقعوا تحت الحساب الجديد. */
+      if (!scopeStill(t)) return null;
       /* التحقق لازم يثبت إن كل عملية مدمجة وصلت: العدد + بصمة كل عملية + الترتيب.
          «فيه مصفوفة» مش دليل — كتابة ناقصة كانت بتعدّي ويتشال المصدر بعدها. */
       if (!check || !Array.isArray(check.ops)) throw new Error('verify-failed: shape');
@@ -523,10 +531,13 @@
       /* البايتات القديمة بتتمسح من البوابة: لازم نسخة متحققة، وما تكونش محجوزة */
       releaseQueueBytes({ store: 'ls', key: t.pKey }, { reason: 'merged', verified: true, blocked: corruptBlocked });
       idbQueueCorrupt = false;            /* السجل بقى طابورًا سليمًا متحققًا بعد الكتابة */
-      decide('unlocked', { classified: true, corrupt: false, from: 'read' }, 'merge read-back');
+      decide('unlocked', { classified: !!check, corrupt: !Array.isArray(check && check.ops), from: 'read' }, 'merge read-back');
       queueCache = adoptQueue(next); queueBackend = 'idb'; queueLoaded = true;
       queueMigrated = { ok: true, ops: merged.length, merged: fromLegacy ? fromLegacy.ops.length : 0 };
     } catch (e) {
+      /* الحساب اتغيّر في النص: العملية بتترفض. ما نتبنّاش طابور A تحت B،
+         وما نعلنش فشل تخزين على جهاز حساب تاني — ده كان نفس تسريب I143 من باب الـcatch. */
+      if (!scopeStill(t)) { queueLoaded = true; notifyPending(); return null; }
       /* فشل الكتابة: الطابور القديم بيفضل شغال زي ما هو، وما بنمسحش حاجة */
       queueCache = adoptQueue(next);
       queueBackend = fromLegacy || !fromIdb ? 'localStorage' : 'idb';
@@ -574,9 +585,11 @@
       try {
         /* قبل أي كتابة فوق سجل موجود: يتصنّف. سجل تالف ما يتكتبش فوقه — بتتحفظ نسخة منه ويقفل الحفظ. */
         const before = await root.KTDB.queueGet(key).catch(() => null);
+        if (!scopeStill(t)) return;             /* الحساب اتغيّر أثناء التصنيف: مفيش حكم ولا كتابة */
         if (before && !Array.isArray(before.ops)) {
           const at = nowIso();
-          const dest = pendingKey() + ':corrupt:' + at.replace(/[:.]/g, '-');
+          /* وجهة النسخة مفتاح A نفسه (t.pKey): pendingKey() هنا كان بيكتب فساد A تحت بادئة B */
+          const dest = t.pKey + ':corrupt:' + at.replace(/[:.]/g, '-');
           let kept = '';
           try { localStorage.setItem(dest, JSON.stringify(before)); kept = localStorage.getItem(dest) === JSON.stringify(before) ? dest : ''; } catch (_) { }
           idbQueueCorrupt = true; corruptBlocked = true;
@@ -590,6 +603,7 @@
           if (!scopeStill(t)) return;
           /* التحقق: بنقرا اللي اتكتب فعلًا ونقارنه باللي بعتناه — الدليل من القراءة مش من النداء */
           const back = await root.KTDB.queueGet(key).catch(() => null);
+          if (!scopeStill(t)) return;           /* التحقق رجع بعد تبديل الحساب: مفيش قرار ولا تصفير أعلام */
           const print = q => (q && Array.isArray(q.ops)) ? q.ops.map(o => opPrint(o) + '#' + (Number(o.seq) || 0)).join('\n') : null;
           const okBack = !!back && print(back) === print(value);
           if (!decide('stored', { ok: okBack, from: 'read-back' }, 'queue ' + key)) throw new Error('queue write not verified');
@@ -597,6 +611,7 @@
         else await releaseQueueBytes({ store: 'idb', key }, { reason: 'uploaded', verified: true });
         pendingStoreFailed = false;
       } catch (e) {
+        if (!scopeStill(t)) return;             /* فشل تحت حساب اتغيّر: ما نعلّقش لافتة على الحساب الجديد */
         pendingStoreFailed = true;
         try { console.warn('[data-service] تعذر حفظ الطابور في IndexedDB:', e && e.message); } catch (_) { }
         if (!pendingStoreFailedNotified) {
@@ -1085,6 +1100,7 @@
   /* يحفظ، ولو فشل بيحفظ الشغل في الطابور بدل ما يرميه. ما بيرميش خطأً على فشل الشبكة. */
   function commitQueued() { return withQueueLock(commitQueuedInner); }
   async function commitQueuedInner() {
+    const t = scopeTicket();
     /* ١) التعديل الجديد يتسجل في الطابور قبل أي محاولة إرسال، مدموجًا مع اللي قبله.
           (قبل كده كان بيبعت القديم الأول، وإعادة تطبيقه على الذاكرة كانت بترجّع الصف لقيمة أقدم.) */
     const diff = computeDiff();
@@ -1093,11 +1109,14 @@
       writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], diffToOps(diff)), error: null, tries: cur ? (cur.tries || 0) : 0 });
       /* ما نعلنش «معلّق» قبل ما الكتابة تخلص: قفل فوري بعد كده كان بيضيّع العملية */
       await awaitQueuePersist();
+      if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: 0, pending: (readPending() || { ops: [] }).ops.length };
       if (pendingStoreFailed) { const q = readPending(); return { ok: false, notStored: true, kind: 'storage', written: 0, pending: q ? q.ops.length : 0 }; }
     }
     /* ٢) نحاول نرفع كل حاجة؛ لو نجح، بنمسح اللي اتبعت بس — مش الطابور كله */
     try {
       const r = await commit();
+      /* الحساب ممكن يتبدّل أثناء الإرسال: ما نمسحش ولا نكتب في طابور الحساب الجديد بعمليات A */
+      if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: (r && r.written) || 0, pending: (readPending() || { ops: [] }).ops.length };
       lastSaveError = null;
       const left = clearSentOps((r && r.sent) || []);
       /* الطابور ما اتكتبش على الجهاز (مساحة/منع): ده مش حفظ، حتى لو السيرفر خد الدفعة */
@@ -1109,12 +1128,15 @@
       /* الرفض الدائم مش «مستني النت»: بنعزل العملية المرفوضة فورًا بنفس مسار flushPending،
          فالشغل السليم بيفضل ماشي والمرفوض بيتعرض بسببه بدل ما الطابور يتزنق للأبد. */
       if (kind === 'permanent') {
+        if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: 0, pending: (readPending() || { ops: [] }).ops.length };
         try {
           const f = await flushPending();
+          if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: (f && f.written) || 0, pending: (readPending() || { ops: [] }).ops.length };
           const p = readPending();
           return { ok: false, written: (f && f.written) || 0, pending: p ? p.ops.length : 0, rejected: (f && f.rejected) || 0, kind: 'permanent', error: e, reason: serverReason(e) };
         } catch (_) { /* نكمّل: الطابور زي ما هو */ }
       }
+      if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: 0, pending: (readPending() || { ops: [] }).ops.length };
       const p = readPending();
       notifyPending();
       if (pendingStoreFailed) return { ok: false, notStored: true, kind: 'storage', written: 0, pending: p ? p.ops.length : 0, error: e };
@@ -1132,14 +1154,18 @@
   }
   function flushPending() { return withQueueLock(flushPendingInner); }
   async function flushPendingInner() {
+    const t = scopeTicket();
     /* فساد ظهر بعد الفتح: قبل أي إرسال، لو الطابور باين فاضي والمخزن هو IDB، نتأكد إن السجل فعلًا
        فاضي مش تالف — وإلا كان هيعدّي كأنه مفيش شغل. */
     if (idbQueue()) { try { await inspectQueueStore(); } catch (_) { } }
+    if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: 0, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
     const p = readPending();
     if (!p) return withStorage({ ok: true, written: 0, pending: 0, rejected: 0 });
     opsToState(p.ops);                        // بس للصفوف اللي ملهاش تعديل محلي أحدث
     try {
       const r = await commit();
+      /* الإرسال ممكن يطول، والحساب ممكن يتبدّل في النص: الطابور اللي هنمسح منه مش طابور A */
+      if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: (r && r.written) || 0, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
       lastSaveError = null;
       const left = clearSentOps((r && r.sent) || []);
       return withStorage({ ok: left === 0, written: (r && r.written) || 0, pending: left, rejected: 0 });
@@ -1147,6 +1173,7 @@
       lastSaveError = e;
       const kind = classifySaveError(e);
       /* جلسة منتهية: وقوف وطلب دخول، وما بنرميش أي شغل */
+      if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: 0, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
       if (kind === 'auth') {
         const merged = mergeOps(withCurrentQueue(p.ops, diffToOps(computeDiff())), []);
         if (merged.length) writePending({ at: p.at, ops: merged, error: String(e && e.message || e), tries: (p.tries || 0) + 1 });
@@ -1164,6 +1191,8 @@
       }
       /* دائم: نعزل العملية المرفوضة، ننقلها للطابور المرفوض، ونكمّل الباقي */
       const split = await isolateRejected(p.ops, 0);
+      /* العزل بيسأل السيرفر عملية عملية: ممكن يطول والحساب يتبدّل. النتيجة تخص A، فما تنكتبش تحت B. */
+      if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: split.good.length, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
       const why = split.bad.length ? serverReason(e) : '';
       if (split.good.length) markPersisted(split.good);
       split.bad.forEach(revertOp);              /* أثر العملية المرفوضة يرجع لآخر حالة على السيرفر */
@@ -1186,6 +1215,7 @@
       if (merged.length) {
         try {
           const r2 = await commit();
+          if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: ((r2 && r2.written) || 0) + split.good.length, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
           /* split.good اتبعتت واحدة واحدة بالفعل — تتحسب مرسلة، وإلا تفضل في الطابور للأبد */
           clearSentOps([...((r2 && r2.sent) || []), ...split.good]);
           const left = readPending();
@@ -1206,11 +1236,19 @@
   /* تعديل خارجي (نافذة تانية): القراءة من القاعدة، وبعدها المعلّق يترجع فوقها ويترفع.
      قبل كده كان reload لوحده: الذاكرة تنسى المعلّق، وأول حفظ ناجح يمسح طابور ما اتبعتش. */
   async function reconcile() {
+    const t = scopeTicket();
     const p = readPending();
     await reload();
+    /* القراءة من القاعدة بتاخد وقت: لو الحساب اتبدّل، عمليات A ما تتحطش في حالة B */
+    if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, pending: 0 };
     if (!p) return { ok: true, pending: 0 };
     opsToState(p.ops);
-    try { return await flushPending(); } catch (e) { return { ok: false, pending: p.ops.length, error: e }; }
+    try {
+      const f = await flushPending();
+      /* النتيجة نتيجة إرسال A: ما ترجعش لحساب تاني كأنها نتيجته */
+      if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, pending: 0 };
+      return f;
+    } catch (e) { return { ok: false, pending: p.ops.length, error: e }; }
   }
 
   /* ---------- لقطة آخر مزامنة (الفتح البارد بدون إنترنت) ---------- */

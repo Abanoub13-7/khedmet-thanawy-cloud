@@ -176,41 +176,96 @@ export function runStatic({ updateManifest = false } = {}) {
     const stamp = (ds.includes("snapshotAttempt('pull')") || ds.includes("saveSnapshot('pull')")) && ds.includes('lastPullAt()');
     return { ok: ttl && stamp, detail: JSON.stringify({ ttl, stamp }) };
   });
-  r.check('I152', 'every async queue path takes a scope ticket and re-checks it', () => {
-    /* القاعدة اللي اتولدت من FIX-026: أي دالة async بتلمس الطابور بتاخد تذكرة على الدخول
-       وبتتحقق منها بعد كل await. غياب التذكرة من دالة واحدة معناه إن الكتابة ممكن تقع تحت حساب تاني. */
+  r.check('I152', 'every async queue path takes a scope ticket, re-checks it after each await, and never re-derives the key (the rule, not a list)', () => {
+    /* القاعدة اللي اتولدت من FIX-026 واتصلّحت بعد REV-046: أي دالة async بتلمس الطابور بتاخد
+       تذكرة على الدخول، وبتعيد الفحص بعد كل await، وما بتشتقّش المفتاح تاني بعد الدخول.
+       اكتشاف بالكود مش قائمة يدوية: القائمة اليدوية هي اللي خلّت ثلاث ثقوب تعدّي. */
     const ds = read('data-service.js');
-    const fns = ['loadQueue', 'inspectQueueStore', 'persistQueue', 'saveSnapshot', 'clearCorrupt'];
-    const missing = [];
-    for (const f of fns) {
-      const i = ds.indexOf('function ' + f + '(');
-      const j = ds.indexOf('\n  function ', i + 10);
-      const body = i >= 0 ? ds.slice(i, j > i ? j : i + 6000) : '';
-      if (!body || !body.includes('scopeTicket()') || !/scopeStill\(/.test(body)) missing.push(f);
+    const heads = [];
+    const reFn = /\n  (?:async )?function ([A-Za-z0-9_$]+)\(/g;
+    let m;
+    while ((m = reFn.exec(ds))) heads.push({ name: m[1], at: m.index });
+    /* الدوال اللي مسموح لها تشتق المفتاح أو ما تعملش فحص — بسبب مكتوب، مش بسكوت */
+    const ALLOW = {
+      scopeTicket: 'هي نفسها اللي بتبني التذكرة، فبتشتق المفتاح مرة واحدة على الدخول',
+      setAccountScope: 'هي اللي بتغيّر النطاق: بتصفّر الذاكرة وبتفتح تحميل الحساب الجديد، فمفيش تذكرة قبلها',
+      readPending: 'قارئ متزامن (مفيش await): بيقرا مفتاح النطاق الحالي وخلاص',
+      writePending: 'كاتب متزامن: بياخد التذكرة من اللي استدعاه، وأي استدعاء له بعد await محروس في المستدعي',
+      scheduleRetry: 'مؤقّت بيرجع لنفس المسار المحروس (flushPending) بعد مهلة، مش بيكتب الطابور بنفسه',
+      init: 'إقلاع التطبيق قبل ما النطاق يتحدد: كل كتابة فيه بتعدّي من loadQueue/flushPending المحروستين',
+      initFromSnapshot: 'إقلاع من اللقطة: نفس السبب، والكتابة بتعدّي من المسارات المحروسة',
+      dropPending: 'إجراء مستخدم متزامن: مفيش await جواه، والكتابة اللي بيبدأها بتعدّي من persistQueue اللي بياخد تذكرته',
+    };
+    const touch = /(queueCache\s*=|root\.KTDB\.queue(?:Set|Get|Del)|writePending\(|readPending\(|clearSentOps\(|deadLetter\()/;
+    const bad = [], seen = [];
+    for (let i = 0; i < heads.length; i++) {
+      const h = heads[i];
+      const end = i + 1 < heads.length ? heads[i + 1].at : ds.length;
+      const body = ds.slice(h.at, end);
+      if (!touch.test(body)) continue;
+      const isAsync = /await\b/.test(body);
+      if (!isAsync) continue;
+      seen.push(h.name);
+      if (ALLOW[h.name]) continue;
+      const problems = [];
+      if (!body.includes('scopeTicket()')) problems.push('no ticket');
+      /* بعد كل await: لازم إعادة فحص في الأسطر اللي بعده مباشرة */
+      const lines = body.split('\n');
+      const code = body.replace(/\/\*[^]*?\*\//g, m => m.replace(/[^\n]/g, ' ')).replace(/(^|\n)\s*\/\/[^\n]*/g, (m0) => m0.replace(/[^\n]/g, ' '));
+      const codeLines = code.split('\n');
+      codeLines.forEach((ln, k) => {
+        if (!/\bawait\b/.test(ln)) return;
+        if (/scopeTicket\(\)/.test(ln)) return;
+        const near = codeLines.slice(k + 1, k + 6).join('\n');
+        /* afterScope(t) هو نفسه الفحص: بيرمي staleScope لو الجيل اتحرك */
+        if (!/scopeStill\(|afterScope\(/.test(near)) problems.push('no re-check after await at line ' + (k + 1) + ': ' + ln.trim().slice(0, 50));
+      });
+      /* المفتاح يتقرا من التذكرة بعد الدخول، مش يتعاد اشتقاقه */
+      const afterEntry = code.slice(code.indexOf('scopeTicket()') + 12);
+      if (/(pendingKey\(\)|queueKey\(\))/.test(afterEntry)) problems.push('re-derives the key');
+      if (problems.length) bad.push(h.name + ' -> ' + problems.join('; '));
     }
-    return { ok: missing.length === 0, detail: missing.join(',') };
+    return { ok: bad.length === 0, detail: (bad.length ? bad.join(' | ') : 'checked ' + seen.length + ': ' + seen.join(',')) };
   });
 
   r.check('I149', 'every decide() call site passes evidence, not a constant', () => {
-    /* نقطة الاختناق بتبقى بلا قيمة لو أول نداء بيعدّي {ok:true}. كل نداء لـstored/unlocked
-       لازم يقول من فين جاله الدليل (from: read/read-back) ولازم يحمل قيمة محسوبة مش حرف. */
+    /* نقطة الاختناق بتبقى بلا قيمة لو أول نداء بيعدّي {ok:true}. القاعدة لكل الأنواع
+       (stored/unlocked/removed/conflict): الدليل مكتوب في النداء نفسه، وفيه قيمة محسوبة
+       واحدة على الأقل — {ok:true, from:'read-back'} حرفي بالكامل فبيترفض. */
     const ds = read('data-service.js');
     const out = [];
-    /* القاعدة: الدليل لازم يكون كائنًا مكتوبًا في النداء نفسه وفيه from ومعه قيمة محسوبة.
-       دليل في متغير (decide('stored', p)) مش بيتفحص هنا، فبيترفض. */
-    const all = /decide\('(stored|unlocked|removed)'\s*,\s*([^,)]+)/g;
-    let a;
-    while ((a = all.exec(ds))) {
-      if (!/^\{/.test(a[2].trim())) out.push(a[1] + ': proof not inline -> ' + a[2].trim().slice(0, 40));
-    }
-    const re = /decide\('(stored|unlocked)'\s*,\s*(\{[^}]*\})/g;
+    /* دليل حرفي = كل قيمة فيه ثابت (true/false/null/رقم/نص) — مفيش ولا قيمة محسوبة من قراءة */
+    const literalProof = proof => {
+      const body = proof.replace(/^\{|\}$/g, '');
+      const parts = [];
+      let depth = 0, cur = '';
+      for (const ch of body) {
+        if (ch === '{' || ch === '[') depth++;
+        if (ch === '}' || ch === ']') depth--;
+        if (ch === ',' && !depth) { parts.push(cur); cur = ''; continue; }
+        cur += ch;
+      }
+      if (cur.trim()) parts.push(cur);
+      const values = parts.map(seg => {
+        const i = seg.indexOf(':');
+        return i < 0 ? seg.trim() : seg.slice(i + 1).trim();
+      }).filter(v => v.length);
+      const isLiteral = v => /^(true|false|null|undefined|'[^']*'|"[^"]*"|-?\d+(\.\d+)?)$/.test(v);
+      return values.length > 0 && values.every(isLiteral);
+    };
+    const re = /decide\('([a-zA-Z]+)'\s*,\s*/g;
     let m;
     while ((m = re.exec(ds))) {
-      const kind = m[1], proof = m[2];
-      const saysFrom = /from:\s*'read(-back)?'/.test(proof);
-      const computed = /!!|\b[a-zA-Z_$][\w$]*\b(?!\s*:)/.test(proof.replace(/from:\s*'[^']*'/g, ''));
-      const literalOnly = /^\{\s*(ok|classified):\s*(true|false)(\s*,\s*corrupt:\s*(true|false))?\s*\}$/.test(proof.trim());
-      if (!saysFrom || literalOnly || !computed) out.push(kind + ': ' + proof.replace(/\s+/g, ' ').slice(0, 70));
+      const kind = m[1];
+      const from = m.index + m[0].length;
+      if (ds[from] !== '{') { out.push(kind + ': proof not inline -> ' + ds.slice(from, from + 40).trim()); continue; }
+      let depth = 0, i = from;
+      for (; i < ds.length; i++) {
+        if (ds[i] === '{') depth++;
+        else if (ds[i] === '}') { depth--; if (!depth) break; }
+      }
+      const obj = ds.slice(from, i + 1);
+      if (literalProof(obj)) out.push(kind + ': literal proof -> ' + obj.replace(/\s+/g, ' ').slice(0, 60));
     }
     return { ok: out.length === 0, detail: out.join(' | ') };
   });

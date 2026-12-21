@@ -2646,9 +2646,17 @@ export async function runUnit() {
       const keptAfterBare = !!sb.localStorage.getItem(oldKey);
       const asked = D.clearCorrupt(null, { userAsked: true });
       const goneAfterAsked = !sb.localStorage.getItem(oldKey);
+      /* الحساب التاني: مفتاح الحساب الأول بره نطاقه — ما يقراهوش وما يمسحهوش */
+      sb.localStorage.setItem(oldKey, '{"ops":"old corrupt bytes"}');
+      D.setAccountScope('u-2');
+      const otherRead = D.readCorrupt(oldKey);
+      const otherClear = D.clearCorrupt([oldKey], { userAsked: true });
+      const keptForFirst = !!sb.localStorage.getItem(oldKey);
+      D.setAccountScope('u-1');
       return {
-        ok: listed && readable === '{"ops":"old corrupt bytes"}' && bare && bare.removed === false && keptAfterBare && asked && asked.removed === true && goneAfterAsked,
-        detail: JSON.stringify({ listed, readable: !!readable, bare, keptAfterBare, asked, goneAfterAsked }),
+        ok: listed && readable === '{"ops":"old corrupt bytes"}' && bare && bare.removed === false && keptAfterBare && asked && asked.removed === true && goneAfterAsked
+          && otherRead === null && otherClear && otherClear.removed === false && keptForFirst,
+        detail: JSON.stringify({ listed, readable: !!readable, bare, keptAfterBare, asked, goneAfterAsked, otherRead: otherRead === null ? 'null' : 'value', otherClear: otherClear && otherClear.removed, keptForFirst }),
       };
     });
 
@@ -2692,6 +2700,137 @@ export async function runUnit() {
       return {
         ok: out === null && !bRecord && info.count === 0,
         detail: JSON.stringify({ out: out === null ? 'null' : 'value', bRecord: !!bRecord, count: info.count }),
+      };
+    });
+
+    /* ---------- حدود الـawait: النطاق بيتبدل عند الحدّ نفسه، مش بالوقت ----------
+       مخزن بيستدعي هوك عند كل قراءة/كتابة/حذف، فالنطاق بيتغيّر جوه الـawait بعينه.
+       الشرط في كل فحص: صفر أثر على الحساب التاني، وعمليات A تفضل في سجله. */
+    const mkStoreHook = () => {
+      const map = new Map();
+      const st = { gets: 0, sets: 0, dels: 0, map, onGet: null, onSet: null, onDel: null };
+      st.get = async k => { st.gets++; const v = map.has(k) ? JSON.parse(map.get(k)) : null; if (st.onGet) await st.onGet(k, v); return v; };
+      st.set = async (k, v) => { st.sets++; map.set(k, JSON.stringify(v)); if (st.onSet) await st.onSet(k, v); };
+      st.del = async k => { st.dels++; map.delete(k); if (st.onDel) await st.onDel(k); };
+      return st;
+    };
+    const settle = (ms = 80) => new Promise(r => setTimeout(r, ms));
+
+    await runS('I153', 'a scope change during the merge write leaves the other account empty and A\'s ops in A\'s record', async () => {
+      const store = mkStoreHook();
+      const { D, toasts } = mk(store);
+      D.setAccountScope('acc-a');
+      await store.set('queue:acc-a', { at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('A1', '2026-01-01T00:00:00Z', 1)] });
+      /* التبديل يقع جوه await queueSet بتاع كتابة الدمج */
+      store.onSet = async k => { if (k === 'queue:acc-a') { store.onSet = null; D.setAccountScope('acc-b'); } };
+      const out = await D.loadQueue();
+      await settle();
+      const bRec = store.map.get('queue:acc-b') || null;
+      const aRec = JSON.parse(store.map.get('queue:acc-a') || 'null');
+      const info = D.pendingInfo();
+      return {
+        ok: info.count === 0 && !bRec && !!aRec && aRec.ops.length === 1 && toasts.length === 0,
+        detail: JSON.stringify({ out: out === null ? 'null' : 'value', bRecord: !!bRec, aOps: aRec ? aRec.ops.length : null, count: info.count, toasts: toasts.length }),
+      };
+    });
+
+    await runS('I154', 'a scope change during the verify read releases nothing and puts nothing in the other account', async () => {
+      const store = mkStoreHook();
+      const { D, sb, toasts } = mk(store);
+      D.setAccountScope('acc-a');
+      await store.set('queue:acc-a', { at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('A1', '2026-01-01T00:00:00Z', 1)] });
+      /* النسخة القديمة في localStorage: هي اللي بتتمسح بعد الدمج لو التحقق عدّى */
+      sb.localStorage.setItem('kt-pending-writes-v1:acc-a', JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [qop('A2', '2026-01-01T00:00:01Z', 2)] }));
+      let reads = 0;
+      store.onGet = async k => { if (k === 'queue:acc-a' && ++reads === 2) { store.onGet = null; D.setAccountScope('acc-b'); } };
+      const out = await D.loadQueue();
+      await settle();
+      const released = D.queueDeletionLog().filter(d => d.reason === 'merged' && d.ok);
+      const legacyLeft = !!sb.localStorage.getItem('kt-pending-writes-v1:acc-a');
+      const info = D.pendingInfo();
+      /* الأثر على الحساب التاني: فشل تحقق A مش «الطابور مش محفوظ على الجهاز» عند B،
+         وما فيش حذف ولا تصفير قفل بيحصل بعد ما النطاق اتحرك. */
+      return {
+        ok: info.count === 0 && released.length === 0 && legacyLeft && toasts.length === 0 && info.notStored === false,
+        detail: JSON.stringify({ out: out === null ? 'null' : 'value', count: info.count, released: released.length, legacyLeft, notStored: info.notStored, toasts: toasts.length, migrated: info.migrated }),
+      };
+    });
+
+    await runS('I155', 'corruption found after a scope change is quarantined under A\'s prefix and does not lock the other account', async () => {
+      const store = mkStoreHook();
+      const { D, sb, fake } = mk(store);
+      D.setAccountScope('acc-a');
+      store.map.set('queue:acc-a', JSON.stringify({ ops: 'not-an-array' }));
+      /* عملية معلّقة عشان persistQueue يشتغل فعلًا */
+      D.state.students.push({ id: 'N1', name: 'جديد', grade: 'أولى ثانوي', active: true });
+      fake.state.failWrites = true;
+      store.onGet = async k => { if (k === 'queue:acc-a') { store.onGet = null; D.setAccountScope('acc-b'); } };
+      await D.commitQueued();
+      await D.awaitQueuePersist();
+      await settle();
+      const keys = Object.keys(sb.localStorage._dump()).filter(k => k.includes(':corrupt:'));
+      const underB = keys.filter(k => k.startsWith('kt-pending-writes-v1:acc-b'));
+      const info = D.pendingInfo();
+      return {
+        ok: underB.length === 0 && info.blocked === false && !info.corrupt,
+        detail: JSON.stringify({ keys, underB, blocked: info.blocked, corrupt: !!info.corrupt }),
+      };
+    });
+
+    await runS('I157', 'a late deferred clear from A does not open the other account\'s corruption lock', async () => {
+      const store = mkStoreHook();
+      const { D } = mk(store);
+      D.setAccountScope('acc-a');
+      store.map.set('queue:acc-a', JSON.stringify({ ops: 'not-an-array' }));
+      await D.loadQueue();
+      const aCorrupt = D.pendingInfo().idbCorrupt;
+      /* B عنده فساد حقيقي في سجله */
+      store.map.set('queue:acc-b', JSON.stringify({ ops: 'also-bad' }));
+      store.onDel = async k => {
+        if (k === 'queue:acc-a') {
+          store.onDel = null;
+          D.setAccountScope('acc-b');
+          await settle(60);            /* تحميل B يخلص قبل ما تكمل دالة A المؤجلة */
+        }
+      };
+      D.clearCorrupt(D.corruptKeys(), { userAsked: true });
+      await settle(160);
+      const info = D.pendingInfo();
+      return {
+        ok: aCorrupt === true && info.idbCorrupt === true,
+        detail: JSON.stringify({ aCorrupt, bIdbCorrupt: info.idbCorrupt, blocked: info.blocked }),
+      };
+    });
+
+    await runS('I158', 'a scope change during the send leaves the other account\'s queue and rejections untouched', async () => {
+      const store = mkStoreHook();
+      /* B عنده شغل معلّق خاص بيه، على نفس معرّف الصف اللي A بيعدّله */
+      store.map.set('queue:acc-b', JSON.stringify({ at: '2026-01-01T00:00:00Z', seq: 1, ops: [qop('S1', '2026-01-01T00:00:00Z', 1, 'اسم B')] }));
+      /* الجلسة الأولى: A بيحفظ وهو أوفلاين، فالعملية تفضل في طابوره */
+      const a = mk(store);
+      a.D.setAccountScope('acc-a');
+      a.fake.state.failWrites = true;
+      a.D.state.students.push({ id: 'S9', name: 'عملية A', grade: 'أولى ثانوي', active: true });
+      await a.D.commitQueued();
+      await a.D.awaitQueuePersist();
+      const aQueued = JSON.parse(store.map.get('queue:acc-a') || 'null');
+      /* الجلسة التانية: نفس المخزن، تطبيق جديد — الطابور يرجع للذاكرة من سجله */
+      const b = mk(store);
+      b.D.setAccountScope('acc-a');
+      await b.D.loadQueue();
+      const loaded = b.D.pendingInfo().count;
+      b.D.state.students.push({ id: 'S8', name: 'تعديل A التاني', grade: 'أولى ثانوي', active: true });
+      let switched = false;
+      /* الرفض الدائم بيقع أثناء الإرسال، والحساب بيتبدّل في نفس اللحظة */
+      b.fake.state.rejectWhen = () => { if (!switched) { switched = true; b.D.setAccountScope('acc-b'); } return true; };
+      b.fake.state.rejectError = { code: 'server', message: 'السيرفر رفض العملية.', cause: { code: 'P0001', message: 'رفض دائم' } };
+      await b.D.flushPending();
+      await settle();
+      const bRec = JSON.parse(store.map.get('queue:acc-b') || 'null');
+      const info = b.D.pendingInfo();
+      return {
+        ok: switched && loaded === 1 && info.rejected === 0 && !!bRec && bRec.ops.length === 1 && bRec.ops[0].rec.name === 'اسم B' && !!aQueued && aQueued.ops.length === 1,
+        detail: JSON.stringify({ switched, loaded, rejected: info.rejected, bOps: bRec ? bRec.ops.map(o => o.id) : null, aOps: aQueued ? aQueued.ops.length : null, count: info.count, tx: b.fake.state.transactions.length }),
       };
     });
 
