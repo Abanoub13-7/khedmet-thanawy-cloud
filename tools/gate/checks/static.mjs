@@ -2046,5 +2046,27 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: !problems.length, detail: problems.join(' | ') || 'both lists as recorded' };
   });
 
+
+  r.check('I187', 'the internal helpers are revoked from anon and authenticated, not only from public', () => {
+    /* 0016 قال «service_role بس» وفضل متاح للعميل: revoke ... from public ما بيشيلش المنح
+       الصريحة اللي Supabase بيعملها لـanon وauthenticated. الفحص بيقيس المطلوب، مش شكل السطر. */
+    let files = [];
+    try { files = readdirSync(path.join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql')).sort(); } catch (_) { }
+    const all = files.map(f => read('supabase/migrations/' + f)).join('\n');
+    const fns = [
+      ['kt__token_hash\\(text\\)', 'kt__token_hash'],
+      ['kt__hidden_fields\\(text, text\\)', 'kt__hidden_fields'],
+      ['kt__conflict_guard\\(jsonb, text, jsonb\\)', 'kt__conflict_guard'],
+    ];
+    const problems = [];
+    fns.forEach(([sig, name]) => {
+      ['anon', 'authenticated'].forEach(role => {
+        const re = new RegExp('revoke execute on function public\\.' + sig + ' from ' + role + ';', 'i');
+        if (!re.test(all)) problems.push(name + ' is not revoked from ' + role);
+      });
+    });
+    return { ok: !problems.length, detail: problems.join(' | ') || 'all three revoked from anon and authenticated' };
+  });
+
   return r;
 }
