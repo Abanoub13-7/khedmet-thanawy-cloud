@@ -625,6 +625,25 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: bad.length === 0, detail: bad.slice(0, 10).join(' | ') || Object.keys(sites).length + ' call sites, ' + defs.length + ' functions scanned, ' + (muts.length + 2) + ' mutations' };
   });
 
+  r.check('I227', 'every draft kind the app writes has an Arabic label in the Settings card', () => {
+    /* الكارت كان بيعرض «scores - contestId:examId» بالحروف اللاتينية: النوع اللي بيتكتب
+       في المسودة لازم يكون له اسم في الخريطة، وإلا المستخدم يشوف مفتاحًا داخليًا. */
+    const files = nodeFs.readdirSync(ROOT).filter(f => /\.js$/.test(f) && f !== 'supabase.min.js');
+    const kinds = new Set();
+    files.forEach(f => {
+      const t = read(f);
+      const re = /KTDrafts\.(?:set|setNow|setKeepingBase)\(\s*'([a-z-]+)'/g;
+      let m;
+      while ((m = re.exec(t))) kinds.add(m[1]);
+    });
+    const ui = read('settings-ui.js');
+    const mapM = /const DRAFT_KIND_LABEL = \{([^}]*)\}/.exec(ui);
+    const labelled = new Set();
+    if (mapM) { const re2 = /([a-z-]+)\s*:/g; let m2; while ((m2 = re2.exec(mapM[1]))) labelled.add(m2[1]); }
+    const missing = [...kinds].filter(k => !labelled.has(k));
+    return { ok: kinds.size > 0 && missing.length === 0, detail: missing.length ? 'no label for: ' + missing.join(', ') : [...kinds].sort().join(', ') };
+  });
+
   r.check('I134', 'no queue bytes are removed anywhere but the gate', () => {
     /* البديل عن «جربت ولقيت»: الفحص بيدوّر على عملية الحذف نفسها في الملف كله.
        مسموح: اللي جوّه releaseQueueBytes نفسها. مسموح كمان مفتاحين مش بايتات (عدّاد اللمّات، ومفتاح فاضي). */

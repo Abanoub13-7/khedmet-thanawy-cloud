@@ -463,13 +463,13 @@ function startDrag(e,row,handle){   // المستمعات على window لأن �
 }
 async function saveDraft(){
   const m=meetingById(openPlanId);if(!m||!editing)return false;
+  /* التحذير بيتستهلك بالحفظ اللي المستخدم وافق عليه، مش بمجرد ما قال «اكتب»: لو الحفظ فشل
+     أو اتقفل، المسودة تفضل قديمة والتحذير يرجع تاني في المحاولة الجاية. */
+  let distConfirmed=false;
   if(distDraftStale){
     const ok=await askDialog({title:'مسودة مبنية على نسخة قديمة',message:'التوزيعة دي اتغيّرت بعد ما المسودة دي اتكتبت (أو إن المسودة أقدم من غير أساس معروف). الحفظ هيكتب فوق نسخة أحدث من غير ما تشوف الفرق.',okText:'اكتب مسودتي رغم كده',cancelText:'رجعني أراجع',danger:true});
     if(!ok)return false;
-    /* المستخدم شاف التحذير وقرر: الأساس بقى النسخة اللي هو شافها، فالتحذير ما يتكررش عليه */
-    distDraftStale=false;
-    const cur=root.KTDrafts?KTDrafts.value('distribution',openPlanId):null;
-    if(root.KTDrafts&&cur)KTDrafts.setNow('distribution',openPlanId,Object.assign({},cur,{base:{hash:KTMeeting.distHash(m),at:new Date().toISOString()}}));
+    distConfirmed=true;
   }
   if(KTMeeting.isLocked(m)){toast('الاجتماع مقفل ولا يمكن حفظ تعديلات على توزيعته.');return false;}
   draft.segments.forEach(g=>{g.title=String(g.title||'').trim();});
@@ -486,6 +486,7 @@ async function saveDraft(){
   const r=KTMeeting.afterDistributionEdit(m,db,prevHash);   // يُسقط الاعتماد إن تغيّرت التوزيعة، ويُسجَّل في سجل التدقيق ضمن نفس الحفظ
   let autoOk=false;if(m.status!=='cancelled'&&!m.distributionApprovedAt){const ar=KTMeeting.approveDistribution(m,db,KTMeeting.ACTOR_LOCAL);autoOk=!!ar.ok;}else if(m.distributionApprovedAt)autoOk=true;
   if(!await afterDataChange())return false;   // عند الفشل تبقى مسودة التعديل كما هي لإعادة المحاولة
+  if(distConfirmed)distDraftStale=false;      // الحفظ اللي المستخدم وافق عليه نجح: التحذير خلص
   clearDistDraft(openPlanId);
   editing=false;draft=null;dirty=false;
   if(openPlanId)renderPlansView();

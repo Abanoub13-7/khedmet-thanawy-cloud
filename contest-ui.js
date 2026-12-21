@@ -125,22 +125,44 @@
     document.querySelectorAll('#contestsRoot [data-sid]').forEach(i => { const raw = String(i.value == null ? '' : i.value).trim(); if (raw !== '') out[i.dataset.sid] = raw; });
     return out;
   }
+  /* المسودة بتحمل الفرق بس: اللي المستخدم غيّره أو مسحه. اللي ما اتلمستش ما تدخلش المسودة،
+     عشان ما تتكتبش فوق حفظ أحدث لمخدوم المستخدم ما فتحش خانته. والمسح بيتمثل صريح (null)
+     مش بالغياب — الغياب معناه «ما لمستوش»، والمسحة كانت بترجع بعد إعادة الفتح. */
+  function scoresDiff(c, ex) {
+    const saved = c.scores[ex.id] || {}, marks = {};
+    document.querySelectorAll('#contestsRoot [data-sid]').forEach(i => {
+      const sid = i.dataset.sid, raw = String(i.value == null ? '' : i.value).trim();
+      const had = Object.prototype.hasOwnProperty.call(saved, sid) && saved[sid] !== '' && saved[sid] != null;
+      if (raw === '') { if (had) marks[sid] = null; return; }
+      const n = Number(raw.replace(',', '.'));
+      if (!isFinite(n)) return;
+      if (!had || Number(saved[sid]) !== n) marks[sid] = raw;
+    });
+    return marks;
+  }
   function saveScoresDraft(c, ex) {
     if (!root.KTDrafts || !c || !ex) return;
-    const values = scoresValues();
-    if (!Object.keys(values).length) { root.KTDrafts.clear('scores', scoresKey(c, ex)); return; }
-    root.KTDrafts.setKeepingBase('scores', scoresKey(c, ex), { values, max: ex.max }, scoresHash(c.scores[ex.id]));
+    const marks = scoresDiff(c, ex);
+    if (!Object.keys(marks).length) { root.KTDrafts.clear('scores', scoresKey(c, ex)); return; }
+    root.KTDrafts.setKeepingBase('scores', scoresKey(c, ex), { marks, max: ex.max }, scoresHash(c.scores[ex.id]));
   }
   function scoresDraft(c, ex) {
     const d = root.KTDrafts ? root.KTDrafts.value('scores', scoresKey(c, ex)) : null;
-    if (!d || !d.values || !Object.keys(d.values).length) return null;
+    const marks = d && (d.marks || d.values);
+    if (!marks || !Object.keys(marks).length) return null;
     const stale = !(d.base && d.base.hash && d.base.hash === scoresHash(c.scores[ex.id]));
-    return { values: d.values, stale, at: d.base && d.base.at };
+    return { marks, stale, at: d.base && d.base.at };
+  }
+  /* اللي يتكتب في الخانات: المحفوظ، وعليه فروق المسودة، والمسح الصريح بيشيل الدرجة */
+  function scoresForDisplay(saved, draft) {
+    const out = Object.assign({}, saved || {});
+    if (draft && draft.marks) Object.keys(draft.marks).forEach(sid => { const v = draft.marks[sid]; if (v === null) delete out[sid]; else out[sid] = v; });
+    return out;
   }
   function renderScores() {
     const c = cur(), ex = c && c.exams.find(e => e.id === S.exam); if (!ex) { S.mode = 'detail'; return renderDetail(); }
     const dr = scoresDraft(c, ex);
-    const sc = Object.assign({}, c.scores[ex.id] || {}, dr ? dr.values : {}), studs = st().students.filter(s => s.active !== false).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
+    const sc = scoresForDisplay(c.scores[ex.id], dr), studs = st().students.filter(s => s.active !== false).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
     $('contestsRoot').innerHTML = `<button type="button" class="ct-back" data-act="back-exams">رجوع للاختبارات</button>` + hero(ex.name, 'اكتب درجة كل مخدوم من ' + fmt(ex.max) + '. سيب الخانة فاضية لو ما امتحنش.') +
       (dr ? `<div class="panel ct-draft-note">عندك درجات مكتوبة ولسه ما اتحفظتش، رجّعتها من مسودة على الجهاز.${dr.stale ? ' في درجات محفوظة اتغيّرت بعد المسودة دي، فالمقارنة محتاجة نظرة قبل الحفظ.' : ''}</div>` : '') +
       `<div class="panel"><div class="ct-sc-list">${studs.map((s, i) => `<label class="ct-sc" style="--i:${Math.min(i, 14)}"><span class="ct-av" aria-hidden="true">${initial(s)}</span><span class="ct-who"><strong>${esc(s.name)}</strong><small>${esc(s.grade || '')}</small></span><input type="number" inputmode="decimal" min="0" max="${ex.max}" step="any" data-sid="${esc(s.id)}" value="${sc[s.id] == null ? '' : esc(sc[s.id])}" aria-label="درجة ${esc(s.name)}"><span class="ct-of">/ ${fmt(ex.max)}</span></label>`).join('')}</div><div class="ct-savebar"><button type="button" class="primary-btn" data-act="save-scores">حفظ الدرجات</button></div></div>`;
