@@ -1142,9 +1142,10 @@ export async function runUnit() {
         const withToken = { id: 'S-1', name: 'أحمد', examToken: 'AbCdEfGhIjKlMnOpQrStUv' };
         const legacy = { id: 'S-2', name: 'مريم' };
 
-        await run('I12', 'payload for a student with a token is the student page URL', () => {
+        await run('I12', 'payload for a student with a token is the student page URL, and it names the student', () => {
           const p = Q.payload(withToken);
-          return { ok: p === 'https://app.test/student.html#t=AbCdEfGhIjKlMnOpQrStUv', detail: p };
+          const want = 'https://app.test/student.html#t=AbCdEfGhIjKlMnOpQrStUv&s=' + withToken.id;
+          return { ok: p === want, detail: p };
         });
 
         await run('I12', 'payload falls back to KT1:<id> without a token', () => eq(Q.payload(legacy), 'KT1:S-2', 'payload'));
@@ -1738,9 +1739,25 @@ export async function runUnit() {
       const p = R.payloadFor(shortToken, site);
       return all(eq(p, 'KT1:S009', 'malformed token was used'), eq((R.parseScan(p) || {}).id, 'S009', 'unreadable'));
     });
-    runSync('I75', 'a good token becomes the student page link the scanner accepts', () => {
+    runSync('I75', 'a good token becomes the student page link the scanner accepts, and it names the student', () => {
       const p = R.payloadFor(goodToken, site);
-      return all(eq(p, site + 'student.html#t=' + goodToken.examToken, 'token link'), eq((R.parseScan(p) || {}).token, goodToken.examToken, 'scanner token'));
+      const back = R.parseScan(p) || {};
+      return all(
+        eq(p, site + 'student.html#t=' + goodToken.examToken + '&s=' + goodToken.id, 'token link'),
+        eq(back.token, goodToken.examToken, 'scanner token'),
+        eq(back.id, goodToken.id, 'scanner id'),
+      );
+    });
+    /* I188: الكروت المطبوعة قبل التغيير شايلة الرمز لوحده. السلسلة اللي تحت هي بالحرف اللي
+       طلعها الرندرر السابق (اتأكدت بتشغيله على نفس المخدوم)، والماسح الجديد لازم يقراها. */
+    runSync('I188', 'a card printed before this change still scans', () => {
+      const printedBefore = site + 'student.html#t=AbCdEfGhIjKlMnOp1234';
+      const p = R.parseScan(printedBefore) || {};
+      return all(eq(p.token, 'AbCdEfGhIjKlMnOp1234', 'the old card no longer resolves to its token'), eq(p.id, undefined, 'the old card must not invent an id'));
+    });
+    runSync('I188', 'a card printed from today names both the token and the student', () => {
+      const p = R.parseScan(R.payloadFor(goodToken, site)) || {};
+      return all(eq(p.token, goodToken.examToken, 'token'), eq(p.id, goodToken.id, 'id'));
     });
     runSync('I75', 'the server and the client build the same string', () => {
       const src = readFileSync(ROOT + '/api/cards.js', 'utf8');
