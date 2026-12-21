@@ -1,26 +1,26 @@
 /* 0012 — per-row revisions, the attendance mark time, and a report from kt_apply.
  *
- * Stage 3, part one (additive only). Nothing here changes what a write does; it adds
- * the facts the conflict policy will need and starts returning them to the client.
+ * -- Date: 21 Dec 2026
+ * -- Statement: 5 columns `rev bigint not null default 0` + `kt__bump_rev()` triggers on
+ *    kt_students/kt_servants/kt_meetings/kt_attendance/kt_outreach; 2 columns `marked_at`,
+ *    `marked_at_source` on kt_attendance; kt_apply(ops) recreated returning jsonb
+ *    {ok, ops, revs:[{store,id,rev}]}. No row rewritten, no column dropped, no policy touched.
+ * -- Verification: row counts of the five tables identical before and after (5/7/23/5/14);
+ *    a put through kt_apply applies, bumps rev 0 -> 1 on the second put, and the body reports
+ *    the row's rev; the old call shape (same payload, body ignored) still applies and deletes;
+ *    then re-export supabase/schema.sql and the drift gate reports SCHEMA OK.
+ * -- Revert: drop the five *_rev triggers and the five rev columns, drop marked_at and
+ *    marked_at_source, restore kt_apply returning void from the pre-0012 export.
  *
- * Owner's go-ahead, relayed by main verbatim: «تمام موافق كمل» (21 Dec 2026),
- * answering the stage 3 plan (docs/STAGE3-PLAN.md) which described this migration.
+ * Stage 3, part one (additive only). Nothing here changes what a write does; it adds the facts
+ * the conflict policy will need and starts returning them to the client.
  *
- * 1) rev bigint per row, bumped by a trigger on every UPDATE. The client uses it as the
- *    base a write was built on; a stale base is what a conflict is.
- * 2) marked_at / marked_at_source on kt_attendance: when the servant actually tapped,
- *    and whether that time came from the device or was replaced by the server.
- *    Today recordedAt is the server's apply time, so an offline mark carries the wrong time.
- * 3) kt_apply returns jsonb: {ok, ops, revs:[{store,id,rev}]} - the post-apply revision of
- *    every row it wrote. Existing clients ignore the body (kt_apply used to return void),
- *    so this is additive for them.
+ * Owner's go-ahead, relayed by main verbatim: «تمام موافق كمل» (21 Dec 2026), answering the
+ * stage 3 plan (docs/STAGE3-PLAN.md) which described this migration.
  *
  * Deliberately NOT here: refusing a write whose base is stale. That changes kt__apply's
- * behaviour and lands in 0013 together with the client that sends a base; enforcing it
- * before any client sends one would refuse every write.
- *
- * Revert: drop the five triggers, drop the five columns, drop the two attendance columns,
- * and restore kt_apply as `begin perform public.kt__apply(ops, true); end` returning void.
+ * behaviour and lands in 0013 together with the client that sends a base; enforcing it before
+ * any client sends one would refuse every write.
  */
 begin;
 
@@ -49,7 +49,11 @@ begin
   end loop;
 end $do$;
 
-create or replace function public.kt_apply(ops jsonb) returns jsonb
+/* the return type changes from void to jsonb, and create-or-replace cannot do that:
+   drop and recreate inside this same transaction, so no client ever sees it missing. */
+drop function if exists public.kt_apply(jsonb);
+
+create function public.kt_apply(ops jsonb) returns jsonb
 language plpgsql security definer set search_path to 'public' as $fn$
 declare
   op jsonb; tbl text; rev bigint; revs jsonb := '[]'::jsonb;

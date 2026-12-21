@@ -1278,13 +1278,28 @@ grant execute on function public.kt_admin_unlink(p_user_id uuid) to service_role
 
 -- kt_apply(ops jsonb)
 CREATE OR REPLACE FUNCTION public.kt_apply(ops jsonb)
- RETURNS void
+ RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
+declare
+  op jsonb; tbl text; rev bigint; revs jsonb := '[]'::jsonb;
 begin
   perform public.kt__apply(ops, true);
+  for op in select * from jsonb_array_elements(ops) loop
+    tbl := case op->>'s'
+      when 'servants' then 'kt_servants' when 'students' then 'kt_students'
+      when 'meetings' then 'kt_meetings' when 'attendance' then 'kt_attendance'
+      when 'auditLog' then 'kt_auditlog' when 'outreach' then 'kt_outreach'
+      else null end;
+    if tbl is null or coalesce(op->>'o','') <> 'put' then continue; end if;
+    if tbl in ('kt_settings','kt_metadata') then continue; end if;
+    rev := null;
+    execute format('select rev from public.%I where id = $1', tbl) into rev using (op->>'id');
+    revs := revs || jsonb_build_array(jsonb_build_object('store', op->>'s', 'id', op->>'id', 'rev', coalesce(rev, 0)));
+  end loop;
+  return jsonb_build_object('ok', true, 'ops', jsonb_array_length(ops), 'revs', revs);
 end $function$;
 revoke execute on function public.kt_apply(ops jsonb) from public;
 grant execute on function public.kt_apply(ops jsonb) to authenticated;
@@ -1977,3 +1992,28 @@ CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.
 -- configured in the dashboard). Its Authorization header is a secret and is
 -- deliberately NOT reproduced here; recreate it from the dashboard if needed.
 
+-- ============================================================================
+-- 0012 (21 Dec 2026): per-row revisions, the attendance mark time, kt_apply's report
+-- ============================================================================
+alter table public.kt_students   add column if not exists rev bigint not null default 0;
+alter table public.kt_servants   add column if not exists rev bigint not null default 0;
+alter table public.kt_meetings   add column if not exists rev bigint not null default 0;
+alter table public.kt_attendance add column if not exists rev bigint not null default 0;
+alter table public.kt_outreach   add column if not exists rev bigint not null default 0;
+alter table public.kt_attendance add column if not exists marked_at timestamptz;
+alter table public.kt_attendance add column if not exists marked_at_source text;
+
+CREATE OR REPLACE FUNCTION public.kt__bump_rev()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+begin
+  new.rev := coalesce(old.rev, 0) + 1;
+  return new;
+end $function$;
+
+CREATE TRIGGER kt_students_rev BEFORE UPDATE ON public.kt_students FOR EACH ROW EXECUTE FUNCTION kt__bump_rev();
+CREATE TRIGGER kt_servants_rev BEFORE UPDATE ON public.kt_servants FOR EACH ROW EXECUTE FUNCTION kt__bump_rev();
+CREATE TRIGGER kt_meetings_rev BEFORE UPDATE ON public.kt_meetings FOR EACH ROW EXECUTE FUNCTION kt__bump_rev();
+CREATE TRIGGER kt_attendance_rev BEFORE UPDATE ON public.kt_attendance FOR EACH ROW EXECUTE FUNCTION kt__bump_rev();
+CREATE TRIGGER kt_outreach_rev BEFORE UPDATE ON public.kt_outreach FOR EACH ROW EXECUTE FUNCTION kt__bump_rev();
