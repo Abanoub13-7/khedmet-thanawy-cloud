@@ -402,6 +402,60 @@ export async function runBrowser() {
       };
     });
 
+    /* I199: مسودة الامتحان ما تتمسحش على حفظ مرفوض. الحالة اللي Muse سماها الأسوأ في المرحلة:
+       الطالب بيكتب إجابات، السيرفر يرفض الحفظ، والتطبيق يمسح المسودة ويقول «اتحفظ». */
+    await step('I199', 'a rejected save keeps the exam draft, a saved one clears it', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const keys = () => Object.keys(localStorage).filter(k => /draft/i.test(k));
+        const fire = (el, ev) => { if (el) el.dispatchEvent(new Event(ev, { bubbles: true })); };
+        const today = new Date().toISOString().slice(0, 10);
+        try { window.KTRole.isAdmin = () => true; } catch (_) { }
+        window.KTExamUI.open();
+        await wait(350);
+        const nw = document.getElementById('exmNew');
+        if (!nw) return { err: 'no new-exam button' };
+        nw.click(); await wait(350);
+        const t = document.getElementById('exfTitle');
+        if (t) { t.value = 'امتحان الفحص'; fire(t, 'input'); }
+        const o = document.getElementById('exfOpen'), c = document.getElementById('exfClose');
+        if (o) { o.value = today; fire(o, 'change'); }
+        if (c) { c.value = today; fire(c, 'change'); }
+        /* سؤال واحد حقيقي عن طريق خانة اللصق، عشان الحفظ يعدّي التحقق ويوصل لـ trySave */
+        const pb = document.getElementById('exmPasteBtn'); if (pb) pb.click();
+        await wait(150);
+        const ptx = document.getElementById('exmPasteTxt');
+        if (ptx) { ptx.value = '1) اختار الكلمة المختلفة:\nتفاحة\nموزة\nكرسي\nالصح: كرسي'; fire(ptx, 'input'); }
+        const pg = document.getElementById('exmPasteGo'); if (pg) pg.click();
+        await wait(250);
+        const pa = document.getElementById('exmPasteAdd'); if (pa) pa.click();
+        await wait(250);
+        const qn = (document.getElementById('exmQn') || {}).textContent;
+        const before = keys().length;
+        const realSave = window.trySave;
+        let calls = 0;
+        window.trySave = async () => { calls++; return false; };
+        const saveBtn = document.getElementById('exmSave');
+        if (!saveBtn) return { err: 'no save button', before, qn };
+        saveBtn.click(); await wait(500);
+        const afterRejected = keys().length;
+        const body = document.body.textContent || '';
+        const errShown = /مسودتك محفوظة/.test(body);
+        const rejectedCalls = calls;
+        window.trySave = async () => { calls++; return true; };
+        document.getElementById('exmSave').click(); await wait(600);
+        const afterSaved = keys().length;
+        const savedCalls = calls - rejectedCalls;
+        window.trySave = realSave;
+        return { before, afterRejected, afterSaved, errShown, rejectedCalls, savedCalls, qn };
+      });
+      return {
+        ok: out.rejectedCalls === 1 && out.afterRejected >= out.before && out.errShown === true
+          && out.savedCalls === 1 && out.afterSaved < out.afterRejected,
+        detail: JSON.stringify(out),
+      };
+    });
+
     await step('I30', 'the first-paint splash hands over to the real splash', async p => {
       const res = await p.evaluate(() => ({
         painted: document.documentElement.classList.contains('kt-painted'),
