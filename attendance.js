@@ -103,6 +103,20 @@
     pending.forEach((st, sid) => { marks[sid] = st; });
     root.KTDrafts.setKeepingBase('attendance', meetingId, { marks, meeting: meetingId }, draftHash(saved));
   }
+  /* كل طريق بيخرج من الشاشة دي لازم يمسح مسودتها: اللي المستخدم قال «تجاهل» ما ينفعش يرجع
+     بعد إعادة التحميل، والبيانات اللي اتسترجعت/اتستوردت ما ينفعش تتكتب فوقها مسودة قديمة. */
+  function clearDraftFor(id) {
+    if (!root.KTDrafts || !id) return;
+    try { root.KTDrafts.clear('attendance', id); } catch (_) { }
+    if (id === meetingId) { draftNote = ''; draftBase = null; }
+  }
+  function clearAllDrafts() {
+    if (!root.KTDrafts || typeof root.KTDrafts.list !== 'function') return 0;
+    const items = root.KTDrafts.list('attendance') || [];
+    items.forEach(d => { try { root.KTDrafts.clear('attendance', d.id); } catch (_) { } });
+    draftNote = ''; draftBase = null;
+    return items.length;
+  }
   function setStatus(sid, st, saved) {
     const base = saved.get(sid) || '';
     if (st === base) pending.delete(sid); else pending.set(sid, st);
@@ -305,8 +319,8 @@
   }
 
   function discard() {
-    pending.clear(); draftNote = ''; draftBase = null;
-    if (root.KTDrafts && meetingId) root.KTDrafts.clear('attendance', meetingId);
+    clearDraftFor(meetingId);
+    pending.clear(); selected.clear();
     renderRoster();
   }
 
@@ -328,7 +342,7 @@
       const ok = await askDialog({ title: 'تغييرات غير محفوظة', message: `لديك ${pending.size} تغيير غير محفوظ في كشف الحضور. هل تريد تجاهلها والانتقال لاجتماع آخر؟`, okText: 'تجاهل وانتقل', cancelText: 'البقاء', danger: true });
       if (!ok) { $('meetingSelect').value = meetingId || ''; return false; }
     }
-    if (id !== meetingId) { pending.clear(); selected.clear(); draftNote = ''; draftBase = null; }
+    if (id !== meetingId) { const left = meetingId; pending.clear(); selected.clear(); draftNote = ''; draftBase = null; clearDraftFor(left); }
     meetingId = id;
     if (id) restoreDraft(id, savedMap());
     const m = meetingById(id);
@@ -389,13 +403,15 @@
   root.KTAttendance = {
     render() { renderMeetingSelect(); renderRoster(); },
     refresh() {
-      if (pending.size && meetingId && !meetingById(meetingId)) { pending.clear(); selected.clear(); }
+      if (pending.size && meetingId && !meetingById(meetingId)) { pending.clear(); selected.clear(); clearDraftFor(meetingId); }
       renderMeetingSelect(); renderRoster();
     },
     setMeeting(id) { if (id !== meetingId) { pending.clear(); selected.clear(); draftNote = ''; draftBase = null; } meetingId = id; if (id) restoreDraft(id, savedMap()); },
     hasPending: () => pending.size > 0,
     pendingCount: () => pending.size,
-    discardPending(id) { if (!id || id === meetingId) { pending.clear(); selected.clear(); } },
+    discardPending(id) { const t = id || meetingId; if (!id || id === meetingId) { pending.clear(); selected.clear(); } clearDraftFor(t); },
+    forgetAll() { pending.clear(); selected.clear(); clearAllDrafts(); },
+    clearDraftFor,
     currentMeetingId: () => meetingId,
     isEditable: () => curGate().editable,
     wire

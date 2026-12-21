@@ -644,6 +644,29 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: kinds.size > 0 && missing.length === 0, detail: missing.length ? 'no label for: ' + missing.join(', ') : [...kinds].sort().join(', ') };
   });
 
+  r.check('I232', 'every site that clears a draft is a documented exit, not a new one added silently', () => {
+    /* الدرس: كل فحص بيقيس المسار اللي الكاتب قصده، ومحدش بيعمل جرد لكل طرق الخروج من الحالة.
+       الجرد ده بيمسك الخروج الجديد: أي نداء مسح جديد لازم يتكتب هنا بقراره. */
+    const files = nodeFs.readdirSync(ROOT).filter(f => /\.js$/.test(f) && f !== 'supabase.min.js');
+    const sites = {};
+    files.forEach(f => {
+      const lines = read(f).split('\n');
+      lines.forEach((line, i) => {
+        if (/KTDrafts\.clear\(|clearDraftFor\(|clearAllDrafts\(|forgetAll\(|discardPending\(/.test(line)) {
+          if (/^\s*\*|^\s*\/\//.test(line)) return;
+          const k = f;
+          sites[k] = (sites[k] || 0) + 1;
+        }
+      });
+    });
+    /* القرار الموثّق لكل ملف: عدد مواضع المسح، ولكل واحد سبب مكتوب في INVARIANTS §6 */
+    const INVENTORY = { 'attendance.js': 11, 'plan.js': 1, 'settings-ui.js': 4, 'ui.js': 1, 'app.js': 1, 'contest-ui.js': 2 };
+    const drift = [];
+    Object.keys(INVENTORY).forEach(k => { if ((sites[k] || 0) !== INVENTORY[k]) drift.push(k + ': ' + (sites[k] || 0) + ' != ' + INVENTORY[k]); });
+    Object.keys(sites).forEach(k => { if (!(k in INVENTORY)) drift.push(k + ': new clearing site'); });
+    return { ok: drift.length === 0, detail: drift.join(' | ') || Object.keys(sites).length + ' files, ' + Object.values(sites).reduce((a, b) => a + b, 0) + ' clearing sites' };
+  });
+
   r.check('I134', 'no queue bytes are removed anywhere but the gate', () => {
     /* البديل عن «جربت ولقيت»: الفحص بيدوّر على عملية الحذف نفسها في الملف كله.
        مسموح: اللي جوّه releaseQueueBytes نفسها. مسموح كمان مفتاحين مش بايتات (عدّاد اللمّات، ومفتاح فاضي). */

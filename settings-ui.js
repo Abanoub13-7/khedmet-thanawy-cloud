@@ -124,7 +124,7 @@
       /* نسخة أمان داخلية قبل أي استبدال */
       if (o.mode === 'replace') { try { await KTBackup.createSafetyBackup('before-people-replace'); } catch (e) { console.warn(e); } }
       const totals = await KTPeople.applyImport(peopleParsed, o);
-      KTAttendance.discardPending();
+      KTAttendance.forgetAll ? KTAttendance.forgetAll() : KTAttendance.discardPending();
       resetPeopleBox(); refreshAll(); render();
       toast(`تم الاستيراد: ${totals.new} جديد، ${totals.update} محدَّث${totals.remove ? '، ' + totals.remove + ' محذوف' : ''}${totals.archive ? '، ' + totals.archive + ' غير نشط' : ''}`);
     } catch (e) {
@@ -201,7 +201,7 @@
       const safety = await KTBackup.createSafetyBackup('before-restore');
       setBusy(btn, true, 'جارٍ الاستعادة…');
       const r = await KTBackup.restore(restoreParsed, { safety });
-      KTAttendance.discardPending();
+      KTAttendance.forgetAll ? KTAttendance.forgetAll() : KTAttendance.discardPending();
       resetRestoreBox(); refreshAll(); render();
       toast(`تمت الاستعادة والتحقق: ${r.counts.students} مخدوم، ${r.counts.attendance} حضور`);
       /* بعد الاستعادة الكاملة: نسخة على جوجل درايف فورًا (لو الدرايف متظبط) */
@@ -222,7 +222,7 @@
     const c = rec.backup.counts;
     if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}؟`, items: [`تحتوي ${c.students} مخدوم، ${c.meetings} اجتماع، ${c.attendance} سجل حضور.`, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
     if (!await requireManagerIfSet('استرجاع نسخة الأمان', 'يستبدل هذا الإجراء بياناتك الحالية.')) return;
-    try { await KTBackup.restoreSafetyBackup(); KTAttendance.discardPending(); refreshAll(); render(); toast('تم استرجاع نسخة الأمان'); }
+    try { await KTBackup.restoreSafetyBackup(); KTAttendance.forgetAll ? KTAttendance.forgetAll() : KTAttendance.discardPending(); refreshAll(); render(); toast('تم استرجاع نسخة الأمان'); }
     catch (e) { console.error(e); toast('تعذر الاسترجاع: ' + errText(e)); }
   }
 
@@ -234,7 +234,7 @@
     try {
       await KTBackup.createSafetyBackup('before-reset');
       const r = await KTData.resetToInitial();
-      KTAttendance.discardPending(); refreshAll(); render();
+      KTAttendance.forgetAll ? KTAttendance.forgetAll() : KTAttendance.discardPending(); refreshAll(); render();
       toast(r.initialDataLoaded ? 'تمت إعادة البيانات الأولية' : 'تمت إعادة الضبط (لا يوجد ملف بيانات أولية، القوائم فارغة)');
     } catch (e) { console.error(e); refreshAll(); toast('تعذرت إعادة الضبط، لم يتغير شيء: ' + errText(e)); }
   }

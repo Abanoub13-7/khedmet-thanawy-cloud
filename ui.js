@@ -235,6 +235,54 @@
           navigator.serviceWorker.getRegistration().then(r => { if (r && r.update) r.update().catch(() => { }); }).catch(() => { });
         } catch (_) { }
       };
+      /* النسخة الجديدة بتوصل للسوّارة فورًا (skipWaiting + claim)، لكن الصفحة المفتوحة بتفضل
+         شغالة بالكود القديم اللي في الذاكرة. من غير شريط يقول له، المستخدم على تطبيق مثبت ممكن
+         يفضل على نسخة قديمة أيام. بنقول له ونخليه هو اللي يحدّث — مش reload مفاجئ، لأن الشاشة
+         اللي قدامه ممكن تكون تسجيل حضور أو مسح كارنيه. */
+      let hadController = !!navigator.serviceWorker.controller;
+      const showNewVersion = () => {
+        if (document.getElementById('ktNewVersion')) return;
+        const bar = document.createElement('div');
+        bar.id = 'ktNewVersion';
+        bar.setAttribute('role', 'status');
+        bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:9999;background:#12304f;color:#fff;border-radius:14px;padding:12px 14px;display:flex;gap:10px;align-items:center;justify-content:space-between;box-shadow:0 8px 24px rgba(0,0,0,.28);font:600 14px/1.4 system-ui,sans-serif';
+        const txt = document.createElement('span');
+        txt.textContent = 'نسخة جديدة من التطبيق جاهزة.';
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.textContent = 'تحديث الآن';
+        btn.style.cssText = 'background:#f5b83d;color:#12304f;border:0;border-radius:10px;padding:8px 14px;font:700 14px system-ui,sans-serif';
+        btn.addEventListener('click', () => { try { location.reload(); } catch (_) { } });
+        bar.appendChild(txt); bar.appendChild(btn);
+        (document.body || document.documentElement).appendChild(bar);
+      };
+      if (navigator.serviceWorker.addEventListener) {
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (!hadController) { hadController = true; return; }
+          showNewVersion();
+        });
+      }
+      /* «أنا على أي نسخة؟» بيتقرأ من الصفحة نفسها: اللي بيفتح عند المستخدم هو الكود اللي في
+         الجهاز، وده اللي بيهم لو كان قديم. */
+      const paintVersion = () => {
+        const el = document.getElementById('appVersionText');
+        if (!el) return;
+        const meta = document.querySelector('meta[name="kt-version"]');
+        el.textContent = (meta && meta.content) || 'غير معروف';
+      };
+      paintVersion();
+      const checkBtn = document.getElementById('appVersionCheck');
+      if (checkBtn) checkBtn.addEventListener('click', () => {
+        paintVersion();
+        let said = false;
+        const say = m => { if (said) return; said = true; try { if (window.toast) window.toast(m); } catch (_) { } };
+        try {
+          navigator.serviceWorker.getRegistration().then(r => {
+            if (!r || !r.update) { say('المتصفح مش بيدعم فحص التحديث هنا.'); return; }
+            r.update().catch(() => { });
+          }).catch(() => { });
+        } catch (_) { }
+        setTimeout(() => { say('لو فيه نسخة أحدث هيظهر شريط «نسخة جديدة جاهزة» فوق.'); }, 1800);
+      });
       document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
       window.addEventListener('pageshow', e => { if (e && e.persisted) checkUpdate(); });
       window.addEventListener('online', checkUpdate);

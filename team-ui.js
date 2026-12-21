@@ -47,17 +47,23 @@
     if (root.KTRole.get() && root.KTRole.get().legacy) problem = 'شغّل باتش supabase-patch-1.1.0.sql في Supabase الأول عشان الحسابات والأدوار تشتغل.';
     else { try { data = await root.KTDB.adminList(); } catch (e) { problem = 'تعذر تحميل الحسابات: ' + errTxt(e); } }
     const servants = (st().servants || []).filter(s => s.active !== false).sort((a, b) => KTText.name(a).localeCompare(KTText.name(b), 'ar'));
-    const linkedIds = new Set(data ? data.profiles.map(p => p.servantId).filter(Boolean) : []);
-    const free = servants.filter(s => !linkedIds.has(s.id));
-    const unl = data ? data.unlinked.map(u => u.email) : [];
+    let linkedIds = new Set(), free = servants, unl = [];
+    try {
+      linkedIds = new Set(data ? data.profiles.map(p => p && p.servantId).filter(Boolean) : []);
+      free = servants.filter(s => !linkedIds.has(s.id));
+      unl = data ? data.unlinked.map(u => u && u.email).filter(Boolean) : [];
+    } catch (e) { problem = problem || ('تعذر تجهيز قائمة الحسابات: ' + errTxt(e)); }
     const nm = p => esc(p.name || p.email);
     /* صف واحد مضغوط لكل خادم: الاسم والحالة والأزرار في سطر، والإيميل تحته. */
-    const rows = data ? data.profiles.map(p => {
+    let renderProblem = '';
+    const rows = data ? (() => { try { return data.profiles.map(p => {
       const isAdmin = p.role === 'admin';
       /* كتالوج الحسابات جاي من kt_admin_list اللي مش بيرجّع can_manage_accounts، فبنعرف
          صاحب الصلاحية من حساب الدخول نفسه: هو الوحيد اللي عنده الصلاحية دلوقتي، وأي حساب
          أمين تاني بيظهر «أمين خدمة». */
-      const isOwner = !!(me && me.userId && r.userId && String(me.userId) === String(r.userId));
+      /* كان `r.userId` — متغير مش موجود في النطاق: أول صف كان بيرمي ReferenceError
+         قبل ما الكارت يتملى، فيفضل فاضي زي ما اتحمّل. الفحص بيمشي على p دلوقتي. */
+      const isOwner = !!(me && me.userId && p.userId && String(me.userId) === String(p.userId));
       const tag = isAdmin ? '<span class="chip">' + (isOwner && me.canManageAccounts ? 'مدير النظام' : 'أمين خدمة') + '</span>'
         : p.active === false ? '<span class="chip orange">موقوف</span>' : '<span class="chip green">نشط</span>';
       const acts = isAdmin
@@ -75,11 +81,12 @@
         (String(p.userId) === String(myUid) ? '' : '<button class="mini-btn danger-mini" data-del="' + esc(p.userId) + '" data-nm="' + nm(p) + '">حذف</button>') + '</span>';
       return '<div class="acct-row"><div class="acct-top"><strong>' + nm(p) + '</strong>' + tag + acts + '</div>' +
         '<span class="acct-mail">' + esc(p.email) + '</span></div>';
-    }).join('') : '';
+    }).join(''); } catch (e) { renderProblem = 'تعذر عرض الحسابات: ' + errTxt(e); return ''; } })() : '';
     const picker = id => '<select id="' + id + '"><option value="">— اختار —</option>' +
       free.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('') + '</select>';
     card.innerHTML = '<div class="acct-head"><h3>حسابات الخدام</h3><span class="acct-head-actions"><button class="secondary-btn" id="newAdminBtn" type="button">إضافة أمين خدمة</button><button class="primary-btn" id="newAccToggle" type="button">إضافة حساب</button></span></div>' +
       (problem ? '<div class="pi-error">' + esc(problem) + '</div>' : '') +
+      (renderProblem ? '<div class="pi-error">' + esc(renderProblem) + ' <button type="button" class="mini-btn" id="teamRetry">حاول تاني</button></div>' : '') +
       (data ? '<div class="acct-list">' + (rows || '<p class="muted small">لا توجد حسابات.</p>') + '</div>' +
         '<div class="acct-form" id="newAccForm" hidden>' +
           '<div class="form-grid"><label>الخادم' + picker('newAccServant') + '</label>' +
@@ -96,6 +103,8 @@
         '</div>' +
         '<div class="acct-foot"><button class="text-btn" id="linkToggle" type="button">ربط حساب موجود</button></div>' : '');
 
+    const retry = $('teamRetry');
+    if (retry) retry.addEventListener('click', () => { try { renderAccounts(); } catch (_) { } });
     const open = (id, on) => { const f = $(id); if (f) f.hidden = !on; };
     const tg = $('newAccToggle');
     if (tg) tg.onclick = () => {
