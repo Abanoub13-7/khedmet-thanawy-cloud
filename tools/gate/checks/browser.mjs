@@ -1400,6 +1400,37 @@ export async function runBrowser() {
       };
     });
 
+    /* I226: قسم «الخدام والحسابات» ما يبانش ككارت فاضي. الوصول للإعدادات من رابط أو
+       إعادة تحميل (go) مش بضغطة في القائمة، وكان بيسيب الحاوية الفاضية من index.html. */
+    await step('I226', 'the accounts section is never an empty card, whether reached by a click or by go', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const read = () => {
+          const box = document.getElementById('teamCard');
+          return box ? { exists: true, text: (box.textContent || '').trim().length } : { exists: false, text: 0 };
+        };
+        const realIsAdmin = window.KTRole.isAdmin, realGet = window.KTRole.get;
+        window.KTRole.isAdmin = () => true;
+        window.KTRole.get = () => ({ canManageAccounts: true, role: 'admin', name: 'أمين' });
+        window.KTDB.session = async () => ({ user: { id: 'u-gate' } });
+        window.go('settings');
+        await wait(400);
+        const asAdmin = read();
+        window.KTRole.isAdmin = () => false;
+        window.go('settings');
+        await wait(300);
+        const asServant = read();
+        window.KTRole.isAdmin = realIsAdmin; window.KTRole.get = realGet;
+        window.go('settings');
+        await wait(300);
+        return { asAdmin, asServant };
+      });
+      return {
+        ok: out.asAdmin.exists === true && out.asAdmin.text > 20 && out.asServant.exists === false,
+        detail: JSON.stringify(out),
+      };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
