@@ -85,7 +85,7 @@
     snap = snapshotFromState();
     const ls = await DB.getMeta('lastSave');
     lastSaveAt = ls || null;
-    try { await saveSnapshot(); } catch (_) { /* اللقطة مش حرجة للمسار العادي */ }
+    try { await saveSnapshot('pull'); } catch (_) { /* اللقطة مش حرجة للمسار العادي */ }
     return state;
   }
 
@@ -786,12 +786,13 @@
   }
   function snapshotData() {
     return {
+      version: state.version,
       students: state.students, meetings: state.meetings, attendance: state.attendance,
       servants: state.servants, auditLog: state.auditLog, outreach: state.outreach, settings: state.settings,
     };
   }
   /* بتتكتب بعد كل سحب ناجح وبعد كل حفظ ناجح: الحالي بيتنقل للاحتياطي قبل الكتابة */
-  async function saveSnapshot() {
+  async function saveSnapshot(why) {
     const uid = accountScope, role = currentRole();
     if (!uid || !role) return { ok: false, reason: 'no-context' };
     if (!root.KTDB || typeof root.KTDB.snapshotSave !== 'function') return { ok: false, reason: 'unsupported' };
@@ -799,7 +800,9 @@
     const data = (typeof root.KTDB.stripForRole === 'function') ? root.KTDB.stripForRole(role, raw) : raw;
     const counts = {};
     ENTITY_STORES.forEach(n => { counts[n] = (data[n] || []).length; });
-    const at = nowIso();
+    /* ختم اللقطة بيقول عمر البيانات نفسها: بعد سحب بنستخدم وقت السحب، وبعد حفظ بنستخدم دلوقتي */
+    const pulled = (why === 'pull' && root.KTDB && typeof root.KTDB.lastPullAt === 'function') ? root.KTDB.lastPullAt() : 0;
+    const at = pulled ? new Date(pulled).toISOString() : nowIso();
     let me = null;
     try { me = root.KTRole && root.KTRole.get ? root.KTRole.get() : null; } catch (_) { me = null; }
     const r = await root.KTDB.snapshotSave({
@@ -828,6 +831,25 @@
     copies.forEach(k => { try { localStorage.removeItem(k); } catch (_) { } });
     notifyPending();
     return { hadRaw, copies: copies.length };
+  }
+
+  /* الفتح من اللقطة بنفس خطوات init: الذاكرة من اللقطة، ثم المعلّق فوقها، ثم hooks، ثم القناة.
+     الرجوع المبكر قبل كده كان بيخلي شغل أوفلاين قديم يختفي من الشاشة (مراجعة Muse REV-036). */
+  async function initFromSnapshot(rec, h) {
+    if (h) hooks = Object.assign(hooks, h || {});
+    if (!openFromSnapshot(rec)) throw new Error('snapshot: unreadable');
+    /* المعلّق يترجع فوق اللقطة قبل أي رسم: ده اللي بيمنع إن شغل أوفلاين يبان كأنه ضاع */
+    const p = readPending();
+    if (p) {
+      try { opsToState(p.ops); } catch (_) { /* أفضل جهد: العرض أهم */ }
+      try { await flushPending(); } catch (_) { /* أوفلاين: يفضل في الطابور */ }
+    }
+    setupChannel();
+    if (hooks.afterLoad) {
+      try { const changed = hooks.afterLoad(state); if (changed) await commit(); } catch (_) { /* أوفلاين */ }
+    }
+    lastInit = { source: 'snapshot', snapshot: { at: rec.at || null, role: rec.role || '', which: rec.which || '' }, migration: { status: 'snapshot' } };
+    return lastInit;
   }
 
   /* ---------- التزامن بين تبويبات المتصفح ---------- */
@@ -1050,7 +1072,7 @@
 
   root.KTData = {
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
-    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, snapshotNow, saveSnapshot, openFromSnapshot, clearLegacyQueue, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
+    state, init, reload, reconcile, commit, commitOrRollback, commitQueued, flushPending, pendingInfo, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,

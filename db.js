@@ -219,13 +219,13 @@
      بالتوازي مع فحص الحساب. الرد مربوط بالجلسة (JWT) مش بنتيجة kt_me،
      فحجب بيانات الخادم (servant strip) بيفضل زي ما هو بالحرف. */
   let warmPromise = null, warmData = null;
-  let warmAt = 0;
+  let warmAt = 0, lastPullMs = 0;
   const WARM_TTL_MS = 120000;   /* دقيقتين: الإبطال عند التعديل الخارجي هو الحماية الحقيقية، مش التوقيت */
   function warmFresh() { return !!warmData && (Date.now() - warmAt) < WARM_TTL_MS; }
   function invalidateWarm() { warmData = null; warmPromise = null; warmAt = 0; pullCache = null; }
   function startWarmPull() {
     if (!warmPromise && !warmData) {
-      warmPromise = rpc('kt_pull').then(d => { warmData = d; warmAt = Date.now(); warmPromise = null; return d; })
+      warmPromise = rpc('kt_pull').then(d => { warmData = d; warmAt = Date.now(); lastPullMs = warmAt; warmPromise = null; return d; })
         .catch(e => { warmPromise = null; throw e; });
     }
     return warmPromise || Promise.resolve(warmData);
@@ -235,7 +235,8 @@
      حارس: أي رد مش شكل {مخزن: سجلات} كان بيتحوّل لمخازن فاضية، فالتطبيق يفتح فاضي
      من غير أي رسالة. دلوقتي الرد الغلط بيترمي كخطأ واضح، ومستحيل يبقى «بيانات فاضية». */
   async function pullAll() {
-    const d = warmData || await (warmPromise || rpc('kt_pull'));
+    /* النسخة الدافئة بتنفع بس وهي طازة: من غير كده فتح الصفحة من زمان بيفضل يخدم بيانات الفتح للأبد */
+    const d = (warmFresh() && warmData) || await (warmPromise || rpc('kt_pull').then(x => { lastPullMs = Date.now(); return x; }));
     if (!d || typeof d !== 'object' || Array.isArray(d)) {
       throw wrap(new Error('pull: response is not an object'), 'تعذر قراءة البيانات من السيرفر: الرد مش صالح.', 'server');
     }
@@ -394,7 +395,13 @@
   function __setSnapshotStore(s) { snapStore = s || null; }
   const SNAP_MAX_BYTES = 4 * 1024 * 1024;
   const snapBytes = json => { try { return new TextEncoder().encode(json).length; } catch (_) { return json.length * 2; } };
-  const snapGood = (r, uid) => !!(r && String(r.uid) === String(uid) && r.role && r.data && typeof r.data === 'object');
+  /* الشكل جزء من الصلاحية: لقطة فيها students كنص أو مخزن ناقص مش «لقطة»، والاحتياطي هو اللي يتستخدم */
+  const snapShapeOk = d => !!d && typeof d === 'object' && !Array.isArray(d)
+    && Array.isArray(d.students) && Array.isArray(d.meetings) && Array.isArray(d.attendance) && Array.isArray(d.servants)
+    && (d.outreach === undefined || Array.isArray(d.outreach))
+    && (d.auditLog === undefined || Array.isArray(d.auditLog))
+    && (d.settings === undefined || (typeof d.settings === 'object' && !Array.isArray(d.settings)));
+  const snapGood = (r, uid) => !!(r && String(r.uid) === String(uid) && r.role && snapShapeOk(r.data));
 
   /* الحجب بيحصل على العميل كمان، مش بس على السيرفر: الطبقتين مستقلتين عن بعض */
   function stripForRole(role, data) {
@@ -425,7 +432,9 @@
     if (bytes > SNAP_MAX_BYTES) return { ok: false, reason: 'too-big', bytes };
     try {
       const cur = await snapGet(key);
-      if (cur) await snapSet(key + ':prev', cur);      /* الاحتياطي بيتحفظ قبل الكتابة الجديدة */
+      /* لو الدور اتغيّر، الاحتياطي القديم بيتمسح: لقطة أمين فيها examToken ما يصحّش تفضل على جهاز بقى خادم */
+      if (cur && String(cur.role) !== String(rec.role)) { try { await snapSet(key + ':prev', null); } catch (_) { } }
+      else if (cur) await snapSet(key + ':prev', cur);   /* الاحتياطي بيتحفظ قبل الكتابة الجديدة */
       await snapSet(key, rec);
       return { ok: true, bytes };
     } catch (e) { return { ok: false, reason: 'storage', error: e }; }
@@ -538,7 +547,7 @@
 
   root.KTDB = {
     DB_NAME, DB_VERSION, STORES, STORE_NAMES, KTDBError,
-    SERVANT_STRIP_FIELDS, SERVANT_SETTINGS_KEYS, stripForRole, snapshotSave, snapshotLoad, snapshotInfo, invalidateWarm, warmFresh, __setSnapshotStore,
+    SERVANT_STRIP_FIELDS, SERVANT_SETTINGS_KEYS, stripForRole, snapshotSave, snapshotLoad, snapshotInfo, invalidateWarm, warmFresh, lastPullAt: () => lastPullMs, __setSnapshotStore,
     open, close, transaction, reqP, destroy, estimate, countsAll,
     getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta, getMetaAnywhere, startWarmPull,
     /* تنفيذ دفعة عمليات جاهزة (بنستخدمها لعزل عملية مرفوضة عن الطابور) */

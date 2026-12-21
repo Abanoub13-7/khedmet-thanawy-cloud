@@ -150,12 +150,19 @@ export function runStatic({ updateManifest = false } = {}) {
   });
 
   /* ---- stage 1: the offline branch opens from the snapshot before any pull ---- */
-  r.check('I103', 'the offline boot reads the snapshot and opens from it', () => {
+  r.check('I103', 'the offline boot reads the snapshot and opens through the same init steps', () => {
     const auth = read('cloud-auth.js');
     const i = auth.indexOf('snapshotLoad(bootUid)');
-    const j = auth.indexOf('openFromSnapshot', i);
+    const j = auth.indexOf('initFromSnapshot', i);
     const k = auth.indexOf('origInit(hooks)', i);
     return { ok: i > 0 && j > i && k > j, detail: i > 0 ? '' : 'cloud-auth.js never reads a snapshot on the offline path' };
+  });
+
+  r.check('I107', 'the pull honours the warm TTL, and the snapshot stamp uses the pull time', () => {
+    const dbj = read('db.js'), ds = read('data-service.js');
+    const ttl = /const d = \(warmFresh\(\) && warmData\) \|\| await/.test(dbj);
+    const stamp = ds.includes("saveSnapshot('pull')") && ds.includes('lastPullAt()');
+    return { ok: ttl && stamp, detail: JSON.stringify({ ttl, stamp }) };
   });
   r.check('I103', 'the update button refuses to clear caches while offline', () => {
     const html = read('index.html');
@@ -239,7 +246,7 @@ export function runStatic({ updateManifest = false } = {}) {
   });
   r.check('I35', 'the pull and the metadata reads reuse the warm snapshot', () => {
     const dbj = read('db.js');
-    const pull = /const d = warmData \|\| await \(warmPromise \|\| rpc\('kt_pull'\)\)/.test(dbj);
+    const pull = /const d = \(warmFresh\(\) && warmData\) \|\| await \(warmPromise \|\| rpc\('kt_pull'\)/.test(dbj);
     const meta = dbj.includes('warmData') && dbj.includes('Object.prototype.hasOwnProperty.call(bag, key)');
     const store = /KV_STORES\[store\] && warmFresh\(\) && warmData\[store\]/.test(dbj);
     return truthy(pull && meta && store, 'pull/meta/store reuse');

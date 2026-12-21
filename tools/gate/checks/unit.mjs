@@ -735,6 +735,24 @@ export async function runUnit() {
         return { ok: read === null && stillThere === '{ تالف لحساب تاني' && nowRead === '{ تالف لحساب تاني', detail: JSON.stringify({ read, stillThere: !!stillThere, nowRead: !!nowRead }) };
       });
 
+      await run('I105', 'a cold open from the snapshot re-applies the pending queue instead of hiding it', async () => {
+        const { f, s2, D2 } = await freshD();
+        f.state.failWrites = true;
+        D2.state.students[0].name = 'اسم معلّق';
+        await D2.commitQueued();
+        f.state.failWrites = false;
+        const rec = { uid: 'u-1', role: 'admin', me: { role: 'admin' }, at: '2026-01-01T00:00:00Z', dataVersion: 7, counts: {},
+          data: { version: 7, students: [{ id: 'S1', name: 'الاسم القديم', grade: 'أولى ثانوي', active: true }], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} } };
+        /* النت لسه مقطوع أثناء الفتح: المعلّق يظهر، وما يترفعش */
+        f.state.failWrites = true;
+        await D2.initFromSnapshot(rec, { afterLoad: null, dataVersion: 7 });
+        f.state.failWrites = false;
+        const shown = D2.state.students.find(s => s.id === 'S1');
+        const info = D2.getInitInfo() || {};
+        return { ok: !!shown && shown.name === 'اسم معلّق' && D2.pendingInfo().count === 1 && D2.state.version === 7 && info.source === 'snapshot',
+                 detail: JSON.stringify({ name: shown && shown.name, pending: D2.pendingInfo().count, version: D2.state.version, source: info.source }) };
+      });
+
       await run('I104', 'deleting the legacy queue from settings removes it and its copies, and nothing else', async () => {
         const { s2, D2, K } = await freshD();
         s2.localStorage.setItem('kt-pending-writes-v1', JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [stu('S-LEG')] }));
@@ -774,7 +792,7 @@ export async function runUnit() {
     const K = snapSb.KTDB;
     const store = new Map();
     K.__setSnapshotStore({ get: async k => (store.has(k) ? store.get(k) : null), set: async (k, v) => { store.set(k, v); } });
-    const rec = (uid, role, extra) => Object.assign({ uid, role, me: { role }, at: '2026-01-01T00:00:00Z', appVersion: 'v1', dataVersion: 7, counts: {}, data: { students: [{ id: 'S1', name: 'أحمد' }], settings: {} } }, extra || {});
+    const rec = (uid, role, extra) => Object.assign({ uid, role, me: { role }, at: '2026-01-01T00:00:00Z', appVersion: 'v1', dataVersion: 7, counts: {}, data: { version: 7, students: [{ id: 'S1', name: 'أحمد' }], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} } }, extra || {});
 
     r.check('I100', 'the client strip lists and the server function agree in both directions', () => {
       const sql = read('supabase/schema.sql');
@@ -796,6 +814,24 @@ export async function runUnit() {
       catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
       r.results.push({ id, label, ok, detail });
     };
+
+    await runS('I108', 'a role change drops the previous snapshot instead of keeping the old role data', async () => {
+      store.clear();
+      await K.snapshotSave(rec('u-7', 'admin', { data: { version: 7, students: [{ id: 'S1', name: 'أحمد', examToken: 'TKN', photo: 'p', address: 'a' }], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} } }));
+      await K.snapshotSave(rec('u-7', 'servant', { at: '2026-01-02T00:00:00Z' }));
+      store.delete('snapshot:u-7');                    /* الحالي ضاع: الاحتياطي هو اللي هيتقرا */
+      const got = await K.snapshotLoad('u-7');
+      return { ok: !got.rec, detail: JSON.stringify({ which: got.which, role: got.rec && got.rec.role }) };
+    });
+
+    await runS('I106', 'a current snapshot with a corrupt shape falls back to the healthy previous one', async () => {
+      store.clear();
+      await K.snapshotSave(rec('u-9', 'admin'));
+      await K.snapshotSave(rec('u-9', 'admin', { at: '2026-01-02T00:00:00Z' }));
+      store.set('snapshot:u-9', rec('u-9', 'admin', { at: '2026-01-03T00:00:00Z', data: { students: 'not-an-array' } }));
+      const got = await K.snapshotLoad('u-9');
+      return { ok: got.which === 'prev' && got.rec.at === '2026-01-01T00:00:00Z', detail: JSON.stringify({ which: got.which, at: got.rec && got.rec.at }) };
+    });
 
     await runS('I101', 'a snapshot is bound to its account, keeps a previous copy, and is capped', async () => {
         store.clear();

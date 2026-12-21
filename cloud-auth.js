@@ -253,7 +253,8 @@
       const snap = (root.KTDB && typeof root.KTDB.snapshotLoad === 'function') ? await root.KTDB.snapshotLoad(bootUid) : { rec: null };
       const rec = snap && snap.rec;
       if (rec && String(rec.role) === String(me.role)) {
-        root.KTData.openFromSnapshot(Object.assign({ which: snap.which }, rec));
+        /* نفس مسار init: اللقطة، ثم المعلّق، ثم hooks — مش رجوع مبكر بيسيب الشغل المعلّق مخفي */
+        const snapInfo = await root.KTData.initFromSnapshot(Object.assign({ which: snap.which }, rec), hooks);
         document.body.classList.add('is-offline');
         try { document.body.classList.add('from-snapshot'); } catch (_) { }
         try { toast('مفيش إنترنت — بتشوف بيانات آخر مزامنة.'); } catch (_) { }
@@ -261,7 +262,7 @@
         const back = () => { if (navigator.onLine !== false) { removeEventListener('online', back); location.reload(); } };
         try { addEventListener('online', back); } catch (_) { }
         try { root.dispatchEvent(new CustomEvent('kt:snapshot-open', { detail: { at: rec.at, which: snap.which, role: rec.role } })); } catch (_) { }
-        return { source: 'snapshot', snapshot: { at: rec.at, which: snap.which, role: rec.role } };
+        return snapInfo;
       }
       /* مفيش لقطة: بنكمّل المسار القديم. لو الذاكرة المحلية كفاية التطبيق بيفتح، ولو لأ بيقول السبب بنفسه */
     }
