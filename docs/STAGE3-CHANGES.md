@@ -43,6 +43,39 @@ because the final review is one pass over the whole surface, not one per pass.
 - The scan screen said «تم تسجيل الحضور» for a mark that was only on the device. It now reports `queued` — «اتسجل على الجهاز» / «هيوصل السيرفر أول ما النت يرجع» — while still counting the mark. Check I184, proven red.
 - FIX-034 (Muse, by mutation): deleting `phone` from the `kt_servants` hidden list passed the gate because nothing pinned the lists. I185 now writes both lists out — the eight student fields and the three servant fields — so any change to what a role may read has to be deliberate. Proven red by removing `phone`.
 
+## The sweep: what else is callable that should not be (measured 21 Dec, live)
+
+`revoke … from public` does not remove the explicit grants Supabase's default privileges create for
+`anon` and `authenticated`, so 0016's three helpers were not the only question. Every function in
+`public` was checked with `has_function_privilege`. Executable by `anon`: 17 functions. Executable by
+`authenticated`: 37.
+
+- `kt__token_hash(text)`, `kt__hidden_fields(text,text)`, `kt__conflict_guard(jsonb,text,jsonb)` — anon yes, authenticated yes. What an anon caller gets: a hash of any string it supplies, the list of field names a role does not receive, and a guard that raises `not authenticated` before answering anything. No row data from any of them. **Revoked from both in 0017.**
+- `kt__bump_rev()`, `kt__test_marker_guard()` — anon yes, authenticated yes, but both are trigger functions and Postgres refuses a direct call («can only be called as triggers»). Nothing to get. Left alone and recorded here rather than revoked for tidiness.
+- `kt__role()`, `kt__sid()`, `kt__is_test()`, `kt__locked()`, `kt__placed()`, `kt__scope()`, `kt__placement_text()`, `kt__score()` — pure functions over JSON the caller supplies, or the caller's own profile row; the RLS policies call two of them as the querying user, so they must stay granted. Intended.
+- `kt__student_by_token(text)` — authenticated only, granted deliberately at `supabase/schema.sql:1182` for the student page. Intended.
+- `kt_apply`, `kt_pull`, `kt_me`, `kt_admin_*`, `kt_exam_*`, `kt_student_home`, `kt_notif_read`, `kt_push_*`, `kt_register_tokens`, `kt_stage_*` — each carries its own guard inside (session, role, token, or staging role). Intended.
+
+So the sweep found exactly the three 0017 already covers. Nothing was added to it, and nothing else is
+left to guess at.
+
+## Do the stage checks measure an effect, or do they read a line?
+
+The gate never touches production: every check below runs offline. Classified mechanically from the file
+each check lives in:
+
+- **static — reads SQL or JS text (15):** I161, I165, I171, I172, I173, I174, I175, I177, I178, I179, I181, I182, I184, I185, I187.
+- **unit — runs the real module against a fake DB (9):** I160, I162, I163, I164, I168, I170, I180, I183, I186.
+- **browser — real app, real service worker, real DOM (3):** I166, I167, I176.
+
+Read that plainly: **most of this stage's checks are shape checks.** They pin that a guard is called, a
+list is written out, a branch exists — not that the database refuses what it should. The effect-level
+evidence in this stage came from the manual rollback proofs and live measurements recorded in §5, not
+from the gate. Three of those shape checks (I172, I182, I185) passed while the thing they described was
+broken, which is why the distinction is written down. Moving a check from shape to effect — a unit check
+against the real function, a contract check against the exported schema — is the first item for the
+closeout.
+
 ## Open and owed (the closeout review builds on this section)
 - **FIX-033** (Muse): the two questions above — the offline save's retry, and the scan screen's wording. Both answered from the code and fixed in 2.7.5. If Muse's row means something else by FIX-033, the number is wrong here and the two items are what I fixed.
 - **FIX-034**: closed by I185, above.
