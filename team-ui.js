@@ -25,16 +25,21 @@
   }
 
   /* ---------- حسابات الخدام ---------- */
+  let roleRetries = 0;
+  /* الحاوية الثابتة في index.html لازم تختفي، مش تفضل فاضية: كارت فاضي تحت عنوان
+     «الخدام والحسابات» بيبان كقسم اتحمّل ومفيش فيه حسابات، وهو في الحقيقة ما اترسمش. */
+  function dropShell() { const box = $('teamCard'); if (box && box.parentNode) box.parentNode.removeChild(box); }
   async function renderAccounts() {
     /* مش مخفي بالـCSS: الكارت ما بيتبنيش أصلًا لو الحساب مش حامل صلاحية إدارة الحسابات. */
-    if (!root.KTRole || !root.KTRole.isAdmin()) return;
-    const me = root.KTRole.get && root.KTRole.get();
-    if (!me || me.canManageAccounts !== true) {
-      /* الحاوية الثابتة في index.html بتتشال من الصفحة نفسها، مش بتتفضّى وتتخفي */
-      const box = $('teamCard');
-      if (box && box.parentNode) box.parentNode.removeChild(box);
+    if (!root.KTRole) {
+      /* الدور لسه ما اتحمّلش: ما نسيبش قشرة فاضية، ونحاول تاني كام مرة محدودة */
+      dropShell();
+      if (roleRetries < 6) { roleRetries++; setTimeout(() => { try { renderAll(); } catch (_) { } }, 400 * roleRetries); }
       return;
     }
+    if (!root.KTRole.isAdmin()) { dropShell(); return; }
+    const me = root.KTRole.get && root.KTRole.get();
+    if (!me || me.canManageAccounts !== true) { dropShell(); return; }
     const card = ensureCard('teamCard', 'settingsSecAnchor'); if (!card) return;
     let myUid = '';
     try { const sess = await root.KTDB.session(); myUid = (sess && sess.user && sess.user.id) || ''; } catch (_) { myUid = ''; }

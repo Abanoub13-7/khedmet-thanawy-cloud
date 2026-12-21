@@ -623,7 +623,7 @@
   }
 
   /* v2.3: لا يوجد رقم «واتساب خادم مرسل». اختيار الخادم المسؤول وقوالب الرسائل في birthday-ui.js. */
-  function render() { renderPinCard(); renderRejectedCard().catch(e => console.warn(e)); try { renderDraftsCard(); } catch (e) { console.warn(e); } if (root.KTBirthdayUI) root.KTBirthdayUI.refresh(); renderStorageInfo().catch(e => console.warn(e)); try { if (root.KTDataHub) root.KTDataHub.render().catch(() => { }); } catch (_) { /* القسم يرسم نفسه */ } }
+  function render() { renderPinCard(); renderRejectedCard().catch(e => console.warn(e)); try { renderDraftsCard(); } catch (e) { console.warn(e); } /* حسابات الخدام ونشاطهم: كانوا بيترسموا على ضغطة في القائمة بس، فالوصول من رابط/إعادة تحميل كان بيسيب كارت فاضي */ try { if (root.KTTeamUI && root.KTTeamUI.renderAll) root.KTTeamUI.renderAll(); } catch (e) { console.warn(e); } if (root.KTBirthdayUI) root.KTBirthdayUI.refresh(); renderStorageInfo().catch(e => console.warn(e)); try { if (root.KTDataHub) root.KTDataHub.render().catch(() => { }); } catch (_) { /* القسم يرسم نفسه */ } }
 
   function wire() {
     $('exportServantsBtn').addEventListener('click', () => exportPeople('servants'));
