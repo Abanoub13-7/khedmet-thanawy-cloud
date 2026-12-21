@@ -536,3 +536,22 @@ Re-measured on the live database immediately after: `has_function_privilege` is 
 **The sweep that set the scope, measured live:** every function in `public` checked with `has_function_privilege` — executable by `anon` 17, by `authenticated` 37. The three above are the whole actionable set. `kt__bump_rev()` and `kt__test_marker_guard()` are anon-executable but are trigger functions Postgres refuses to call directly. The rest are granted on purpose: pure helpers over caller-supplied JSON (`kt__role`, `kt__sid`, `kt__is_test`, `kt__locked`, `kt__placed`, `kt__scope`, `kt__placement_text`, `kt__score`), the student-token resolver `kt__student_by_token` (`supabase/schema.sql:1182`), and the client API surface, each with its own guard inside. Nothing was added to 0017 on the strength of the sweep.
 
 *End. The gate is a proposal; nothing in §4 exists in the repo yet.*
+
+## 6. كل طريق بيخرج من الحالة — جرد مكتوب، مش ذكرى
+
+الدرس اللي دفع القسم ده: كل فحص كتبناه كان بيقيس المسار اللي الكوميت قصده، ومحدش عمل جرد لكل
+الطرق اللي الحالة بتتسيَب أو بتبطل صلاحيتها. فالعيب كان بيتصلّح على المسار اللي اتفحص، ويفضل
+مفتوح على المسار اللي جنبه — «تجاهل» جوه شاشة الحضور كانت بتمسح المسودة، و«تجاهل وانتقل» من
+الحوار ما كانتش، وهي نفس النية ونفس المستخدم.
+
+القاعدة من هنا ورايح:
+1. قبل أي سطح حالة جديد (مسودة، طابور، اختيار، ختم)، يتكتب جدول الخروج في التقرير: كل طريق
+   ممكن الحالة تتسيَب أو تبطل منه، وإيه اللي بيحصل فيه.
+2. الجرد مثبَّت في بوابة (I232 على نمط I227): موقع مسح جديد ما بيعديش من غير قرار مكتوب هنا.
+3. لكل طريق خروج فحص أثر، مش فحص سطح. I230 بيمشي على خمس طرق خروج من شاشة الحضور، ولولا إن
+   كل طريق ليه تأكيده كان «تجاهل» الجوّهري غطّى على الأربعة اللي برّاه.
+
+الطرق الموثّقة لمسودة الحضور (attendance.js): تجاهل داخل الشاشة، و`discardPending` من حوار
+الانتقال ومن حذف الاجتماع، و`forgetAll` من الاستيراد والاستعادة وإعادة الضبط، واختفاء الاجتماع
+في `refresh`، و«تجاهل وانتقل» في `switchMeeting`. وللاطلاع: مسودة التوزيعة بتتمسح من إلغاء
+التعديل ومن حفظ ناجح، ومسودة الدرجات من حفظ ناجح، ومسودة الامتحان من حفظ ناجح.

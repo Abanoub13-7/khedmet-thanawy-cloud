@@ -1530,6 +1530,150 @@ export async function runBrowser() {
       };
     });
 
+    /* I229: نفس القسم من المسار اللي بيستخدمه فعلًا: موبايل، «المزيد» في الشريط السفلي،
+       وبعدها الإعدادات. الفحص القديم مشي على السايدبار بتاع الديسكتوب بس. */
+    await step('I229', 'the accounts section draws when Settings is opened from the phone bottom nav', async p => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#moreBtn', { timeout: 15000 });
+      await p.evaluate(() => {
+        window.KTData.setAccountScope('gate-account');
+        window.KTRole.set({ role: 'admin', name: 'أمين', canManageAccounts: true });
+        window.KTDB.session = async () => ({ user: { id: 'u-gate' } });
+        /* القشرة الفاضية زي ما هي في index.html: من غير ما نلمسها، لازم تتشال أو تتملي */
+        const box = document.getElementById('teamCard');
+        if (box) { box.innerHTML = ''; }
+      });
+      await p.evaluate(() => { const b = document.getElementById('moreBtn'); if (b) b.click(); });
+      await new Promise(r => setTimeout(r, 250));
+      const sheetOpen = await p.evaluate(() => !document.getElementById('moreSheet').hidden);
+      await p.evaluate(() => { const b = document.querySelector('#moreSheet .sheet-item[data-view="settings"]'); if (b) b.click(); });
+      await new Promise(r => setTimeout(r, 500));
+      const admin = await p.evaluate(() => {
+        const box = document.getElementById('teamCard');
+        return { exists: !!box, text: box ? (box.textContent || '').trim().length : 0 };
+      });
+      await p.evaluate(() => { window.KTRole.set({ role: 'servant', name: 'خادم', servantId: 'SV1' }); window.go('settings'); });
+      await new Promise(r => setTimeout(r, 400));
+      const servant = await p.evaluate(() => !!document.getElementById('teamCard'));
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
+      return {
+        ok: sheetOpen === true && admin.exists === true && admin.text > 20 && servant === false,
+        detail: JSON.stringify({ sheetOpen, admin, servant }),
+      };
+    });
+
+    /* I230: مسودة الحضور تتمسح من كل طريق بيخرج من الشاشة، مش من زرار «تجاهل» اللي جوه الشاشة بس.
+       لكل طريق: نزرع مسودة + علامة معلّقة، نعمل الطريق، ونسأل: فيه مسودة فاضلة؟ */
+    await step('I230', 'every exit from the attendance screen clears its draft', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        window.KTData.setAccountScope('gate-account');
+        const prevRole = window.KTRole.get();
+        window.KTRole.set({ role: 'admin', name: 'أمين', canManageAccounts: true });
+        const st = window.KTData.state;
+        const keep = { students: st.students, meetings: st.meetings, attendance: st.attendance };
+        const y = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const mk = id => ({ id, date: y, slot: y, name: 'اجتماع ' + id, grade: 'أولى ثانوي', type: 'weekly', status: 'completed', lifecycle: 'preparing', startTime: '18:00', endTime: '20:00', notes: '', segments: [], classAssignments: [] });
+        const results = {};
+        const seed = async (mid) => {
+          window.KTDrafts.clearAll();
+          window.KTAttendance.setMeeting(null);
+          window.KTData.state.students = [{ id: 'SX1', name: 'مخدوم مسح', grade: 'أولى ثانوي', active: true }];
+          window.KTData.state.meetings = [mk('MX1'), mk('MX2')];
+          window.KTData.state.attendance = [];
+          window.KTAttendance.setMeeting(mid);
+          window.KTDiag.go('attendance');
+          const gs = document.getElementById('attendanceGrade'); if (gs) gs.value = 'أولى ثانوي';
+          const ed = document.getElementById('attendanceEducation'); if (ed) ed.value = '';
+          window.KTAttendance.render();
+          await wait(90);
+          const row = document.querySelector('#attendanceRoster .att-row');
+          if (!row) return false;
+          const b = row.querySelector('[data-st="present"]');
+          if (!b) return false;
+          b.click(); await wait(60); window.KTDrafts.flush();
+          return !!window.KTDrafts.value('attendance', mid);
+        };
+        const draftsLeft = () => (window.KTDrafts.list('attendance') || []).map(d => d.id);
+        const restore = () => { st.students = keep.students; st.meetings = keep.meetings; st.attendance = keep.attendance; window.KTRole.set(prevRole); window.KTDrafts.clearAll(); };
+
+        /* 1) تجاهل من داخل الشاشة */
+        results.inScreenDiscard = { seeded: await seed('MX1') };
+        const realAsk0 = window.askDialog;
+        window.askDialog = async () => true;
+        const dbtn = document.getElementById('attDiscardBtn');
+        if (dbtn) { dbtn.click(); await wait(150); }
+        window.askDialog = realAsk0;
+        results.inScreenDiscard.left = draftsLeft();
+        /* 2) discardPending — اللي بيندا من حوار «تجاهل والانتقال» */
+        results.discardPending = { seeded: await seed('MX1') };
+        window.KTAttendance.discardPending('MX1'); await wait(60);
+        results.discardPending.left = draftsLeft();
+        /* 3) forgetAll — الاسترجاع/الاستيراد/إعادة الضبط */
+        results.forgetAll = { seeded: await seed('MX1') };
+        window.KTAttendance.forgetAll(); await wait(60);
+        results.forgetAll.left = draftsLeft();
+        /* 4) حذف الاجتماع: refresh لما الاجتماع يختفي */
+        results.meetingGone = { seeded: await seed('MX1') };
+        window.KTData.state.meetings = window.KTData.state.meetings.filter(m => m.id !== 'MX1');
+        window.KTAttendance.refresh(); await wait(80);
+        results.meetingGone.left = draftsLeft();
+        /* 5) «تجاهل وانتقل» في switchMeeting */
+        results.switchAway = { seeded: await seed('MX1') };
+        const realAsk = window.askDialog;
+        window.askDialog = async () => true;
+        const sel = document.getElementById('meetingSelect');
+        if (sel) { sel.value = 'MX2'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+        await wait(150);
+        window.askDialog = realAsk;
+        results.switchAway.left = draftsLeft();
+        window.KTAttendance.setMeeting(null);
+        restore();
+        const clean = k => results[k].seeded === true && Array.isArray(results[k].left) && results[k].left.length === 0;
+        return { results, ok: clean('inScreenDiscard') && clean('discardPending') && clean('forgetAll') && clean('meetingGone') && clean('switchAway') };
+      });
+      return { ok: out.ok === true, detail: JSON.stringify(out.results) };
+    });
+
+    /* I231: المسار الناجح — القائمة بترجع صفوف حقيقية. الفحص القديم كان بيمشي على مسار
+       الفشل (النداء مقطوع فالكارت بيقول تعذر التحميل)، فخطأ داخل بناء الصفوف ما كانش بيتشاف. */
+    await step('I231', 'the accounts card lists real rows, and a bad row shows an error instead of an empty card', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        window.KTData.setAccountScope('gate-account');
+        const prevRole = window.KTRole.get();
+        const realAdminList = window.KTDB.adminList;
+        window.KTRole.set({ role: 'admin', name: 'أمين', userId: 'u-me', canManageAccounts: true });
+        window.KTDB.session = async () => ({ user: { id: 'u-me' } });
+        window.KTDB.adminList = async () => ({
+          profiles: [
+            { userId: 'u-me', role: 'admin', name: 'أمين الخدمة', email: 'abanoub@thanawy.local', active: true },
+            { userId: 'u-2', role: 'servant', name: 'خادم', email: 'servant@thanawy.local', active: true, servantId: 'V001' },
+          ],
+          unlinked: [],
+        });
+        window.go('settings');
+        await wait(400);
+        const b1 = document.getElementById('teamCard');
+        const good = { exists: !!b1, text: b1 ? b1.textContent : '', rows: b1 ? b1.querySelectorAll('.acct-row').length : 0 };
+        window.KTDB.adminList = async () => ({ profiles: [null], unlinked: [] });
+        window.go('settings');
+        await wait(400);
+        const b2 = document.getElementById('teamCard');
+        const bad = { text: b2 ? b2.textContent : '', retry: !!(b2 && b2.querySelector('#teamRetry')) };
+        window.KTDB.adminList = realAdminList;
+        window.KTRole.set(prevRole);
+        return {
+          good: { exists: good.exists, rows: good.rows, hasEmail: good.text.indexOf('abanoub@thanawy.local') >= 0, hasChip: good.text.indexOf('مدير النظام') >= 0 || good.text.indexOf('أمين خدمة') >= 0 },
+          bad: { says: /تعذر عرض الحسابات/.test(bad.text), retry: bad.retry },
+        };
+      });
+      return {
+        ok: out.good.exists === true && out.good.rows === 2 && out.good.hasEmail === true && out.good.hasChip === true && out.bad.says === true && out.bad.retry === true,
+        detail: JSON.stringify(out),
+      };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
