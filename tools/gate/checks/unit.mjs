@@ -2110,6 +2110,75 @@ export async function runUnit() {
     });
   }
 
+
+  /* ============================================================ I107 behavioural: how many pulls the app actually makes
+     مش قارئ كود: بنشغّل db.js الحقيقي على شبكة مزيّفة بتعدّ الطلبات، ونشوف كل قراءة وكل حفظ بيعملوا كام طلب. */
+  {
+    const calls = [];
+    const payload = {
+      servants: [], students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+      meetings: [], attendance: [], auditLog: [], outreach: [], settings: [], metadata: [],
+    };
+    const fetchStub = async (input, init) => {
+      const url = typeof input === 'string' ? input : (input && input.url) || '';
+      calls.push(url);
+      if (/\/rpc\/kt_pull/.test(url)) return new Response(JSON.stringify(payload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (/\/rpc\/kt_apply/.test(url)) return new Response(null, { status: 204 });
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    const pulls = () => calls.filter(u => /kt_pull/.test(u)).length;
+    const applies = () => calls.filter(u => /kt_apply/.test(u)).length;
+    const boot = async () => {
+      calls.length = 0;
+      const sb = makeSandbox({
+        fetch: fetchStub, Headers, Request, Response, AbortController,
+        WebSocket: class { constructor() {} close() {} }, WebSocketStream: undefined,
+        BroadcastChannel: globalThis.BroadcastChannel, MessageChannel: globalThis.MessageChannel,
+        console: { log: () => {}, warn: () => {}, error: () => {}, info: () => {}, debug: () => {}, trace: () => {} },
+        caches: { open: async () => ({ match: async () => null, put: async () => {}, keys: async () => [] }), keys: async () => [], delete: async () => true },
+        TextDecoderStream: globalThis.TextDecoderStream, ReadableStream: globalThis.ReadableStream,
+      });
+      load(sb, 'supabase.min.js');
+      load(sb, 'cloud-config.js');
+      load(sb, 'db.js');
+      const DB = sb.KTDB;
+      const client = await DB.ensureClient();
+      client.auth.getSession = async () => ({ data: { session: { access_token: 'stub', refresh_token: 'r', user: { id: '11111111-1111-1111-1111-111111111111' } } }, error: null });
+      return DB;
+    };
+    const runB = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
+
+    await runB('I107', 'a second read inside the warm window makes no second pull', async () => {
+      const DB = await boot();
+      const read = () => DB.transaction(['servants', 'students', 'meetings'], 'readonly', s => DB.reqP(s.students.getAll()));
+      const a = await read();
+      const after1 = pulls();
+      const b = await read();
+      const after2 = pulls();
+      return {
+        ok: after1 === 1 && after2 === 1 && a.length === 1 && b.length === 1 && DB.warmFresh() === true,
+        detail: JSON.stringify({ after1, after2, rows: a.length }),
+      };
+    });
+
+    await runB('I107', 'a save sends the change and makes no pull of its own', async () => {
+      const DB = await boot();
+      await DB.transaction(['servants', 'students', 'meetings'], 'readonly', s => DB.reqP(s.students.getAll()));
+      const before = pulls();
+      await DB.transaction(['students'], 'readwrite', s => DB.reqP(s.students.put({ id: 'S2', name: 'مريم', grade: 'أولى ثانوي', active: true })));
+      return {
+        ok: pulls() === before && applies() === 1,
+        detail: JSON.stringify({ before, after: pulls(), applies: applies(), calls }),
+      };
+    });
+  }
+
       return r;
     })();
   }
