@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.8.5-cloud",
+  "version": "v1-2.8.6-cloud",
   "files": {
-    "index.html": "9d358d2f7fa85873022e0310f8005da2def5715913509b45805c7c5921b1a91f",
+    "index.html": "fb8c49fa3dbe44340c3cfcaec4331243f5c9919a1225c67daba8969d9c99633c",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
     "cloud-auth.js": "e2aa85280f2999215c60d9e9a6c740f60e35eea9cb1095b1114744a353b4be5f",
@@ -41,7 +41,7 @@
     "motion.js": "6cfa71df33059c366df1deac67f7f23d9ad4aaac8d7254ab734207fd240f2b5a",
     "db.js": "9b1700b1011125198dd2716bbbc02fca853a51ad4ef14cab42bdddbc3ae069d1",
     "data-service.js": "cacf1fedac9645f5f3cae785a7a9cd9e0af90c28fd71e2ffd8bc94cbf7522692",
-    "drafts.js": "69415d74ac9fb9e8dac69eff8b79966ea8d99c9b499630dfbcdc45d67916dc29",
+    "drafts.js": "57763f4e247c8740bf4da1b055f52c20952a16219185baf73015a07653ed3c7b",
     "contacts.js": "11ecf917b2e874569235b0094ee4a7960cc03d4be08629a81113d593c3e59493",
     "contacts-ui.js": "6b2a3831e5c452cdc2427590bdfdf695f7ba52cc04f0f065aa6d04600122d666",
     "people-service.js": "815a6453d8f1dc458e8df3473bb3ee561450da6a5ec72674983ef5e4105b9e0e",
@@ -55,7 +55,7 @@
     "birthday.css": "60bebb2e2410a88709efa29305232b82b2018e287eae260f3b600e03cb840a2f",
     "design-system.css": "033881475807d2afc3e386e6243979420e51b098e914ef84e8efb14690ad3b54",
     "shell.js": "5fadac29fad8ac37db1e726c517f4e3093a3dc2af9ed2e1f69c2be7e92a36146",
-    "backup-service.js": "16b4641d94112abd9d63d8407e42117f410e7d70e52ba29e04f860910710a5c5",
+    "backup-service.js": "40b5a6be6010ba3cc85b6ed914aab6bb7ea674281def893869c4a3d5a92c9187",
     "app.js": "7c2f3714de83feee6c9c8d52fe75bacecaeb551727cc0c57b2f54c26cb09dd99",
     "attendance.js": "757c0a1fcf8c3e5f60d2d749326e38031ed210d638b90ec63854bba6539f944f",
     "jsqr.js": "9fe288a770b80532943291c7f756ad0df4e8e98ad52403f8dd3848260838d090",
@@ -66,8 +66,8 @@
     "cards-render.js": "a43abd5613f81dbec600a5cc3701f688819c58208760e2885b99af2cb4a6fab7",
     "qr-attendance.js": "5b0f25a10c3278da3db33f3ae03e87a70e8f74f1922c5afc0d2d113dca0dff76",
     "students-ui.js": "133663f65a675ab16d61b3124e111ee2f21f0b866ca44d26b050e02d370b7263",
-    "plan.js": "f6a5156c59f4f8e9202aff8e8848f1aca81397a20a2b7ef9b25e08cccf85ed72",
-    "settings-ui.js": "927bb773ad927214293d7ea5e1a1f805993561c68bbc851bdec2d372ab741cac",
+    "plan.js": "f074033d2855d8c5694a16e54d53c5e40b7dbe74fd34beccb2ad13899c9e3027",
+    "settings-ui.js": "e1a63490875134df932389daa7fa98aab185e6330fb72713b9eb849401ad0a52",
     "pw-eye.js": "42ec390f6f71950a7bcf2f6a32104b31b3796ddb00c464101711e7e8956ee9d5",
     "pw-eye.css": "b29253947f1c545edc95285d1d456e6922b61d1237d6004d6782101b04ed3333",
     "data-hub.js": "585dac2c3f8e234c7ce6e524b755cdc0a01b11ebd59ae32413bccb5599b33dcb",
@@ -90,6 +90,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "3172748b2817ccaa7b7b664640b61370a120b949f0afb71bf23abd543ada368a"
+    "service-worker.js": "82e35af8d45385ad112ad9238c5e381523b21a9d4eb0823f215a893307c331e3"
   }
 }

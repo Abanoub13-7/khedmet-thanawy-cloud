@@ -411,6 +411,9 @@ export async function runBrowser() {
         const fire = (el, ev) => { if (el) el.dispatchEvent(new Event(ev, { bubbles: true })); };
         const today = new Date().toISOString().slice(0, 10);
         try { window.KTRole.isAdmin = () => true; } catch (_) { }
+        /* شاشة الامتحان ورا تسجيل الدخول في التطبيق: اختبار بلا حساب بيفتح شاشة مستحيلة.
+           المسودة مربوطة بالحساب، فبندّي الاختبار حساب زي اللي الشاشة بتشتغل تحته. */
+        try { window.KTData.setAccountScope('gate-account'); } catch (_) { }
         window.KTExamUI.open();
         await wait(350);
         const nw = document.getElementById('exmNew');
