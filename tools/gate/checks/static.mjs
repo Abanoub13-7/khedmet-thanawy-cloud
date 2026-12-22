@@ -667,6 +667,24 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: drift.length === 0, detail: drift.join(' | ') || Object.keys(sites).length + ' files, ' + Object.values(sites).reduce((a, b) => a + b, 0) + ' clearing sites' };
   });
 
+  r.check('I236', 'no screen reaches a module through root. — in this page root is documentElement', () => {
+    /* plan.js كان بيقرا root.KTDrafts. root في index.html هو document.documentElement (متغير
+       في سكريبت داخلي)، فـroot.KTDrafts = undefined: كل كتابة مسودة توزيعة كانت no-op صامت.
+       الموديولات على window مباشرة، والقراءة الصح KTDrafts. */
+    const files = nodeFs.readdirSync(ROOT).filter(f => /\.js$/.test(f) && f !== 'supabase.min.js');
+    const offenders = [];
+    files.forEach(f => {
+      const src = read(f);
+      const wrapped = /\(function\s*\(\s*(root|window)\b/.test(src);
+      if (wrapped) return;
+      src.split('\n').forEach((line, i) => {
+        const m = /root\.(KT[A-Za-z0-9_]+)/.exec(line);
+        if (m) offenders.push(f + ':' + (i + 1) + ' root.' + m[1]);
+      });
+    });
+    return { ok: offenders.length === 0, detail: offenders.slice(0, 8).join(' | ') || files.length + ' files, no root.KT* reference' };
+  });
+
   r.check('I134', 'no queue bytes are removed anywhere but the gate', () => {
     /* البديل عن «جربت ولقيت»: الفحص بيدوّر على عملية الحذف نفسها في الملف كله.
        مسموح: اللي جوّه releaseQueueBytes نفسها. مسموح كمان مفتاحين مش بايتات (عدّاد اللمّات، ومفتاح فاضي). */

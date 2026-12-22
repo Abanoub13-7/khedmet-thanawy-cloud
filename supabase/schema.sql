@@ -1284,6 +1284,7 @@ begin
   end if;
   return jsonb_build_object(
     'profiles', (select coalesce(jsonb_agg(jsonb_build_object('userId', p.user_id, 'email', p.email, 'role', p.role,
+                   'canManageAccounts', coalesce(p.can_manage_accounts, false),
                    'servantId', p.servant_id, 'name', coalesce(nullif((select s.data->>'name' from kt_servants s where s.id = p.servant_id and not public.kt__is_test(s.id, s.data)),''), p.display_name),
                    'active', p.active) order by p.role, p.email), '[]'::jsonb) from kt_profiles p),
     'unlinked', (select coalesce(jsonb_agg(jsonb_build_object('userId', u.id, 'email', u.email) order by u.email), '[]'::jsonb)

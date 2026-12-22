@@ -1713,6 +1713,42 @@ export async function runBrowser() {
       };
     });
 
+    /* I234: إعادة تحميل على شاشة الحضور — الشاشة بتختار الاجتماع الافتراضي بنفسها، والمسار
+       ده ما كانش بيمر على setMeeting، فالمسودة ما كانتش ترجع إلا لو المستخدم غيّر الاجتماع. */
+    await step('I234', 'reloading onto the attendance screen restores the draft of the meeting it opens on', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        window.KTData.setAccountScope('gate-account');
+        window.KTDrafts.clearAll();
+        const prevRole = window.KTRole.get();
+        window.KTRole.set({ role: 'admin', name: 'أمين', canManageAccounts: true });
+        const st = window.KTData.state;
+        const keep = { students: st.students, meetings: st.meetings, attendance: st.attendance };
+        const y = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const mk = id => ({ id, date: y, slot: y, name: 'اجتماع ' + id, grade: 'أولى ثانوي', type: 'weekly', status: 'completed', lifecycle: 'preparing', startTime: '18:00', endTime: '20:00', notes: '', segments: [], classAssignments: [] });
+        st.students = [{ id: 'SR1', name: 'مخدوم تحميل', grade: 'أولى ثانوي', active: true }];
+        st.meetings = [mk('MR1')];
+        st.attendance = [];
+        window.KTDrafts.setNow('attendance', 'MR1', { marks: { SR1: 'present' }, meeting: 'MR1' }, '');
+        window.KTAttendance.setMeeting(null);
+        window.KTDiag.go('attendance');
+        const gs = document.getElementById('attendanceGrade'); if (gs) gs.value = 'أولى ثانوي';
+        const ed = document.getElementById('attendanceEducation'); if (ed) ed.value = '';
+        window.KTAttendance.render();
+        await wait(150);
+        const row = document.querySelector('#attendanceRoster .att-row[data-sid="SR1"]');
+        const pressed = row ? row.querySelector('[data-st="present"]').getAttribute('aria-pressed') : 'no-row';
+        const note = document.getElementById('attDraftNote');
+        const res = { pressed, noteShown: !!(note && !note.hidden) };
+        window.KTAttendance.setMeeting(null);
+        window.KTDrafts.clearAll();
+        st.students = keep.students; st.meetings = keep.meetings; st.attendance = keep.attendance;
+        window.KTRole.set(prevRole);
+        return res;
+      });
+      return { ok: out.pressed === 'true' && out.noteShown === true, detail: JSON.stringify(out) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

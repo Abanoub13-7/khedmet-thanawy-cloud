@@ -91,7 +91,7 @@ $('servantPhotoInput').addEventListener('change',e=>{
   rd.onload=()=>{const img=new Image();img.onerror=()=>toast('تعذر فتح الصورة');img.onload=()=>{
     const S=160,c=document.createElement('canvas');c.width=c.height=S;const cx=c.getContext('2d');
     const m=Math.min(img.width,img.height),sx=(img.width-m)/2,sy=(img.height-m)/2;cx.drawImage(img,sx,sy,m,m,0,0,S,S);
-    servantPhotoData=(root.KTFace&&root.KTFace.capCanvas)?root.KTFace.capCanvas(c).dataUrl:c.toDataURL('image/jpeg',0.8);setPhotoPreview();};img.src=rd.result;};
+    servantPhotoData=(window.KTFace&&window.KTFace.capCanvas)?window.KTFace.capCanvas(c).dataUrl:c.toDataURL('image/jpeg',0.8);setPhotoPreview();};img.src=rd.result;};
   rd.readAsDataURL(f);
 });
 $('servantForm').addEventListener('submit',async e=>{
@@ -335,9 +335,9 @@ let distDraftStale=false;
    الحالي، مسودة قديمة كانت هتتصلّح لوحدها بعد أول ضغطة، والتحذير ما كانش هيظهر تاني. */
 /* أساس المسودة بيفضل الأساس اللي المسودة اتبنت عليه: القاعدة في drafts.js (setKeepingBase)،
    فالتعديل التالي ما بيصلّحش أساسًا قديم لوحده. */
-function markDirty(){dirty=true;if(root.KTDrafts&&openPlanId){const m=meetingById(openPlanId);KTDrafts.setKeepingBase('distribution',openPlanId,{segments:draft.segments,notes:draft.notes,classAssignments:draft.classAssignments},m?KTMeeting.distHash(m):'');}}
-function clearDistDraft(id){if(root.KTDrafts&&id)KTDrafts.clear('distribution',id);}
-function resumeDistDraft(m){const v=root.KTDrafts&&m?KTDrafts.value('distribution',m.id):null;if(!(v&&v.segments)){distDraftStale=false;return null;}
+function markDirty(){dirty=true;if(typeof KTDrafts!=='undefined'&&openPlanId){const m=meetingById(openPlanId);KTDrafts.setKeepingBase('distribution',openPlanId,{segments:draft.segments,notes:draft.notes,classAssignments:draft.classAssignments},m?KTMeeting.distHash(m):'');}}
+function clearDistDraft(id){if(typeof KTDrafts!=='undefined'&&id)KTDrafts.clear('distribution',id);}
+function resumeDistDraft(m){const v=(typeof KTDrafts!=='undefined'&&m)?KTDrafts.value('distribution',m.id):null;if(!(v&&v.segments)){distDraftStale=false;return null;}
   distDraftStale=!(v.base&&v.base.hash&&v.base.hash===KTMeeting.distHash(m));return v;}
 function refreshLiveInfo(){
   // تحديث الإحصاءات والتنبيهات أثناء التعديل دون إعادة بناء الصفوف

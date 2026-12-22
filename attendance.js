@@ -171,6 +171,15 @@
     el.hidden = false; el.textContent = draftNote;
   }
 
+  /* فتح الصفحة على شاشة الحضور أو إعادة تحميلها بيختار الاجتماع الافتراضي في renderMeetingSelect،
+     والمسار ده ما كانش بيمر على setMeeting — فالمسودة ما كانتش بترجع غير لو المستخدم غيّر
+     الاجتماع بنفسه. استرجاع مرة واحدة لكل اجتماع، قبل رسم الكشف. */
+  let restoredFor = null;
+  function ensureRestored() {
+    if (!meetingId || restoredFor === meetingId) return;
+    restoredFor = meetingId;
+    restoreDraft(meetingId, savedMap());
+  }
   function renderRoster() {
     const m = meetingById(meetingId);
     const saved = savedMap();
@@ -401,12 +410,12 @@
   }
 
   root.KTAttendance = {
-    render() { renderMeetingSelect(); renderRoster(); },
+    render() { renderMeetingSelect(); ensureRestored(); renderRoster(); },
     refresh() {
       if (pending.size && meetingId && !meetingById(meetingId)) { pending.clear(); selected.clear(); clearDraftFor(meetingId); }
-      renderMeetingSelect(); renderRoster();
+      renderMeetingSelect(); ensureRestored(); renderRoster();
     },
-    setMeeting(id) { if (id !== meetingId) { pending.clear(); selected.clear(); draftNote = ''; draftBase = null; } meetingId = id; if (id) restoreDraft(id, savedMap()); },
+    setMeeting(id) { if (id !== meetingId) { pending.clear(); selected.clear(); draftNote = ''; draftBase = null; } meetingId = id; if (id) { restoredFor = id; restoreDraft(id, savedMap()); } },
     hasPending: () => pending.size > 0,
     pendingCount: () => pending.size,
     discardPending(id) { const t = id || meetingId; if (!id || id === meetingId) { pending.clear(); selected.clear(); } clearDraftFor(t); },
