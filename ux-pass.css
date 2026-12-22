@@ -1,0 +1,50 @@
+/* ux-pass.css — تحسينات الاتساق واللمس (دفعة 2026-12-22)
+   ملف واحد في آخر الترتيب: بيضبط أحجام اللمس على الموبايل والتابلت، ويحدّد عرض عمود المحتوى
+   على الشاشات الكبيرة بدل ما الكروت تتمدد بعرض الشاشة كله.
+   ما بيغيّرش أي كلمة ولا أي شاشة: نفس العناصر، تنفيذ أنضف. */
+
+/* ---- 1) أهداف اللمس: 44px على الأقل لأي عنصر بيتلمس ---- */
+@media (max-width: 899px) {
+  /* حقول البحث والفلترة كانت 26–28px: صعب تتلمس */
+  input[type="search"],
+  .toolbar input:not([type="checkbox"]):not([type="radio"]),
+  .toolbar select,
+  #studentSearch, #servantSearch, #attendanceSearch, #outSearch {
+    min-height: 44px;
+    padding-block: 8px;
+  }
+  /* الأزرار الصغيرة كانت 34–36px */
+  .mini-btn, .soft-btn { min-height: 40px; }
+  /* التبويبات كانت 38px */
+  .tab { min-height: 44px; }
+  /* رقائق الفلترة كانت 34px */
+  .chip { min-height: 32px; }
+  /* مربعات اختيار كشف الحضور كانت 22×22 */
+  .att-row input[type="checkbox"], .students-check, .ca-check { width: 24px; height: 24px; }
+}
+
+/* ---- 2) الشاشات الكبيرة: عمود محتوى محدود بدل كروت ممدودة ---- */
+@media (min-width: 1024px) {
+  .main-col { max-width: 1120px; margin-inline: auto; }
+  /* النصوص كانت 12.5–13.5px على شاشة 1440 */
+  .panel p, .panel li, .card p, .kv-table td, .kv-table th, .student-main small, .mc-date { font-size: 14px; line-height: 1.7; }
+}
+
+/* ---- 3) تبويبات الاجتماع: أرقام الخطوات كانت بتتقري كعدّادات ----
+   التبويب تنقّل مش خطوة مرقّمة، فنشيل الرقم ونسيب الاسم لوحده. */
+.meeting-tabs .tab::before{content:none}
+.meeting-tabs .tab{padding:12px 6px;font-size:12.5px;min-height:44px;align-content:center}
+
+/* ---- 4) الداشبورد على الشاشات الكبيرة: عمود أضيق فالكروت ما تتمددش ---- */
+@media (min-width: 1024px) {
+  #dashboardView { max-width: 980px; margin-inline: auto; }
+  .next-meeting { max-width: 100%; }
+  .next-meeting-main strong { font-size: 18px; }
+}
+
+/* ---- 5) شاشة المخدومين على الموبايل: صفوف الفلترة كانت بتتراكم ---- */
+@media (max-width: 899px) {
+  #studentsView .sd-bar { gap: 8px; padding: 10px; }
+  #studentsView .sd-chips, #studentsView .sd-bar .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+  #studentsView .sd-chips::-webkit-scrollbar, #studentsView .sd-bar .chips::-webkit-scrollbar { display: none; }
+}

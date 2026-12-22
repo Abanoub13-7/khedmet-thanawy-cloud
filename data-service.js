@@ -1136,6 +1136,10 @@
     followup: 'المتابعة', followupNote: 'ملاحظة المتابعة', birthDate: 'تاريخ الميلاد', gender: 'النوع',
     servantId: 'الخادم', meetingId: 'الاجتماع', studentId: 'المخدوم', date: 'التاريخ', slot: 'الميعاد',
     title: 'العنوان', key: 'الإعداد', value: 'القيمة', type: 'النوع', lifecycle: 'الحالة',
+    phoneOwner: 'صاحب الرقم', phoneNeedsReview: 'الرقم محتاج مراجعة', contactNumber: 'رقم التواصل',
+    contactSchema: 'شكل أرقام التواصل', legacyPhone: 'الرقم القديم', legacyPhoneOwner: 'صاحب الرقم القديم',
+    sameWhatsappContact: 'نفس رقم الواتساب', birthDateLegacy: 'تاريخ الميلاد القديم', noWhatsapp: 'بدون واتساب',
+    education: 'التعليم', photo: 'الصورة', examToken: 'رمز الامتحان', skill: 'الفصل',
   };
   const conflictValue = v => {
     if (v === undefined) return '—';
