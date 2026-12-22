@@ -1749,6 +1749,133 @@ export async function runBrowser() {
       return { ok: out.pressed === 'true' && out.noteShown === true, detail: JSON.stringify(out) };
     });
 
+    await step('I237', 'a stale distribution draft warns on the real plan screen, and still warns on the next visit', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const q = s => document.querySelector(s);
+        const byText = (sel, txt) => [...document.querySelectorAll(sel + ' button')].find(b => (b.textContent || '').indexOf(txt) >= 0) || null;
+        const dlg = () => {
+          const d = document.getElementById('askDialog');
+          return {
+            open: !!(d && d.open),
+            title: ((document.getElementById('askTitle') || {}).textContent || '').trim(),
+            msg: ((document.getElementById('askMessage') || {}).textContent || '').trim(),
+          };
+        };
+        const settle = async () => {
+          for (let i = 0; i < 4; i++) {
+            const d = document.getElementById('askDialog');
+            if (!d || !d.open) return;
+            const ok = document.getElementById('askOk'); if (ok) ok.click();
+            await wait(250);
+          }
+        };
+        const waitFor = async (fn, ms) => {
+          const t0 = Date.now();
+          while (Date.now() - t0 < (ms || 3000)) { const v = fn(); if (v) return v; await wait(100); }
+          return null;
+        };
+        const res = {};
+        const st = window.KTData.state;
+        const keep = { meetings: st.meetings, students: st.students, attendance: st.attendance, role: window.KTRole.get() };
+        try {
+          window.KTData.setAccountScope('gate-account');
+          window.KTDrafts.clearAll();
+          window.KTRole.set({ role: 'admin', name: 'أمين', canManageAccounts: true });
+          const d = new Date().toISOString().slice(0, 10);
+          st.meetings = [{
+            id: 'MD1', date: d, slot: d, name: 'اجتماع مسودة قديمة', grade: 'أولى ثانوي', type: 'weekly',
+            status: 'upcoming', lifecycle: 'preparing', startTime: '18:00', endTime: '20:00', notes: '',
+            segments: [{ id: 'SG1', title: 'فقرة محفوظة', servantId: '', servantName: '', start: '', end: '', duration: 30, notes: '' }],
+            classAssignments: [], distSavedAt: new Date(Date.now() - 3600000).toISOString(), distributionApprovedAt: null,
+          }];
+          st.students = []; st.attendance = [];
+          window.KTDrafts.setNow('distribution', 'MD1', {
+            segments: [{ id: 'SG1', title: 'فقرة من المسودة', servantId: '', servantName: '', start: '', end: '', duration: 30, notes: '' }],
+            notes: '', classAssignments: [], base: { hash: 'BASE-OLD', at: new Date().toISOString() },
+          });
+          window.KTDiag.go('dashboard'); await wait(200);
+          await settle();
+          window.KTDiag.go('plans'); await wait(300);
+          await settle();
+
+          const card = q('#planMeetingsList [data-open-plan="MD1"]');
+          res.cardBtn = card ? (card.textContent || '').trim() : null;
+          await settle();
+          if (card) card.click(); await wait(300);
+          await settle();
+
+          const tab = q('#planDetailPane [data-mtab="distribution"]');
+          res.tab = tab ? (tab.textContent || '').trim() : null;
+          await settle();
+          if (tab) tab.click(); await wait(400);
+          await settle();
+          res.tabNow = (q('#planDetailPane [data-mtab="distribution"]') || {}).className || '';
+
+          const edit = await waitFor(() => byText('#planButtons', 'تعديل التوزيعة'), 3000);
+          res.editBtn = edit ? (edit.textContent || '').trim() : null;
+          if (edit) edit.click();
+          await waitFor(() => q('#segRows .seg-title-in'), 3000);
+          await wait(150);
+
+          const inp = q('#segRows .seg-title-in');
+          res.resumed = inp ? inp.value : null;
+          if (inp) { inp.value = 'فقرة بعد التعديل'; inp.dispatchEvent(new Event('input', { bubbles: true })); }
+          await wait(200);
+          const v = window.KTDrafts.value('distribution', 'MD1');
+          res.baseAfterTyping = v && v.base ? v.base.hash : null;
+
+          const save = byText('#planButtons', 'حفظ التوزيعة');
+          res.saveBtn = save ? (save.textContent || '').trim() : null;
+          await settle();
+          if (save) save.click();
+          await waitFor(() => { const d = document.getElementById('askDialog'); return d && d.open; }, 3000);
+          const d1 = dlg();
+          res.first = d1.open && /مسودة مبنية على نسخة قديمة/.test(d1.title) && /اتغيّرت/.test(d1.msg);
+          res.firstTitle = d1.title;
+          if (d1.open) { const c = q('#askCancel'); if (c) c.click(); await wait(350); }
+          res.stillEditing = !!q('#segRows .seg-title-in');
+          res.draftKept = !!window.KTDrafts.value('distribution', 'MD1');
+
+          const back = q('#planBack'); if (back) back.click(); await wait(400);
+          const d2 = dlg();
+          if (d2.open) { const ok = q('#askOk'); if (ok) ok.click(); await wait(400); }
+
+          const card2 = q('#planMeetingsList [data-open-plan="MD1"]');
+          res.card2 = !!card2; await settle(); if (card2) card2.click(); await wait(300); await settle();
+          const tab2 = q('#planDetailPane [data-mtab="distribution"]'); await settle(); if (tab2) tab2.click(); await wait(400);
+          await settle();
+          const edit2 = await waitFor(() => byText('#planButtons', 'تعديل التوزيعة'), 3000);
+          res.editBtn2 = edit2 ? (edit2.textContent || '').trim() : null;
+          if (edit2) edit2.click();
+          await waitFor(() => q('#segRows .seg-title-in'), 3000);
+          await wait(150);
+          const inp2 = q('#segRows .seg-title-in');
+          res.resumedAgain = inp2 ? inp2.value : null;
+          const save2 = byText('#planButtons', 'حفظ التوزيعة'); await settle(); if (save2) save2.click();
+          await waitFor(() => { const d = document.getElementById('askDialog'); return d && d.open; }, 3000);
+          const d3 = dlg();
+          res.second = d3.open && /مسودة مبنية على نسخة قديمة/.test(d3.title);
+          res.secondTitle = d3.title;
+          if (d3.open) { const c = q('#askCancel'); if (c) c.click(); await wait(250); }
+        } catch (e) {
+          res.err = String(e && e.message ? e.message : e);
+        } finally {
+          try {
+            window.KTDrafts.clearAll();
+            st.meetings = keep.meetings; st.students = keep.students; st.attendance = keep.attendance;
+            window.KTRole.set(keep.role);
+            const d = document.getElementById('askDialog'); if (d && d.open) d.close();
+            window.KTDiag.go('dashboard');
+          } catch (_) { }
+        }
+        return res;
+      });
+      const ok = out.resumed === 'فقرة من المسودة' && out.baseAfterTyping === 'BASE-OLD' && out.first === true
+        && out.stillEditing === true && out.draftKept === true && out.resumedAgain === 'فقرة بعد التعديل' && out.second === true;
+      return { ok, detail: JSON.stringify(out) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
