@@ -79,6 +79,7 @@ async function coldOpenCase(browser, base, o) {
         real = v;
         try {
           if (mode === 'hang') v.session = () => { const e = new Error('no reply'); e.name = 'KTTimeout'; return Promise.reject(e); };
+          else if (mode === 'slowhang') v.session = () => new Promise((_, rej) => setTimeout(() => { const e = new Error('no reply'); e.name = 'KTTimeout'; rej(e); }, 12000));
           else if (mode === 'null') v.session = () => Promise.resolve(null);
           else v.session = () => Promise.resolve({ user: { id: uid, email: 'offline@example.test' }, expires_at: Math.floor(Date.now() / 1000) - 3600, access_token: 'x' });
         } catch (_) { }
@@ -106,7 +107,7 @@ async function coldOpenCase(browser, base, o) {
     }, { uid, identity: o.identity !== false, cacheFile: o.cacheFile !== false, snap: o.snap !== false });
     await ctx.setOffline(true);
     await cp.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
-    await cp.waitForTimeout(6000);
+    await cp.waitForTimeout(o.waitMs || 6000);
     const seen = await cp.evaluate(() => {
       const g = document.getElementById('ktCloudGate');
       const body = (document.body ? document.body.innerText : '') || '';
@@ -116,6 +117,8 @@ async function coldOpenCase(browser, base, o) {
         offline: document.body.classList.contains('is-offline'),
         rows: window.KTData && window.KTData.state && window.KTData.state.students ? window.KTData.state.students.length : 0,
         deadEnd: /\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644|\u0645\u0641\u064a\u0634 \u0631\u062f \u0645\u0646/.test(body),
+        fromSnapshot: document.body.classList.contains('from-snapshot'),
+        bootHidden: !!(document.getElementById('bootOverlay') && document.getElementById('bootOverlay').hidden),
       };
     });
     return { cached, seed, seen };
@@ -1372,24 +1375,36 @@ export async function runBrowser() {
        only one of them; the fast silent null and the aged token are the others. */
     await step('I243', 'offline cold open, the session call hangs: opens on the saved copy', async () => {
       const r = await coldOpenCase(browser, base, { session: 'hang' });
-      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && r.seen.fromSnapshot && !r.seen.deadEnd && r.seen.bootHidden !== false, detail: JSON.stringify(r) };
     });
     await step('I244', 'offline cold open, the session call returns null fast: opens on the saved copy', async () => {
       const r = await coldOpenCase(browser, base, { session: 'null' });
-      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && r.seen.fromSnapshot && !r.seen.deadEnd && r.seen.bootHidden !== false, detail: JSON.stringify(r) };
     });
     await step('I245', 'offline cold open with an aged token: opens on the saved copy', async () => {
       const r = await coldOpenCase(browser, base, { session: 'expired' });
-      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && r.seen.fromSnapshot && !r.seen.deadEnd && r.seen.bootHidden !== false, detail: JSON.stringify(r) };
     });
     await step('I246', 'offline cold open with no cached profile file: the role comes from the snapshot', async () => {
       const r = await coldOpenCase(browser, base, { session: 'hang', cacheFile: false });
-      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && r.seen.fromSnapshot && !r.seen.deadEnd && r.seen.bootHidden !== false, detail: JSON.stringify(r) };
     });
     await step('I247', 'offline cold open with no stored identity at all still asks for a connection, not a login', async () => {
       const r = await coldOpenCase(browser, base, { session: 'hang', identity: false, snap: false });
       const said = r.seen.gate && /\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644/.test(r.seen.gateText) && !/\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631/.test(r.seen.gateText);
       return { ok: r.cached > 0 && r.seen.gate && said && r.seen.rows === 0, detail: JSON.stringify(r) };
+    });
+
+    /* I248 (FIX-049): a successful open must clear any error card painted before it. The session
+       call here takes 12s, the boot watchdog paints at 7s, and the snapshot open finishes at ~13s.
+       Before the fix the user saw «مفيش رد من السيرفر» over a working app — what happened on the
+       deployed 2.9.9. */
+    await step('I248', 'an open that finishes after the boot watchdog clears the error card it painted', async () => {
+      const r = await coldOpenCase(browser, base, { session: 'slowhang', waitMs: 20000 });
+      return {
+        ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.rows > 0 && r.seen.bootHidden === true && !r.seen.deadEnd,
+        detail: JSON.stringify(r),
+      };
     });
 
     await step('I38', 'the splash shows which version is running', async p => {
