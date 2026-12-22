@@ -3,8 +3,12 @@
 import http from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = '/workspace/kt28';
+/* جذر الموقع: KTGATE_ROOT، وإلا جذر الريبو اللي فيه السكربت (tools/gate/../../) */
+const ROOT = path.resolve(process.env.KTGATE_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
+/* مكان الصور: UXSHOTS_DIR، وإلا /downloads */
+const SHOTS = process.env.UXSHOTS_DIR || '/downloads';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 
 function startServer() {
@@ -85,6 +89,7 @@ const MEASURE = () => {
 
 (async () => {
   const { server, port } = await startServer();
+  if (!existsSync(path.join(ROOT, 'index.html'))) { console.log('no index.html under ' + ROOT); process.exit(1); }
   const base = 'http://127.0.0.1:' + port;
   const chromium = await loadChromium();
   if (!chromium) { console.log('no chromium'); process.exit(1); }
@@ -108,7 +113,7 @@ const MEASURE = () => {
         if (s.tab) { const t = await p.$('#planTabs [data-tab="' + s.tab + '"]'); if (t) { await t.click(); await p.waitForTimeout(350); } }
         if (s.click) { const el = await p.$(s.click); if (el) { await el.click({ timeout: 5000 }).catch(() => { }); await p.waitForTimeout(600); } }
         const m = await p.evaluate(MEASURE);
-        await p.screenshot({ path: `/downloads/ux-${vp.n}-${s.id}.png` });
+        await p.screenshot({ path: path.join(SHOTS, `ux-${vp.n}-${s.id}.png`) });
         report.push({ vp: vp.n, screen: s.id, ...m });
       } catch (e) { report.push({ vp: vp.n, screen: s.id, err: String(e.message).split('\n')[0] }); }
     }

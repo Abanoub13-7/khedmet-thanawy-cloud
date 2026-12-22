@@ -42,9 +42,49 @@
   .next-meeting-main strong { font-size: 18px; }
 }
 
-/* ---- 5) شاشة المخدومين على الموبايل: صفوف الفلترة كانت بتتراكم ---- */
+/* ---- 5) الموبايل والتابلت: العناصر الحقيقية، بالأسبقية الصح ----
+   شرائح الفلترة الحقيقية هي أزرار #sdQuick (مش .sd-chips: دي رقائق داخل كارت المخدوم).
+   students.css بيديها overflow-x:auto أصلاً، وهنا بنثبّت صف واحد بلا لف وبلا تصغير،
+   ونكبّر الأزرار لـ44px. رقائق الكارت نفسها ما بتتلمسش من هنا. */
 @media (max-width: 899px) {
-  #studentsView .sd-bar { gap: 8px; padding: 10px; }
-  #studentsView .sd-chips, #studentsView .sd-bar .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-  #studentsView .sd-chips::-webkit-scrollbar, #studentsView .sd-bar .chips::-webkit-scrollbar { display: none; }
+  #studentsView .sd-quick { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
+  #studentsView .sd-quick > * { flex: 0 0 auto; }
+  #studentsView .sd-quick button { flex: 0 0 auto; min-height: 44px; }
+  /* تبويبات شاشة الاجتماع: #planTabs .tab في identity.css بيديها 38px، ودي نفس الأسبقية وملفنا آخر */
+  #planTabs .tab { min-height: 44px; }
+  /* أزرار الحضور الجماعي: القاعدة اللي كانت بتغلبنا هي #attendanceView .quick-actions .soft-btn في meetings-pro.css */
+  #attendanceView .quick-actions .soft-btn { min-height: 44px; }
+  .mini-btn, .soft-btn { min-height: 44px; }
+  /* مربعات الاختيار: الصندوق نفسه 24×24 (حجم مقروء)، والصف اللي بيتلمس 44px */
+  #attendanceView input[type="checkbox"], #outreachView input[type="checkbox"] { width: 24px; height: 24px; }
+  #attendanceView .att-row, #attendanceView .attendance-toolbar,
+  #outreachView .out-row, #outreachView .outreach-toolbar { min-height: 44px; }
+  /* زر إظهار كلمة السر كان 38×38 */
+  .kt-eye { width: 44px; height: 44px; }
+  /* الرقائق القابلة للضغط 44px؛ رقائق المعلومات (span) تفضل مدمجة لأنها مش هدف لمس */
+  button.chip, a.chip, .chip[role="button"] { min-height: 44px; }
+  /* شريط أدوات المخدومين: الترتيب 38 والتجميع 38 وأزرار العرض 38×32 وأزرار الكارت 38 */
+  #studentsView #sdSort, #studentsView #sdGroupBtn, #studentsView .sd-btn { min-height: 44px; }
+  #studentsView .sd-seg button { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+  /* كارت الاجتماع على الداشبورد (تابلت): 39px */
+  .co-sd { min-height: 44px; }
 }
+
+/* ---- 6) الشاشات الكبيرة: عناصر التنقل الجانبي كانت 38px ---- */
+@media (min-width: 1024px) {
+  .nav-item.side-item { min-height: 44px; }
+}
+
+/* ---- 7) نفس العناصر على الشاشات الكبيرة: نفس الارتفاع، بس بلا شرط الموبايل ---- */
+.kt-eye { width: 44px; height: 44px; }
+.mini-btn { min-height: 44px; }
+.tab { min-height: 44px; }
+.co-sd { min-height: 44px; }
+#studentsView .sd-btn.icon { width: 44px; min-width: 44px; }
+.side-item { min-height: 44px; }
+
+/* ---- 8) نفس الأهداف على الديسكتوب: قاعدة أعلى أسبقية من design-system.css و identity.css ---- */
+.sidebar .side-item { min-height: 44px; }                       /* كان 38: design-system.css:320 */
+#planTabs .tab { min-height: 44px; }                             /* كان 38: identity.css:158 */
+#attendanceView .quick-actions .soft-btn { min-height: 44px; }   /* كان 36: meetings-pro.css:69 */
+#attendanceView input[type="checkbox"], #outreachView input[type="checkbox"] { width: 24px; height: 24px; }

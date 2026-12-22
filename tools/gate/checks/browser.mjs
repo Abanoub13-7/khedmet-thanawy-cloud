@@ -1973,6 +1973,37 @@ export async function runBrowser() {
       return { ok, detail: JSON.stringify(out) };
     });
 
+    await step('I242', 'a suspended account reads «موقوف» whatever its role, and an active one keeps its role chip', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        window.KTData.setAccountScope('gate-account');
+        const prevRole = window.KTRole.get();
+        const realAdminList = window.KTDB.adminList;
+        const rows = [
+          { userId: 'u-a', role: 'admin', canManageAccounts: true, name: 'صاحب الصلاحية', email: 'owner@x', active: true },
+          { userId: 'u-s', role: 'admin', canManageAccounts: false, name: 'أمين موقوف', email: 'susp@x', active: false },
+          { userId: 'u-v', role: 'servant', name: 'خادم موقوف', email: 'sv@x', active: false },
+        ];
+        window.KTDB.adminList = async () => ({ profiles: rows, unlinked: [] });
+        const chipOf = email => {
+          const all = [...document.querySelectorAll('#teamCard .acct-row')];
+          const row = all.find(r => (r.textContent || '').indexOf(email) >= 0);
+          return row ? (row.querySelector('.chip') || {}).textContent || '' : 'no-row';
+        };
+        try {
+          window.KTRole.set({ role: 'admin', name: 'صاحب', userId: 'u-a', canManageAccounts: true });
+          window.go('settings'); await wait(400);
+          return { active: chipOf('owner@x'), suspendedAdmin: chipOf('susp@x'), suspendedServant: chipOf('sv@x') };
+        } finally {
+          window.KTDB.adminList = realAdminList;
+          window.KTRole.set(prevRole);
+          try { window.go('settings'); } catch (_) { }
+        }
+      });
+      const ok = out.active === 'مدير النظام' && out.suspendedAdmin === 'موقوف' && out.suspendedServant === 'موقوف';
+      return { ok, detail: JSON.stringify(out) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
