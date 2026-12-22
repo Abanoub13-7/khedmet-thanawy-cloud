@@ -159,7 +159,11 @@ function renderPlansView(){
 function renderPlanList(){
   document.querySelectorAll('#planTabs .tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===planTab));
   const lc=m=>m.lifecycle||'';
-  let arr=db.meetings.filter(m=>planTab==='all'||(planTab==='upcoming'&&m.status==='upcoming')||(planTab==='past'&&m.status==='completed')||(planTab==='cancelled'&&m.status==='cancelled')||(planTab==='archive'&&KTMeeting.isLocked(m))||(planTab==='legacy'&&lc(m)==='legacy_review'));
+  /* الجمعة الملغية بتفضل ظاهرة في القسم اللي بتخصه (جاية أو فاتت) ومعلّمة «ملغي»،
+     مش بتختفي: اختفاء يوم من غير أثر بيبان كأنه عطل. */
+  const todayYmd=today();
+  const isCancelled=m=>m.status==='cancelled';
+  let arr=db.meetings.filter(m=>planTab==='all'||(planTab==='upcoming'&&(m.status==='upcoming'||(isCancelled(m)&&m.date>=todayYmd)))||(planTab==='past'&&(m.status==='completed'||(isCancelled(m)&&m.date<todayYmd)))||(planTab==='cancelled'&&isCancelled(m))||(planTab==='archive'&&KTMeeting.isLocked(m))||(planTab==='legacy'&&lc(m)==='legacy_review'));
   arr=arr.sort((a,b)=>planTab==='upcoming'?a.date.localeCompare(b.date):b.date.localeCompare(a.date));
   const lg=db.meetings.filter(m=>lc(m)==='legacy_review').length;const lt=document.querySelector('#planTabs [data-tab="legacy"]');if(lt)lt.textContent=lg?`تحتاج مراجعة (${lg})`:'تحتاج مراجعة';
   const list=$('planMeetingsList');
@@ -278,10 +282,12 @@ function renderPlanDetail(){
     if(v.errors.length&&!editing)banner+=`<div class="plan-banner err"><b>يلزم تصحيح:</b><br>${v.errors.map(esc).join('<br>')}</div>`;
     if(v.warnings.length&&!editing)banner+=`<div class="plan-banner"><b>تنبيهات:</b><br>${v.warnings.map(esc).join('<br>')}</div>`;
   }
+  const cancelLine=m.status==='cancelled'?`<div class="plan-banner"><b>الاجتماع ملغي.</b> ${esc(m.cancelledReason||'—')}${m.cancelledBy?' · '+esc(m.cancelledBy):''}</div>`:'';
   pane.innerHTML=`<button class="back-btn" id="planBack">→ الرجوع لقائمة الاجتماعات</button>
   <div id="meetingBarMount"></div>
   ${tab==='distribution'?planDetailStatsHtml(m,segs):''}
   <div class="plan-actions" id="planInfoActions"></div>
+  ${cancelLine}
   ${tab==='distribution'?banner:''}
   <div id="planBody"></div>
   <div class="plan-actions" id="planButtons"></div>`;

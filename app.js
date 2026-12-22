@@ -48,13 +48,13 @@ function ensureWeekly(d){
   const t=today(), thisFri=fridayOnOrBefore(t);
   if(!d.settings.weeklyStart) d.settings.weeklyStart=addDays(thisFri,-7*WEEKS_BACK);
   /* التكرار يُمنع بالخانة الأصلية (slot) لا بالتاريخ الحالي: تغيير تاريخ اجتماع لا يولّد نسخة جديدة */
-  const have=new Set(d.meetings.filter(m=>m.type==='weekly').map(m=>m.slot||m.date));
-  const haveIds=new Set(d.meetings.map(m=>m.id));
   const end=addDays(thisFri,7*WEEKS_AHEAD);
   let changed=false;
-  for(let day=d.settings.weeklyStart;day<=end;day=addDays(day,7)){
+  /* القاعدة نفسها في meeting-service.js عشان تتختبر لوحدها: أي صف أسبوعي — ولو ملغي — بيمنع
+     توليد جمعته. الاجتماع الملغي بيفضل صف، فما بيرجعش يتولّد على أي جهاز. */
+  for(const day of KTMeeting.weeklyMissingDays(d,d.settings.weeklyStart,end)){
     const wp=(window.KTRole&&KTRole.isTestAdmin&&KTRole.isTestAdmin())?'test-':'';
-    if(!have.has(day)&&!haveIds.has(wp+'W-'+day)){d.meetings.push({id:wp+'W-'+day,date:day,slot:day,name:WEEKLY_NAME,grade:'',type:'weekly',status:day<t?'completed':'upcoming',lifecycle:'preparing',startTime:'',endTime:'',notes:'',segments:defaultSegments(d),createdAt:new Date().toISOString()});have.add(day);changed=true;}
+    d.meetings.push({id:wp+'W-'+day,date:day,slot:day,name:WEEKLY_NAME,grade:'',type:'weekly',status:day<t?'completed':'upcoming',lifecycle:'preparing',startTime:'',endTime:'',notes:'',segments:defaultSegments(d),createdAt:new Date().toISOString()});changed=true;
   }
   /* الاجتماع القادم الذي مضى تاريخه يصبح «مكتمل» تلقائيًا (يمكن تعديله يدويًا) */
   d.meetings.forEach(m=>{if(m.status==='upcoming'&&validYmd(m.date)&&m.date<t){m.status='completed';changed=true;}});

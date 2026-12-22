@@ -37,18 +37,59 @@
     const attChip = `<span class="chip ${a.complete ? 'green' : 'orange'}">الحضور: ${a.recorded}/${a.expected}${a.complete ? ' مكتمل' + scopedSuffix() : ''}</span>`;
     const btn = (act, text, cls) => `<button class="mini-btn ${cls || ''}" data-mc-act="${act}" data-mc-id="${esc(m.id)}">${text}</button>`;
     let acts = '';
-    if (m.lifecycle === 'completed' || m.lifecycle === 'legacy_approved') acts = btn('pdf', 'تقرير PDF') + btn('audit', 'سجل التدقيق') + btn('reopen', 'إعادة فتح (المدير)');
+    if (m.status === 'cancelled') acts = '';
+    else if (m.lifecycle === 'completed' || m.lifecycle === 'legacy_approved') acts = btn('pdf', 'تقرير PDF') + btn('audit', 'سجل التدقيق') + btn('reopen', 'إعادة فتح (المدير)');
     else if (m.lifecycle === 'legacy_review') acts = btn('legacy', 'مراجعة واعتماد') + btn('att', 'الحضور');
     else if (m.lifecycle === 'in_progress') acts = btn('att', 'فتح الحضور') + btn('dist', 'مراجعة التوزيعة');
     else acts = btn('dist', 'إدارة التوزيعة') + btn('att', 'الحضور');
+    const cancelNote = m.status === 'cancelled'
+      ? '<p class="mc-cancel-note">سبب الإلغاء: ' + esc(m.cancelledReason || '—') + (m.cancelledBy ? ' · ' + esc(m.cancelledBy) : '') + '</p>'
+      : '';
     return `<article class="plan-card meeting-card ${m.status === 'cancelled' ? 'cancelled' : ''}" data-meeting="${esc(m.id)}">
       <div class="mc-top"><div class="meeting-date-badge"><strong>${esc(dd)}</strong><span>${esc(mo)}/${esc(y)}</span></div>
       <div class="meeting-main"><strong class="mc-title">${esc(m.name)}</strong><small class="mc-date">${esc(weekdayName(m.date))} ${esc(fmtDate(m.date))}${m.startTime ? ` · ${esc(PlanPDF.time12(m.startTime))}` : ''}</small></div></div>
       <div class="mc-status">${lifecycleChip(m)}${m.status === 'cancelled' ? '<span class="chip orange">ملغي</span>' : ''}${distChip}${attChip}${locked ? '<span class="chip">🔒 مقفل</span>' : ''}</div>
       <div class="mc-counts"><span><b>${a.expected}</b> مخدوم</span><span><b>${d.people}</b> خادم</span><span><b>${d.segments}</b> فقرة</span></div>
+      ${cancelNote}
       <div class="mc-actions">${acts}</div>
       <button class="primary-btn mc-open" data-open-plan="${esc(m.id)}">فتح الاجتماع</button></article>`;
   }
+  /* ---------- إلغاء جمعة الخدمة وإرجاعها ----------
+     الإلغاء بيحط حالة على نفس الصف ومش بيمسحه: صف الجمعة اللي بيفضل هو اللي بيمنع توليدها تاني
+     على أي جهاز (KTMeeting.weeklyMissingDays). السبب مطلوب وبيظهر على الكارت. */
+  const actorName = () => {
+    try { const me = root.KTRole && root.KTRole.get ? root.KTRole.get() : null; return (me && me.name) || ''; } catch (_) { return ''; }
+  };
+  async function cancelMeetingFlow(id) {
+    const m = meeting(id); if (!m) return;
+    if (!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin())) { toast('إلغاء الاجتماع لأمين الخدمة بس.'); return; }
+    const g = M().cancelGate(m, st());
+    if (!g.ok) { await root.askDialog({ title: 'مش هينفع تلغي الاجتماع', message: g.reason, okText: 'حسنًا', hideCancel: true }); return; }
+    const v = await root.askForm({
+      title: 'إلغاء اجتماع',
+      message: 'الجمعة دي هتفضل في قائمة الاجتماعات معلّمة «ملغي»، وما هترجعش تتولّد لوحدها على أي جهاز.',
+      fields: [{ name: 'reason', label: 'سبب الإلغاء (هيظهر على كارت الاجتماع)', type: 'text', required: true, maxLength: 120 }],
+      okText: 'إلغاء الاجتماع', cancelText: 'رجوع', danger: true,
+    });
+    if (!v) return;
+    const r = M().cancelMeeting(m, st(), { by: actorName(), reason: String(v.reason || '').replace(/\s+/g, ' ').trim() });
+    if (!r.ok) { await root.askDialog({ title: 'مش هينفع تلغي الاجتماع', message: r.reason, okText: 'حسنًا', hideCancel: true }); return; }
+    if (!await trySave()) return;
+    refreshEverything(); toast('تم إلغاء الاجتماع — ظاهر في القائمة معلّم «ملغي»');
+  }
+  async function uncancelMeetingFlow(id) {
+    const m = meeting(id); if (!m) return;
+    if (!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin())) { toast('إرجاع الاجتماع لأمين الخدمة بس.'); return; }
+    const g = M().uncancelGate(m);
+    if (!g.ok) { await root.askDialog({ title: 'مش هينفع ترجّع الاجتماع', message: g.reason, okText: 'حسنًا', hideCancel: true }); return; }
+    const ok = await root.askDialog({ title: 'إرجاع الاجتماع', message: 'الاجتماع هيرجع زي ما كان، والسبب اللي اتكتب هيتشال من الكارت.', okText: 'إرجاع الاجتماع', cancelText: 'رجوع' });
+    if (!ok) return;
+    const r = M().uncancelMeeting(m);
+    if (!r.ok) { await root.askDialog({ title: 'مش هينفع ترجّع الاجتماع', message: r.reason, okText: 'حسنًا', hideCancel: true }); return; }
+    if (!await trySave()) return;
+    refreshEverything(); toast('تم إرجاع الاجتماع');
+  }
+
   async function cardAction(act, id) {
     const m = meeting(id); if (!m) return;
     if (act === 'dist') return root.openPlan(id, 'distribution');
@@ -58,6 +99,8 @@
     if (act === 'reopen') return reopen(id);
     if (act === 'finalize') return finalize(id);
     if (act === 'legacy') return root.openPlan(id, 'report');
+    if (act === 'cancel') return cancelMeetingFlow(id);
+    if (act === 'uncancel') return uncancelMeetingFlow(id);
   }
 
   /* ---------- شريط التبويبات ---------- */
@@ -75,6 +118,9 @@
     const add = (txt, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = txt; b.addEventListener('click', fn); box.appendChild(b); return b; };
     if (active === 'attendance' && !locked && m.lifecycle !== 'legacy_review' && m.status !== 'cancelled') add('إنهاء الاجتماع واعتماد السجل', 'primary-btn js-finalize', () => finalize(m.id));
     if (locked) add('إعادة فتح الاجتماع للتعديل', 'secondary-btn js-reopen', () => reopen(m.id));
+    const isAdmin = !!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin());
+    if (isAdmin && m.status === 'cancelled') add('إرجاع الاجتماع', 'secondary-btn js-uncancel', () => uncancelMeetingFlow(m.id));
+    else if (isAdmin && !locked && m.lifecycle !== 'legacy_review') add('إلغاء الاجتماع', 'secondary-btn js-cancel', () => cancelMeetingFlow(m.id));
   }
   async function openTab(id, tab) {
     if (tab === 'attendance') {
@@ -297,7 +343,7 @@
     catch (e) { console.error(e); toast('تعذر إنشاء ملف PDF'); }
   }
 
-  root.KTMeetingsUI = { cardHtml, cardAction, lifecycleChip, mountBar, renderAttendanceBar, renderInfo, renderReport, classAssignmentsHtml, approveDistribution, finalize, reopen, approveLegacy, showAudit, showPdfPreview, previewReport, exportReport, openTab };
+  root.KTMeetingsUI = { cardHtml, cardAction, cancelMeetingFlow, uncancelMeetingFlow, lifecycleChip, mountBar, renderAttendanceBar, renderInfo, renderReport, classAssignmentsHtml, approveDistribution, finalize, reopen, approveLegacy, showAudit, showPdfPreview, previewReport, exportReport, openTab };
 })(window);
 
 

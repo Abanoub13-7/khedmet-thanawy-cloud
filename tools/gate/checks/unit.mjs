@@ -37,6 +37,41 @@ function meeting(over = {}) {
 export async function runUnit() {
   const r = createRun('L2 unit');
 
+  /* ============================================================ cancel a Friday service */
+  {
+    const start = '2026-12-25', end = '2027-02-12';
+    const wk = day => ({ id: 'W-' + day, date: day, slot: day, name: 'اجتماع الخدمة', grade: '', type: 'weekly', status: 'upcoming', lifecycle: 'preparing', startTime: '', endTime: '', notes: '', segments: [], classAssignments: [] });
+    const mkState = (meetings, attendance) => baseState({ meetings, attendance: attendance || [], settings: { weeklyStart: start } });
+    const sb = makeSandbox({ KTData: { state: mkState([wk('2026-12-25'), wk('2027-01-01')]) } });
+    load(sb, 'meeting-service.js');
+    const M = sb.KTMeeting;
+    const d = () => sb.KTData.state;
+
+    r.check('I238', 'cancelling a Friday keeps the row with who and when, and that Friday is never generated again', () => {
+      const m = d().meetings.find(x => x.date === '2026-12-25');
+      const res = M.cancelMeeting(m, d(), { by: 'ا.ابانوب اسحق', at: '2026-12-22T08:00:00.000Z', reason: 'الخدمة مش هتقام' });
+      const missing = M.weeklyMissingDays(d(), start, end);
+      const stillThere = d().meetings.some(x => x.date === '2026-12-25' && x.status === 'cancelled' && x.cancelledBy === 'ا.ابانوب اسحق');
+      const wouldCreate = M.weeklyMissingDays(mkState([wk('2027-01-01')]), start, end);
+      return {
+        ok: res.ok === true && stillThere && missing.indexOf('2026-12-25') < 0 && wouldCreate.indexOf('2026-12-25') >= 0,
+        detail: JSON.stringify({ ok: res.ok, status: m.status, missing, wouldCreate }),
+      };
+    });
+
+    r.check('I239', 'a Friday with recorded attendance cannot be cancelled, and un-cancelling puts it back', () => {
+      const m2 = d().meetings.find(x => x.date === '2027-01-01');
+      const withAtt = M.cancelGate(m2, { meetings: d().meetings, attendance: [{ id: 'A1', meetingId: m2.id, studentId: 'S1', status: 'present' }] });
+      const noAtt = M.cancelGate(m2, { meetings: d().meetings, attendance: [{ id: 'A2', meetingId: 'W-2026-12-25', studentId: 'S1', status: 'present' }] });
+      const cancelled = M.cancelMeeting(m2, { meetings: d().meetings, attendance: [] }, { by: 'ا.ابانوب اسحق' });
+      const back = M.uncancelMeeting(m2, { today: '2026-12-22' });
+      return {
+        ok: withAtt.ok === false && noAtt.ok === true && cancelled.ok === true && back.ok === true && m2.status === 'upcoming' && !('cancelledAt' in m2),
+        detail: JSON.stringify({ withAtt: withAtt.ok, noAtt: noAtt.ok, after: m2.status }),
+      };
+    });
+  }
+
   /* ============================================================ I50 drift checker (FIX-006) */
   {
     const drift = await import('../check-schema-drift.mjs');
