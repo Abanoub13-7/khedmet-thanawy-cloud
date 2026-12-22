@@ -129,6 +129,7 @@
   }
   const auditOf = (meetingId, d) => (d || D()).auditLog.filter(e => e.meetingId === meetingId).sort((a, b) => a.timestamp.localeCompare(b.timestamp) || a.id.localeCompare(b.id));
   const EVENT_LABEL = {
+    cancelled: 'إلغاء الاجتماع', restored: 'إرجاع الاجتماع بعد إلغائه',
     distribution_approved: 'اعتماد توزيعة الخدام', distribution_unapproved: 'إلغاء اعتماد التوزيعة بعد تعديلها', finalized: 'إنهاء الاجتماع واعتماد السجل',
     reopened: 'إعادة فتح الاجتماع للتعديل', legacy_approved: 'اعتماد سجل قديم لاحتساب الانتظام', change_attendance: 'تعديل الحضور بعد إعادة الفتح',
     change_distribution: 'تعديل التوزيعة بعد إعادة الفتح', change_details: 'تعديل بيانات الاجتماع بعد إعادة الفتح'
@@ -205,6 +206,7 @@
     m.cancelledAt = (meta && meta.at) || nowIso();
     m.cancelledBy = (meta && meta.by) || '';
     m.cancelledReason = (meta && meta.reason) || '';
+    audit(d, m, 'cancelled', { actor: m.cancelledBy || ACTOR_LOCAL, reason: m.cancelledReason, newValues: { status: 'cancelled', cancelledAt: m.cancelledAt, cancelledBy: m.cancelledBy } });
     return { ok: true, meeting: m };
   }
   function uncancelGate(m) {
@@ -213,12 +215,16 @@
     if (isLocked(m)) return { ok: false, reason: 'الاجتماع مُنهى ومقفل.' };
     return { ok: true };
   }
-  function uncancelMeeting(m, meta) {
+  /* الإرجاع ما بيمسحش تاريخ الإلغاء: cancelledAt/By/Reason بيفضلوا، وبيتضاف عليهم مين رجّعه وامتى،
+     والاتنين بيتكتبوا في سجل التدقيق — إلغاء جمعة قرار لازم يفضل له أثر. */
+  function uncancelMeeting(m, d, meta) {
     const g = uncancelGate(m);
     if (!g.ok) return g;
     const today = (meta && meta.today) || ymdOf(new Date());
     m.status = validYmd(m.date) && m.date < today ? 'completed' : 'upcoming';
-    delete m.cancelledAt; delete m.cancelledBy; delete m.cancelledReason;
+    m.restoredAt = (meta && meta.at) || nowIso();
+    m.restoredBy = (meta && meta.by) || '';
+    audit(d, m, 'restored', { actor: m.restoredBy || ACTOR_LOCAL, reason: m.cancelledReason || '', newValues: { status: m.status, restoredAt: m.restoredAt, restoredBy: m.restoredBy, cancelledAt: m.cancelledAt || null } });
     return { ok: true, meeting: m };
   }
   /* الجُمَع اللي لسه مالهاش صف أسبوعي بين start و end (شاملة). القاعدة هنا عشان تتختبر،

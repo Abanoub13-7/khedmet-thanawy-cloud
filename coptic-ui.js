@@ -24,7 +24,7 @@
     if (o.type === 'fast') { if (o.kind === 'season') return sel === o.start && o.start >= t; return o.kind === 'day' && (o.end || o.start) >= t; }
     return (o.end || o.start) >= t;
   }
-  function nextMeeting(st, t) { return st.meetings.filter(m => m && m.date && m.date >= t).sort((a, b) => a.date.localeCompare(b.date) || String(a.startTime || '').localeCompare(String(b.startTime || '')))[0] || null; }
+  function nextMeeting(st, t) { return st.meetings.filter(m => m && m.date && m.date >= t && m.status !== 'cancelled').sort((a, b) => a.date.localeCompare(b.date) || String(a.startTime || '').localeCompare(String(b.startTime || '')))[0] || null; }
   function lessonLine(n) {
     const o = n.occ, nm = '«' + o.name + '»';
     if (n.rel === 'on') return `الاجتماع يوم ${nm}. حضّر درس عنه.`;

@@ -59,15 +59,16 @@ export async function runUnit() {
       };
     });
 
-    r.check('I239', 'a Friday with recorded attendance cannot be cancelled, and un-cancelling puts it back', () => {
+    r.check('I239', 'a Friday with recorded attendance cannot be cancelled, un-cancelling puts it back, and both are written to the audit log', () => {
       const m2 = d().meetings.find(x => x.date === '2027-01-01');
       const withAtt = M.cancelGate(m2, { meetings: d().meetings, attendance: [{ id: 'A1', meetingId: m2.id, studentId: 'S1', status: 'present' }] });
       const noAtt = M.cancelGate(m2, { meetings: d().meetings, attendance: [{ id: 'A2', meetingId: 'W-2026-12-25', studentId: 'S1', status: 'present' }] });
-      const cancelled = M.cancelMeeting(m2, { meetings: d().meetings, attendance: [] }, { by: 'ا.ابانوب اسحق' });
-      const back = M.uncancelMeeting(m2, { today: '2026-12-22' });
+      const cancelled = M.cancelMeeting(m2, d(), { by: 'ا.ابانوب اسحق' });
+      const back = M.uncancelMeeting(m2, d(), { today: '2026-12-22', by: 'ا.ابانوب اسحق' });
+      const logged = (d().auditLog || []).filter(e => e.meetingId === m2.id).map(e => e.eventType);
       return {
-        ok: withAtt.ok === false && noAtt.ok === true && cancelled.ok === true && back.ok === true && m2.status === 'upcoming' && !('cancelledAt' in m2),
-        detail: JSON.stringify({ withAtt: withAtt.ok, noAtt: noAtt.ok, after: m2.status }),
+        ok: withAtt.ok === false && noAtt.ok === true && cancelled.ok === true && back.ok === true && m2.status === 'upcoming' && !!m2.cancelledAt && m2.restoredBy === 'ا.ابانوب اسحق' && logged.indexOf('cancelled') >= 0 && logged.indexOf('restored') >= 0,
+        detail: JSON.stringify({ withAtt: withAtt.ok, noAtt: noAtt.ok, after: m2.status, logged }),
       };
     });
   }

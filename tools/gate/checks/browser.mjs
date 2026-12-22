@@ -1938,6 +1938,41 @@ export async function runBrowser() {
       return { ok, detail: JSON.stringify(out) };
     });
 
+    await step('I241', 'a cancelled Friday is not offered as today\'s meeting on the home card, and the attendance screen does not default to it', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const st = window.KTData.state;
+        const keep = { meetings: st.meetings, students: st.students, attendance: st.attendance, role: window.KTRole.get(), settings: st.settings };
+        const res = {};
+        const iso = d => d.toISOString().slice(0, 10);
+        const today = iso(new Date());
+        const nextFri = iso(new Date(Date.now() + 7 * 86400000));
+        const mk = (d, over) => Object.assign({ id: 'W-' + d, date: d, slot: d, name: 'اجتماع الخدمة', grade: '', type: 'weekly', status: 'upcoming', lifecycle: 'preparing', startTime: '', endTime: '', notes: '', segments: [], classAssignments: [] }, over || {});
+        try {
+          window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', canManageAccounts: true });
+          st.meetings = [mk(today, { status: 'cancelled', cancelledAt: new Date().toISOString(), cancelledBy: 'أمين الخدمة', cancelledReason: 'الخدمة مش هتقام' }), mk(nextFri)];
+          st.attendance = []; st.students = [];
+          st.settings = st.settings || {};
+          window.KTDiag.go('dashboard'); await wait(600);
+          const card = document.getElementById('nextMeetingCard');
+          res.cardText = card ? (card.textContent || '') : '';
+          res.showsCancelled = /ملغي/.test(res.cardText);
+          res.showsReason = /الخدمة مش هتقام/.test(res.cardText);
+          res.offersAttendance = !!(card && card.querySelector('#openNextMeeting'));
+          res.defaultId = window.defaultMeetingId ? window.defaultMeetingId() : null;
+          res.defaultIsCancelled = res.defaultId === 'W-' + today;
+        } catch (e) { res.err = String(e && e.message ? e.message : e); }
+        finally {
+          st.meetings = keep.meetings; st.students = keep.students; st.attendance = keep.attendance; st.settings = keep.settings;
+          window.KTRole.set(keep.role);
+          window.KTDiag.go('dashboard');
+        }
+        return res;
+      });
+      const ok = out.showsCancelled === true && out.showsReason === true && out.offersAttendance === false && out.defaultIsCancelled === false;
+      return { ok, detail: JSON.stringify(out) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

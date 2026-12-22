@@ -136,7 +136,8 @@ function meetingLabel(m){
 }
 function defaultMeetingId(){
   const t=today();
-  const weekly=db.meetings.filter(m=>m.type==='weekly').sort((a,b)=>b.date.localeCompare(a.date));
+  /* الاجتماع الملغي مش «الاجتماع الحالي»: الشاشة ما تفتحش عليه افتراضيًا. */
+  const weekly=db.meetings.filter(m=>m.type==='weekly'&&m.status!=='cancelled').sort((a,b)=>b.date.localeCompare(a.date));
   const cur=weekly.find(m=>m.date===t)||weekly.find(m=>m.date<=t)||weekly[weekly.length-1]||db.meetings[0];
   return cur?cur.id:null;
 }
@@ -240,9 +241,16 @@ function renderDashboard(){
   $('gradeCards').querySelectorAll('[data-grade]').forEach(b=>b.addEventListener('click',()=>{go('students');$('gradeFilter').value=b.dataset.grade;renderStudents();}));
   // بطاقة اجتماع الجمعة
   const weekly=db.meetings.filter(m=>m.type==='weekly');
-  const todayM=weekly.find(m=>m.date===t);
-  const next=todayM||weekly.filter(m=>m.date>t).sort((a,b)=>a.date.localeCompare(b.date))[0];
-  if(next){
+  const todayAll=weekly.find(m=>m.date===t);
+  /* جمععة ملغية مش «جاهزة لتسجيل الحضور»: البطاقة بتقول ملغي وسببها، وبتحذف دعوة الحضور،
+     و«القادم» بياخد أول جمعة مش ملغية. */
+  const cancelledToday=todayAll&&todayAll.status==='cancelled'?todayAll:null;
+  const todayM=cancelledToday?null:todayAll;
+  const next=todayM||weekly.filter(m=>m.date>t&&m.status!=='cancelled').sort((a,b)=>a.date.localeCompare(b.date))[0];
+  if(cancelledToday){
+    $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">اجتماع اليوم</span><strong>${WEEKLY_NAME}</strong><small>ملغي · ${esc(cancelledToday.cancelledReason||'—')}${cancelledToday.cancelledBy?' · '+esc(cancelledToday.cancelledBy):''}</small></div><div class="next-actions"><button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button></div>`;
+    $('openNextPlan').addEventListener('click',()=>{if(typeof openPlan==='function'){go('plans');openPlan(cancelledToday.id);}});
+  } else if(next){
     const n=entriesOf(next.id).length;
     $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">${todayM?'اجتماع اليوم':'الاجتماع القادم'}</span><strong>${WEEKLY_NAME}</strong><small>${weekdayName(next.date)} ${fmtDate(next.date)}${n?` · ${n} حالة مسجلة`:' · جاهز لتسجيل الحضور'}</small></div><div class="next-actions"><button class="primary-btn" id="openNextMeeting">${todayM?'سجّل الحضور':'فتح الاجتماع'}</button><button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button></div>`;
     $('openNextMeeting').addEventListener('click',()=>{if(!todayM&&typeof openPlan==='function'){go('plans');openPlan(next.id);}else{KTAttendance.setMeeting(next.id);go('attendance');}});

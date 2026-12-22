@@ -84,7 +84,7 @@
     if (!g.ok) { await root.askDialog({ title: 'مش هينفع ترجّع الاجتماع', message: g.reason, okText: 'حسنًا', hideCancel: true }); return; }
     const ok = await root.askDialog({ title: 'إرجاع الاجتماع', message: 'الاجتماع هيرجع زي ما كان، والسبب اللي اتكتب هيتشال من الكارت.', okText: 'إرجاع الاجتماع', cancelText: 'رجوع' });
     if (!ok) return;
-    const r = M().uncancelMeeting(m);
+    const r = M().uncancelMeeting(m, st(), { by: actorName() });
     if (!r.ok) { await root.askDialog({ title: 'مش هينفع ترجّع الاجتماع', message: r.reason, okText: 'حسنًا', hideCancel: true }); return; }
     if (!await trySave()) return;
     refreshEverything(); toast('تم إرجاع الاجتماع');
