@@ -116,6 +116,8 @@ async function coldOpenCase(browser, base, o) {
         offline: document.body.classList.contains('is-offline'),
         rows: window.KTData && window.KTData.state && window.KTData.state.students ? window.KTData.state.students.length : 0,
         deadEnd: /\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644|\u0645\u0641\u064a\u0634 \u0631\u062f \u0645\u0646/.test(body),
+        fromSnapshot: document.body.classList.contains('from-snapshot'),
+        bootHidden: !!(document.getElementById('bootOverlay') && document.getElementById('bootOverlay').hidden),
       };
     });
     return { cached, seed, seen };
@@ -1372,19 +1374,19 @@ export async function runBrowser() {
        only one of them; the fast silent null and the aged token are the others. */
     await step('I243', 'offline cold open, the session call hangs: opens on the saved copy', async () => {
       const r = await coldOpenCase(browser, base, { session: 'hang' });
-      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && r.seen.fromSnapshot && !r.seen.deadEnd && r.seen.bootHidden !== false, detail: JSON.stringify(r) };
     });
     await step('I244', 'offline cold open, the session call returns null fast: opens on the saved copy', async () => {
       const r = await coldOpenCase(browser, base, { session: 'null' });
-      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && r.seen.fromSnapshot && !r.seen.deadEnd && r.seen.bootHidden !== false, detail: JSON.stringify(r) };
     });
     await step('I245', 'offline cold open with an aged token: opens on the saved copy', async () => {
       const r = await coldOpenCase(browser, base, { session: 'expired' });
-      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && r.seen.fromSnapshot && !r.seen.deadEnd && r.seen.bootHidden !== false, detail: JSON.stringify(r) };
     });
     await step('I246', 'offline cold open with no cached profile file: the role comes from the snapshot', async () => {
       const r = await coldOpenCase(browser, base, { session: 'hang', cacheFile: false });
-      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && r.seen.fromSnapshot && !r.seen.deadEnd && r.seen.bootHidden !== false, detail: JSON.stringify(r) };
     });
     await step('I247', 'offline cold open with no stored identity at all still asks for a connection, not a login', async () => {
       const r = await coldOpenCase(browser, base, { session: 'hang', identity: false, snap: false });
