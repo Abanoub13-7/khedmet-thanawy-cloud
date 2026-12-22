@@ -184,12 +184,13 @@
     /* جلسة منتهية = مفيش جلسة. الدخول الجديد محتاج نت بطبيعته، فما نبنish التطبيق على توكن ميت */
     if (sess && sess.expires_at && (Number(sess.expires_at) * 1000) < Date.now()) sess = null;
     if (!sess) {
-      /* مفيش جلسة = مفيش هوية. الكاش لوحده ما بيدخلش حد التطبيق.
-         لكن لو السؤال نفسه ما وصلش (شبكة واقفة)، ده عطل مش «سجّل دخول»: نقولها.
-         والتوكن بيقدم بعد كام يوم، فالسؤال بيفشل والجهاز لسه فيه هوية محفوظة ونسخة كاملة:
-         في الحالة دي التطبيق بيفتح على آخر نسخة محفوظة بدل ما يقف على طريق مسدود.
-         من غير هوية محفوظة مفيش فتح: الكاش مش بيدخل حد التطبيق. (FIX-048) */
-      if (sessErr && isNetErr(sessErr)) {
+      /* «مفيش جلسة» مش دايمًا معناها «مفيش حد مسجّل»: KTDB.session() بيرجّع null من غير
+         أي خطأ لما النداء نفسه يفشل بسرعة، ولما التوكن يقدم. فالحكم مش على نوع الخطأ
+         لوحده: الشبكة الغايبة (أو نداء فشل شبكيًا) معناها إن الجهاز مش قادر يسأل،
+         والجهاز اللي كان فاتح قبل كده بيفتح على نسخته. أونلاين ومن غير جلسة = دخول. */
+      let netish = (sessErr && isNetErr(sessErr)) || (root.navigator && root.navigator.onLine === false);
+      if (netish) {
+        if (!sessErr) netDown = true;
         const uid = readSessionUid() || readScope();
         offlineMe = uid ? cachedFor(uid) : null;
         if (!offlineMe && uid && root.KTDB && typeof root.KTDB.snapshotLoad === 'function') {
@@ -200,7 +201,7 @@
         }
         if (!offlineMe) {
           showGate('config', 'مفيش اتصال بالسيرفر. اتأكد من النت. ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام، رجّعه من لوحة Supabase وبعدها اضغط «حاول تاني».');
-          throw sessErr;
+          throw sessErr || new Error('offline_no_identity');
         }
         offlineMode = true;
         sess = { user: { id: uid }, offline: true };
@@ -230,7 +231,7 @@
     /* الدور: أمين الخدمة أو خادم. الحساب اللي مالوش ملف متربط مبيدخلش (القفل الافتراضي) */
     let me = null;
     if (offlineMode) me = offlineMe || cachedFor(sess && sess.user && sess.user.id);
-    else try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); saveMe(me); if (sess && sess.user && sess.user.id) { saveScope(sess.user.id); saveSessionUid(sess.user.id); } }
+    else try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); netDown = false; saveMe(me); if (sess && sess.user && sess.user.id) { saveScope(sess.user.id); saveSessionUid(sess.user.id); } }
     catch (e) {
       const offline = isNetErr(e);
       if (offline) netDown = true;

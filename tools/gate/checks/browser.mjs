@@ -60,6 +60,68 @@ function startServer() {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
 }
 
+
+/* FIX-048: a cold open with no usable session and no network. The cache is the real
+   service-worker cache, the saved copy is written by the app's own snapshotSave, and only
+   the session call is stubbed — because that is the boundary that varies (hang, silent
+   null, aged token). mode: 'hang' | 'null' | 'expired'. */
+async function coldOpenCase(browser, base, o) {
+  const uid = 'u-offline-check';
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+  await ctx.route('**/*.supabase.co/**', r => r.abort());
+  await ctx.route('**/supabase.co/**', r => r.abort());
+  await ctx.addInitScript(({ mode, uid }) => {
+    let real;
+    Object.defineProperty(window, 'KTDB', {
+      configurable: true,
+      get() { return real; },
+      set(v) {
+        real = v;
+        try {
+          if (mode === 'hang') v.session = () => { const e = new Error('no reply'); e.name = 'KTTimeout'; return Promise.reject(e); };
+          else if (mode === 'null') v.session = () => Promise.resolve(null);
+          else v.session = () => Promise.resolve({ user: { id: uid, email: 'offline@example.test' }, expires_at: Math.floor(Date.now() / 1000) - 3600, access_token: 'x' });
+        } catch (_) { }
+      },
+    });
+  }, { mode: o.session, uid });
+  const cp = await ctx.newPage();
+  try {
+    await cp.goto(base + '/', { waitUntil: 'load', timeout: 30000 });
+    await cp.evaluate(() => navigator.serviceWorker.ready.then(r => !!r.active));
+    await cp.waitForTimeout(700);
+    const cached = await cp.evaluate(async () => { const ks = await caches.keys(); if (!ks.length) return 0; const c = await caches.open(ks[0]); return (await c.keys()).length; });
+    const seed = await cp.evaluate(async ({ uid, identity, cacheFile, snap }) => {
+      const me = { userId: uid, role: 'admin', name: 'admin', canManageAccounts: true };
+      if (identity) { localStorage.setItem('kt-session-uid-v1', uid); localStorage.setItem('kt-account-scope-v1', uid); }
+      if (identity && cacheFile) localStorage.setItem('kt-me-cache-v1', JSON.stringify(me));
+      let saved = { ok: false };
+      if (snap) {
+        saved = await window.KTDB.snapshotSave({
+          uid, role: 'admin', me, at: new Date().toISOString(), appVersion: 'gate', dataVersion: 7, counts: { students: 1 },
+          data: { version: 7, students: [{ id: 'S-OFF1', name: 'SAVED-ROW', grade: 'g', active: true }], meetings: [], servants: [], attendance: [], outreach: [], settings: {}, auditLog: [] },
+        });
+      }
+      return { ok: saved && saved.ok };
+    }, { uid, identity: o.identity !== false, cacheFile: o.cacheFile !== false, snap: o.snap !== false });
+    await ctx.setOffline(true);
+    await cp.reload({ waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => { });
+    await cp.waitForTimeout(6000);
+    const seen = await cp.evaluate(() => {
+      const g = document.getElementById('ktCloudGate');
+      const body = (document.body ? document.body.innerText : '') || '';
+      return {
+        gate: !!(g && getComputedStyle(g).display !== 'none'),
+        gateText: g ? (g.innerText || '').replace(/\s+/g, ' ').slice(0, 200) : '',
+        offline: document.body.classList.contains('is-offline'),
+        rows: window.KTData && window.KTData.state && window.KTData.state.students ? window.KTData.state.students.length : 0,
+        deadEnd: /\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644|\u0645\u0641\u064a\u0634 \u0631\u062f \u0645\u0646/.test(body),
+      };
+    });
+    return { cached, seed, seen };
+  } finally { try { await ctx.close(); } catch (_) { } }
+}
+
 export async function runBrowser() {
   const chromium = await loadChromium();
   if (!chromium) {
@@ -1305,65 +1367,29 @@ export async function runBrowser() {
       return out;
     });
 
-    /* I243 (FIX-048): فتح بارد والتوكن فاتت صلاحيته والسيرفر مش بيرد.
-       قبل الإصلاح كان التطبيق بيقف على كارت/شاشة دخول ومفيش حاجة وراه، رغم إن الهوية
-       والنسخة المحفوظة على الجهاز. القشرة من الـservice worker الحقيقي، والنسخة بتتكتب
-       بدالة التطبيق نفسه (snapshotSave)؛ اللي بيتزرع هو الهوية المحفوظة واستدعاء الجلسة
-       اللي بيرفض زي شبكة بتعلّق. */
-    await step('I243', 'a cold open with an aged session and no reply from the server opens on the saved copy, not a login gate', async () => {
-      const cctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
-      await cctx.route('**/*.supabase.co/**', route => route.abort());
-      await cctx.route('**/supabase.co/**', route => route.abort());
-      await cctx.addInitScript(() => {
-        let real;
-        Object.defineProperty(window, 'KTDB', {
-          configurable: true,
-          get() { return real; },
-          set(v) {
-            real = v;
-            try { v.session = () => { const e = new Error('no reply'); e.name = 'KTTimeout'; return Promise.reject(e); }; } catch (_) { }
-          },
-        });
-      });
-      const cp = await cctx.newPage();
-      let out = { ok: false, detail: '' };
-      try {
-        await cp.goto(base + '/', { waitUntil: 'load', timeout: 30000 });
-        await cp.evaluate(() => navigator.serviceWorker.ready.then(r => !!r.active));
-        await cp.waitForTimeout(800);
-        const cached = await cp.evaluate(async () => { const ks = await caches.keys(); if (!ks.length) return 0; const c = await caches.open(ks[0]); return (await c.keys()).length; });
-        const seed = await cp.evaluate(async () => {
-          const uid = 'u-offline-check';
-          localStorage.setItem('kt-session-uid-v1', uid);
-          localStorage.setItem('kt-account-scope-v1', uid);
-          localStorage.setItem('kt-me-cache-v1', JSON.stringify({ userId: uid, role: 'admin', name: 'admin', canManageAccounts: true }));
-          const saved = await window.KTDB.snapshotSave({
-            uid, role: 'admin', me: { userId: uid, role: 'admin', name: 'admin', canManageAccounts: true },
-            at: new Date().toISOString(), appVersion: 'gate', dataVersion: 7, counts: { students: 1 },
-            data: { version: 7, students: [{ id: 'S-OFF1', name: 'SAVED-ROW', grade: 'g', active: true }], meetings: [], servants: [], attendance: [], outreach: [], settings: {}, auditLog: [] },
-          });
-          const back = await window.KTDB.snapshotLoad(uid, { dataVersion: 7 });
-          return { ok: saved && saved.ok, which: back && back.which };
-        });
-        await cp.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
-        await cp.waitForTimeout(6000);
-        const seen = await cp.evaluate(() => {
-          const g = document.getElementById('ktCloudGate');
-          return {
-            gate: !!(g && getComputedStyle(g).display !== 'none'),
-            fromSnapshot: document.body.classList.contains('from-snapshot'),
-            offline: document.body.classList.contains('is-offline'),
-            rows: window.KTData && window.KTData.state && window.KTData.state.students ? window.KTData.state.students.length : 0,
-            deadEnd: /\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644|\u0645\u0641\u064a\u0634 \u0631\u062f \u0645\u0646/.test((document.body ? document.body.innerText : '') || ''),
-            text: ((document.body ? document.body.innerText : '') || '').replace(/\s+/g, ' ').slice(0, 90),
-          };
-        });
-        out = {
-          ok: cached > 0 && seed.ok && seed.which === 'current' && !seen.gate && seen.offline && seen.rows > 0 && !seen.deadEnd,
-          detail: JSON.stringify(Object.assign({ cached, seed }, seen)),
-        };
-      } finally { try { await cctx.close(); } catch (_) { } }
-      return out;
+    /* I243-I247 (FIX-048): the real set of ways the session can be unusable offline.
+       KTDB.session() swallows every getSession error and returns null, so the hang path is
+       only one of them; the fast silent null and the aged token are the others. */
+    await step('I243', 'offline cold open, the session call hangs: opens on the saved copy', async () => {
+      const r = await coldOpenCase(browser, base, { session: 'hang' });
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+    });
+    await step('I244', 'offline cold open, the session call returns null fast: opens on the saved copy', async () => {
+      const r = await coldOpenCase(browser, base, { session: 'null' });
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+    });
+    await step('I245', 'offline cold open with an aged token: opens on the saved copy', async () => {
+      const r = await coldOpenCase(browser, base, { session: 'expired' });
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+    });
+    await step('I246', 'offline cold open with no cached profile file: the role comes from the snapshot', async () => {
+      const r = await coldOpenCase(browser, base, { session: 'hang', cacheFile: false });
+      return { ok: r.cached > 0 && r.seed.ok && !r.seen.gate && r.seen.offline && r.seen.rows > 0 && !r.seen.deadEnd, detail: JSON.stringify(r) };
+    });
+    await step('I247', 'offline cold open with no stored identity at all still asks for a connection, not a login', async () => {
+      const r = await coldOpenCase(browser, base, { session: 'hang', identity: false, snap: false });
+      const said = r.seen.gate && /\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644/.test(r.seen.gateText) && !/\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631/.test(r.seen.gateText);
+      return { ok: r.cached > 0 && r.seen.gate && said && r.seen.rows === 0, detail: JSON.stringify(r) };
     });
 
     await step('I38', 'the splash shows which version is running', async p => {
