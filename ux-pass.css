@@ -90,3 +90,15 @@
 #planTabs .tab { min-height: 44px; }                             /* كان 38: identity.css:158 */
 #attendanceView .quick-actions .soft-btn { min-height: 44px; }   /* كان 36: meetings-pro.css:69 */
 #attendanceView input[type="checkbox"], #outreachView input[type="checkbox"] { width: 24px; height: 24px; }
+
+/* ---- 9) الديسكتوب: الهيدر بعرض الشاشة، والسايدبار ثابت مع السكرول كله ----
+   كان الهيدر جوه .main-col فبياخد عرض العمود بس (1028 على 1280، و1120 على 1536 و1920)،
+   والسايدبار sticky فبيطلع لفوق (y = -84) عند آخر السكرول. الاتنين بقوا fixed:
+   الهيدر من 0 لعرض الشاشة، والسايدبار من تحت الهيدر لآخر الشاشة. */
+@media (min-width: 900px) {
+  .topbar { position: fixed; top: 0; left: 0; right: 0; z-index: 40; min-height: 76px; }
+  .sidebar { position: fixed; top: 76px; right: 0; bottom: 0; height: auto; overflow-y: auto; }
+  .main-col { max-width: none; margin: 0 var(--sb-w) 0 0; padding-top: 76px; }
+  body.sb-collapsed .main-col { margin-right: var(--sb-w-c); }
+  .app-shell { max-width: 1120px; margin-left: auto; margin-right: auto; }
+}
