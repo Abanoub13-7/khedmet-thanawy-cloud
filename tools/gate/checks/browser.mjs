@@ -1876,6 +1876,103 @@ export async function runBrowser() {
       return { ok, detail: JSON.stringify(out) };
     });
 
+    await step('I240', 'a cancelled Friday stays in the list marked «ملغي» with its reason, and a device that pulls again never regenerates it', async p => {
+      /* التقدم بيتكتب في sessionStorage: الحفظ ممكن يعمل إعادة تحميل، والقيم لازم تفضل مقروءة بعدها. */
+      await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const put = o => sessionStorage.setItem('__i240', JSON.stringify(o));
+        const res = {};
+        const q = s => document.querySelector(s);
+        const byText = (sel, txt) => [...document.querySelectorAll(sel)].find(b => (b.textContent || '').indexOf(txt) >= 0) || null;
+        const day = '2027-01-01', next = '2027-01-08';
+        const wk = d => ({ id: 'W-' + d, date: d, slot: d, name: 'اجتماع الخدمة', grade: '', type: 'weekly', status: 'upcoming', lifecycle: 'preparing', startTime: '', endTime: '', notes: '', segments: [], classAssignments: [] });
+        const st = window.KTData.state;
+        window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', canManageAccounts: true });
+        st.meetings = [wk(day), wk(next)];
+        st.attendance = []; st.students = [];
+        st.settings = st.settings || {}; st.settings.weeklyStart = day;
+        window.KTDiag.go('plans'); await wait(500);
+        const allTab = document.querySelector('#planTabs [data-tab="all"]'); if (allTab) allTab.click(); await wait(300);
+        const card = q('#planMeetingsList [data-open-plan="W-' + day + '"]');
+        res.hasCard = !!card; put(res);
+        if (card) card.click(); await wait(400);
+        res.buttons = [...document.querySelectorAll('#meetingBarMount .mb-actions button')].map(b => (b.textContent || '').trim());
+        res.paneHidden = (document.getElementById('planDetailPane') || {}).hidden;
+        res.adminFlag = !!(window.KTRole && window.KTRole.isAdmin && window.KTRole.isAdmin());
+        const cancelBtn = byText('#meetingBarMount .mb-actions button', 'إلغاء الاجتماع');
+        res.hasCancelBtn = !!cancelBtn; put(res);
+        if (cancelBtn) cancelBtn.click(); await wait(400);
+        const dlg = document.getElementById('formDialog');
+        res.formOpen = !!(dlg && dlg.open); put(res);
+        const reason = document.getElementById('formField_reason');
+        if (reason) reason.value = 'الخدمة مش هتقام';
+        const form = document.getElementById('formDialogForm');
+        if (form) form.requestSubmit();
+        await wait(700);
+        const row = st.meetings.find(m => m.id === 'W-' + day);
+        res.status = row ? row.status : null;
+        res.reason = row ? row.cancelledReason : null;
+        res.by = row ? row.cancelledBy : null;
+        res.rowKept = !!row;
+        const fromServer = JSON.parse(JSON.stringify(st.meetings));
+        res.missing = window.KTMeeting.weeklyMissingDays({ meetings: fromServer, settings: { weeklyStart: day } }, day, '2027-02-12');
+        res.wouldIfLost = window.KTMeeting.weeklyMissingDays({ meetings: fromServer.filter(m => m.id !== 'W-' + day), settings: { weeklyStart: day } }, day, '2027-02-12');
+        put(res);
+        try {
+          const back = q('#planBack'); if (back) back.click(); await wait(400);
+          const d2 = document.getElementById('askDialog'); if (d2 && d2.open) { const ok = document.getElementById('askOk'); if (ok) ok.click(); await wait(300); }
+          const cardEl = q('#planMeetingsList [data-meeting="W-' + day + '"]');
+          res.cardText = cardEl ? (cardEl.textContent || '') : '';
+          res.cardCancelledClass = !!(cardEl && cardEl.classList.contains('cancelled'));
+          res.showsCancelled = /ملغي/.test(res.cardText);
+          res.showsReason = /الخدمة مش هتقام/.test(res.cardText);
+        } catch (e) { res.navErr = String(e && e.message ? e.message : e); }
+        put(res);
+      }).catch(() => { });
+      await p.waitForTimeout(2500);
+      const out = await p.evaluate(() => { try { return JSON.parse(sessionStorage.getItem('__i240') || '{}'); } catch (_) { return {}; } }).catch(() => ({}));
+      await p.evaluate(() => { try { sessionStorage.removeItem('__i240'); } catch (_) { } }).catch(() => { });
+      const ok = out.rowKept === true && out.status === 'cancelled' && out.reason === 'الخدمة مش هتقام' && out.by === 'أمين الخدمة'
+        && out.showsCancelled === true && out.showsReason === true && out.cardCancelledClass === true
+        && (out.missing || []).indexOf('2027-01-01') < 0 && (out.wouldIfLost || []).indexOf('2027-01-01') >= 0;
+      return { ok, detail: JSON.stringify(out) };
+    });
+
+    await step('I241', 'a cancelled Friday is not offered as today\'s meeting on the home card, and the attendance screen does not default to it', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        const st = window.KTData.state;
+        const keep = { meetings: st.meetings, students: st.students, attendance: st.attendance, role: window.KTRole.get(), settings: st.settings };
+        const res = {};
+        const iso = d => d.toISOString().slice(0, 10);
+        const today = iso(new Date());
+        const nextFri = iso(new Date(Date.now() + 7 * 86400000));
+        const mk = (d, over) => Object.assign({ id: 'W-' + d, date: d, slot: d, name: 'اجتماع الخدمة', grade: '', type: 'weekly', status: 'upcoming', lifecycle: 'preparing', startTime: '', endTime: '', notes: '', segments: [], classAssignments: [] }, over || {});
+        try {
+          window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', canManageAccounts: true });
+          st.meetings = [mk(today, { status: 'cancelled', cancelledAt: new Date().toISOString(), cancelledBy: 'أمين الخدمة', cancelledReason: 'الخدمة مش هتقام' }), mk(nextFri)];
+          st.attendance = []; st.students = [];
+          st.settings = st.settings || {};
+          window.KTDiag.go('dashboard'); await wait(600);
+          const card = document.getElementById('nextMeetingCard');
+          res.cardText = card ? (card.textContent || '') : '';
+          res.showsCancelled = /ملغي/.test(res.cardText);
+          res.showsReason = /الخدمة مش هتقام/.test(res.cardText);
+          res.offersAttendance = !!(card && card.querySelector('#openNextMeeting'));
+          res.defaultId = window.defaultMeetingId ? window.defaultMeetingId() : null;
+          res.defaultIsCancelled = res.defaultId === 'W-' + today;
+        } catch (e) { res.err = String(e && e.message ? e.message : e); }
+        finally {
+          st.meetings = keep.meetings; st.students = keep.students; st.attendance = keep.attendance; st.settings = keep.settings;
+          window.KTRole.set(keep.role);
+          window.KTDiag.go('dashboard');
+        }
+        return res;
+      });
+      const ok = out.showsCancelled === true && out.showsReason === true && out.offersAttendance === false && out.defaultIsCancelled === false;
+      return { ok, detail: JSON.stringify(out) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

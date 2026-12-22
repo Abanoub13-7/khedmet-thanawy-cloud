@@ -611,7 +611,7 @@ export function runStatic({ updateManifest = false } = {}) {
     const mutBad = muts.filter(([line, name, want]) => classify(line, name).kind !== want).map(([line, name, want]) => want + ' != ' + classify(line, name).kind);
     const INVENTORY = {
       'app.js|trySave': 3, 'attendance.js|trySave': 2, 'birthday-ui.js|trySave': 4, 'contest-ui.js|persist': 7, 'contest-ui.js|trySave': 5,
-      'coptic-ui.js|trySave': 5, 'exam-ui.js|trySave': 2, 'followup.js|trySave': 1, 'manager-pin.js|trySave': 2, 'meetings-ui.js|trySave': 4,
+      'coptic-ui.js|trySave': 5, 'exam-ui.js|trySave': 2, 'followup.js|trySave': 1, 'manager-pin.js|trySave': 2, 'meetings-ui.js|trySave': 6,
       'outreach-ui.js|persist': 9, 'outreach-ui.js|trySave': 6, 'plan.js|trySave': 2, 'qr-attendance.js|ensureTokens': 2, 'qr-attendance.js|trySave': 5,
       'regularity-ui.js|trySave': 1, 'settings-ui.js|trySave': 1,
     };

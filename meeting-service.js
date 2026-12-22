@@ -129,6 +129,7 @@
   }
   const auditOf = (meetingId, d) => (d || D()).auditLog.filter(e => e.meetingId === meetingId).sort((a, b) => a.timestamp.localeCompare(b.timestamp) || a.id.localeCompare(b.id));
   const EVENT_LABEL = {
+    cancelled: 'إلغاء الاجتماع', restored: 'إرجاع الاجتماع بعد إلغائه',
     distribution_approved: 'اعتماد توزيعة الخدام', distribution_unapproved: 'إلغاء اعتماد التوزيعة بعد تعديلها', finalized: 'إنهاء الاجتماع واعتماد السجل',
     reopened: 'إعادة فتح الاجتماع للتعديل', legacy_approved: 'اعتماد سجل قديم لاحتساب الانتظام', change_attendance: 'تعديل الحضور بعد إعادة الفتح',
     change_distribution: 'تعديل التوزيعة بعد إعادة الفتح', change_details: 'تعديل بيانات الاجتماع بعد إعادة الفتح'
@@ -181,6 +182,68 @@
     if (isLocked(m)) return { ok: false, reason: 'لا يمكن حذف اجتماع مُنهى ومعتمد أو مسح حضوره. أعد فتحه بواسطة المدير أولًا إن لزم.' };
     if (auditOf(m.id, d).length) return { ok: false, reason: 'لهذا الاجتماع سجل تدقيق دائم، لذلك لا يمكن حذفه.' };
     return { ok: true };
+  }
+
+  /* ---------- إلغاء اجتماع (جمعة الخدمة ما تحصلش) ---------- */
+  /* الاجتماع الملغي بيفضل صف في البيانات وما بيتمسحش أبدًا: توليد جُمَع الخدمة بيبني «الموجود»
+     من صفوف الاجتماعات الأسبوعية بمفتاح slot، فالصف اللي بيفضل هو اللي بيمنع الجمعة دي إنها
+     ترجع تتولّد تاني على أي جهاز. الحذف الحقيقي هو اللي بيرجّعها، مش الإلغاء. */
+  function cancelGate(m, d) {
+    if (!m) return { ok: false, reason: 'لا يوجد اجتماع محدد.' };
+    if (m.status === 'cancelled') return { ok: false, reason: 'الاجتماع ملغي بالفعل.' };
+    if (isLocked(m)) return { ok: false, reason: 'الاجتماع مُنهى ومقفل. أعد فتحه أولًا إن كان لا بد من إلغائه.' };
+    /* الحضور المسجَّل مش بيتشال بالإلغاء: تقارير الاجتماعات الملغية مش بتتحسب، فالسجلات كانت
+       هتفضل في القاعدة وتختفي من كل رقم من غير ما حد يمسحها — قرار صريح أحسن من فقدان صامت. */
+    if (((d && d.attendance) || []).some(a => a && a.meetingId === m.id)) {
+      return { ok: false, reason: 'فيه سجلات حضور مسجلة على الاجتماع ده. امسحها الأول من كارت الاجتماع، وبعدها تقدر تلغيه.' };
+    }
+    return { ok: true };
+  }
+  function cancelMeeting(m, d, meta) {
+    const g = cancelGate(m, d);
+    if (!g.ok) return g;
+    m.status = 'cancelled';
+    m.cancelledAt = (meta && meta.at) || nowIso();
+    m.cancelledBy = (meta && meta.by) || '';
+    m.cancelledReason = (meta && meta.reason) || '';
+    audit(d, m, 'cancelled', { actor: m.cancelledBy || ACTOR_LOCAL, reason: m.cancelledReason, newValues: { status: 'cancelled', cancelledAt: m.cancelledAt, cancelledBy: m.cancelledBy } });
+    return { ok: true, meeting: m };
+  }
+  function uncancelGate(m) {
+    if (!m) return { ok: false, reason: 'لا يوجد اجتماع محدد.' };
+    if (m.status !== 'cancelled') return { ok: false, reason: 'الاجتماع مش ملغي.' };
+    if (isLocked(m)) return { ok: false, reason: 'الاجتماع مُنهى ومقفل.' };
+    return { ok: true };
+  }
+  /* الإرجاع ما بيمسحش تاريخ الإلغاء: cancelledAt/By/Reason بيفضلوا، وبيتضاف عليهم مين رجّعه وامتى،
+     والاتنين بيتكتبوا في سجل التدقيق — إلغاء جمعة قرار لازم يفضل له أثر. */
+  function uncancelMeeting(m, d, meta) {
+    const g = uncancelGate(m);
+    if (!g.ok) return g;
+    const today = (meta && meta.today) || ymdOf(new Date());
+    m.status = validYmd(m.date) && m.date < today ? 'completed' : 'upcoming';
+    m.restoredAt = (meta && meta.at) || nowIso();
+    m.restoredBy = (meta && meta.by) || '';
+    audit(d, m, 'restored', { actor: m.restoredBy || ACTOR_LOCAL, reason: m.cancelledReason || '', newValues: { status: m.status, restoredAt: m.restoredAt, restoredBy: m.restoredBy, cancelledAt: m.cancelledAt || null } });
+    return { ok: true, meeting: m };
+  }
+  /* الجُمَع اللي لسه مالهاش صف أسبوعي بين start و end (شاملة). القاعدة هنا عشان تتختبر،
+     وapp.js بيستخدمها بدل ما يكرّرها: أي صف أسبوعي — ولو ملغي — بيمنع توليد جمعته. */
+  function weeklyMissingDays(d, start, end) {
+    if (!validYmd(start) || !validYmd(end) || end < start) return [];
+    const list = (d && d.meetings) || [];
+    const have = new Set(list.filter(m => m && m.type === 'weekly').map(m => m.slot || m.date));
+    const haveIds = new Set(list.map(m => m && m.id));
+    const out = [];
+    const [y, mo, dd] = start.split('-').map(Number);
+    const dt = new Date(y, mo - 1, dd);
+    for (; ;) {
+      const day = ymdOf(dt);
+      if (day > end) break;
+      if (!have.has(day) && !haveIds.has('W-' + day)) out.push(day);
+      dt.setDate(dt.getDate() + 7);
+    }
+    return out;
   }
 
   /* ---------- اعتماد التوزيعة ---------- */
@@ -369,6 +432,7 @@
     LC, LC_LABEL, LC_VALUES, ACTOR_LOCAL, ACTOR_LOCAL_AR, ACTOR_MANAGER, EVENT_LABEL, CATEGORIES, DEFAULT_THRESHOLDS, SETTINGS_KEY, STATUSES,
     startsAt, hasStarted, isLocked, isCountable, recordsOf, expectedStudents, attendanceStats, distHash, distributionInfo, distributionProblems, detailsProblems, detailsOf,
     audit, auditOf, coreOf, syncLifecycle, deriveLifecycle, ensureLifecycle, attendanceGate, editGate, deleteGate,
+    cancelGate, cancelMeeting, uncancelGate, uncancelMeeting, weeklyMissingDays,
     approveDistribution, distributionApprovalGate, DIST_AFTER_START_MSG, afterDistributionEdit, afterDetailsEdit, finalizeChecks, finalize, summaryOf, reopen, logAttendanceChange,
     legacyAssessment, approveLegacy, getSettings, thresholdsOk, categoryOf, pctOf, regularity
   };
