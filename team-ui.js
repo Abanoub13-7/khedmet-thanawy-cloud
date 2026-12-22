@@ -67,8 +67,11 @@
          الجلسة، فالصف الواحد كان بيقرا حاجة مختلفة في كل جلسة. الصلاحية بقت جاية مع الصف
          (0018)؛ ولو السيرفر لسه ما رجّعهاش، ما بنقولش شيب دور خالص بدل ما نخمّن. */
       const hasCap = p && typeof p.canManageAccounts === 'boolean';
-      const tag = isAdmin ? (hasCap ? '<span class="chip">' + (p.canManageAccounts ? 'مدير النظام' : 'أمين خدمة') + '</span>' : '')
-        : p.active === false ? '<span class="chip orange">موقوف</span>' : '<span class="chip green">نشط</span>';
+      /* الحساب الموقوف بيقول «موقوف» قبل أي شيب دور: الشيب بيوصف حالة الحساب، والحالة دي
+         بتسبق الدور — أمين موقوف ما ينفعش يقرا «أمين خدمة» كأنه شغال. */
+      const tag = p.active === false ? '<span class="chip orange">موقوف</span>'
+        : isAdmin ? (hasCap ? '<span class="chip">' + (p.canManageAccounts ? 'مدير النظام' : 'أمين خدمة') + '</span>' : '')
+        : '<span class="chip green">نشط</span>';
       const acts = isAdmin
         ? (String(p.userId) === String(myUid) ? '' : '<span class="acct-actions"><button class="mini-btn danger-mini" data-del="' + esc(p.userId) + '" data-nm="' + nm(p) + '">حذف</button></span>')
         : '<span class="acct-actions">' +

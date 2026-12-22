@@ -1,0 +1,92 @@
+/* ux-pass.css — تحسينات الاتساق واللمس (دفعة 2026-12-22)
+   ملف واحد في آخر الترتيب: بيضبط أحجام اللمس على الموبايل والتابلت، ويحدّد عرض عمود المحتوى
+   على الشاشات الكبيرة بدل ما الكروت تتمدد بعرض الشاشة كله.
+   ما بيغيّرش أي كلمة ولا أي شاشة: نفس العناصر، تنفيذ أنضف. */
+
+/* ---- 1) أهداف اللمس: 44px لأي عنصر تفاعلي بيتلمس (أزرار، حقول، تبويبات، رقائق قابلة للضغط).
+   مش كل عنصر: رقائق المعلومات (span.chip) تفضل مدمجة لأنها مش هدف لمس،
+   ومربعات الاختيار 24×24 جوه صف 44px. القياس في docs/UX-PASS-2026-12-22.md. ---- */
+@media (max-width: 899px) {
+  /* حقول البحث والفلترة كانت 26–28px: صعب تتلمس */
+  input[type="search"],
+  .toolbar input:not([type="checkbox"]):not([type="radio"]),
+  .toolbar select,
+  #studentSearch, #servantSearch, #attendanceSearch, #outSearch {
+    min-height: 44px;
+    padding-block: 8px;
+  }
+  /* الأزرار الصغيرة كانت 34–36px */
+  .mini-btn, .soft-btn { min-height: 40px; }
+  /* التبويبات كانت 38px */
+  .tab { min-height: 44px; }
+  /* رقائق الفلترة كانت 34px */
+  .chip { min-height: 32px; }
+  /* مربعات اختيار كشف الحضور كانت 22×22 */
+  .att-row input[type="checkbox"], .students-check, .ca-check { width: 24px; height: 24px; }
+}
+
+/* ---- 2) الشاشات الكبيرة: عمود محتوى محدود بدل كروت ممدودة ---- */
+@media (min-width: 1024px) {
+  .main-col { max-width: 1120px; margin-inline: auto; }
+  /* النصوص كانت 12.5–13.5px على شاشة 1440 */
+  .panel p, .panel li, .card p, .kv-table td, .kv-table th, .student-main small, .mc-date { font-size: 14px; line-height: 1.7; }
+}
+
+/* ---- 3) تبويبات الاجتماع: أرقام الخطوات كانت بتتقري كعدّادات ----
+   التبويب تنقّل مش خطوة مرقّمة، فنشيل الرقم ونسيب الاسم لوحده. */
+.meeting-tabs .tab::before{content:none}
+.meeting-tabs .tab{padding:12px 6px;font-size:12.5px;min-height:44px;align-content:center}
+
+/* ---- 4) الداشبورد على الشاشات الكبيرة: عمود أضيق فالكروت ما تتمددش ---- */
+@media (min-width: 1024px) {
+  #dashboardView { max-width: 980px; margin-inline: auto; }
+  .next-meeting { max-width: 100%; }
+  .next-meeting-main strong { font-size: 18px; }
+}
+
+/* ---- 5) الموبايل والتابلت: العناصر الحقيقية، بالأسبقية الصح ----
+   شرائح الفلترة الحقيقية هي أزرار #sdQuick (مش .sd-chips: دي رقائق داخل كارت المخدوم).
+   students.css بيديها overflow-x:auto أصلاً، وهنا بنثبّت صف واحد بلا لف وبلا تصغير،
+   ونكبّر الأزرار لـ44px. رقائق الكارت نفسها ما بتتلمسش من هنا. */
+@media (max-width: 899px) {
+  #studentsView .sd-quick { flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; }
+  #studentsView .sd-quick > * { flex: 0 0 auto; }
+  #studentsView .sd-quick button { flex: 0 0 auto; min-height: 44px; }
+  /* تبويبات شاشة الاجتماع: #planTabs .tab في identity.css بيديها 38px، ودي نفس الأسبقية وملفنا آخر */
+  #planTabs .tab { min-height: 44px; }
+  /* أزرار الحضور الجماعي: القاعدة اللي كانت بتغلبنا هي #attendanceView .quick-actions .soft-btn في meetings-pro.css */
+  #attendanceView .quick-actions .soft-btn { min-height: 44px; }
+  .mini-btn, .soft-btn { min-height: 44px; }
+  /* مربعات الاختيار: الصندوق نفسه 24×24 (حجم مقروء)، والصف اللي بيتلمس 44px */
+  #attendanceView input[type="checkbox"], #outreachView input[type="checkbox"] { width: 24px; height: 24px; }
+  #attendanceView .att-row, #attendanceView .attendance-toolbar,
+  #outreachView .out-row, #outreachView .outreach-toolbar { min-height: 44px; }
+  /* زر إظهار كلمة السر كان 38×38 */
+  .kt-eye { width: 44px; height: 44px; }
+  /* الرقائق القابلة للضغط 44px؛ رقائق المعلومات (span) تفضل مدمجة لأنها مش هدف لمس */
+  button.chip, a.chip, .chip[role="button"] { min-height: 44px; }
+  /* شريط أدوات المخدومين: الترتيب 38 والتجميع 38 وأزرار العرض 38×32 وأزرار الكارت 38 */
+  #studentsView #sdSort, #studentsView #sdGroupBtn, #studentsView .sd-btn { min-height: 44px; }
+  #studentsView .sd-seg button { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
+  /* كارت الاجتماع على الداشبورد (تابلت): 39px */
+  .co-sd { min-height: 44px; }
+}
+
+/* ---- 6) الشاشات الكبيرة: عناصر التنقل الجانبي كانت 38px ---- */
+@media (min-width: 1024px) {
+  .nav-item.side-item { min-height: 44px; }
+}
+
+/* ---- 7) نفس العناصر على الشاشات الكبيرة: نفس الارتفاع، بس بلا شرط الموبايل ---- */
+.kt-eye { width: 44px; height: 44px; }
+.mini-btn { min-height: 44px; }
+.tab { min-height: 44px; }
+.co-sd { min-height: 44px; }
+#studentsView .sd-btn.icon { width: 44px; min-width: 44px; }
+.side-item { min-height: 44px; }
+
+/* ---- 8) نفس الأهداف على الديسكتوب: قاعدة أعلى أسبقية من design-system.css و identity.css ---- */
+.sidebar .side-item { min-height: 44px; }                       /* كان 38: design-system.css:320 */
+#planTabs .tab { min-height: 44px; }                             /* كان 38: identity.css:158 */
+#attendanceView .quick-actions .soft-btn { min-height: 44px; }   /* كان 36: meetings-pro.css:69 */
+#attendanceView input[type="checkbox"], #outreachView input[type="checkbox"] { width: 24px; height: 24px; }
