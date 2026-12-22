@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(process.env.KTGATE_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
 /* مكان الصور: UXSHOTS_DIR، وإلا /downloads */
 const SHOTS = process.env.UXSHOTS_DIR || '/downloads';
+/* عنوان موقع جاهز: KTGATE_URL. لو موجود، السكربت يقيس الموقع المنشور نفسه بدل ما يخدم الشجرة محليًا */
+const LIVE_URL = process.env.KTGATE_URL || '';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8', '.png': 'image/png', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
 
 function startServer() {
@@ -88,9 +90,14 @@ const MEASURE = () => {
 };
 
 (async () => {
-  const { server, port } = await startServer();
-  if (!existsSync(path.join(ROOT, 'index.html'))) { console.log('no index.html under ' + ROOT); process.exit(1); }
-  const base = 'http://127.0.0.1:' + port;
+  let server = null, port = 0;
+  if (LIVE_URL) {
+    console.log('measuring the served build at ' + LIVE_URL);
+  } else {
+    ({ server, port } = await startServer());
+    if (!existsSync(path.join(ROOT, 'index.html'))) { console.log('no index.html under ' + ROOT); process.exit(1); }
+  }
+  const base = LIVE_URL ? LIVE_URL.replace(/\/$/, '') : 'http://127.0.0.1:' + port;
   const chromium = await loadChromium();
   if (!chromium) { console.log('no chromium'); process.exit(1); }
   const browser = await chromium.launch({ executablePath: process.env.KTGATE_CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
@@ -121,6 +128,6 @@ const MEASURE = () => {
     await ctx.close();
   }
   await browser.close();
-  server.close();
+  if (server) server.close();
   console.log(JSON.stringify(report, null, 1));
 })();
