@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.9.9-cloud">
+  <meta name="kt-version" content="v1-2.9.11-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -211,7 +211,14 @@
     }
     window.KTIntro={
       isDone:function(){return done;},
-      ready:function(){ if(done)return; done=true; clearTimeout(slow); clearTimeout(watchdog); setTimeout(finish,Math.max(0,t0+MIN-Date.now())); },
+      /* فتح ناجح بعد ما المراقب رسم كارت الخطأ: الكارت لازم يتشال. الحالة اللي اتشافت على
+         2.9.9 المنشورة: نداء الجلسة خد 9 ثواني، المراقب رسم عند 7، والتطبيق فتح من النسخة
+         بعدها — والمستخدم شاف «مفيش رد من السيرفر» فوق تطبيق شغال، لأن done كان مقفول. (FIX-049) */
+      ready:function(){
+        done=true; clearTimeout(slow); clearTimeout(watchdog);
+        try{ window.__ktBootFailed=false; }catch(_){}
+        setTimeout(finish,Math.max(0,t0+MIN-Date.now()));
+      },
       fail:function(msg){ showFail(msg); },
       skip:function(){ done=true; clearTimeout(watchdog); finish(); },
       /* شبكة أمان: لو التطبيق ما وصلش لشاشة صالحة في المهلة، تظهر رسالة وزرار بدل ما تفضل الشاشة سايبة */
@@ -656,7 +663,7 @@
         <div><h3>نسخة التطبيق</h3><p>الرقم ده هو اللي بيتقال لو حصلت مشكلة: <b id="appVersionText" dir="ltr">—</b></p></div>
         <button type="button" class="secondary-btn" id="appVersionCheck">تحقق من التحديث</button>
       </div>
-      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.9.9 · Supabase + PWA</div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.9.11 · Supabase + PWA</div>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>

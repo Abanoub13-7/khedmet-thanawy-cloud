@@ -204,6 +204,10 @@
           throw sessErr || new Error('offline_no_identity');
         }
         offlineMode = true;
+        /* الفتح من النسخة المحفوظة بياخد ثانية أو اتنين (IndexedDB)، والمراقب بيعدّ 10 ثواني
+           من أول تحميل — والنداء اللي فشل كان واخد 9 منها. من غير العلامة دي المراقب بيرسم
+           كارت «مفيش رد من السيرفر» فوق تطبيق فتح فعلًا. (FIX-048) */
+        try { root.__ktOfflineBoot = true; } catch (_) { }
         sess = { user: { id: uid }, offline: true };
       } else {
         sess = await askLogin();

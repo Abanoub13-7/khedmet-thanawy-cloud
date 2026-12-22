@@ -546,7 +546,7 @@ let bootWatchT=0;
 function bootWatchdog(ms){
   clearTimeout(bootWatchT);
   bootWatchT=setTimeout(()=>{
-    if(window.__ktAppReady||window.__ktGateOpen)return;
+    if(window.__ktAppReady||window.__ktGateOpen||window.__ktOfflineBoot)return;
     bootStatus('error','مفيش رد من السيرفر. اتأكد من النت، ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام رجّعه من اللوحة واضغط «إعادة المحاولة».');
   },ms||7000);
 }
