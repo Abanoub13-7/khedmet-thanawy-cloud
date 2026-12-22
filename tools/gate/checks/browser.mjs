@@ -1674,6 +1674,45 @@ export async function runBrowser() {
       };
     });
 
+    /* I233: شيب الدور بيوصف الصف، مش اللي داخل. نفس الصف لازم يقرا نفسه في أي جلسة،
+       ولو السيرفر ما رجّعش الصلاحية مع الصف ما فيش شيب دور بدل التخمين. */
+    await step('I233', 'the role chip comes from the row, not from whoever is signed in', async p => {
+      const out = await p.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        window.KTData.setAccountScope('gate-account');
+        const prevRole = window.KTRole.get();
+        const realAdminList = window.KTDB.adminList;
+        const rows = [
+          { userId: 'u-a', role: 'admin', canManageAccounts: true, name: 'صاحب الصلاحية', email: 'owner@x', active: true },
+          { userId: 'u-b', role: 'admin', canManageAccounts: false, name: 'أمين تاني', email: 'other@x', active: true },
+        ];
+        window.KTDB.adminList = async () => ({ profiles: rows, unlinked: [] });
+        const chipOf = email => {
+          const all = [...document.querySelectorAll('#teamCard .acct-row')];
+          const row = all.find(r => (r.textContent || '').indexOf(email) >= 0);
+          return row ? (row.querySelector('.chip') || {}).textContent || '' : 'no-row';
+        };
+        window.KTRole.set({ role: 'admin', name: 'صاحب', userId: 'u-a', canManageAccounts: true });
+        window.go('settings'); await wait(350);
+        const asOwner = { owner: chipOf('owner@x'), other: chipOf('other@x') };
+        /* جلسة تانية بصلاحية إدارة برضه (من غيرها القسم ما بيظهرش أصلًا)، وحساب مختلف */
+        window.KTRole.set({ role: 'admin', name: 'تالت', userId: 'u-c', canManageAccounts: true });
+        window.go('settings'); await wait(350);
+        const asOther = { owner: chipOf('owner@x'), other: chipOf('other@x') };
+        window.KTDB.adminList = async () => ({ profiles: rows.map(r => ({ userId: r.userId, role: r.role, name: r.name, email: r.email, active: r.active })), unlinked: [] });
+        window.go('settings'); await wait(350);
+        const noField = { owner: chipOf('owner@x'), other: chipOf('other@x') };
+        window.KTDB.adminList = realAdminList;
+        window.KTRole.set(prevRole);
+        return { asOwner, asOther, noField };
+      });
+      const same = out.asOwner.owner === out.asOther.owner && out.asOwner.other === out.asOther.other;
+      return {
+        ok: same && out.asOwner.owner === 'مدير النظام' && out.asOwner.other === 'أمين خدمة' && out.noField.owner === '' && out.noField.other === '',
+        detail: JSON.stringify(out),
+      };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
