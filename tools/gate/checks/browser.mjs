@@ -1305,6 +1305,67 @@ export async function runBrowser() {
       return out;
     });
 
+    /* I243 (FIX-048): فتح بارد والتوكن فاتت صلاحيته والسيرفر مش بيرد.
+       قبل الإصلاح كان التطبيق بيقف على كارت/شاشة دخول ومفيش حاجة وراه، رغم إن الهوية
+       والنسخة المحفوظة على الجهاز. القشرة من الـservice worker الحقيقي، والنسخة بتتكتب
+       بدالة التطبيق نفسه (snapshotSave)؛ اللي بيتزرع هو الهوية المحفوظة واستدعاء الجلسة
+       اللي بيرفض زي شبكة بتعلّق. */
+    await step('I243', 'a cold open with an aged session and no reply from the server opens on the saved copy, not a login gate', async () => {
+      const cctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+      await cctx.route('**/*.supabase.co/**', route => route.abort());
+      await cctx.route('**/supabase.co/**', route => route.abort());
+      await cctx.addInitScript(() => {
+        let real;
+        Object.defineProperty(window, 'KTDB', {
+          configurable: true,
+          get() { return real; },
+          set(v) {
+            real = v;
+            try { v.session = () => { const e = new Error('no reply'); e.name = 'KTTimeout'; return Promise.reject(e); }; } catch (_) { }
+          },
+        });
+      });
+      const cp = await cctx.newPage();
+      let out = { ok: false, detail: '' };
+      try {
+        await cp.goto(base + '/', { waitUntil: 'load', timeout: 30000 });
+        await cp.evaluate(() => navigator.serviceWorker.ready.then(r => !!r.active));
+        await cp.waitForTimeout(800);
+        const cached = await cp.evaluate(async () => { const ks = await caches.keys(); if (!ks.length) return 0; const c = await caches.open(ks[0]); return (await c.keys()).length; });
+        const seed = await cp.evaluate(async () => {
+          const uid = 'u-offline-check';
+          localStorage.setItem('kt-session-uid-v1', uid);
+          localStorage.setItem('kt-account-scope-v1', uid);
+          localStorage.setItem('kt-me-cache-v1', JSON.stringify({ userId: uid, role: 'admin', name: 'admin', canManageAccounts: true }));
+          const saved = await window.KTDB.snapshotSave({
+            uid, role: 'admin', me: { userId: uid, role: 'admin', name: 'admin', canManageAccounts: true },
+            at: new Date().toISOString(), appVersion: 'gate', dataVersion: 7, counts: { students: 1 },
+            data: { version: 7, students: [{ id: 'S-OFF1', name: 'SAVED-ROW', grade: 'g', active: true }], meetings: [], servants: [], attendance: [], outreach: [], settings: {}, auditLog: [] },
+          });
+          const back = await window.KTDB.snapshotLoad(uid, { dataVersion: 7 });
+          return { ok: saved && saved.ok, which: back && back.which };
+        });
+        await cp.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+        await cp.waitForTimeout(6000);
+        const seen = await cp.evaluate(() => {
+          const g = document.getElementById('ktCloudGate');
+          return {
+            gate: !!(g && getComputedStyle(g).display !== 'none'),
+            fromSnapshot: document.body.classList.contains('from-snapshot'),
+            offline: document.body.classList.contains('is-offline'),
+            rows: window.KTData && window.KTData.state && window.KTData.state.students ? window.KTData.state.students.length : 0,
+            deadEnd: /\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644|\u0645\u0641\u064a\u0634 \u0631\u062f \u0645\u0646/.test((document.body ? document.body.innerText : '') || ''),
+            text: ((document.body ? document.body.innerText : '') || '').replace(/\s+/g, ' ').slice(0, 90),
+          };
+        });
+        out = {
+          ok: cached > 0 && seed.ok && seed.which === 'current' && !seen.gate && seen.offline && seen.rows > 0 && !seen.deadEnd,
+          detail: JSON.stringify(Object.assign({ cached, seed }, seen)),
+        };
+      } finally { try { await cctx.close(); } catch (_) { } }
+      return out;
+    });
+
     await step('I38', 'the splash shows which version is running', async p => {
       const res = await p.evaluate(() => {
         const v = document.getElementById('bootVer');
