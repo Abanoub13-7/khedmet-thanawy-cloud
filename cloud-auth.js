@@ -162,6 +162,11 @@
   const readSessionUid = () => { try { return localStorage.getItem(UID_KEY) || ''; } catch (_) { return ''; } };
   const dropSessionUid = () => { try { localStorage.removeItem(UID_KEY); } catch (_) { } };
   const hardReload = () => { try { location.replace(location.pathname + location.search); } catch (_) { location.reload(); } };
+  /* الشبكة وصلت لمرحلة إنها مش موجودة: أي SIGNED_OUT بعد كده مش قرار مستخدم،
+     فما ينفعش يمسح الهوية المحفوظة ويقفل التطبيق على شاشة دخول (FIX-048). */
+  let netDown = false;
+  let explicitSignOut = false;
+  try { root.addEventListener('online', () => { netDown = false; }); } catch (_) { }
   const isNetErr = e => !!e && (e.name === 'KTTimeout' || /network|fetch|Failed|timeout|اتصال|offline/i.test(String(e.message || '')));
 
   /* عميل staging (FIX-007): التحميل نفسه مقفول لغير حساب الاختبار، مش
@@ -174,18 +179,35 @@
     const prob = root.KTDB.configProblem ? root.KTDB.configProblem() : null;
     if (prob) { showGate('config', prob); throw new Error(prob); }
 
-    let sess = null, sessErr = null, offlineMode = false;
-    try { sess = await withTimeout(root.KTDB.session(), 9000, 'مفيش رد من السيرفر'); } catch (e) { sessErr = e; sess = null; }
+    let sess = null, sessErr = null, offlineMode = false, offlineMe = null;
+    try { sess = await withTimeout(root.KTDB.session(), 9000, 'مفيش رد من السيرفر'); } catch (e) { sessErr = e; sess = null; if (isNetErr(e)) netDown = true; }
     /* جلسة منتهية = مفيش جلسة. الدخول الجديد محتاج نت بطبيعته، فما نبنish التطبيق على توكن ميت */
     if (sess && sess.expires_at && (Number(sess.expires_at) * 1000) < Date.now()) sess = null;
     if (!sess) {
-      /* مفيش جلسة = مفيش هوية. الكاش لوحده ما بيدخلش حد التطبيق.
-         لكن لو السؤال نفسه ما وصلش (شبكة واقفة)، ده عطل مش «سجّل دخول»: نقولها. */
-      if (sessErr && isNetErr(sessErr)) {
-        showGate('config', 'مفيش اتصال بالسيرفر. اتأكد من النت. ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام، رجّعه من لوحة Supabase وبعدها اضغط «حاول تاني».');
-        throw sessErr;
+      /* «مفيش جلسة» مش دايمًا معناها «مفيش حد مسجّل»: KTDB.session() بيرجّع null من غير
+         أي خطأ لما النداء نفسه يفشل بسرعة، ولما التوكن يقدم. فالحكم مش على نوع الخطأ
+         لوحده: الشبكة الغايبة (أو نداء فشل شبكيًا) معناها إن الجهاز مش قادر يسأل،
+         والجهاز اللي كان فاتح قبل كده بيفتح على نسخته. أونلاين ومن غير جلسة = دخول. */
+      let netish = (sessErr && isNetErr(sessErr)) || (root.navigator && root.navigator.onLine === false);
+      if (netish) {
+        if (!sessErr) netDown = true;
+        const uid = readSessionUid() || readScope();
+        offlineMe = uid ? cachedFor(uid) : null;
+        if (!offlineMe && uid && root.KTDB && typeof root.KTDB.snapshotLoad === 'function') {
+          try {
+            const snap = await root.KTDB.snapshotLoad(uid, { dataVersion: hooks && hooks.dataVersion });
+            if (snap && snap.rec && snap.rec.me && snap.rec.me.role) offlineMe = snap.rec.me;
+          } catch (_) { offlineMe = null; }
+        }
+        if (!offlineMe) {
+          showGate('config', 'مفيش اتصال بالسيرفر. اتأكد من النت. ولو مشروع Supabase متوقف (paused) بعد فترة بدون استخدام، رجّعه من لوحة Supabase وبعدها اضغط «حاول تاني».');
+          throw sessErr || new Error('offline_no_identity');
+        }
+        offlineMode = true;
+        sess = { user: { id: uid }, offline: true };
+      } else {
+        sess = await askLogin();
       }
-      sess = await askLogin();
     }
     /* الهوية اللي الصفحة اتبنت عليها تتسجّل على كل مسار، مش على مسار me() الناجح بس.
        مسار offline (السحب نجح و me() ما ردّش) كان بيبني واجهة الأمين من الكاش بدون ما
@@ -208,10 +230,11 @@
     if (!offlineMode && !isStagingHost() && root.KTDB.startWarmPull) { try { root.KTDB.startWarmPull(); } catch (_) { /* تجاهل */ } }
     /* الدور: أمين الخدمة أو خادم. الحساب اللي مالوش ملف متربط مبيدخلش (القفل الافتراضي) */
     let me = null;
-    if (offlineMode) me = cachedFor(sess && sess.user && sess.user.id);
-    else try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); saveMe(me); if (sess && sess.user && sess.user.id) { saveScope(sess.user.id); saveSessionUid(sess.user.id); } }
+    if (offlineMode) me = offlineMe || cachedFor(sess && sess.user && sess.user.id);
+    else try { me = await withTimeout(root.KTDB.me(), 15000, 'مفيش رد من السيرفر'); netDown = false; saveMe(me); if (sess && sess.user && sess.user.id) { saveScope(sess.user.id); saveSessionUid(sess.user.id); } }
     catch (e) {
       const offline = isNetErr(e);
+      if (offline) netDown = true;
       /* النت قطع بعد ما التطبيق فتح: نكمل بالملف المحفوظ بدل شاشة الخطأ */
       const cached = offline ? cachedFor(sess && sess.user && sess.user.id) : null;
       if (cached) { offlineMode = true; me = cached; }
@@ -317,6 +340,9 @@
       if (ev === 'INITIAL_SESSION') {
         const uid0 = sess && sess.user && sess.user.id ? String(sess.user.id) : '';
         const was0 = readSessionUid();
+        /* إشعار «مفيش جلسة» والسيرفر مش موجود مش معناه إن الجهاز اتسجّل خروجه:
+           الهوية المحفوظة بتفضل، والتطبيق بيفضل فاتح على آخر نسخة. (FIX-048) */
+        if (!uid0 && (netDown || (root.navigator && root.navigator.onLine === false)) && was0) return;
         if (!uid0) { dropMe(); dropScope(); dropSessionUid(); hardReload(); return; }
         if (was0 && uid0 !== was0) {
           dropMe(); dropScope(); dropSessionUid(); saveSessionUid(uid0);
@@ -328,6 +354,9 @@
         return;
       }
       if (ev === 'SIGNED_OUT') {
+        /* مش خروج: السيرفر مش موجود. الهوية المحفوظة والنسخة بتفضل، والتطبيق بيفضل فاتح
+           على آخر بيانات لحد ما النت يرجع. (FIX-048) */
+        if (!explicitSignOut && (netDown || (root.navigator && root.navigator.onLine === false))) return;
         /* مفيش شاشة دخول فوق تطبيق شغّال: التطبيق اللي تحت لسه فيه دور وبيانات
            الحساب القديم، فأي دخول بعدها كان بيستخدمهم. الخروج = تحميل جديد دايمًا. */
         dropMe();
@@ -409,6 +438,7 @@
         : 'هتسجّل خروجك من الجهاز ده بس. البيانات على السحابة مش هتتأثر.';
       const ok = root.askDialog ? await root.askDialog({ title: 'تسجيل الخروج', message: outMsg, okText: 'تسجيل الخروج', cancelText: 'إلغاء' }) : true;
       if (!ok) return;
+      explicitSignOut = true;
       await root.KTDB.signOut();
       location.reload();
     };
