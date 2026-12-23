@@ -2498,14 +2498,14 @@ export async function runUnit() {
       },
       {
         name: 'del on a row store',
-        edit: D2 => { D2.state.students = D2.state.students.filter(x => x.id !== 'S1'); },
+        edit: D2 => { D2.markDelete('students', ['S1']); D2.state.students = D2.state.students.filter(x => x.id !== 'S1'); },
         expectId: 'S1',
       },
       {
         name: 'del on a key/value store',
         edit: D2 => { D2.state.settings = Object.assign({}, D2.state.settings, { theme: 'dark' }); },
         expectId: 'theme',
-        second: D2 => { D2.state.settings = Object.assign({}, D2.state.settings, { theme: undefined }); delete D2.state.settings.theme; },
+        second: D2 => { D2.markDelete('settings', ['theme']); D2.state.settings = Object.assign({}, D2.state.settings, { theme: undefined }); delete D2.state.settings.theme; },
       },
     ];
     for (const c of KIND_CASES) {
@@ -2542,6 +2542,8 @@ export async function runUnit() {
       await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
       const wireOf = i => JSON.stringify(((fake.state.sentBatches[i] || []).filter(o => o.s !== 'metadata')));
       fake.state.failAfterApply = true;
+      /* الحذف بقى نيّة صريحة: من غير markDelete مفيش عملية حذف بتتولّد أصلًا. */
+      D.markDelete('students', ['S1']);
       D.state.students = D.state.students.filter(x => x.id !== 'S1');
       await D.commitQueued();
       await D.awaitQueuePersist();
@@ -2556,6 +2558,43 @@ export async function runUnit() {
         ok: queued === 1 && wire1 !== '[]' && wire1 === wire2 && afterFirst === afterSecond && D.pendingInfo().count === 0,
         detail: JSON.stringify({ queued, wire1, wire2, sameState: afterFirst === afterSecond }),
       };
+    });
+
+    /* الاتجاه التاني لنفس القاعدة: صف ناقص من الذاكرة من غير نيّة حذف ما يطلعش عملية حذف.
+       ده اللي بيمنع جولة موجودة على السيرفر تتمسح لمجرد إن جهاز ما شافهاش. */
+    await runS('I118', 'a row removed from memory without a delete intent sends no delete at all', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      D.state.students.push({ id: 'S9', name: 'مخدوم حارس', grade: 'أولى ثانوي', active: true });
+      await D.commitQueued();
+      const batchesBefore = fake.state.sentBatches.length;
+      D.state.students = D.state.students.filter(x => x.id !== 'S9');
+      await D.commitQueued();
+      const wire = JSON.stringify(((fake.state.sentBatches[batchesBefore] || []).filter(o => o.s !== 'metadata')));
+      /* الاتنين مطلوبين: ولا عملية حذف على السلك، والصف اللي في القاعدة لسه مكانه.
+         الأول لوحده يعدّي لو الحفظ ما اتبعتش أصلًا لأي سبب تاني. */
+      const onServer = (fake.tables.students || []).some(s2 => s2 && s2.id === 'S9');
+      return { ok: wire === '[]' && onServer === true, detail: JSON.stringify({ wire, onServer, batchesBefore }) };
+    });
+
+    /* النيّة معلّقة على الحساب اللي اتقالت فيه: تبديل النطاق بيسقطها.
+       من غير كده نيّة من حساب قديم بتتحوّل لعملية حذف تحت الحساب الجديد لو الصف غاب من الذاكرة. */
+    await runS('I118', 'a delete intent does not survive a switch to another account', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      D.state.students.push({ id: 'S8', name: 'مخدوم نطاق', grade: 'أولى ثانوي', active: true });
+      await D.commitQueued();
+      D.markDelete('students', ['S8']);
+      D.setAccountScope('u-2');                     /* حساب تاني على نفس الجهاز */
+      const batchesBefore = fake.state.sentBatches.length;
+      D.state.students = D.state.students.filter(x => x.id !== 'S8');
+      await D.commitQueued();
+      const wire = JSON.stringify(((fake.state.sentBatches[batchesBefore] || []).filter(o => o.s !== 'metadata')));
+      const onServer = (fake.tables.students || []).some(s2 => s2 && s2.id === 'S8');
+      D.setAccountScope('u-1');                     /* نرجّع النطاق للفحص اللي بعده */
+      return { ok: wire === '[]' && onServer === true, detail: JSON.stringify({ wire, onServer, batchesBefore }) };
     });
 
     /* ---------- الفتح من اللقطة: الطابور الحقيقي، مش localStorage ---------- */

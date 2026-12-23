@@ -24,13 +24,28 @@
   const lastSent = () => O().lastSentMap(S().outreach);
   const sentPass = (s, mode, map) => { if (!mode) return true; const t = map.get(s.id); if (mode === 'sent') return !!t; if (mode === 'never') return !t; const days = mode === 'd7' ? 7 : 30; return !t || (Date.now() - new Date(t).getTime()) > days * 864e5; };
   const sentMode = () => ($('outSent') ? $('outSent').value : '');
-  const visible = () => { const m = lastSent(), md = sentMode(); return O().filterStudents(S().students, filters()).filter(s => sentPass(s, md, m)); };
+  /* جولة محددة: الخادم اللي جاله إشعار جولة بيشوف بنود الجولة بتاعته بس. */
+  const focusIds = () => {
+    try {
+      const f = root.KTRoundsUI && root.KTRoundsUI.focusRound && root.KTRoundsUI.focusRound();
+      if (!f) return null;
+      const items = ((root.KTData && KTData.state && KTData.state.roundItems) || []).filter(i => i.roundId === f);
+      const me = (root.KTRole && root.KTRole.servantId) ? root.KTRole.servantId() : '';
+      const mine = me ? items.filter(i => i.servantId === me) : items;
+      return new Set(mine.map(i => i.studentId));
+    } catch (_) { return null; }
+  };
+  const visible = () => { const m = lastSent(), md = sentMode(), fids = focusIds(); return O().filterStudents(S().students, filters()).filter(s => sentPass(s, md, m)).filter(s => !fids || fids.has(s.id)); };
   const ago = iso => { const d = Math.floor((Date.now() - new Date(iso).getTime()) / 864e5); return d <= 0 ? 'اليوم' : d === 1 ? 'أمس' : 'قبل ' + d + ' يوم'; };
   const selectedStudents = () => S().students.filter(s => selected.has(s.id)).sort((a, b) => String(a.name).localeCompare(String(b.name), 'ar'));
 
   function renderList() {
     const vis = visible(), selVis = vis.filter(s => selected.has(s.id)).length, sentMap = lastSent();
-    $('outCount').textContent = `المعروض: ${vis.length} · المحدد من المعروض: ${selVis} · إجمالي المحدد: ${selected.size}`;
+    const fids = focusIds();
+    $('outCount').innerHTML = `المعروض: ${vis.length} · المحدد من المعروض: ${selVis} · إجمالي المحدد: ${selected.size}` +
+      (fids ? ' · <span class="chip navy">بنود جولتك بس</span> <button type="button" class="mini-btn" id="outClearRound">إظهار الكل</button>' : '');
+    const clr = $('outClearRound');
+    if (clr) clr.onclick = () => { try { root.KTRoundsUI.clearFocus(); } catch (_) { } renderAll(); };
     $('outList').innerHTML = vis.length ? vis.map(s => {
       const st = C().channelStatus(s);
       return `<label class="out-row ${s.active === false ? 'inactive' : ''}"><input type="checkbox" data-sid="${esc(s.id)}" ${selected.has(s.id) ? 'checked' : ''} aria-label="تحديد ${esc(s.name)}">
@@ -199,6 +214,10 @@
       const prev = { idx: session.idx, ended: session.ended, blocked: session.blocked, status: it.rec ? it.rec.status : null, created: !it.rec, confirmedAt: it.rec ? (it.rec.confirmedAt || null) : null, openedAt: it.rec ? (it.rec.openedAt || null) : null };
       if (!it.rec) { it.rec = O().makeRecord(it.student, session.tpl, it.message, session.batchId, 'prepared', extraOf(it)); S().outreach.push(it.rec); }
       O().setStatus(it.rec, status);
+      /* الرسالة اللي اتبعتت من هنا هي الافتقاد نفسه: البند يتعلّم في نفس الحفظ. */
+      if (status === 'sent_confirmed' && it.student && root.KTRoundsUI && root.KTRoundsUI.markFromOutreach) {
+        try { root.KTRoundsUI.markFromOutreach(it.student.id, 'whatsapp', it.rec.id); } catch (_) { }
+      }
       const j = nextPending(session.idx);
       if (j < 0) { session.ended = true; session.blocked = false; }
       else { session.idx = j; openCurrent(); }          // ما زلنا داخل نقرة المستخدم
@@ -321,6 +340,23 @@
     } finally { busy = false; }
   }
 
+  /* السجل لازم يقول الافتقاد ده تبع أنهي جولة. السجل بيعرف الجولة من نفسه (roundId)
+     أو من بند الجولة اللي اتعلّم بنفس السجل (outreachId) — الاتنين موجودين في البيانات. */
+  function roundOfRecord(r) {
+    try {
+      const st = (root.KTData && KTData.state) || {};
+      if (r && r.roundId) { const x = (st.rounds || []).find(y => y.id === r.roundId); if (x) return x; }
+      const it = (st.roundItems || []).find(i => i.outreachId && i.outreachId === r.id);
+      if (it) return (st.rounds || []).find(y => y.id === it.roundId) || null;
+      return null;
+    } catch (_) { return null; }
+  }
+  function roundChip(r) {
+    const rd = roundOfRecord(r);
+    if (!rd) return '';
+    return '<span class="chip green" title="ضمن جولة افتقاد">جولة ' + esc(rd.name) + '</span>';
+  }
+
   /* ---------- السجل ---------- */
   const hFilters = () => ({ q: $('ohSearch').value, from: $('ohFrom').value, to: $('ohTo').value, grade: $('ohGrade').value, status: $('ohStatus').value, kind: $('ohKind').value });
   function renderHistory() {
@@ -331,7 +367,7 @@
       hs.innerHTML = card('', all.length, 'إجمالي السجلات') + card('ok', c('sent_confirmed'), 'تم تأكيدها') + card('nv', c('opened') + c('prepared'), 'مفتوحة / مجهزة') + card('wn', c('skipped') + c('canceled') + c('failed_to_open'), 'تخطي / إلغاء / فشل') + card('wk', wk, 'آخر 7 أيام'); } } catch (e) { /* عرض فقط */ }
     $('ohList').innerHTML = list.length ? list.map(r => `<article class="out-row out-hist st-${esc(r.status)}"><span class="op-av" aria-hidden="true">${(window.KTFace && KTFace.photoImg(KTFace.byId(r.studentId))) || esc(String(r.studentName).trim().slice(0,1)||'؟')}</span><div class="out-main"><strong>${esc(r.studentName)}</strong><small>${r.kind === 'birthday' ? '<span class=\"chip gold\">عيد ميلاد</span> ' : ''}${r.channel === 'sms' ? '<span class=\"chip\">SMS</span> ' : ''}${esc(r.grade)} · ${esc(fmtDT(r.createdAt))}</small>
         <small class="out-snip">${esc(String(r.message).replace(/\s+/g, ' ').slice(0, 90))}${r.message.length > 90 ? '…' : ''}</small></div>
-        <div class="out-wa"><span dir="ltr" class="out-num">${esc(r.whatsappNumber)}</span><span class="chip ${O().STATUS_CHIP[r.status] || ''}">${esc(recLabel(r))}</span></div>
+        <div class="out-wa">${roundChip(r)}<span dir="ltr" class="out-num">${esc(r.whatsappNumber)}</span><span class="chip ${O().STATUS_CHIP[r.status] || ''}">${esc(recLabel(r))}</span></div>
         <div class="out-act"><button type="button" class="mini-btn" data-rec="${esc(r.id)}">عرض</button></div></article>`).join('')
       : '<div class="panel empty-hint">لا توجد سجلات بعد. ستظهر هنا كل محاولات التواصل.</div>';
   }

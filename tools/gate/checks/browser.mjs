@@ -2185,6 +2185,264 @@ export async function runBrowser() {
       return { ok: bytes.length > 1000 && head === '%PDF-', detail: JSON.stringify({ name: dl.suggestedFilename(), bytes: bytes.length, head, tab: tabbed.tabText, paneBody: shown.body, created: afterCreate.rounds, assigned: afterEven.assigned, seeded }) };
     });
 
+    /* ---------- 2.11.3: الجولات كجزء من شغل الخادم ---------- */
+    const freshRoundPage = async (p) => { await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 }); await p.waitForSelector('#dashboardView', { timeout: 15000 }); };
+    const seedRound = async (p, o) => p.evaluate((o) => {
+      const items = o.items || 2, role = o.role || 'admin', me = o.me || 'V1';
+      const st = window.KTData.state;
+      st.servants = [{ id: 'V1', name: 'خادم أول', active: true }, { id: 'V2', name: 'خادم تاني', active: true }];
+      /* شكل الصف من kt_students الحقيقي: contactSchema/contactNumber/phone/gender/education
+         موجودين في السجلات الفعلية، والجلسة بتقرأ منهم. صف ناقصهم ما بيرسمش. */
+      const mk = (id, name, grade, num) => ({
+        id, name, grade, active: true, gender: 'ولد', education: '', notes: '', address: '',
+        phone: num, contactNumber: num, whatsappNumber: num, noWhatsapp: false, sameWhatsappContact: false,
+        contactSchema: 1, legacyPhone: num, birthDate: '', createdAt: '2026-10-01', additionalPhones: [],
+      });
+      st.students = [mk('S1', 'أحمد', 'أولى ثانوي', '01280520061'), mk('S2', 'مريم', 'أولى ثانوي', '01280520062'), mk('S3', 'كيرلس', 'تانية ثانوي', '01280520063')];
+      st.rounds = [{ id: 'R-T1', name: 'جولة الفحص', from: '2026-12-01', to: '2026-12-31', status: 'open', createdAt: '2026-12-01T10:00:00Z' }];
+      st.roundItems = [
+        { id: 'RI-T1', roundId: 'R-T1', servantId: me, studentId: 'S1', studentName: 'أحمد', grade: 'أولى ثانوي', status: 'pending', method: '', reason: '', note: '' },
+        { id: 'RI-T2', roundId: 'R-T1', servantId: me, studentId: 'S2', studentName: 'مريم', grade: 'أولى ثانوي', status: 'pending', method: '', reason: '', note: '' },
+        { id: 'RI-T3', roundId: 'R-T1', servantId: 'V2', studentId: 'S3', studentName: 'كيرلس', grade: 'تانية ثانوي', status: 'pending', method: '', reason: '', note: '' },
+      ].slice(0, items === 2 ? 2 : 3);
+      st.outreach = [];
+      window.KTRole.set({ role, servantId: me, name: role === 'servant' ? 'خادم أول' : 'أمين الخدمة', active: true });
+      try { window.markAllDirty(); } catch (_) { }
+      return { rounds: st.rounds.length, items: st.roundItems.length };
+    }, o || {});
+
+    await step('I250', 'a round notification takes the servant to the send page, and the message marks the item itself', async p => {
+      await freshRoundPage(p);
+      const seeded = await seedRound(p, { role: 'servant' });
+      await p.evaluate(() => window.go('outreach'));
+      await p.waitForTimeout(300);
+      await p.evaluate(() => window.KTRoundsUI.focus('R-T1'));
+      await p.waitForTimeout(700);
+      const focused = await p.evaluate(() => ({ rows: [...document.querySelectorAll('#outList input[data-sid]')].map(x => x.dataset.sid), chip: !!document.getElementById('outClearRound') }));
+      if (!focused.rows.length || focused.rows.indexOf('S3') >= 0 || !focused.chip) return { ok: false, detail: 'focus did not limit the list: ' + JSON.stringify({ focused, seeded }) };
+      const sid = focused.rows[0];
+      await p.evaluate((sid) => { const c = document.querySelector('#outList input[data-sid="' + sid + '"]'); if (c) c.click(); }, sid);
+      await p.evaluate(() => { const t = document.getElementById('outTemplate'); t.value = 'مساء الخير يا {اسم المخدوم}، بنطمن عليك وبنفتقدك.'; t.dispatchEvent(new Event('input', { bubbles: true })); });
+      await p.waitForTimeout(300);
+      const startState = await p.evaluate(() => { const b = document.getElementById('outStart'); return { disabled: !b || b.disabled, exists: !!b }; });
+      await p.evaluate(() => { const b = document.getElementById('outStart'); if (b && !b.disabled) b.click(); });
+      /* «بدء الإرسال» بيسأل تأكيد أول — من غير الضغطة دي الجلسة ما بتتفتحش */
+      await p.waitForSelector('#askDialog[open]', { timeout: 5000 }).catch(() => null);
+      await p.evaluate(() => { const ok = document.getElementById('askOk'); if (ok) ok.click(); });
+      await p.waitForSelector('#osSent', { timeout: 6000 }).catch(() => null);
+      await p.waitForTimeout(300);
+      const sentPressed = await p.evaluate(() => { const b = document.getElementById('osSent'); if (!b) return false; b.click(); return true; });
+      const sessionDiag = await p.evaluate(() => ({ session: !!document.getElementById('outSession'), selected: document.querySelectorAll('#outList input[data-sid]:checked').length, txt: (document.getElementById('outSession') || {}).innerText ? document.getElementById('outSession').innerText.replace(/\s+/g, ' ').slice(0, 160) : '' }));
+      await p.waitForTimeout(1200);
+      const after = await p.evaluate((sid) => {
+        const it = (window.KTData.state.roundItems || []).find(i => i.studentId === sid);
+        const rec = (window.KTData.state.outreach || []).find(r => r.studentId === sid && r.status === 'sent_confirmed');
+        return { status: it && it.status, method: it && it.method, linked: !!(it && it.outreachId && rec && it.outreachId === rec.id) };
+      }, sid);
+      const ok = sentPressed && after.status === 'visited' && after.method === 'whatsapp' && after.linked;
+      return { ok, detail: JSON.stringify({ focused: focused.rows.length, startState, sentPressed, sessionDiag, after }) };
+    });
+
+    await step('I251', 'a visitation record shows which round it belongs to', async p => {
+      await freshRoundPage(p);
+      await seedRound(p, { items: 2 });
+      await p.evaluate(() => {
+        const st = window.KTData.state;
+        st.outreach = [{ id: 'O-T1', studentId: 'S1', kind: 'general', status: 'sent_confirmed', channel: 'whatsapp', message: 'رسالة', whatsappNumber: '01000000001', createdAt: '2026-12-10T09:00:00Z', roundId: 'R-T1' }];
+        window.KTRole.set({ role: 'admin', servantId: 'V1', name: 'أمين الخدمة', active: true });
+        window.go('outreach');
+        const t = document.querySelector('#outTabs [data-otab="history"]'); if (t) t.click();
+      });
+      await p.waitForTimeout(900);
+      const row = await p.evaluate(() => { const el = document.querySelector('#ohList .out-hist'); return el ? (el.textContent || '') : ''; });
+      return { ok: row.indexOf('جولة الفحص') >= 0, detail: JSON.stringify({ row: row.slice(0, 120) }) };
+    });
+
+    await step('I252', 'choosing servants and saving the assignment is one save, with no refresh', async p => {
+      await freshRoundPage(p);
+      await seedRound(p, { items: 2 });
+      await p.evaluate(() => { window.go('outreach'); const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); });
+      await p.waitForTimeout(600);
+      await p.evaluate(() => { const b = document.querySelector('[data-rd-open][data-rd-tab="assign"]'); if (b) b.click(); });
+      await p.waitForTimeout(800);
+      const hasBtn = await p.evaluate(() => !!document.getElementById('rdSaveAssign'));
+      let applies = 0;
+      const onResp = r => { if (r.url().indexOf('kt_apply') >= 0) applies++; };
+      p.on('response', onResp);
+      const chosen = await p.evaluate(() => {
+        const sels = [...document.querySelectorAll('[data-rd-move]')];
+        sels.forEach((el, i) => { el.value = i % 2 ? 'V2' : 'V1'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+        const b = document.getElementById('rdSaveAssign'); if (b) b.click();
+        return sels.length;
+      });
+      await p.waitForTimeout(2500);
+      p.off('response', onResp);
+      const after = await p.evaluate(() => {
+        const its = window.KTData.state.roundItems || [];
+        return { assigned: its.filter(i => i.servantId).length, total: its.length, by: [...new Set(its.map(i => i.servantId))] };
+      });
+      const ok = hasBtn && chosen > 0 && after.assigned === after.total && applies <= 1;
+      return { ok, detail: JSON.stringify({ hasBtn, chosen, applies, after }) };
+    });
+
+    await step('I253', 'an ameen can delete a whole round, and a servant cannot', async p => {
+      await freshRoundPage(p);
+      await seedRound(p, { items: 3, role: 'admin' });
+      await p.evaluate(() => { window.go('outreach'); const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); });
+      await p.waitForTimeout(800);
+      const adminBtn = await p.evaluate(() => !!document.querySelector('[data-rd-delete]'));
+      await p.evaluate(() => { const b = document.querySelector('[data-rd-delete]'); if (b) b.click(); });
+      await p.waitForTimeout(600);
+      const confirmShown = await p.evaluate(() => !!document.querySelector('#askDialog[open]'));
+      await p.evaluate(() => { const ok = document.getElementById('askOk'); if (ok) ok.click(); });
+      await p.waitForTimeout(1800);
+      const after = await p.evaluate(() => ({ rounds: (window.KTData.state.rounds || []).length, items: (window.KTData.state.roundItems || []).length }));
+      const servantSees = await p.evaluate(() => { window.KTRole.set({ role: 'servant', servantId: 'V1', name: 'خادم أول', active: true }); window.go('outreach'); const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); return !!document.querySelector('[data-rd-delete]'); });
+      const ok = adminBtn && confirmShown && after.rounds === 0 && after.items === 0 && servantSees === false;
+      return { ok, detail: JSON.stringify({ adminBtn, confirmShown, after, servantBtn: servantSees }) };
+    });
+
+    await step('I254', 'the rounds create form fits a 360 and a 390px phone: no control past the screen edge', async p => {
+      await freshRoundPage(p);
+      await seedRound(p, { items: 2, role: 'admin' });
+      const out = {};
+      for (const w of [360, 390]) {
+        await p.setViewportSize({ width: w, height: 844 });
+        await p.evaluate(() => { window.go('outreach'); const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); });
+        await p.waitForTimeout(700);
+        out['w' + w] = await p.evaluate(() => {
+          const vw = window.innerWidth;
+          const card = document.querySelector('.rd-new');
+          const btn = document.getElementById('rdCreate');
+          const over = [...document.querySelectorAll('#outRoundsPane *')]
+            .filter(el => !el.closest('[aria-hidden="true"]') && !el.classList.contains('op-orb') && !el.classList.contains('op-plane'))
+            .map(el => ({ el, r: el.getBoundingClientRect() }))
+            .filter(x => x.r.width > 0 && (x.r.right > vw + 1 || x.r.left < -1))
+            .map(x => x.el.tagName + '[' + Math.round(x.r.left) + ',' + Math.round(x.r.right) + ']');
+          const inside = !!(card && btn && btn.getBoundingClientRect().right <= card.getBoundingClientRect().right + 1 && btn.getBoundingClientRect().bottom <= card.getBoundingClientRect().bottom + 1);
+          return { vw, scrollW: document.documentElement.scrollWidth, over: over.slice(0, 4), inside, btnL: btn ? Math.round(btn.getBoundingClientRect().left) : null };
+        });
+      }
+      await p.setViewportSize({ width: 390, height: 844 });
+      const bad = Object.entries(out).filter(([, v]) => v.over.length || !v.inside || v.scrollW > v.vw + 1).map(([k]) => k);
+      return { ok: bad.length === 0, detail: JSON.stringify(out) };
+    });
+
+    /* ---------- 2.11.3: نيّة الحذف بعد التأكيد بس ----------
+       لو المستخدم داس حذف ورجع في التأكيد، ما يفضلش في الجلسة نيّة حذف معلّقة: الصف اللي غاب
+       من الذاكرة بعد كده (قراءة قديمة، جهاز تاني) كان بيتمسح من السيرفر من غير ما حد يمسحه.
+       الفحص بيقيس الحاجتين اللي بيبانوا من بره التطبيق:
+       (١) الإلغاء ما بيسجّلش نيّة، والحفظ اللي بعده ما بيكتبش عملية حذف — وده بنشوفه من عمليات
+           معاملة الحفظ نفسها (نفس الدفعة اللي بتروح kt_apply).
+       (٢) التأكيد بيسجّل النيّة على الاجتماع وسجلات حضوره، والعمليات بتتحط في الطابور للرفع. */
+    await step('I255', 'cancelling a delete leaves no intent behind: the next save writes no delete, while a confirmed delete marks and queues one', async p => {
+      await freshRoundPage(p);
+      const hooked = await p.evaluate(() => {
+        window.__gateWire = [];
+        window.__gateMark = [];
+        if (!window.KTData || typeof window.KTData.markDelete !== 'function') return false;
+        const md = window.KTData.markDelete;
+        window.KTData.markDelete = function (n, ids) { window.__gateMark.push([n, [].concat(ids)]); return md.apply(window.KTData, arguments); };
+        const K = window.KTDB;
+        if (!K || typeof K.transaction !== 'function') return false;
+        const orig = K.transaction.bind(K);
+        K.transaction = function (names, mode, fn) {
+          if (mode !== 'readwrite' || typeof fn !== 'function') return orig(names, mode, fn);
+          const wrapped = stores => {
+            const rec = {};
+            Object.keys(stores || {}).forEach(n => {
+              const s = stores[n];
+              rec[n] = {
+                put: v => { window.__gateWire.push({ s: n, o: 'put', id: v && v.id }); return s.put(v); },
+                delete: id => { window.__gateWire.push({ s: n, o: 'del', id: String(id) }); return s.delete(id); },
+                clear: () => { window.__gateWire.push({ s: n, o: 'clear' }); return s.clear(); },
+                get: id => s.get(id),
+                getAll: () => s.getAll(),
+                count: () => s.count(),
+                index: ix => s.index(ix),
+              };
+            });
+            return fn(rec, null);
+          };
+          return orig(names, mode, wrapped);
+        };
+        return true;
+      });
+      const readWire = () => p.evaluate(() => (window.__gateWire || []).slice());
+      const readMark = () => p.evaluate(() => (window.__gateMark || []).slice());
+      const delsOf = (ops, store, id) => ops.filter(o => o && o.o === 'del' && o.s === store && String(o.id) === String(id)).length;
+      const marksOf = (marks, store, id) => marks.filter(m => m[0] === store && (m[1] || []).map(String).indexOf(String(id)) >= 0).length;
+      const seeded = await p.evaluate(() => {
+        const st = window.KTData.state;
+        st.students = [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }];
+        st.servants = [{ id: 'V1', name: 'أمين الخدمة', active: true }];
+        st.meetings = [
+          { id: 'M-C', type: 'manual', name: 'اجتماع الإلغاء', date: '2026-12-10', grade: 'أولى ثانوي', status: 'open' },
+          { id: 'M-K', type: 'manual', name: 'اجتماع التأكيد', date: '2026-12-11', grade: 'أولى ثانوي', status: 'open' },
+        ];
+        st.attendance = [
+          { id: 'A-C', meetingId: 'M-C', studentId: 'S1', status: 'present' },
+          { id: 'A-K', meetingId: 'M-K', studentId: 'S1', status: 'present' },
+        ];
+        st.auditLog = [];
+        window.KTRole.set({ role: 'admin', servantId: 'V1', name: 'أمين الخدمة', active: true });
+        ['reportFrom', 'reportTo', 'reportGrade'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+        try { window.markAllDirty(); } catch (_) { }
+        window.go('reports');
+        window.refreshAll();
+        return { meetings: (st.meetings || []).length, buttons: document.querySelectorAll('[data-meeting-delete]').length };
+      });
+      /* حفظ أولي: الصفوف تبقى في اللقطة، فالحذف بعد كده ليه معنى (فرق حقيقي مش صف عمره ما اتكتب) */
+      await p.evaluate(() => window.KTData.commitQueued().then(() => null, () => null));
+      await p.waitForTimeout(600);
+      await p.waitForSelector('[data-meeting-delete="M-C"]', { timeout: 5000 }).catch(() => null);
+      const pressed = await p.evaluate(() => { const b = document.querySelector('[data-meeting-delete="M-C"]'); if (!b) return false; b.click(); return true; });
+      await p.waitForSelector('#askDialog[open]', { timeout: 5000 }).catch(() => null);
+      const asked = await p.evaluate(() => !!document.querySelector('#askDialog[open]'));
+      await p.evaluate(() => { const c = document.getElementById('askCancel'); if (c) c.click(); });
+      await p.waitForTimeout(500);
+      const afterCancel = await p.evaluate(() => ({
+        inMemory: (window.KTData.state.meetings || []).some(m => m.id === 'M-C'),
+        rowShown: !!document.querySelector('[data-meeting-delete="M-C"]'),
+        attendance: (window.KTData.state.attendance || []).filter(a => a.meetingId === 'M-C').length,
+      }));
+      const marksAfterCancel = await readMark();
+      /* نفس اللي بيحصل لما قراءة قديمة ما تشوفش الصف: الصف يغيب من الذاكرة، والنيّة لو فضلت
+         هي اللي بتطلّع الحذف. */
+      /* صف جديد كمان: يضمن إن الحفظ اللي بعده فيه عملية فعلية تتكتب، فالفحص مش بيمرّ على حفظ فاضي */
+      await p.evaluate(() => {
+        window.KTData.state.meetings = window.KTData.state.meetings.filter(m => m.id !== 'M-C');
+        window.KTData.state.students.push({ id: 'S2', name: 'مريم', grade: 'أولى ثانوي', active: true });
+      });
+      /* نفس نداء الحفظ اللي التطبيق بيستخدمه (trySave): بيكتب الدفعة في المعاملة اللي بنقيسها */
+      await p.evaluate(() => window.KTData.commitQueued().then(() => null, () => null));
+      await p.waitForTimeout(800);
+      const afterCancelWire = await readWire();
+      const cancelDels = delsOf(afterCancelWire, 'meetings', 'M-C');
+      const cancelAttDels = delsOf(afterCancelWire, 'attendance', 'A-C');
+      /* الاتجاه التاني: التأكيد لسه بيسجّل النيّة وبيطلع عمليات الحذف. من غيره الفحص بيمرّ من
+         غير ما يقيس حاجة. */
+      await p.evaluate(() => { window.refreshAll(); const b = document.querySelector('[data-meeting-delete="M-K"]'); if (b) b.click(); });
+      await p.waitForSelector('#askDialog[open]', { timeout: 5000 }).catch(() => null);
+      const askedAgain = await p.evaluate(() => !!document.querySelector('#askDialog[open]'));
+      const confirmed = await p.evaluate(() => { const ok = document.getElementById('askOk'); if (!ok) return false; ok.click(); return true; });
+      await p.waitForTimeout(2000);
+      const marksAfterConfirm = await readMark();
+      const afterConfirm = await p.evaluate(() => ({
+        gone: !(window.KTData.state.meetings || []).some(m => m.id === 'M-K'),
+        attendance: (window.KTData.state.attendance || []).filter(a => a.meetingId === 'M-K').length,
+        pending: (window.KTData.pendingInfo() || {}).count,
+      }));
+      const ok = hooked && seeded.buttons === 2 && pressed && asked
+        && afterCancel.inMemory && afterCancel.rowShown && afterCancel.attendance === 1
+        && marksAfterCancel.length === 0
+        && afterCancelWire.length > 0 && cancelDels === 0 && cancelAttDels === 0
+        && askedAgain && confirmed && afterConfirm.gone && afterConfirm.attendance === 0
+        && marksOf(marksAfterConfirm, 'meetings', 'M-K') === 1 && marksOf(marksAfterConfirm, 'attendance', 'A-K') === 1
+        && marksAfterConfirm.length === 2 && afterConfirm.pending > 0;
+      return { ok, detail: JSON.stringify({ hooked, pressed, asked, afterCancel, marksAfterCancel, cancelDels, cancelAttDels, askedAgain, confirmed, marksAfterConfirm, afterConfirm, saveOps: afterCancelWire.length, seeded }) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

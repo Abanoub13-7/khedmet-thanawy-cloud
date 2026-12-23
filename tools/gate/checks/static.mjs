@@ -613,7 +613,7 @@ export function runStatic({ updateManifest = false } = {}) {
       'app.js|trySave': 3, 'attendance.js|trySave': 2, 'birthday-ui.js|trySave': 4, 'contest-ui.js|persist': 7, 'contest-ui.js|trySave': 5,
       'coptic-ui.js|trySave': 5, 'exam-ui.js|trySave': 2, 'followup.js|trySave': 1, 'manager-pin.js|trySave': 2, 'meetings-ui.js|trySave': 6,
       'outreach-ui.js|persist': 9, 'outreach-ui.js|trySave': 6, 'plan.js|trySave': 2, 'qr-attendance.js|ensureTokens': 2, 'qr-attendance.js|trySave': 5,
-      'regularity-ui.js|trySave': 1, 'settings-ui.js|trySave': 1, 'rounds-ui.js|trySave': 1, 'rounds-ui.js|persist': 8,
+      'regularity-ui.js|trySave': 1, 'settings-ui.js|trySave': 1, 'rounds-ui.js|trySave': 1, 'rounds-ui.js|persist': 10,
     };
     const drift = [];
     Object.keys(INVENTORY).forEach(k => { if ((sites[k] || 0) !== INVENTORY[k]) drift.push(k + ': ' + (sites[k] || 0) + ' != ' + INVENTORY[k]); });

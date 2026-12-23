@@ -136,7 +136,15 @@
   }
   /* إشعار جولة: نفتح شاشة الجولات على الجولة نفسها */
   async function openRound(id) {
-    try { if (root.go) await root.go('rounds'); if (root.KTRoundsUI && root.KTRoundsUI.open) root.KTRoundsUI.open(id); } catch (e) { console.warn(e); }
+    try {
+      /* الخادم مش محتاج شاشة إدارة: الإشعار بيوديه على «إرسال رسائل» ببنود جولته بس،
+         والرسالة اللي بيبعتها هي الافتقاد نفسه. الأمين بيفتح الجولة زي الأول. */
+      const servant = !!(root.KTRole && root.KTRole.isServant && root.KTRole.isServant());
+      if (servant && root.KTRoundsUI && root.KTRoundsUI.focus) { root.KTRoundsUI.focus(id); return; }
+      if (root.go) await root.go('outreach');
+      try { const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); } catch (_) { }
+      if (root.KTRoundsUI && root.KTRoundsUI.open) root.KTRoundsUI.open(id);
+    } catch (e) { console.warn(e); }
   }
   async function openMeeting(id) {
     try {

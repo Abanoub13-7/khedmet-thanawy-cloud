@@ -76,7 +76,7 @@
     st.outreach = st.outreach || [];
     const at = it.at || new Date().toISOString();
     if (it.status === 'pending') {
-      if (it.outreachId) { const i = st.outreach.findIndex(r => r.id === it.outreachId); if (i >= 0) st.outreach.splice(i, 1); it.outreachId = ''; }
+      if (it.outreachId) { const i = st.outreach.findIndex(r => r.id === it.outreachId); if (i >= 0) { try { if (root.KTData && root.KTData.markDelete) root.KTData.markDelete('outreach', [it.outreachId]); } catch (_) { } st.outreach.splice(i, 1); } it.outreachId = ''; }
       return;
     }
     const method = it.method || 'call';
@@ -132,17 +132,32 @@
   }
 
   /* ---------- شاشة أمين الخدمة: قايمة الجولات ---------- */
+  /* الحالة اللي بتتشاف على الكارت: مش معناها «اتحفظ» إلا لما الكتابة تتأكد.
+     الجولة اللي المستخدم شافها وضاعت كان سببها إن الشاشة ما قالتش إنها مش محفوظة. */
+  function saveStateChip() {
+    let st = null;
+    try { st = root.KTData && root.KTData.saveState ? root.KTData.saveState() : null; } catch (_) { st = null; }
+    if (!st) return '';
+    if (st.notStored || st.pending > 0) return '<span class="chip warn rd-save-chip" title="فيه تعديلات لسه ما وصلتش للسيرفر">مش محفوظ بعد</span>';
+    if (!st.confirmed) return '<span class="chip warn rd-save-chip" title="لسه ما اتأكدش أي حفظ">لسه ما اتحفظش</span>';
+    return '<span class="chip rd-save-chip ok" title="آخر حفظ اتأكد">محفوظ</span>';
+  }
+  function canManage() {
+    try { return !!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin()); } catch (_) { return false; }
+  }
+
   function roundCard(r) {
     const c = counts(r.id);
     const left = daysLeft(r.to);
     return '<article class="rd-card' + (r.id === sel ? ' on' : '') + '">' +
       '<div class="rd-card-top"><div><h3>' + esc(r.name) + '</h3><p>' + fmtDate(r.from) + ' ← ' + fmtDate(r.to) +
       (isOpenRound(r) ? (left == null ? '' : left >= 0 ? ' · فاضل ' + left + ' يوم' : ' · المدة خلصت') : ' · مقفولة') + '</p></div>' +
-      '<span class="chip ' + (isOpenRound(r) ? 'green' : 'navy') + '">' + (isOpenRound(r) ? 'مفتوحة' : 'مقفولة') + '</span></div>' +
+      '<div class="rd-card-badges"><span class="chip ' + (isOpenRound(r) ? 'green' : 'navy') + '">' + (isOpenRound(r) ? 'مفتوحة' : 'مقفولة') + '</span>' + saveStateChip() + '</div></div>' +
       '<div class="rd-nums"><span><b>' + c.total + '</b> مكلّف</span><span><b>' + c.visited + '</b> تم</span><span><b>' + c.unreachable + '</b> تعذر</span><span><b>' + c.pending + '</b> لسه</span><span><b>%' + c.rate + '</b> الإنجاز</span></div>' +
       '<div class="rd-acts"><button type="button" class="secondary-btn" data-rd-open="' + esc(r.id) + '" data-rd-tab="assign">التوزيع</button>' +
       '<button type="button" class="secondary-btn" data-rd-open="' + esc(r.id) + '" data-rd-tab="report">التقرير</button>' +
-      (isOpenRound(r) ? '<button type="button" class="secondary-btn" data-rd-close="' + esc(r.id) + '">إقفال الجولة</button>' : '') + '</div></article>';
+      (isOpenRound(r) ? '<button type="button" class="secondary-btn" data-rd-close="' + esc(r.id) + '">إقفال الجولة</button>' : '') +
+      (canManage() ? '<button type="button" class="danger-btn" data-rd-delete="' + esc(r.id) + '">حذف الجولة</button>' : '') + '</div></article>';
   }
 
   function newRoundForm() {
@@ -225,7 +240,8 @@
     const unassigned = activeStudents().filter(s => !assignedIds.has(s.id)).length;
     return '<div class="rd-bar"><div><h3>' + esc(r.name) + '</h3><p>' + fmtDate(r.from) + ' ← ' + fmtDate(r.to) + (locked ? ' · الجولة مقفولة (توزيع للعرض بس)' : '') + '</p></div>' +
       (locked ? '' : '<div class="rd-bar-acts"><label class="rd-inline">توزيع بالتساوي على<select id="rdEven"><option value="">كل الخدام النشطين</option>' + sv.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') + '</select></label>' +
-        '<button type="button" class="primary-btn" id="rdEvenGo">وزّع بالتساوي</button></div>') + '</div>' +
+        '<button type="button" class="primary-btn" id="rdEvenGo">وزّع بالتساوي</button>' +
+        '<button type="button" class="primary-btn" id="rdSaveAssign">حفظ التوزيع</button></div>') + '</div>' +
       '<p class="muted small">متبقّي بلا توزيع: <b>' + unassigned + '</b> من ' + activeStudents().length + '. التوزيع نهائي من ناحية الخادم: هو ما يقدرش يرجّع مخدوم، وأنت بس اللي تعدّل.</p>' +
       '<section class="panel"><div class="section-heading"><div><h3>الوحدات</h3><p>الصف + النوع. وزّع الوحدة كلها على خادم بضغطة.</p></div></div>' +
       '<div class="rd-scroll"><table class="rd-table"><thead><tr><th>الوحدة</th><th>الخدام المسؤولون</th><th>التوزيع</th></tr></thead><tbody>' + unitRows + '</tbody></table></div></section>' +
@@ -471,11 +487,90 @@
     }
   }
 
+  /* ---------- حذف جولة: نيّة صريحة، حفظ واحد ---------- */
+  async function deleteRound(id) {
+    const r = roundOf(id); if (!r) return;
+    if (!canManage()) { toast('حذف الجولة لأمين الخدمة بس'); return; }
+    const its = itemsOf(id);
+    const msg = 'حذف «' + r.name + '» و' + its.length + ' بند معاها؟ ما ينفعش الرجوع.';
+    let okAsk = false;
+    try {
+      okAsk = root.askDialog
+        ? await root.askDialog({ title: 'حذف الجولة', message: msg, okText: 'احذف', hideCancel: false, danger: true })
+        : root.confirm(msg);
+    } catch (_) { okAsk = false; }
+    if (!okAsk) return;
+    const st = S();
+    try {
+      if (root.KTData && root.KTData.markDelete) {
+        root.KTData.markDelete('roundItems', its.map(i => i.id));
+        root.KTData.markDelete('rounds', [id]);
+      }
+    } catch (_) { }
+    st.roundItems = (st.roundItems || []).filter(i => i.roundId !== id);
+    st.rounds = (st.rounds || []).filter(x => x.id !== id);
+    if (sel === id) { sel = ''; tab = 'list'; }
+    if (focusRoundId === id) focusRoundId = '';
+    if (!await persist()) { toast('تعذر حذف الجولة — جرّب تاني'); render(); return; }
+    toast('اتحذفت الجولة');
+    render();
+  }
+
+  /* ---------- حفظ التوزيع كله مرة واحدة ---------- */
+  async function saveAssignments() {
+    const r = roundOf(sel);
+    if (!isOpenRound(r)) { toast('الجولة مقفولة'); return; }
+    let n = 0;
+    document.querySelectorAll('[data-rd-unit-sv]').forEach(el => {
+      const sid = el.value; if (!sid) return;
+      const u = units().find(x => x.key === el.dataset.rdUnitSv); if (!u) return;
+      const sv = servants().find(x => x.id === sid); if (!sv) return;
+      n += addItems(r.id, u.students, sv);
+    });
+    document.querySelectorAll('[data-rd-move]').forEach(el => {
+      const sid = el.value; if (!sid) return;
+      const it = items().find(x => x.id === el.dataset.rdMove); if (!it) return;
+      if (it.servantId === sid) return;
+      const sv = servants().find(x => x.id === sid); if (!sv) return;
+      it.servantId = sv.id; it.servantName = sv.name || ''; n++;
+    });
+    if (!n) { toast('مفيش تغيير جديد يتسجّل'); return; }
+    if (!await persist()) { toast('تعذر حفظ التوزيع — جرّب تاني'); return; }
+    toast('اتحفظ التوزيع: ' + n + ' تغيير');
+    render();
+  }
+
+  /* ---------- من الإشعار: الخادم يشوف بنوده بس ---------- */
+  let focusRoundId = '';
+  function focus(roundId) {
+    focusRoundId = roundId || '';
+    try { if (root.go) root.go('outreach'); } catch (_) { }
+    try { const t = document.querySelector('#outTabs [data-otab="send"]'); if (t) t.click(); } catch (_) { }
+    try { if (root.KTOutreachUI && root.KTOutreachUI.render) root.KTOutreachUI.render(); } catch (_) { }
+  }
+  function focusRound() { return focusRoundId; }
+  function clearFocus() { focusRoundId = ''; }
+
+  function markFromOutreach(studentId, method, outreachId) {
+    const open = (S().rounds || []).filter(isOpenRound);
+    if (!open.length) return null;
+    const cands = items().filter(i => i.studentId === studentId && i.status === 'pending' && open.some(r => r.id === i.roundId));
+    if (!cands.length) return null;
+    const it = cands.find(i => i.roundId === focusRoundId) || cands[0];
+    it.status = 'visited';
+    it.method = method || 'whatsapp';
+    it.at = new Date().toISOString();
+    it.by = mySid() || it.by || '';
+    it.byName = me().name || it.byName || '';
+    if (outreachId) it.outreachId = outreachId;
+    return it;
+  }
+
   function wire() {
     const host = $('rdBody'); if (!host || host.dataset.wired) return;
     host.dataset.wired = '1';
     host.addEventListener('click', async e => {
-      const t = e.target.closest('[data-rd-tab],[data-rd-open],[data-rd-close],[data-rd-create],[data-rd-fill],[data-rd-even],[data-rd-mark],[data-rd-meth],[data-rd-wa],[data-rd-pdf],#rdCreate,#rdEvenGo,#rdPdf');
+      const t = e.target.closest('[data-rd-tab],[data-rd-open],[data-rd-close],[data-rd-delete],[data-rd-create],#rdSaveAssign,[data-rd-fill],[data-rd-even],[data-rd-mark],[data-rd-meth],[data-rd-wa],[data-rd-pdf],#rdCreate,#rdEvenGo,#rdPdf');
       if (!t) return;
       if (t.dataset.rdTab) { tab = t.dataset.rdTab; render(); return; }
       if (t.id === 'rdCreate') { await createRound(); return; }
@@ -483,6 +578,8 @@
       if (t.id === 'rdEvenGo') { await evenSplit(); return; }
       if (t.dataset.rdOpen) { sel = t.dataset.rdOpen; if (t.dataset.rdTab) tab = t.dataset.rdTab; render(); return; }
       if (t.dataset.rdClose) { await closeRound(t.dataset.rdClose); return; }
+      if (t.dataset.rdDelete) { await deleteRound(t.dataset.rdDelete); return; }
+      if (t.id === 'rdSaveAssign') { await saveAssignments(); return; }
       if (t.dataset.rdFill) { await fillUnit(t.dataset.rdFill); return; }
       if (t.dataset.rdMark) { await markItem(t.dataset.rdMark, { status: t.dataset.rdVal }); return; }
       if (t.dataset.rdMeth) {
@@ -506,6 +603,6 @@
 
   function open(id) { if (id) { sel = id; tab = R().isAdmin && R().isAdmin() ? 'report' : 'list'; } render(); }
 
-  root.KTRoundsUI = { render, refresh: render, open, tick, reportData, counts, units, _mark: markItem };
+  root.KTRoundsUI = { render, refresh: render, open, tick, reportData, counts, units, _mark: markItem, focus, focusRound, clearFocus, markFromOutreach, deleteRound, saveAssignments };
   root.addEventListener('kt:ready', () => setTimeout(() => { wire(); render(); }, 400));
 })(window);
