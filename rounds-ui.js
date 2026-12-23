@@ -361,7 +361,10 @@
     if (!(root.KTRole && root.KTRole.guardExport && root.KTRole.guardExport())) return;
     if (!root.KTReportsPDF || !root.KTReportsPDF.roundReport) { toast('ملف التقارير لسه ما اتحمّلش، جرّب تاني'); return; }
     try {
-      const out = root.KTReportsPDF.roundReport(r.id, { report: reportData(r) });
+      /* بلا opts: reports-pdf هو اللي بيبني بياناته من الحالة (roundReportData). الشكل اللي
+         الشاشة بتبنيه ({round, rows, unreachable, c}) مش شكل roundReport (بيقرا data.r وdata.items)،
+         فتمريره هنا كان بيرمي TypeError جوّه catch ويفضل الزر ميّت من غير رسالة. */
+      const out = root.KTReportsPDF.roundReport(r.id);
       const url = URL.createObjectURL(out.blob), a = document.createElement('a');
       a.href = url; a.download = out.name; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
