@@ -354,7 +354,7 @@
   function roundChip(r) {
     const rd = roundOfRecord(r);
     if (!rd) return '';
-    return '<span class="chip green" title="ضمن جولة افتقاد">جولة ' + esc(rd.name) + '</span>';
+    return '<span class="chip green" title="ضمن جولة افتقاد">' + esc(O().roundChipLabel(rd.name)) + '</span>';
   }
 
   /* ---------- السجل ---------- */

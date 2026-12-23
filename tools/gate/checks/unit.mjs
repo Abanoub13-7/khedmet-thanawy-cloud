@@ -2296,6 +2296,16 @@ export async function runUnit() {
       const sent = q.queue[0] ? q.queue[0].message : null;
       return { ok: !!sent && sent === preview && sent.indexOf('انطونيوس رفعت') < 0, detail: JSON.stringify({ preview, sent, excluded: q.excluded.map(x => x.reason) }) };
     });
+    /* الاتجاه التاني: اسم الجولة في شيب السجل ما يتكررش فيه «جولة» مرتين، وما يخليهاش ناقصة
+       لما الاسم ما يبدأش بيها. */
+    await runS('I258', 'the round chip names the round once, whether or not its name already starts with «جولة»', async () => {
+      const a = O.roundChipLabel('جولة افتقاد 23/12');
+      const b = O.roundChipLabel('افتقاد الاجتماع');
+      const c = O.roundChipLabel('  جولة   ديسمبر  ');
+      const d = O.roundChipLabel('');
+      const ok = a === 'جولة افتقاد 23/12' && b === 'جولة افتقاد الاجتماع' && c === 'جولة ديسمبر' && d === '';
+      return { ok, detail: JSON.stringify({ a, b, c, d }) };
+    });
   }
 
   /* ============================================================ I114-I118 stage 2: the queue on IndexedDB, its identity, its retry and its lock */
