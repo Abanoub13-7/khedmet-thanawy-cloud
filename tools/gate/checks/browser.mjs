@@ -2302,24 +2302,30 @@ export async function runBrowser() {
       return { ok, detail: JSON.stringify({ adminBtn, confirmShown, after, servantBtn: servantSees }) };
     });
 
-    await step('I254', 'the rounds screens fit a 390px phone: nothing wider than the screen, the create button inside its card', async p => {
+    await step('I254', 'the rounds create form fits a 360 and a 390px phone: no control past the screen edge', async p => {
       await freshRoundPage(p);
       await seedRound(p, { items: 2, role: 'admin' });
-      await p.evaluate(() => { window.go('outreach'); const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); });
-      await p.waitForTimeout(900);
-      const geo = await p.evaluate(() => {
-        const vw = window.innerWidth;
-        const wide = [...document.querySelectorAll('#outRoundsPane *')]
-          .filter(el => !el.closest('[aria-hidden="true"]') && !el.classList.contains('op-orb') && !el.classList.contains('op-plane'))
-          .filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.right > vw + 1 || r.left < -1); })
-          .map(el => el.tagName + '.' + String(el.className || '').slice(0, 20));
-        const btn = document.getElementById('rdCreate');
-        const card = btn ? btn.closest('.panel') : null;
-        const inside = !!(btn && card && btn.getBoundingClientRect().bottom <= card.getBoundingClientRect().bottom + 1 && btn.getBoundingClientRect().right <= card.getBoundingClientRect().right + 1);
-        return { vw, scrollW: document.documentElement.scrollWidth, wide: wide.slice(0, 5), inside, btnW: btn ? Math.round(btn.getBoundingClientRect().width) : 0 };
-      });
-      const ok = geo.wide.length === 0 && geo.inside && geo.scrollW <= geo.vw + 1;
-      return { ok, detail: JSON.stringify(geo) };
+      const out = {};
+      for (const w of [360, 390]) {
+        await p.setViewportSize({ width: w, height: 844 });
+        await p.evaluate(() => { window.go('outreach'); const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); });
+        await p.waitForTimeout(700);
+        out['w' + w] = await p.evaluate(() => {
+          const vw = window.innerWidth;
+          const card = document.querySelector('.rd-new');
+          const btn = document.getElementById('rdCreate');
+          const over = [...document.querySelectorAll('#outRoundsPane *')]
+            .filter(el => !el.closest('[aria-hidden="true"]') && !el.classList.contains('op-orb') && !el.classList.contains('op-plane'))
+            .map(el => ({ el, r: el.getBoundingClientRect() }))
+            .filter(x => x.r.width > 0 && (x.r.right > vw + 1 || x.r.left < -1))
+            .map(x => x.el.tagName + '[' + Math.round(x.r.left) + ',' + Math.round(x.r.right) + ']');
+          const inside = !!(card && btn && btn.getBoundingClientRect().right <= card.getBoundingClientRect().right + 1 && btn.getBoundingClientRect().bottom <= card.getBoundingClientRect().bottom + 1);
+          return { vw, scrollW: document.documentElement.scrollWidth, over: over.slice(0, 4), inside, btnL: btn ? Math.round(btn.getBoundingClientRect().left) : null };
+        });
+      }
+      await p.setViewportSize({ width: 390, height: 844 });
+      const bad = Object.entries(out).filter(([, v]) => v.over.length || !v.inside || v.scrollW > v.vw + 1).map(([k]) => k);
+      return { ok: bad.length === 0, detail: JSON.stringify(out) };
     });
 
     await step('I11', 'no script error on any screen the gate visited', async () => {
