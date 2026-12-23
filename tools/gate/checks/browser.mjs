@@ -2443,6 +2443,60 @@ export async function runBrowser() {
       return { ok, detail: JSON.stringify({ hooked, pressed, asked, afterCancel, marksAfterCancel, cancelDels, cancelAttDels, askedAgain, confirmed, marksAfterConfirm, afterConfirm, saveOps: afterCancelWire.length, seeded }) };
     });
 
+    /* ---------- 2.11.6: حذف الجولة من جوه الجولة ----------
+       الزرار كان في كارت الجولة في القايمة بس، والمستخدم بيدوّر عليه وهو فاتح الجولة نفسها.
+       الفحص بيقيس وجوده في اللوحة، وغيابه عن الخادم، وإنه بيمسح بنفس التأكيد. */
+    await step('I259', 'the round pane carries its own delete control: present for the ameen, absent for a servant, and it deletes with the confirm', async p => {
+      await freshRoundPage(p);
+      await seedRound(p, { items: 2, role: 'admin' });
+      const adminPane = await p.evaluate(async () => {
+        window.go('outreach');
+        const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click();
+        await new Promise(r => setTimeout(r, 600));
+        if (window.KTRoundsUI && window.KTRoundsUI.open) window.KTRoundsUI.open('R-T1');
+        await new Promise(r => setTimeout(r, 900));
+        const tab = document.querySelector('[data-rd-tab="report"]'); if (tab) tab.click();
+        await new Promise(r => setTimeout(r, 900));
+        const pane = document.querySelector('#outRoundsPane');
+        return { inPane: !!(pane && pane.querySelector('[data-rd-delete="R-T1"]')), cards: document.querySelectorAll('[data-rd-delete="R-T1"]').length };
+      });
+      const servantPane = await p.evaluate(async () => {
+        window.KTRole.set({ role: 'servant', servantId: 'V1', name: 'خادم أول', active: true });
+        window.go('outreach');
+        const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click();
+        await new Promise(r => setTimeout(r, 600));
+        if (window.KTRoundsUI && window.KTRoundsUI.open) window.KTRoundsUI.open('R-T1');
+        await new Promise(r => setTimeout(r, 900));
+        const tab = document.querySelector('[data-rd-tab="report"]'); if (tab) tab.click();
+        await new Promise(r => setTimeout(r, 900));
+        const pane = document.querySelector('#outRoundsPane');
+        return { inPane: !!(pane && pane.querySelector('[data-rd-delete]')) };
+      });
+      await p.evaluate(() => { window.KTRole.set({ role: 'admin', servantId: 'V1', name: 'أمين الخدمة', active: true }); window.refreshAll(); });
+      await p.waitForTimeout(500);
+      const clicked = await p.evaluate(async () => {
+        window.go('outreach');
+        const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click();
+        await new Promise(r => setTimeout(r, 600));
+        if (window.KTRoundsUI && window.KTRoundsUI.open) window.KTRoundsUI.open('R-T1');
+        await new Promise(r => setTimeout(r, 900));
+        const tab = document.querySelector('[data-rd-tab="report"]'); if (tab) tab.click();
+        await new Promise(r => setTimeout(r, 900));
+        const pane = document.querySelector('#outRoundsPane');
+        const b = pane && pane.querySelector('[data-rd-delete="R-T1"]');
+        if (!b) return false;
+        b.click();
+        return true;
+      });
+      await p.waitForSelector('#askDialog[open]', { timeout: 5000 }).catch(() => null);
+      const asked = await p.evaluate(() => !!document.querySelector('#askDialog[open]'));
+      await p.evaluate(() => { const ok = document.getElementById('askOk'); if (ok) ok.click(); });
+      await p.waitForTimeout(2000);
+      const after = await p.evaluate(() => ({ rounds: (window.KTData.state.rounds || []).length, items: (window.KTData.state.roundItems || []).length }));
+      const ok = adminPane.inPane && servantPane.inPane === false && clicked && asked && after.rounds === 0 && after.items === 0;
+      return { ok, detail: JSON.stringify({ adminPane, servantPane, clicked, asked, after }) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

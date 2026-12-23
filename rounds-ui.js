@@ -241,7 +241,8 @@
     return '<div class="rd-bar"><div><h3>' + esc(r.name) + '</h3><p>' + fmtDate(r.from) + ' ← ' + fmtDate(r.to) + (locked ? ' · الجولة مقفولة (توزيع للعرض بس)' : '') + '</p></div>' +
       (locked ? '' : '<div class="rd-bar-acts"><label class="rd-inline">توزيع بالتساوي على<select id="rdEven"><option value="">كل الخدام النشطين</option>' + sv.map(x => '<option value="' + esc(x.id) + '">' + esc(x.name) + '</option>').join('') + '</select></label>' +
         '<button type="button" class="primary-btn" id="rdEvenGo">وزّع بالتساوي</button>' +
-        '<button type="button" class="primary-btn" id="rdSaveAssign">حفظ التوزيع</button></div>') + '</div>' +
+        '<button type="button" class="primary-btn" id="rdSaveAssign">حفظ التوزيع</button>' +
+        (canManage() ? '<button type="button" class="danger-btn" data-rd-delete="' + esc(r.id) + '">حذف الجولة</button>' : '') + '</div>') + '</div>' +
       '<p class="muted small">متبقّي بلا توزيع: <b>' + unassigned + '</b> من ' + activeStudents().length + '. التوزيع نهائي من ناحية الخادم: هو ما يقدرش يرجّع مخدوم، وأنت بس اللي تعدّل.</p>' +
       '<section class="panel"><div class="section-heading"><div><h3>الوحدات</h3><p>الصف + النوع. وزّع الوحدة كلها على خادم بضغطة.</p></div></div>' +
       '<div class="rd-scroll"><table class="rd-table"><thead><tr><th>الوحدة</th><th>الخدام المسؤولون</th><th>التوزيع</th></tr></thead><tbody>' + unitRows + '</tbody></table></div></section>' +
@@ -362,7 +363,7 @@
     const unRows = d.unreachable.map(i => '<tr><td><b>' + esc(i.studentName) + '</b><small>' + esc(i.grade || '') + '</small></td><td>' + esc(i.servantName || '—') + '</td>' +
       '<td><span class="chip red">' + esc(REASON_L[i.reason] || i.reason || '—') + '</span></td><td>' + esc(i.note || '—') + '</td><td>' + esc(i.byName || '') + '</td><td>' + esc(i.at ? fmtDT(i.at) : '—') + '</td></tr>').join('');
     return '<div class="rd-bar"><div><h3>تقرير ' + esc(r.name) + '</h3><p>' + fmtDate(r.from) + ' ← ' + fmtDate(r.to) + ' · ' + (isOpenRound(r) ? 'الجولة مفتوحة (الأرقام لحظية)' : 'مقفولة') + '</p></div>' +
-      '<div class="rd-bar-acts"><button type="button" class="primary-btn" id="rdPdf" data-rd-pdf="1">تقرير PDF</button></div></div>' +
+      '<div class="rd-bar-acts">' + (canManage() ? '<button type="button" class="danger-btn" data-rd-delete="' + esc(r.id) + '">حذف الجولة</button>' : '') + '<button type="button" class="primary-btn" id="rdPdf" data-rd-pdf="1">تقرير PDF</button></div></div>' +
       '<div class="rd-kpis"><div><b>' + c.total + '</b><span>مكلّف</span></div><div><b>' + c.visited + '</b><span>تم الافتقاد</span></div>' +
       '<div><b>' + c.unreachable + '</b><span>تعذر الوصول</span></div><div><b>' + c.pending + '</b><span>لسه</span></div>' +
       '<div><b>%' + c.rate + '</b><span>نسبة الإنجاز</span></div><div><b>' + c.notes + '</b><span>ملاحظات مكتوبة</span></div></div>' +

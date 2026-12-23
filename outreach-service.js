@@ -133,7 +133,15 @@
     return m;
   }
 
-  root.KTOutreach = { STATUSES, STATUS_LABELS, STATUS_CHIP, MAX_URL_LEN, newBatchId, filterStudents, summarize, buildQueue, validateMessage, makeRecord, setStatus, filterHistory, lastSentMap, smsParts };
+  /* اسم الجولة في شيب السجل: «جولة» مرة واحدة. الاسم اللي بيبدأ بـ«جولة» أصلًا (زي
+     «جولة افتقاد 23/12») ما يتكررش قبله، والاسم اللي ما بيبدأش بيها (زي «افتقاد الاجتماع»)
+     بياخدها مرة. الشيب نفسه بيفضل بيقول إن السجل ده جوه جولة. */
+  function roundChipLabel(name) {
+    const n = String(name == null ? '' : name).replace(/\s+/g, ' ').trim();
+    if (!n) return '';
+    return /^جولة(\s|$)/.test(n) ? n : 'جولة ' + n;
+  }
+  root.KTOutreach = { STATUSES, STATUS_LABELS, STATUS_CHIP, MAX_URL_LEN, newBatchId, filterStudents, summarize, buildQueue, validateMessage, makeRecord, setStatus, filterHistory, lastSentMap, smsParts, roundChipLabel };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 
