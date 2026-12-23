@@ -1,7 +1,7 @@
 {
   "version": "v1-2.11.0-cloud",
   "files": {
-    "index.html": "bc16aca47f4e7fa8777efe5fbe021514245d6e63cf30500cb1f2c5e683086924",
+    "index.html": "96c09365835afe017c460fedff01616bffe9a8af7f6ecf2bea1eb75f44eab440",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
     "cloud-auth.js": "83d1b010d6ff8e96131830c6bc2064c4e70b03a5a9a7811f4e83a4c5eab2dd8d",
