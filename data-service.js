@@ -1942,7 +1942,7 @@
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
     lastSaveAt: () => lastSaveAt,
-    markDelete,
+    markDelete, writeFull,
     saveState: () => { const pi = pendingInfo(); return { confirmed: !!lastSaveAt, at: lastSaveAt, pending: pi.count, notStored: pi.notStored, backend: pi.backend }; }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

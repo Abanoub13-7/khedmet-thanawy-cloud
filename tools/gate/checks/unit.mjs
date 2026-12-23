@@ -2393,6 +2393,55 @@ export async function runUnit() {
     });
   }
 
+  {
+    /* عدّاد محلي: الكتلة دي برّه نطاق runS بتاع I256 */
+    const runS = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
+    /* I263: the default itself, read behaviourally. I260 matches the source text for
+       `clearFirst = false`; a call site written as clearFirst:someVar would sail past it,
+       and so would a default flipped back by hand if nothing called it. This calls
+       writeFull with no options at all and reads what it actually did, then calls it with
+       an explicit clearFirst:true so the check cannot pass by clearing being broken. */
+    await runS('I263', 'writeFull with no options clears nothing and still writes the data', async () => {
+      const sb = makeSandbox({});
+      sb.toast = () => {};
+      load(sb, 'cloud-config.js');
+      load(sb, 'db.js');
+      load(sb, 'data-service.js');
+      const D = sb.KTData;
+      D.setAccountScope('u-1');
+      const mkStores = () => {
+        const calls = { clear: [], put: [] };
+        const st = {};
+        ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach', 'rounds', 'roundItems', 'settings', 'metadata'].forEach(n => {
+          st[n] = {
+            clear: () => { calls.clear.push(n); const r = {}; Promise.resolve().then(() => { r.result = undefined; if (r.onsuccess) r.onsuccess(); }); return r; },
+            put: rec => { calls.put.push(n); const r = {}; Promise.resolve().then(() => { r.result = rec; if (r.onsuccess) r.onsuccess(); }); return r; },
+          };
+        });
+        return { st, calls };
+      };
+      const d = {
+        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+        servants: [], meetings: [], attendance: [], auditLog: [], outreach: [],
+        rounds: [{ id: 'R1', name: 'جولة' }], roundItems: [], settings: {},
+      };
+      const plain = mkStores();
+      await D.writeFull(plain.st, d);
+      const explicit = mkStores();
+      await D.writeFull(explicit.st, d, { clearFirst: true });
+      return {
+        ok: plain.calls.clear.length === 0 && plain.calls.put.indexOf('students') >= 0 && explicit.calls.clear.length === 9,
+        detail: JSON.stringify({ defaultClears: plain.calls.clear, defaultPuts: plain.calls.put, explicitClears: explicit.calls.clear.length }),
+      };
+    });
+  }
+
   /* ============================================================ I114-I118 stage 2: the queue on IndexedDB, its identity, its retry and its lock */
   {
     const seed = {
