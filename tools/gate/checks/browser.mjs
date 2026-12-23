@@ -2497,6 +2497,31 @@ export async function runBrowser() {
       return { ok, detail: JSON.stringify({ adminPane, servantPane, clicked, asked, after }) };
     });
 
+    /* I262: the boot path never clears. This boots the real db.js and data-service.js
+       against tools/gate/fixtures/boot-probe/fake-server.js — the device states that used
+       to make a boot wipe every table — and reads the kt_apply op list the app really sent.
+       No Supabase project is involved: the fake answers in the page, and the context above
+       aborts anything that is not this local server. */
+    await step('I262', 'a boot never sends a clear: legacy-invalid and fresh-install both leave the round alone', async p => {
+      const cases = [['legacy-invalid', 'legacy-invalid'], ['fresh-install', 'fresh-install']];
+      const seen = [];
+      for (const [name, wantStatus] of cases) {
+        await p.goto(base + '/tools/gate/fixtures/boot-probe/page.html?case=' + name, { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await p.waitForFunction('window.__probeDone', null, { timeout: 30000 }).catch(() => null);
+        const r = await p.evaluate(() => window.__probeDone || null);
+        seen.push({
+          name, wantStatus,
+          migration: r && r.boot && r.boot.migration,
+          clears: (r && r.clears) || ['<probe produced no result>'],
+          rounds: r && r.after && r.after.roundsOnServer,
+          items: r && r.after && r.after.itemsOnServer,
+          error: r && r.error,
+        });
+      }
+      const bad = seen.filter(x => x.error || x.migration !== x.wantStatus || x.clears.length || x.rounds !== 1 || x.items !== 1);
+      return { ok: bad.length === 0, detail: JSON.stringify(seen) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

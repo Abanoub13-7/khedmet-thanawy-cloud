@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>boot probe</title></head><body>
+<!-- tools/gate/fixtures/boot-probe/page.html
+     Boots the real db.js and data-service.js against the fake backend, on the exact device
+     state that used to make a boot clear every table, and reports the kt_apply op list.
+     case=fresh-install   no legacy blob at all
+     case=legacy-invalid  a corrupt legacy blob on a device whose migration never finished -->
+<script src="fake-server.js"></script>
+<script src="../../../../db.js"></script>
+<script src="../../../../data-service.js"></script>
+<script>
+(function () {
+  'use strict';
+  var which = (/[?&]case=([a-z-]+)/.exec(location.search) || [])[1] || 'legacy-invalid';
+  window.__case = which;
+
+  function clearLocal() {
+    try { localStorage.clear(); } catch (_) { }
+    return new Promise(function (res) {
+      var req = indexedDB.deleteDatabase('khedmet-thanawy-cloud-local');
+      req.onsuccess = req.onerror = req.onblocked = function () { res(); };
+    });
+  }
+
+  (async function () {
+    var out = { caseName: which, boot: null, error: null, ops: [], clears: [], after: null };
+    try {
+      await clearLocal();
+      if (which === 'legacy-invalid') localStorage.setItem('khedmet-thanawy-v1', '{ this is not valid json');
+      var info = await window.KTData.init({ normalize: function (d) { return d; }, afterLoad: function () { return false; }, dataVersion: 1 });
+      out.boot = {
+        source: info && info.source,
+        migration: info && info.migration && info.migration.status,
+        reason: info && info.migration && info.migration.reason,
+      };
+      /* the queued flush is async; give it room before reading what landed */
+      await new Promise(function (r) { setTimeout(r, 1500); });
+    } catch (e) { out.error = String((e && (e.message || e)) || e); }
+
+    out.ops = window.__ops.map(function (o) { return { o: o.o, s: o.s, id: o.id || null }; });
+    out.clears = out.ops.filter(function (o) { return o.o === 'clear'; }).map(function (o) { return o.s; });
+    out.after = {
+      roundsOnServer: (window.__server.rounds || []).length,
+      roundIds: (window.__server.rounds || []).map(function (r) { return r.id; }),
+      itemsOnServer: (window.__server.roundItems || []).length,
+    };
+    out.rpcNames = window.__rpcNames;
+    window.__probeDone = out;
+  })();
+})();
+</script>
+</body></html>
