@@ -2278,5 +2278,42 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: !problems.length, detail: problems.join(' | ') || 'all three revoked from anon and authenticated' };
   });
 
+
+  r.check('I243', 'a round push opens the round, a meeting push still opens the meeting, and a cold start opens the round it was sent for', () => {
+    /* الإشعار بيتبعت من kt-push بالهدف اللي جوه الصف (meeting_id أو round_id)، والـ service
+       worker بيحوّله لرسالة للصفحة. لو أي حلقة في السلسلة سابت الهدف، التنبيه بيوصل وما بيعملش حاجة. */
+    const src = { push: read('supabase/functions/kt-push/index.ts'), sw: read('service-worker.js'), notif: read('notifications.js') };
+    const judge = s => {
+      const bad = [];
+      if (!/roundId:\s*rec\.round_id/.test(s.push)) bad.push('kt-push: the payload carries no roundId');
+      if (!/meetingId:\s*rec\.meeting_id/.test(s.push)) bad.push('kt-push: the payload carries no meetingId');
+      if (!/roundId:\s*d\.roundId/.test(s.sw)) bad.push('service-worker: the push handler drops roundId');
+      if (!/meetingId:\s*d\.meetingId/.test(s.sw)) bad.push('service-worker: the push handler drops meetingId');
+      const click = (/self\.addEventListener\('notificationclick'[\s\S]*?\n\}\);/.exec(s.sw) || [''])[0];
+      if (!click) bad.push('service-worker: no notificationclick handler');
+      if (!/'kt-open-round'[\s\S]{0,60}roundId/.test(click)) bad.push('service-worker: the click never posts kt-open-round');
+      if (!/'kt-open-meeting'[\s\S]{0,60}meetingId/.test(click)) bad.push('service-worker: the click never posts kt-open-meeting');
+      if (!/\?round=/.test(click)) bad.push('service-worker: a cold start opens the app without the round');
+      if (!/'kt-open-round'[\s\S]{0,140}openRound\(/.test(s.notif)) bad.push('notifications: kt-open-round is not wired to openRound');
+      if (!/'kt-open-meeting'[\s\S]{0,140}openMeeting\(/.test(s.notif)) bad.push('notifications: kt-open-meeting is not wired to openMeeting');
+      if (!/searchParams\.get\('round'\)/.test(s.notif)) bad.push('notifications: a cold start does not read ?round=');
+      return bad;
+    };
+    const real = judge(src);
+    const cut = (text, old, rep) => (text.indexOf(old) < 0 ? null : text.replace(old, rep));
+    const muts = {
+      'kt-push drops roundId': (() => { const v = cut(src.push, 'roundId: rec.round_id || null, ', ''); return v && judge({ ...src, push: v }); })(),
+      'kt-push drops meetingId': (() => { const v = cut(src.push, 'meetingId: rec.meeting_id || null, ', ''); return v && judge({ ...src, push: v }); })(),
+      'the push handler drops roundId': (() => { const v = cut(src.sw, ', roundId: d.roundId || null', ''); return v && judge({ ...src, sw: v }); })(),
+      'the click ignores the round': (() => { const v = cut(src.sw, "type: 'kt-open-round', roundId: rid", "type: 'kt-open-x', roundId: rid"); return v && judge({ ...src, sw: v }); })(),
+      'the click ignores the meeting': (() => { const v = cut(src.sw, "type: 'kt-open-meeting', meetingId: mid", "type: 'kt-open-y', meetingId: mid"); return v && judge({ ...src, sw: v }); })(),
+      'a cold start forgets the round': (() => { const v = cut(src.sw, "rid ? './?round=' + encodeURIComponent(rid) : './'", "'./'"); return v && judge({ ...src, sw: v }); })(),
+      'the page ignores kt-open-round': (() => { const v = cut(src.notif, "ev.data.type === 'kt-open-round'", "ev.data.type === 'kt-open-x'"); return v && judge({ ...src, notif: v }); })(),
+      'the page ignores ?round=': (() => { const v = cut(src.notif, "searchParams.get('round')", "searchParams.get('rnd')"); return v && judge({ ...src, notif: v }); })(),
+    };
+    const silent = Object.entries(muts).filter(([, v]) => v === null).map(([k]) => k + ' — the mutation no longer matches the code');
+    const blind = Object.entries(muts).filter(([, v]) => v && v.length === 0).map(([k]) => k);
+    return { ok: real.length === 0 && !silent.length && !blind.length, detail: JSON.stringify({ real, silent, blind, caught: Object.keys(muts).length - blind.length - silent.length }) };
+  });
   return r;
 }

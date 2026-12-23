@@ -263,15 +263,17 @@ self.addEventListener('push', e => {
   e.waitUntil(self.registration.showNotification(title, {
     body: d.body || '', tag: d.tag || 'kt-push', renotify: true, requireInteraction: true, silent: false,
     vibrate: [300, 120, 300, 120, 600], dir: 'rtl', lang: 'ar', icon: 'assets/pwa-icon-192.png', badge: 'assets/pwa-icon-192.png',
-    data: { meetingId: d.meetingId || null }
+    data: { meetingId: d.meetingId || null, roundId: d.roundId || null }
   }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const mid = e.notification.data && e.notification.data.meetingId;
+  const dt = e.notification.data || {};
+  const mid = dt.meetingId, rid = dt.roundId;
   e.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of all) { if ('focus' in c) { try { c.postMessage({ type: 'kt-open-meeting', meetingId: mid }); } catch (_) { } return c.focus(); } }
-    if (self.clients.openWindow) return self.clients.openWindow('./');
+    for (const c of all) { if ('focus' in c) { try { if (rid) c.postMessage({ type: 'kt-open-round', roundId: rid }); else if (mid) c.postMessage({ type: 'kt-open-meeting', meetingId: mid }); } catch (_) { } return c.focus(); } }
+    /* التطبيق مقفول: نفتحه على الجولة نفسها. تنبيه الاجتماع بيفتح التطبيق زي ما كان. */
+    if (self.clients.openWindow) return self.clients.openWindow(rid ? './?round=' + encodeURIComponent(rid) : './');
   })());
 });

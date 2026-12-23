@@ -145,6 +145,19 @@
       if (root.openPlan) root.openPlan(id, 'distribution');
     } catch (e) { console.warn(e); }
   }
+  /* تنبيه جولة والتطبيق مقفول: الـ service worker بيفتح التطبيق على ?round=ID، وهنا نفتح الجولة
+     ونشيل الباراميتر من العنوان عشان إعادة التحميل ماتفتحهاش تاني. */
+  function openFromUrl() {
+    try {
+      const u = new URL(root.location.href);
+      const rid = u.searchParams.get('round');
+      if (!rid) return;
+      u.searchParams.delete('round');
+      const q = u.searchParams.toString();
+      root.history.replaceState(null, '', u.pathname + (q ? '?' + q : '') + u.hash);
+      openRound(rid);
+    } catch (e) { console.warn('open round from url failed', e); }
+  }
 
   /* ---------- القراءة ---------- */
   async function markRead(ids) {
@@ -252,6 +265,7 @@
     /* لما البيانات تتحدث (مزامنة)، نحدّث كارت مهامي */
     const orig = root.refreshAll;
     if (typeof orig === 'function') root.refreshAll = function () { const r = orig.apply(this, arguments); try { renderMine(); } catch (_) { /* تجاهل */ } return r; };
+    openFromUrl();
   }
   window.addEventListener('kt:ready', () => setTimeout(start, 200));
 
@@ -294,7 +308,11 @@
   async function pushResync() {
     try { if (pushSupported() && Notification.permission === 'granted' && root.KTRole && root.KTRole.get()) await pushEnable(); } catch (_) { /* تجاهل */ }
   }
-  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.type === 'kt-open-meeting' && ev.data.meetingId) openMeeting(ev.data.meetingId); });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => {
+    if (!ev.data) return;
+    if (ev.data.type === 'kt-open-round' && ev.data.roundId) openRound(ev.data.roundId);
+    else if (ev.data.type === 'kt-open-meeting' && ev.data.meetingId) openMeeting(ev.data.meetingId);
+  });
   root.KTPush = { supported: pushSupported, state: pushState, enable: pushEnable, disable: pushDisable, resync: pushResync, isIOS, isStandalone };
 
   root.KTNotify = { playAlert, refresh, markRead, list: () => list.slice(), unreadCount: () => unread().length, renderMine };

@@ -7,7 +7,7 @@
     "cloud-auth.js": "83d1b010d6ff8e96131830c6bc2064c4e70b03a5a9a7811f4e83a4c5eab2dd8d",
     "invite.js": "30becd35a56e3f67ed12d077b40cacec6bbe5a6a012446d4c525f41d112130b4",
     "roles.js": "a9d369113234d0dd646a50c6df8542f837e19553e6cc71c71305b73fa2afa35b",
-    "notifications.js": "d70792f8dd07414ef1ead8a66d8717c0c6a613c5172e4001748545d609401771",
+    "notifications.js": "59402a8c0d2f5280110a189df878ab911f5d4038337cbb3acdfbc8f6085b1ce3",
     "team-ui.js": "d79774fb0224d01dca1e611868caad287607752f861a947626e1a6597670ec69",
     "style.css": "39859ab9948f97cfadb86e574f16df74e93644eec94ab937297ba9dc1dac620b",
     "redesign.css": "f04013bf846b374e85f15793159ed0f809ddde8c1f3f7e0012011ca51e734de0",
@@ -28,7 +28,7 @@
     "drive-backup.js": "462de89b9425aca104a662280ec0b6914243cca18723738fff278eb76bca34a4",
     "drive-backup.css": "18f1ca02e2a95c26ebf59c56f8f271a9e6bc757a2165516a1cc0142d911837be",
     "app-lock.css": "c705d00338535ef8d7303e822a53e0ccec305dc5ff6d17c43fa666b19d1d45e9",
-    "weekly-dashboard.js": "c0912697e749440339e4c050271fa96cd876bcff57812d99cfa3297566029daf",
+    "weekly-dashboard.js": "54155864c04a745f8cd9cf2fe631360167c948c358f43e60b5054de3bad159fd",
     "followup.js": "762c2e0da2fd59ef17d556b7936b8459c22838c97db8c832dd127bb1f19363ec",
     "followup.css": "2f8332497f7899c09a0026983ff912c798da5b84ce2eb9aa421b1c104d1a3547",
     "rounds-ui.js": "3f6a69908a52c35199186c2ec101ec01028d1a9e48268d8caf31bcee5521f815",
@@ -93,6 +93,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "17ec4fbfd3a02bfc7c2877f664f9501da8fea6c6caa8d8e9db80a3953148099e"
+    "service-worker.js": "c0bb3c9e0b872eb54119e4b0acf51d3d619e510e3f01d2997f7771cd56763f66"
   }
 }
