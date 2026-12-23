@@ -346,7 +346,7 @@
     const unRows = d.unreachable.map(i => '<tr><td><b>' + esc(i.studentName) + '</b><small>' + esc(i.grade || '') + '</small></td><td>' + esc(i.servantName || '—') + '</td>' +
       '<td><span class="chip red">' + esc(REASON_L[i.reason] || i.reason || '—') + '</span></td><td>' + esc(i.note || '—') + '</td><td>' + esc(i.byName || '') + '</td><td>' + esc(i.at ? fmtDT(i.at) : '—') + '</td></tr>').join('');
     return '<div class="rd-bar"><div><h3>تقرير ' + esc(r.name) + '</h3><p>' + fmtDate(r.from) + ' ← ' + fmtDate(r.to) + ' · ' + (isOpenRound(r) ? 'الجولة مفتوحة (الأرقام لحظية)' : 'مقفولة') + '</p></div>' +
-      '<div class="rd-bar-acts"><button type="button" class="primary-btn" id="rdPdf">تقرير PDF</button></div></div>' +
+      '<div class="rd-bar-acts"><button type="button" class="primary-btn" id="rdPdf" data-rd-pdf="1">تقرير PDF</button></div></div>' +
       '<div class="rd-kpis"><div><b>' + c.total + '</b><span>مكلّف</span></div><div><b>' + c.visited + '</b><span>تم الافتقاد</span></div>' +
       '<div><b>' + c.unreachable + '</b><span>تعذر الوصول</span></div><div><b>' + c.pending + '</b><span>لسه</span></div>' +
       '<div><b>%' + c.rate + '</b><span>نسبة الإنجاز</span></div><div><b>' + c.notes + '</b><span>ملاحظات مكتوبة</span></div></div>' +
@@ -472,7 +472,7 @@
     const host = $('rdBody'); if (!host || host.dataset.wired) return;
     host.dataset.wired = '1';
     host.addEventListener('click', async e => {
-      const t = e.target.closest('[data-rd-tab],[data-rd-open],[data-rd-close],[data-rd-create],[data-rd-fill],[data-rd-even],[data-rd-mark],[data-rd-meth],[data-rd-wa],[data-rd-pdf]');
+      const t = e.target.closest('[data-rd-tab],[data-rd-open],[data-rd-close],[data-rd-create],[data-rd-fill],[data-rd-even],[data-rd-mark],[data-rd-meth],[data-rd-wa],[data-rd-pdf],#rdCreate,#rdEvenGo,#rdPdf');
       if (!t) return;
       if (t.dataset.rdTab) { tab = t.dataset.rdTab; render(); return; }
       if (t.id === 'rdCreate') { await createRound(); return; }
