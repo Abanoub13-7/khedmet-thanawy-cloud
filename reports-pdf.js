@@ -11,7 +11,7 @@
   'use strict';
   const P = () => root.PlanPDF, K = () => root.PlanPDF.kit;
   const GRADE_ORDER = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
-  const ST_AR = { present: 'حاضر', absent: 'غائب', excused: 'معتذر', unrecorded: 'لم يُسجَّل' };
+  const ST_AR = { present: 'حاضر', absent: 'غائب', excused: 'معتذر', unrecorded: 'غير مسجل' };
   const ST_SHORT = { present: 'ح', absent: 'غ', excused: 'ع', unrecorded: '—' };
 
   function two(n) { return String(n).padStart(2, '0'); }
@@ -57,7 +57,7 @@
     function draftBanner(yy, small) {
       const h = small ? 18 : 24;
       k.rect(page.bg, L, yy, CW, h, '#FDF1EE', C.red, 0.8);
-      k.addText(page, 'مسودة — هذا التقرير غير معتمد (الاجتماع لم يُنهَ بعد)', { x: PW / 2, y: yy + h / 2 + 4, size: small ? 9.5 : 11, font: 'bold', color: C.red, align: 'center' });
+      k.addText(page, 'مسودة — هذا التقرير غير معتمد (الاجتماع لم ينته بعد)', { x: PW / 2, y: yy + h / 2 + 4, size: small ? 9.5 : 11, font: 'bold', color: C.red, align: 'center' });
       return yy + h + 8;
     }
     function newPage() { page = k.newPage(); pages.push(page); y = compactHeader(); return y; }
