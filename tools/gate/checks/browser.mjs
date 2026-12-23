@@ -2191,11 +2191,14 @@ export async function runBrowser() {
       const items = o.items || 2, role = o.role || 'admin', me = o.me || 'V1';
       const st = window.KTData.state;
       st.servants = [{ id: 'V1', name: 'خادم أول', active: true }, { id: 'V2', name: 'خادم تاني', active: true }];
-      st.students = [
-        { id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true, whatsappNumber: '01000000001' },
-        { id: 'S2', name: 'مريم', grade: 'أولى ثانوي', active: true, whatsappNumber: '01000000002' },
-        { id: 'S3', name: 'كيرلس', grade: 'تانية ثانوي', active: true, whatsappNumber: '01000000003' },
-      ];
+      /* شكل الصف من kt_students الحقيقي: contactSchema/contactNumber/phone/gender/education
+         موجودين في السجلات الفعلية، والجلسة بتقرأ منهم. صف ناقصهم ما بيرسمش. */
+      const mk = (id, name, grade, num) => ({
+        id, name, grade, active: true, gender: 'ولد', education: '', notes: '', address: '',
+        phone: num, contactNumber: num, whatsappNumber: num, noWhatsapp: false, sameWhatsappContact: false,
+        contactSchema: 1, legacyPhone: num, birthDate: '', createdAt: '2026-10-01', additionalPhones: [],
+      });
+      st.students = [mk('S1', 'أحمد', 'أولى ثانوي', '01280520061'), mk('S2', 'مريم', 'أولى ثانوي', '01280520062'), mk('S3', 'كيرلس', 'تانية ثانوي', '01280520063')];
       st.rounds = [{ id: 'R-T1', name: 'جولة الفحص', from: '2026-12-01', to: '2026-12-31', status: 'open', createdAt: '2026-12-01T10:00:00Z' }];
       st.roundItems = [
         { id: 'RI-T1', roundId: 'R-T1', servantId: me, studentId: 'S1', studentName: 'أحمد', grade: 'أولى ثانوي', status: 'pending', method: '', reason: '', note: '' },
@@ -2223,6 +2226,9 @@ export async function runBrowser() {
       await p.waitForTimeout(300);
       const startState = await p.evaluate(() => { const b = document.getElementById('outStart'); return { disabled: !b || b.disabled, exists: !!b }; });
       await p.evaluate(() => { const b = document.getElementById('outStart'); if (b && !b.disabled) b.click(); });
+      /* «بدء الإرسال» بيسأل تأكيد أول — من غير الضغطة دي الجلسة ما بتتفتحش */
+      await p.waitForSelector('#askDialog[open]', { timeout: 5000 }).catch(() => null);
+      await p.evaluate(() => { const ok = document.getElementById('askOk'); if (ok) ok.click(); });
       await p.waitForSelector('#osSent', { timeout: 6000 }).catch(() => null);
       await p.waitForTimeout(300);
       const sentPressed = await p.evaluate(() => { const b = document.getElementById('osSent'); if (!b) return false; b.click(); return true; });
