@@ -43,12 +43,15 @@
     settings:   { keyPath: 'key' },
     metadata:   { keyPath: 'key' },
     auditLog:   { keyPath: 'id',  indexes: [{ name: 'meetingId', keyPath: 'meetingId' }, { name: 'timestamp', keyPath: 'timestamp' }, { name: 'eventType', keyPath: 'eventType' }] },
-    outreach:   { keyPath: 'id',  indexes: [{ name: 'studentId', keyPath: 'studentId' }, { name: 'batchId', keyPath: 'batchId' }, { name: 'createdAt', keyPath: 'createdAt' }, { name: 'status', keyPath: 'status' }] }
+    outreach:   { keyPath: 'id',  indexes: [{ name: 'studentId', keyPath: 'studentId' }, { name: 'batchId', keyPath: 'batchId' }, { name: 'createdAt', keyPath: 'createdAt' }, { name: 'status', keyPath: 'status' }] },
+    rounds:     { keyPath: 'id',  indexes: [{ name: 'status', keyPath: 'status' }, { name: 'from', keyPath: 'from' }] },
+    roundItems: { keyPath: 'id',  indexes: [{ name: 'roundId', keyPath: 'roundId' }, { name: 'servantId', keyPath: 'servantId' }, { name: 'studentId', keyPath: 'studentId' }, { name: 'status', keyPath: 'status' }] }
   };
   const STORE_NAMES = Object.keys(STORES);
   const STORE_TABLE = {
     servants: 'kt_servants', students: 'kt_students', meetings: 'kt_meetings',
     attendance: 'kt_attendance', auditLog: 'kt_auditlog', outreach: 'kt_outreach',
+    rounds: 'kt_rounds', roundItems: 'kt_round_items',
     settings: 'kt_settings', metadata: 'kt_metadata'
   };
   const KV_STORES = { settings: true, metadata: true };
@@ -672,7 +675,7 @@
     },
     notifList: async (limit) => {
       const c = await open();
-      const r = await c.from('kt_notifications').select('id,kind,title,body,meeting_id,created_at,read_at').order('created_at', { ascending: false }).limit(limit || 30);
+      const r = await c.from('kt_notifications').select('id,kind,title,body,meeting_id,round_id,created_at,read_at').order('created_at', { ascending: false }).limit(limit || 30);
       if (r.error) throw wrap(r.error, 'تعذرت قراءة الإشعارات.', 'server');
       return r.data || [];
     },

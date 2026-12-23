@@ -2,7 +2,7 @@
  * التخزين: IndexedDB عبر db.js و data-service.js (لا يوجد localStorage كقاعدة بيانات).
  * البيانات الأولية للمخدومين والخدام لم تعد مكتوبة في الكود؛ هي في data/initial-data.json (اختياري)
  * وتُستورد أيضًا من الإعدادات ← إدارة بيانات الأشخاص. */
-const DATA_VERSION = 7; // 3 = صيغة localStorage القديمة، 4 = سجلات IndexedDB، 5 = دورة حياة الاجتماع الموحّد + سجل التدقيق، 6 = حقول واتساب/التواصل للمخدوم + سجل التواصل والافتقاد، 7 = أعياد الميلاد (birthDate بصيغة ISO، حقول kind/birthdayDate في outreach، قوالب الرسائل في settings، إزالة رقم الإرسال التجريبي)
+const DATA_VERSION = 8; // 3 = صيغة localStorage القديمة، 4 = سجلات IndexedDB، 5 = دورة حياة الاجتماع الموحّد + سجل التدقيق، 6 = حقول واتساب/التواصل للمخدوم + سجل التواصل والافتقاد، 7 = أعياد الميلاد (birthDate بصيغة ISO، حقول kind/birthdayDate في outreach، قوالب الرسائل في settings، إزالة رقم الإرسال التجريبي)، 8 = جولات الافتقاد (مخزنين rounds وroundItems)
 
 const DEFAULT_SEGMENTS = ['الترانيم','الفقرة الافتتاحية','الأسئلة','الدرس'];
 const MEETING_STATUSES = ['upcoming','completed','cancelled'];
@@ -108,7 +108,10 @@ function migrate(d,ctx){
   (Array.isArray(d.attendance)?d.attendance:[]).forEach(a=>{if(a&&a.meetingId&&a.studentId){const k=a.meetingId+'|'+a.studentId;const prev=aMap.get(k);aMap.set(k,{...a,id:a.id||(prev&&prev.id)||uid('A')});}});
   const aLog=new Map();(Array.isArray(d.auditLog)?d.auditLog:[]).forEach(e=>{if(e&&e.id&&e.meetingId&&!aLog.has(e.id))aLog.set(e.id,e);});
   const oMap=new Map();(Array.isArray(d.outreach)?d.outreach:[]).forEach(r=>{if(r&&r.id&&r.studentId&&!oMap.has(r.id))oMap.set(r.id,r);});
-  const out={version:DATA_VERSION,students,meetings:[...mMap.values()],attendance:[...aMap.values()],servants:[...sMap.values()],auditLog:[...aLog.values()],outreach:[...oMap.values()],settings:{...(d.settings||{})}};
+  /* جولات الافتقاد: مخزنين جديدين. أي ملف قديم مفيهوش الحقلين بيفضل شغّال زي ما هو (قائمتين فاضيتين). */
+  const rdMap=new Map();(Array.isArray(d.rounds)?d.rounds:[]).forEach(r=>{if(r&&r.id&&!rdMap.has(r.id))rdMap.set(r.id,{...r,status:r.status==='closed'?'closed':'open',name:String(r.name||'جولة افتقاد'),from:String(r.from||''),to:String(r.to||'')});});
+  const riMap=new Map();(Array.isArray(d.roundItems)?d.roundItems:[]).forEach(r=>{if(r&&r.id&&r.studentId&&r.roundId&&!riMap.has(r.id))riMap.set(r.id,{...r,status:['pending','visited','unreachable'].includes(r.status)?r.status:'pending',method:['whatsapp','call','visit'].includes(r.method)?r.method:'',reason:String(r.reason||''),note:String(r.note||'')});});
+  const out={version:DATA_VERSION,students,meetings:[...mMap.values()],attendance:[...aMap.values()],servants:[...sMap.values()],auditLog:[...aLog.values()],outreach:[...oMap.values()],rounds:[...rdMap.values()],roundItems:[...riMap.values()],settings:{...(d.settings||{})}};
   KTContacts.ensureSettings(out.settings);   // v2.3: يزيل الرقم التجريبي القديم فقط (لا رقم مرسل في النظام)
   KTBirthday.normalizeSettings(out.settings);   // قوالب أعياد الميلاد والخادم المسؤول: فحص الأنواع فقط، لا حذف لقالب صالح
   KTMeeting.ensureLifecycle(out);   // يُعلِّم السجلات القديمة «تحتاج مراجعة» دون المساس ببياناتها
@@ -141,8 +144,8 @@ function defaultMeetingId(){
   const cur=weekly.find(m=>m.date===t)||weekly.find(m=>m.date<=t)||weekly[weekly.length-1]||db.meetings[0];
   return cur?cur.id:null;
 }
-const VALID_VIEWS=new Set(['dashboard','students','attendance','servants','plans','outreach','contests','regularity','reports','settings']);
-const VIEW_LABEL={dashboard:'الرئيسية',students:'المخدومون',attendance:'الحضور',servants:'الخدام',plans:'التوزيعة',outreach:'التواصل',contests:'المسابقات',regularity:'الانتظام',reports:'التقارير',settings:'الإعدادات'};
+const VALID_VIEWS=new Set(['dashboard','students','attendance','servants','plans','outreach','rounds','contests','regularity','reports','settings']);
+const VIEW_LABEL={dashboard:'الرئيسية',students:'المخدومون',attendance:'الحضور',servants:'الخدام',plans:'التوزيعة',outreach:'التواصل',rounds:'جولات الافتقاد',contests:'المسابقات',regularity:'الانتظام',reports:'التقارير',settings:'الإعدادات'};
 /* ===== رسم عند الطلب =====
    قبل كده كل الشاشات (٨) كانت بتترسم مع بعض عند التشغيل، فالموبايل البطيء كان بيستنى
    شغل مش شايفه. دلوقتي الشاشة الظاهرة بس هي اللي بتترسم، والباقي بيتعلّم «متسخ» وبيترسم
@@ -157,6 +160,7 @@ const VIEW_RENDER={
   servants:()=>{if(typeof renderServants==='function')renderServants();},
   plans:()=>{if(typeof refreshPlanViews==='function')refreshPlanViews();},
   outreach:()=>{if(window.KTOutreachUI)(KTOutreachUI.refresh||KTOutreachUI.render).call(KTOutreachUI);},
+  rounds:()=>{if(window.KTRoundsUI)(KTRoundsUI.refresh||KTRoundsUI.render).call(KTRoundsUI);},
   contests:()=>{if(window.KTContestUI)KTContestUI.render();},
   regularity:()=>{if(window.KTRegularityUI)KTRegularityUI.render();}
 };

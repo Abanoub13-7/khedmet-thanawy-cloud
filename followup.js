@@ -7,9 +7,9 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const S = () => root.KTData.state;
-  const OUTCOMES = [['reached', 'تم التواصل'], ['replied', 'رد علينا'], ['will_attend', 'هيحضر'], ['noanswer', 'مردش'], ['wrongnum', 'الرقم غلط']];
+  const OUTCOMES = [['reached', 'تم التواصل'], ['replied', 'رد علينا'], ['will_attend', 'هيحضر'], ['noanswer', 'مردش'], ['wrongnum', 'الرقم غلط'], ['travelled', 'مسافر'], ['refused', 'رفض']];
   const OUT_L = Object.fromEntries(OUTCOMES);
-  const DONE = new Set(['reached', 'replied', 'will_attend']), TRY = new Set(['noanswer', 'wrongnum']);
+  const DONE = new Set(['reached', 'replied', 'will_attend']), TRY = new Set(['noanswer', 'wrongnum', 'travelled', 'refused']);
   const METHODS = [['whatsapp', 'واتساب'], ['call', 'اتصال'], ['visit', 'زيارة'], ['other', 'أخرى']];
   const METH_L = Object.fromEntries(METHODS);
   const DEFAULT_TPL = 'سلام يا {اسم المخدوم}، وحشتنا في الاجتماع. عامل إيه؟ ربنا يبارك حياتك ونشوفك قريب.';

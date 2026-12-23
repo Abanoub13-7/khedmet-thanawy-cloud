@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   const btn = $('moreBtn'), sheet = $('moreSheet'), back = $('moreBackdrop');
   if (!btn || !sheet) return;
-  const MORE_VIEWS = ['outreach', 'contests', 'servants', 'regularity', 'reports', 'settings'];
+  const MORE_VIEWS = ['outreach', 'rounds', 'contests', 'servants', 'regularity', 'reports', 'settings'];
   let lastFocus = null;
 
   function isOpen() { return !sheet.hidden; }

@@ -611,9 +611,87 @@
     doc.para('«العمر» هو العمر الذي سيتم في ذلك العيد. الخادم وحالة التواصل مأخوذان من سجل التواصل في عيد الميلاد نفسه.', { size: 9, color: C.muted });
     return finishBlob(doc.finish(gen), 'تقرير-أعياد-الميلاد-' + rep.from + '-إلى-' + rep.to + '.pdf');
   }
+  /* ---------- تقرير جولة افتقاد (2.10.0) ---------- */
+  /* نفس تجميع الشاشة، مكتوب هنا كمان عشان التقرير يقدر يتطبع من غير ما يعتمد على الواجهة. */
+  const RD_REASON = { noanswer: 'مش بيرد', wrongnum: 'رقم غلط', travelled: 'سافر', refused: 'رفض' };
+  const RD_ST = { visited: 'تم', unreachable: 'تعذر', pending: 'لسه' };
+  function roundReportData(roundId, d) {
+    const st = d || root.KTData.state;
+    const r = (st.rounds || []).find(x => x.id === roundId);
+    if (!r) throw new Error('الجولة غير موجودة.');
+    const its = (st.roundItems || []).filter(i => i.roundId === roundId);
+    const by = new Map();
+    its.forEach(i => {
+      const k = i.servantId || 'n:' + (i.servantName || '');
+      if (!by.has(k)) by.set(k, { name: i.servantName || 'بدون خادم', items: [] });
+      by.get(k).items.push(i);
+    });
+    const rows = [...by.values()].map(g => {
+      const t = g.items.length;
+      const v = g.items.filter(i => i.status === 'visited').length;
+      const u = g.items.filter(i => i.status === 'unreachable').length;
+      const p = g.items.filter(i => i.status === 'pending').length;
+      const notes = g.items.filter(i => String(i.note || '').trim()).length;
+      const marks = g.items.filter(i => i.at).map(i => Date.parse(i.at)).filter(n => !isNaN(n));
+      return {
+        name: g.name, total: t, visited: v, unreachable: u, pending: p, notes,
+        rate: t ? Math.round((v + u) / t * 100) : 0,
+        finishedAt: (t && !p && marks.length) ? new Date(Math.max(...marks)).toISOString() : '',
+      };
+    });
+    rows.sort((a, b) => b.rate - a.rate || b.notes - a.notes ||
+      String(a.finishedAt || '9999').localeCompare(String(b.finishedAt || '9999')) || String(a.name).localeCompare(String(b.name), 'ar'));
+    const c = { total: its.length, visited: rows.reduce((n, x) => n + x.visited, 0), unreachable: rows.reduce((n, x) => n + x.unreachable, 0), pending: rows.reduce((n, x) => n + x.pending, 0), notes: rows.reduce((n, x) => n + x.notes, 0) };
+    c.rate = c.total ? Math.round((c.visited + c.unreachable) / c.total * 100) : 0;
+    return { r, rows, items: its, c, unreachable: its.filter(i => i.status === 'unreachable') };
+  }
+
+  function roundReport(roundId, opts) {
+    const data = (opts && opts.report) || roundReportData(roundId);
+    const r = data.r, c = data.c, gen = (opts && opts.now) || new Date().toISOString();
+    const open = r.status !== 'closed';
+    const doc = createDoc({ title: 'تقرير جولة افتقاد', subtitle: `${r.name} — ${r.from} إلى ${r.to}`, draft: open, infoTitle: 'تقرير جولة افتقاد - ' + r.name });
+    doc.center(r.name || 'جولة افتقاد', { size: 19, font: 'bold', color: P().COLORS.navy });
+    doc.center(`من ${P().dateLongAr(r.from)} إلى ${P().dateLongAr(r.to)}`, { size: 12, font: 'bold' });
+    doc.center(open ? 'الجولة مفتوحة — الأرقام لحظية' : `الجولة مقفولة — ${fmtDateTime(r.closedAt)}`, { size: 10.5, color: P().COLORS.muted });
+    doc.space(6);
+    doc.heading('ملخص الجولة');
+    doc.stats([
+      { label: 'مكلّف', value: c.total }, { label: 'تم الافتقاد', value: c.visited, color: P().COLORS.green },
+      { label: 'تعذّر الوصول', value: c.unreachable, color: P().COLORS.red }, { label: 'لسه', value: c.pending, color: P().COLORS.amber },
+      { label: 'نسبة الإنجاز', value: pc(c.rate), color: P().COLORS.navy }, { label: 'ملاحظات مكتوبة', value: c.notes },
+    ]);
+    doc.para('نسبة الإنجاز = (تم + تعذّر) ÷ المكلّفين. «تعذّر» عمل مقصود: الخادم حاول والسبب مكتوب. «لسه» عمل لسه ما اتعملش.', { size: 9, color: P().COLORS.muted });
+    doc.heading('الخدام');
+    doc.table([
+      { key: 'n', title: '#', w: 6, align: 'center' }, { key: 'name', title: 'الخادم', w: 27, bold: true },
+      { key: 't', title: 'مكلّف', w: 10, align: 'center' }, { key: 'v', title: 'تم', w: 9, align: 'center' },
+      { key: 'u', title: 'تعذر', w: 9, align: 'center' }, { key: 'p', title: 'لسه', w: 9, align: 'center' },
+      { key: 'rate', title: 'النسبة', w: 12, align: 'center', bold: true }, { key: 'notes', title: 'ملاحظات', w: 9, align: 'center' },
+      { key: 'fin', title: 'خلّص في', w: 19, align: 'center' },
+    ], data.rows.map((g, i) => ({ n: i + 1, name: g.name, t: g.total, v: g.visited, u: g.unreachable, p: g.pending, rate: pc(g.rate), notes: g.notes, fin: g.finishedAt ? fmtDateTime(g.finishedAt) : (g.pending ? '—' : '') })), { empty: 'مفيش توزيع في الجولة دي.' });
+    doc.para('الترتيب: نسبة الإنجاز، ثم عدد الملاحظات المكتوبة، ثم اللي خلّص بدري. عمود «خلّص في» هو وقت آخر تعليم عند الخادم بعد ما يخلّص كل بنوده.', { size: 9, color: P().COLORS.muted });
+    doc.heading(`تعذّر الوصول (${data.unreachable.length})`);
+    doc.table([
+      { key: 'n', title: 'م', w: 6, align: 'center' }, { key: 'name', title: 'المخدوم', w: 26, bold: true },
+      { key: 'grade', title: 'الصف', w: 16 }, { key: 'sv', title: 'الخادم', w: 18 },
+      { key: 'why', title: 'السبب', w: 14, align: 'center', bold: true, color: () => P().COLORS.red },
+      { key: 'note', title: 'ملاحظة', w: 20 },
+    ], data.unreachable.map((i, n) => ({ n: n + 1, name: i.studentName, grade: i.grade || '', sv: i.servantName || '', why: RD_REASON[i.reason] || i.reason || '—', note: i.note || '—' })), { empty: 'مفيش حد تعذّر الوصول ليه.' });
+    const pend = data.items.filter(i => i.status === 'pending');
+    if (pend.length) {
+      doc.heading(`لسه ما اتفتقدوش (${pend.length})`);
+      doc.table([
+        { key: 'n', title: 'م', w: 6, align: 'center' }, { key: 'name', title: 'المخدوم', w: 38, bold: true },
+        { key: 'grade', title: 'الصف', w: 26 }, { key: 'sv', title: 'الخادم', w: 30 },
+      ], pend.map((i, n) => ({ n: n + 1, name: i.studentName, grade: i.grade || '', sv: i.servantName || '' })));
+    }
+    return finishBlob(doc.finish(gen), 'تقرير-جولة-افتقاد-' + cleanName(r.name) + (open ? '-مسودة' : '') + '.pdf');
+  }
+
   const dmy2 = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${m[3]}/${m[2]}` : iso || ''; };
 
-  root.KTReportsPDF = { meetingReport, regularityReport, birthdayReport, meetingReportData, createDoc, fmtDateTime };
+  root.KTReportsPDF = { meetingReport, regularityReport, birthdayReport, roundReport, meetingReportData, roundReportData, createDoc, fmtDateTime };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 
