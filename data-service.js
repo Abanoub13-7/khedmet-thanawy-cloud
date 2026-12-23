@@ -1708,7 +1708,9 @@
   }
 
   /* ---------- كتابة حالة كاملة داخل معاملة واحدة (تُستخدم في الترحيل والاستعادة والتهيئة) ---------- */
-  async function writeFull(s, d, { clearFirst = true } = {}) {
+  /* الافتراضي «ما تمسحش». كل مستدعي بيقول نيته صريح: الإقلاع والترحيل false،
+     والاستعادة/إعادة الضبط true. أي نداء جديد ينسى المعامل يبقى آمن بدل ما يمسح. */
+  async function writeFull(s, d, { clearFirst = false } = {}) {
     if (clearFirst) for (const n of ALL_DATA_STORES) await DB.reqP(s[n].clear());
     for (const n of ENTITY_STORES) for (const r of (d[n] || [])) await DB.reqP(s[n].put(r));
     for (const r of settingsRows(d.settings)) await DB.reqP(s.settings.put(r));

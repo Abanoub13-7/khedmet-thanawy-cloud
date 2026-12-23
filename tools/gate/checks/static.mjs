@@ -2316,6 +2316,31 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: real.length === 0 && !silent.length && !blind.length, detail: JSON.stringify({ real, silent, blind, caught: Object.keys(muts).length - blind.length - silent.length }) };
   });
 
+  /* 2.11.7: الافتراضي في writeFull «ما تمسحش»، والمستدعي اللي عايز يمسح بيقولها صريح.
+     الاستعادة/إعادة الضبط بس هي اللي بتعدّي clearFirst: true. */
+  r.check('I260', 'writeFull defaults to not clearing, and the only caller that clears is the explicit replace path', () => {
+    const ds = read('data-service.js');
+    const sig = (ds.match(/async function writeFull\(([^)]*)\)/) || [])[1] || '';
+    /* النداءات الفعلية بس: التوقيع نفسه فيه «=» مش «:» */
+    const calls = [...ds.matchAll(/writeFull\(s, d,\s*\{[^}]*\}/g)].map(m => m[0]).filter(c => /clearFirst\s*:/.test(c));
+    const trues = calls.filter(c => /clearFirst:\s*true/.test(c));
+    const okDefault = /clearFirst\s*=\s*false/.test(sig);
+    const okCallers = calls.length >= 4;
+    return { ok: okDefault && okCallers && trues.length === 1, detail: 'sig=' + sig + ' trues=' + trues.length + ' callers=' + calls.length };
+  });
+
+  /* 2.11.7: رسالة فشل تسجيل الرموز بتقول السبب الحقيقي، مش تعليمات «باتش SQL 2.0.0» من نسخة قديمة. */
+  r.check('I261', 'the token-registration failure toast names the real cause and never sends the admin to an old SQL patch', () => {
+    const qr = read('qr-attendance.js');
+    const m = qr.match(/async function registerTokens\(list\)[\s\S]*?\n  \}/);
+    const body = m ? m[0] : '';
+    /* النصوص اللي بتظهر للمستخدم بس: toast('...') جوه الدالة، من غير التعليقات */
+    const shown = [...body.matchAll(/toast\('([^']*)'\)/g)].map(x => x[1]).join(' | ');
+    const stale = /باتش\s*SQL/.test(shown) || /2\.0\.0/.test(shown);
+    const namesCause = /الاتصال|الجلسة/.test(shown);
+    return { ok: !!shown && !stale && namesCause, detail: 'shown=' + shown.slice(0, 90) + ' stale=' + stale + ' namesCause=' + namesCause };
+  });
+
   r.check('I245', 'every round-report control the delegation branches on is reachable by the delegation selector', () => {
     /* زر «تقرير PDF» كان بيترسم بـ id بس، والـ delegation بيدوّر على [data-rd-*]، فـ closest()
        رجّع null والضغطة مامشتش — من غير خطأ ولا رسالة. القاعدة: أي فرع t.id === 'X' لازم
