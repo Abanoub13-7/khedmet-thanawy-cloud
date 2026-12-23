@@ -144,8 +144,8 @@ function defaultMeetingId(){
   const cur=weekly.find(m=>m.date===t)||weekly.find(m=>m.date<=t)||weekly[weekly.length-1]||db.meetings[0];
   return cur?cur.id:null;
 }
-const VALID_VIEWS=new Set(['dashboard','students','attendance','servants','plans','outreach','rounds','contests','regularity','reports','settings']);
-const VIEW_LABEL={dashboard:'الرئيسية',students:'المخدومون',attendance:'الحضور',servants:'الخدام',plans:'التوزيعة',outreach:'التواصل',rounds:'جولات الافتقاد',contests:'المسابقات',regularity:'الانتظام',reports:'التقارير',settings:'الإعدادات'};
+const VALID_VIEWS=new Set(['dashboard','students','attendance','servants','plans','outreach','contests','regularity','reports','settings']);
+const VIEW_LABEL={dashboard:'الرئيسية',students:'المخدومون',attendance:'الحضور',servants:'الخدام',plans:'التوزيعة',outreach:'التواصل',contests:'المسابقات',regularity:'الانتظام',reports:'التقارير',settings:'الإعدادات'};
 /* ===== رسم عند الطلب =====
    قبل كده كل الشاشات (٨) كانت بتترسم مع بعض عند التشغيل، فالموبايل البطيء كان بيستنى
    شغل مش شايفه. دلوقتي الشاشة الظاهرة بس هي اللي بتترسم، والباقي بيتعلّم «متسخ» وبيترسم
@@ -160,7 +160,6 @@ const VIEW_RENDER={
   servants:()=>{if(typeof renderServants==='function')renderServants();},
   plans:()=>{if(typeof refreshPlanViews==='function')refreshPlanViews();},
   outreach:()=>{if(window.KTOutreachUI)(KTOutreachUI.refresh||KTOutreachUI.render).call(KTOutreachUI);},
-  rounds:()=>{if(window.KTRoundsUI)(KTRoundsUI.refresh||KTRoundsUI.render).call(KTRoundsUI);},
   contests:()=>{if(window.KTContestUI)KTContestUI.render();},
   regularity:()=>{if(window.KTRegularityUI)KTRegularityUI.render();}
 };
@@ -203,6 +202,8 @@ window.addEventListener('scroll',()=>{
 },{passive:true});
 window.addEventListener('beforeunload',saveNavigationState);
 function go(view,options={}){
+  /* «جولات الافتقاد» بقت تبويب جوه «التواصل والافتقاد» — أي رابط أو زر قديم بيفتحها كده. */
+  if(view==='rounds'){const t=document.querySelector('#outTabs [data-otab="rounds"]');go('outreach',options);if(t)t.click();return;}
   if(!VALID_VIEWS.has(view))view='dashboard';
   activeView=view;
   // حفظ الصفحة في عنوان الموقع حتى تظل هي نفسها بعد Reload أو فتح الرابط مرة أخرى.

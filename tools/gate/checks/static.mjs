@@ -2315,5 +2315,24 @@ export function runStatic({ updateManifest = false } = {}) {
     const blind = Object.entries(muts).filter(([, v]) => v && v.length === 0).map(([k]) => k);
     return { ok: real.length === 0 && !silent.length && !blind.length, detail: JSON.stringify({ real, silent, blind, caught: Object.keys(muts).length - blind.length - silent.length }) };
   });
+
+  r.check('I245', 'every round-report control the delegation branches on is reachable by the delegation selector', () => {
+    /* زر «تقرير PDF» كان بيترسم بـ id بس، والـ delegation بيدوّر على [data-rd-*]، فـ closest()
+       رجّع null والضغطة مامشتش — من غير خطأ ولا رسالة. القاعدة: أي فرع t.id === 'X' لازم
+       العنصر اللي بالـ id ده يحمل كمان data-rd-* موجود في سيلكتور الـ delegation. */
+    const src = read('rounds-ui.js');
+    const selM = /\.closest\('([^']+)'\)/.exec(src);
+    if (!selM) return { ok: false, detail: 'no delegation selector found in rounds-ui.js' };
+    const selector = selM[1];
+    const tokens = [...selector.matchAll(/\[(data-rd-[a-z-]+)\]/g)].map(m => m[1]);
+    const ids = [...src.matchAll(/t\.id === '([A-Za-z0-9_-]+)'/g)].map(m => m[1]);
+    const bad = [];
+    ids.forEach(id => {
+      const tagM = new RegExp('<[a-z]+[^>]*id="' + id + '"[^>]*>').exec(src);
+      if (!tagM) { bad.push('id ' + id + ': no rendered element carries it'); return; }
+      if (!tokens.some(t => tagM[0].includes(t)) && !selector.includes('#'+id)) bad.push('id ' + id + ': the rendered tag has none of [' + tokens.join(',') + ']');
+    });
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'ids ' + ids.join(',') + ' all reachable' };
+  });
   return r;
 }
