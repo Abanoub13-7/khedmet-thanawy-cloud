@@ -2314,7 +2314,7 @@ export async function runUnit() {
       r.results.push({ id, label, ok, detail });
       return ok;
     };
-    const bootWith = async (migStatus) => {
+    const bootWith = async (migStatus, legacyRaw) => {
       const seed = {
         students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
         servants: [{ id: 'V1', name: 'خادم أول', active: true }],
@@ -2326,6 +2326,8 @@ export async function runUnit() {
       const fake = makeFakeDB(seed);
       const sb = makeSandbox({ KTDB: fake.DB });
       sb.toast = () => {};
+      /* ملف البيانات القديم: بيفرق في فرع «legacy-invalid» اللي كان بياخد clearPartial */
+      if (legacyRaw) sb.localStorage.setItem('khedmet-thanawy-v1', legacyRaw);
       load(sb, 'cloud-config.js');
       load(sb, 'db.js');
       const real = sb.KTDB;
@@ -2360,6 +2362,14 @@ export async function runUnit() {
 
     /* الاتجاه التاني: المسح لضغطة صريحة — إعادة الضبط/الاستعادة لسه بتقدر تمسح، وإلا الفحص بيعدّي
        لأن مفيش مسح خالص في أي حتة. */
+    /* الفرع اللي المراجعة مسكتها: علامة «in-progress» + ملف قديم تالف. الاتنين بيحصلوا مع بعض
+       فعلًا (العلامة بتفضل لو الترحيل اتقطع، والملف القديم هو اللي ممكن يكون تالف). */
+    await runS('I256', 'a boot with a half-finished migration and an unparseable legacy blob sends no clear either', async () => {
+      const r = await bootWith('in-progress', '{ this is not valid json');
+      const rounds = (r.fake.tables.rounds || []).map(x => x.id);
+      return { ok: r.clears.length === 0 && rounds.length === 1, detail: JSON.stringify({ err: r.err, migration: r.info && r.info.migration && r.info.migration.status, clears: r.clears, rounds }) };
+    });
+
     await runS('I256', 'an explicit reset is still allowed to clear, so the ban is on the automatic path only', async () => {
       const r = await bootWith('complete');
       const before = r.fake.state.sentBatches.length;

@@ -1783,7 +1783,7 @@
         if (!scopeStill(t)) return stop();
         info.migration = rec;
       } else {
-        info.migration = await firstRun(ownPartial);
+        info.migration = await firstRun();
         /* الإنشاء الأول بيكتب بيانات وعلامة ترحيل: ما يكتبش تحت حساب تاني */
         if (!scopeStill(t)) return stop();
         info.source = info.migration.source;
@@ -1807,7 +1807,9 @@
     return info;
   }
 
-  async function firstRun(clearPartial) {
+  /* مفيش معامل «امسح» هنا خالص: المسح مش قرار إقلاع. الضغطة الصريحة (إعادة الضبط/الاستعادة)
+     هي الوحيدة اللي بتمسح، وده في replaceAll. */
+  async function firstRun() {
     const t = scopeTicket();
     const initial = await fetchInitialData();
     /* السحب ممكن يطول: أي كتابة بعد كده لازم تتأكد إن النطاق هو اللي بدأ بيه */
@@ -1837,7 +1839,9 @@
         note: 'تعذر ترحيل البيانات القديمة. حُفظت نسخة منها داخل قاعدة البيانات ولم تُحذف من المتصفح.' };
       if (!scopeStill(t)) return { status: 'scope-changed', at: nowIso(), source: 'fresh' };
       await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
-        await writeFull(s, d, { clearFirst: clearPartial });
+        /* نفس القاعدة في الفرع ده كمان: الإقلاع ما بيمسحش. الفرع ده بيوصل له جهاز عليه
+           علامة «in-progress» وملف قديم تالف — بالظبط الحالة اللي كان المسح بيحصل فيها. */
+        await writeFull(s, d, { clearFirst: false });
         await DB.reqP(s.metadata.put({ key: 'legacyRaw', value: { key: LEGACY_KEY, raw, savedAt: nowIso(), valid: false } }));
         await DB.reqP(s.metadata.put({ key: 'migration', value: rec }));
       });
