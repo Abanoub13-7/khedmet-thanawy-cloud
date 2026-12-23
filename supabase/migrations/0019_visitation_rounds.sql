@@ -45,6 +45,7 @@ alter table public.kt_rounds add constraint kt_rounds_pkey PRIMARY KEY (id);
 alter table public.kt_round_items add constraint kt_round_items_pkey PRIMARY KEY (id);
 
 -- ============================ Indexes ==============================
+alter table public.kt_notifications add column if not exists round_id text default ''::text not null;
 
 /* إشعار واحد غير مقروء لكل (مستخدم، نوع، هدف): للجولة هدفها الخاص (round_id)،
    فالفهرين بيتقسمون على الخانة اللي كل واحد بيستخدمها. */
@@ -56,7 +57,6 @@ CREATE INDEX kt_round_items_servant ON public.kt_round_items USING btree (((data
 
 -- ===================== Notifications: round target =====================
 
-alter table public.kt_notifications add column if not exists round_id text default ''::text not null;
 
 -- ========================= Row Level Security =========================
 
