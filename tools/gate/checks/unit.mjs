@@ -2263,6 +2263,41 @@ export async function runUnit() {
   }
 
 
+  /* ============================================================ I257: {اسم المخدوم} = الاسم الأول بس
+     الطلب: «مساء الخير يا انطونيوس»، مش «انطونيوس رفعت». المعاينة والرسالة اللي بتتبعت بيمرّوا على
+     نفس الدالة (renderMessage)، فالفحص بيقارن الاتنين مش بس الشكل. قايمة الاختيار مش هنا: بتفضل
+     بالاسم الكامل عشان المستخدم يفرّق بين مخدومين بنفس الاسم الأول. */
+  {
+    const runS = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
+    const sb = makeSandbox({});
+    load(sb, 'contacts.js');
+    load(sb, 'outreach-service.js');
+    const C = sb.KTContacts, O = sb.KTOutreach;
+    const tpl = 'مساء الخير يا {اسم المخدوم} ❤️';
+
+    await runS('I257', 'the member-name token renders the first name only, for a two-word and a three-word name', async () => {
+      const two = C.renderMessage(tpl, { id: 'S1', name: 'انطونيوس رفعت' }).text;
+      const three = C.renderMessage(tpl, { id: 'S2', name: 'مينا ماجد فايز' }).text;
+      const one = C.renderMessage(tpl, { id: 'S3', name: 'كيرلس' }).text;
+      const ok = two === 'مساء الخير يا انطونيوس ❤️' && three === 'مساء الخير يا مينا ❤️' && one === 'مساء الخير يا كيرلس ❤️';
+      return { ok, detail: JSON.stringify({ two, three, one }) };
+    });
+
+    await runS('I257', 'the message that is actually sent carries the same first-name text as the preview', async () => {
+      const s = { id: 'S1', name: 'انطونيوس رفعت', grade: 'أولى ثانوي', active: true, whatsappNumber: '01280520061', noWhatsapp: false, sameWhatsappContact: false };
+      const preview = C.renderMessage(tpl, s).text;
+      const q = O.buildQueue([s], tpl);
+      const sent = q.queue[0] ? q.queue[0].message : null;
+      return { ok: !!sent && sent === preview && sent.indexOf('انطونيوس رفعت') < 0, detail: JSON.stringify({ preview, sent, excluded: q.excluded.map(x => x.reason) }) };
+    });
+  }
+
   /* ============================================================ I114-I118 stage 2: the queue on IndexedDB, its identity, its retry and its lock */
   {
     const seed = {
