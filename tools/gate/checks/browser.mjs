@@ -830,14 +830,14 @@ export async function runBrowser() {
     /* I74: the outreach page is opened for the first time and every tab must work.
        The regression it pins: the router calls refresh(), and refresh() used to return
        silently before initialising, so the tabs were dead and the member list empty. */
-    await step('I74', 'the outreach page initialises on first open: three tabs and a member list', async p => {
+    await step('I74', 'the outreach page initialises on first open: four tabs and a member list', async p => {
       await p.evaluate(() => { try { location.hash = '#view=outreach'; } catch (_) { } });
       await p.reload({ waitUntil: 'domcontentloaded' }).catch(() => { });
       await new Promise(r => setTimeout(r, 1500));
       const res = await p.evaluate(() => {
         try { window.KTDiag && window.KTDiag.go('outreach'); } catch (_) { }
         const tabs = [...document.querySelectorAll('#outTabs .tab')];
-        const pane = t => document.getElementById(t === 'send' ? 'outSendPane' : t === 'birthdays' ? 'outBirthdayPane' : 'outHistoryPane');
+        const pane = t => document.getElementById(t === 'send' ? 'outSendPane' : t === 'birthdays' ? 'outBirthdayPane' : t === 'rounds' ? 'outRoundsPane' : 'outHistoryPane');
         const out = { tabs: tabs.map(t => t.dataset.otab), panes: {}, list: document.querySelectorAll('#outList input').length };
         for (const t of tabs) {
           t.click();
@@ -850,7 +850,7 @@ export async function runBrowser() {
         return out;
       });
       const bad = Object.entries(res.panes || {}).filter(([, v]) => !v).map(([k]) => k);
-      return { ok: (res.tabs || []).length === 3 && bad.length === 0 && res.active === 'history', detail: JSON.stringify(res) };
+      return { ok: (res.tabs || []).length === 4 && bad.length === 0 && res.active === 'rounds', detail: JSON.stringify(res) };
     });
 
     /* I78: the cards dialog searches by name, and the selection lives outside the rendered
@@ -919,7 +919,7 @@ export async function runBrowser() {
        how the outreach page shipped with zero rows and dead tabs. This step seeds data, fires
        kt:ready (modules that mount on it, like the birthdays pane, stay blank without it), then
        requires each view's own list to hold rows. */
-    await step('I76', 'the students list and the outreach member list draw rows, and the three outreach tabs open their own pane', async p => {
+    await step('I76', 'the students list and the outreach member list draw rows, and the four outreach tabs open their own pane', async p => {
       const res = await p.evaluate(async () => {
         const st = window.KTData && window.KTData.state;
         if (!st) return { ok: false, detail: 'no state' };
@@ -950,7 +950,7 @@ export async function runBrowser() {
         out.tabs = {};
         for (const t of tabs) {
           t.click();
-          const pane = document.getElementById(t.dataset.otab === 'send' ? 'outSendPane' : t.dataset.otab === 'birthdays' ? 'outBirthdayPane' : 'outHistoryPane');
+          const pane = document.getElementById(t.dataset.otab === 'send' ? 'outSendPane' : t.dataset.otab === 'birthdays' ? 'outBirthdayPane' : t.dataset.otab === 'rounds' ? 'outRoundsPane' : 'outHistoryPane');
           out.tabs[t.dataset.otab] = !!pane && !pane.hidden;
         }
         st.students.pop();
@@ -2104,6 +2104,56 @@ export async function runBrowser() {
       });
       const ok = out.active === 'مدير النظام' && out.suspendedAdmin === 'موقوف' && out.suspendedServant === 'موقوف';
       return { ok, detail: JSON.stringify(out) };
+    });
+
+    await step('I249', 'rounds live in the outreach tab and its report button produces a real PDF', async p => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const seeded = await p.evaluate(() => {
+        const st = window.KTData.state;
+        st.servants = [{ id: 'V1', name: 'خادم أول', active: true }];
+        st.students = [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }, { id: 'S2', name: 'مريم', grade: 'تانية ثانوي', active: true }];
+        st.rounds = [{ id: 'R-T1', name: 'جولة الفحص', from: '2026-12-01', to: '2026-12-20', status: 'open', createdAt: '2026-12-01T10:00:00Z' }];
+        st.roundItems = [
+          { id: 'RI-T1', roundId: 'R-T1', servantId: 'V1', studentId: 'S1', status: 'visited', method: 'whatsapp', note: 'اتصلت' },
+          { id: 'RI-T2', roundId: 'R-T1', servantId: 'V1', studentId: 'S2', status: 'unreachable', reason: 'noanswer' },
+        ];
+        try { window.KTRole.set({ role: 'admin', servantId: 'V1', name: 'أمين الخدمة', active: true }); } catch (_) { }
+        try { window.go('outreach'); } catch (_) { }
+        return { rounds: st.rounds.length, items: st.roundItems.length, admin: window.KTRole.canExport() };
+      });
+      await p.waitForTimeout(500);
+      /* الجولات بقت تبويب جوه «التواصل والافتقاد»، ومفيش شاشة مستقلة ولا مدخل ليها. */
+      const tabbed = await p.evaluate(() => {
+        const tab = document.querySelector('#outTabs [data-otab="rounds"]');
+        const pane = document.getElementById('outRoundsPane');
+        const standalone = !!document.getElementById('roundsView');
+        const nav = !!document.querySelector('[data-view="rounds"]');
+        if (tab) tab.click();
+        return { tab: !!tab, pane: !!pane, standalone, nav, tabText: tab ? (tab.textContent || '').trim() : '' };
+      });
+      await p.waitForTimeout(600);
+      const shown = await p.evaluate(() => { const pane = document.getElementById('outRoundsPane'); return { visible: !!pane && !pane.hidden, body: (document.getElementById('rdBody') || {}).textContent ? document.getElementById('rdBody').textContent.trim().length : 0 }; });
+      if (!tabbed.tab || tabbed.standalone || tabbed.nav || !shown.visible || !shown.body) {
+        return { ok: false, detail: 'rounds tab not in place: ' + JSON.stringify({ tabbed, shown, seeded }) };
+      }
+      const opened = await p.evaluate(() => { const b = document.querySelector('[data-rd-open][data-rd-tab="report"]'); if (!b) return false; b.click(); return true; });
+      await p.waitForTimeout(700);
+      if (!opened) return { ok: false, detail: 'no report tab; seeded ' + JSON.stringify(seeded) };
+      if (!(await p.evaluate(() => !!document.getElementById('rdPdf')))) return { ok: false, detail: 'no PDF button; seeded ' + JSON.stringify(seeded) };
+      /* ننتظر حارس التطبيق نفسه (pdf-loader.js -> KTEnsurePDF) بدل ما نزرع الأصول بايدينا:
+         لو الملف ما وصلش، الفحص يفشل زي ما المتصفح الحقيقي كان هيفشل. */
+      const ready = await p.evaluate(() => window.KTEnsurePDF
+        ? window.KTEnsurePDF().then(() => ({ ok: !!(window.PlanPDF && window.PlanPDF.kit && window.PlanPDF.kit.A) })).catch(e => ({ ok: false, err: String(e && e.message || e) }))
+        : Promise.resolve({ ok: false, err: 'no KTEnsurePDF on the page' }));
+      if (!ready.ok) return { ok: false, detail: 'pdf assets never loaded: ' + JSON.stringify(ready) + ' seeded ' + JSON.stringify(seeded) };
+      const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }).catch(() => null), p.evaluate(() => document.getElementById('rdPdf').click())]);
+      if (!dl) return { ok: false, detail: 'no download from the PDF button; seeded ' + JSON.stringify(seeded) };
+      const file = '/tmp/' + dl.suggestedFilename();
+      await dl.saveAs(file);
+      const bytes = readFileSync(file);
+      const head = bytes.slice(0, 5).toString('latin1');
+      return { ok: bytes.length > 1000 && head === '%PDF-', detail: JSON.stringify({ name: dl.suggestedFilename(), bytes: bytes.length, head, tab: tabbed.tabText, paneBody: shown.body, seeded }) };
     });
 
     await step('I11', 'no script error on any screen the gate visited', async () => {

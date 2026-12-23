@@ -355,10 +355,11 @@
 
   /* ---------- ربط ---------- */
   function setTab(t) {
-    tab = t; $('outSendPane').hidden = t !== 'send'; $('outHistoryPane').hidden = t !== 'history'; $('outBirthdayPane').hidden = t !== 'birthdays';
+    tab = t; $('outSendPane').hidden = t !== 'send'; $('outHistoryPane').hidden = t !== 'history'; $('outBirthdayPane').hidden = t !== 'birthdays'; $('outRoundsPane').hidden = t !== 'rounds';
     document.querySelectorAll('#outTabs .tab').forEach(b => b.classList.toggle('active', b.dataset.otab === t));
     if (t === 'history') renderHistory();
     if (t === 'birthdays' && root.KTBirthdayUI) root.KTBirthdayUI.refresh(true);
+    if (t === 'rounds' && root.KTRoundsUI) (root.KTRoundsUI.refresh || root.KTRoundsUI.render).call(root.KTRoundsUI);
   }
   function selectWhere(pred, label) {
     const st = filters().status, m = lastSent(), md = sentMode(), list = S().students.filter(s => (st === 'all' || (st === 'inactive' ? s.active === false : s.active !== false)) && sentPass(s, md, m) && pred(s));
