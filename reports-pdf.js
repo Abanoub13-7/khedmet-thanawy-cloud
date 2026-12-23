@@ -150,7 +150,7 @@
         k.rect(pg.fg, L, fy - 14, CW, 0.8, C.gold);
         k.addText(pg, (draft ? 'خدمة ثانوي — مسودة غير معتمدة' : 'خدمة ثانوي — كنيسة الملكة والأنبا إبرام بالتحدي'), { x: R, y: fy + 2, size: 8.5, color: draft ? C.red : C.muted });
         k.addText(pg, `صفحة ${i + 1} من ${pages.length}`, { x: L, y: fy + 2, size: 8.5, color: C.muted, align: 'left' });
-        k.addText(pg, 'أُنشئ في: ' + fmtDateTime(generatedAt), { x: PW / 2, y: fy + 2, size: 8.5, color: C.muted, align: 'center' });
+        k.addText(pg, 'أنشئ في: ' + fmtDateTime(generatedAt), { x: PW / 2, y: fy + 2, size: 8.5, color: C.muted, align: 'center' });
       });
       return { pages, title: doc.title };
     };
@@ -187,7 +187,7 @@
     doc.center(`${P().weekdayAr(m.date)} ${P().dateLongAr(m.date)}`, { size: 12.5, font: 'bold' });
     if (time) doc.center(time, { size: 10.5, color: P().COLORS.muted });
     doc.space(6);
-    const finTxt = m.lifecycle === 'completed' ? `مُنهى ومعتمد — ${fmtDateTime(m.finalizedAt)}` : m.lifecycle === 'legacy_approved' ? `سجل قديم اعتمده المدير — ${fmtDateTime(m.legacyReview && m.legacyReview.approvedAt)}` : 'غير معتمد (مسودة)';
+    const finTxt = m.lifecycle === 'completed' ? `منتهي ومعتمد — ${fmtDateTime(m.finalizedAt)}` : m.lifecycle === 'legacy_approved' ? `سجل قديم اعتمده المدير — ${fmtDateTime(m.legacyReview && m.legacyReview.approvedAt)}` : 'غير معتمد (مسودة)';
     doc.heading('بيانات الاجتماع');
     doc.table([{ key: 'k', title: 'البند', w: 28, bold: true }, { key: 'v', title: 'القيمة', w: 72 }], [
       { k: 'الحالة', v: `${M.LC_LABEL[m.lifecycle] || '—'}` }, { k: 'تاريخ الإنهاء / الاعتماد', v: finTxt },
@@ -199,9 +199,9 @@
     doc.stats([
       { label: 'إجمالي المخدومين', value: s.expected }, { label: 'حاضر', value: s.present, color: P().COLORS.green }, { label: 'غائب', value: s.absent, color: P().COLORS.red }, { label: 'معتذر', value: s.excused, color: P().COLORS.amber },
       { label: 'عدد الخدام المشاركين', value: data.dist.people }, { label: 'نسبة الحضور', value: pc(s.rate), color: P().COLORS.navy },
-      ...(s.unrecorded ? [{ label: 'لم يُسجَّل (غير محسوب غيابًا)', value: s.unrecorded, color: P().COLORS.red }] : [])
+      ...(s.unrecorded ? [{ label: 'غير مسجل (غير محسوب غياب)', value: s.unrecorded, color: P().COLORS.red }] : [])
     ]);
-    doc.para('نسبة الحضور = الحاضرون ÷ (الحاضرون + الغائبون + المعتذرون) × 100. الاعتذار يدخل في المقام ولا يُحسب حضورًا. «لم يُسجَّل» ليس غيابًا ولا اعتذارًا.', { size: 9, color: P().COLORS.muted });
+    doc.para('نسبة الحضور = الحاضرون ÷ (الحاضرون + الغائبون + المعتذرون) × 100. الاعتذار يدخل في المقام ولا يحتسب حضورا. «غير مسجل» ليس غيابا ولا اعتذارا.', { size: 9, color: P().COLORS.muted });
     const col = { present: P().COLORS.green, absent: P().COLORS.red, excused: P().COLORS.amber, unrecorded: P().COLORS.muted };
     doc.heading('كشف الحضور الكامل');
     doc.table([{ key: 'n', title: 'م', w: 7, align: 'center' }, { key: 'name', title: 'الاسم', w: 45 }, { key: 'grade', title: 'الصف', w: 24 }, { key: 'st', title: 'الحالة', w: 24, align: 'center', bold: true, color: r => col[r._st] }],
@@ -210,14 +210,14 @@
     const smallCols = () => [{ key: 'n', title: 'م', w: 8, align: 'center' }, { key: 'name', title: 'الاسم', w: 60 }, { key: 'grade', title: 'الصف', w: 32 }];
     doc.heading('قائمة الغائبين'); doc.table(smallCols(), listOf('absent'), { empty: 'لا يوجد غائبون.' });
     doc.heading('قائمة المعتذرين'); doc.table(smallCols(), listOf('excused'), { empty: 'لا يوجد معتذرون.' });
-    if (s.unrecorded) { doc.heading('لم يُسجَّل حضورهم بعد'); doc.table(smallCols(), listOf('unrecorded')); }
+    if (s.unrecorded) { doc.heading('حضورهم غير مسجل بعد'); doc.table(smallCols(), listOf('unrecorded')); }
 
     doc.heading('توزيعة الخدام — حسب الفصل');
     const cls = GRADE_ORDER.map(g => ({ g, names: (m.classAssignments || []).filter(c => c.grade === g).map(c => data.nameOf(c.servantId, c.servantName)).filter(Boolean) }));
-    doc.table([{ key: 'g', title: 'الفصل / المجموعة', w: 30, bold: true }, { key: 'names', title: 'الخدام المسؤولون', w: 70 }], cls.map(c => ({ g: c.g, names: c.names.length ? c.names.join('، ') : 'لم يُحدَّد' })));
+    doc.table([{ key: 'g', title: 'الفصل / المجموعة', w: 30, bold: true }, { key: 'names', title: 'الخدام المسؤولون', w: 70 }], cls.map(c => ({ g: c.g, names: c.names.length ? c.names.join('، ') : 'غير محدد' })));
     doc.heading('توزيعة الفقرات');
     doc.table([{ key: 'n', title: 'م', w: 7, align: 'center' }, { key: 't', title: 'الفقرة', w: 33, bold: true }, { key: 's', title: 'الخادم المسؤول', w: 34 }, { key: 'time', title: 'الوقت', w: 26, align: 'center' }],
-      (m.segments || []).map((g, i) => ({ n: i + 1, t: g.title || '—', s: data.nameOf(g.servantId, g.servantName) || 'لم يُحدَّد', time: g.start && g.end ? `${P().time12(g.start)} - ${P().time12(g.end)}` : g.start ? P().time12(g.start) : g.duration ? g.duration + ' دقيقة' : '—' })), { empty: 'لا توجد فقرات.' });
+      (m.segments || []).map((g, i) => ({ n: i + 1, t: g.title || '—', s: data.nameOf(g.servantId, g.servantName) || 'غير محدد', time: g.start && g.end ? `${P().time12(g.start)} - ${P().time12(g.end)}` : g.start ? P().time12(g.start) : g.duration ? g.duration + ' دقيقة' : '—' })), { empty: 'لا توجد فقرات.' });
     doc.heading('الخدام المشاركون ومهامهم');
     doc.table([{ key: 'n', title: 'م', w: 7, align: 'center' }, { key: 'name', title: 'الخادم', w: 35, bold: true }, { key: 'items', title: 'الفصول / الفقرات المسندة', w: 58 }],
       data.servants.map((x, i) => ({ n: i + 1, name: x.name, items: x.items.join('، ') })), { empty: 'لا يوجد خدام مسندون.' });
@@ -278,7 +278,7 @@
       y = H + 22;
       if (draft) {
         card(page.bg, L, y, CW, 30, 8, '#FDF1EE', '#E4B3AA');
-        k.addText(page, 'مسودة — هذا التقرير غير معتمد لأن الاجتماع لم يُنهَ بعد', { x: PW / 2, y: y + 19.5, size: 11, font: 'bold', color: C.red, align: 'center' });
+        k.addText(page, 'مسودة — هذا التقرير غير معتمد لأن الاجتماع لم ينته بعد', { x: PW / 2, y: y + 19.5, size: 11, font: 'bold', color: C.red, align: 'center' });
         y += 42;
       }
     }
@@ -330,7 +330,7 @@
         k.addText(page, it[0], { x: bx + 12, y: by + th / 2 + 4, size: 10, color: C.muted, align: 'left' });
       });
       y += h + 12;
-      if (s.unrecorded) { k.addText(page, `لم يُسجَّل حضور ${s.unrecorded} مخدوم بعد، ولا يُحسبون غيابًا ولا اعتذارًا.`, { x: R - 2, y: y + 8, size: 9.5, color: C.red }); y += 18; }
+      if (s.unrecorded) { k.addText(page, `حضور ${s.unrecorded} مخدوم غير مسجل بعد، ولا يحتسبون غياب ولا اعتذار.`, { x: R - 2, y: y + 8, size: 9.5, color: C.red }); y += 18; }
     };
 
     doc.infoGrid = pairs => {
@@ -454,7 +454,7 @@
         k.rect(pg.fg, L, fy - 16, CW, 1, GOLD); k.rect(pg.fg, L, fy - 13.5, CW, 0.5, NAVY);
         k.addText(pg, draft ? 'خدمة ثانوي — مسودة غير معتمدة' : 'خدمة ثانوي — كنيسة الملكة والأنبا إبرام بالتحدي', { x: R, y: fy + 2, size: 8.5, color: draft ? C.red : C.muted });
         k.addText(pg, `صفحة ${i + 1} من ${pages.length}`, { x: L, y: fy + 2, size: 8.5, color: C.muted, align: 'left' });
-        k.addText(pg, 'أُنشئ في: ' + fmtDateTime(generatedAt), { x: PW / 2, y: fy + 2, size: 8.5, color: C.muted, align: 'center' });
+        k.addText(pg, 'أنشئ في: ' + fmtDateTime(generatedAt), { x: PW / 2, y: fy + 2, size: 8.5, color: C.muted, align: 'center' });
       });
       return { pages, title: doc.title };
     };
@@ -468,11 +468,11 @@
     const draft = !final; const gen = (opts && opts.now) || new Date().toISOString(); const C = P().COLORS;
     const time = m.startTime && m.endTime ? `من الساعة ${P().time12(m.startTime)} إلى ${P().time12(m.endTime)}` : m.startTime ? `يبدأ الساعة ${P().time12(m.startTime)}` : '';
     const doc = createProDoc({ name: m.name || 'اجتماع', subtitle: `${m.name} — ${m.date}`, draft, infoTitle: `تقرير اجتماع ${m.name} - ${m.date}`,
-      statusText: draft ? 'مسودة غير معتمدة' : (m.lifecycle === 'legacy_approved' ? 'سجل قديم معتمد' : 'مُنهى ومعتمد'), dateLine: `${P().weekdayAr(m.date)} ${P().dateLongAr(m.date)}`, timeLine: time });
+      statusText: draft ? 'مسودة غير معتمدة' : (m.lifecycle === 'legacy_approved' ? 'سجل قديم معتمد' : 'منتهي ومعتمد'), dateLine: `${P().weekdayAr(m.date)} ${P().dateLongAr(m.date)}`, timeLine: time });
     const s = data.stats;
     const colors = { present: '#1E8A5A', excused: '#D6931F', absent: '#C0392B' };
     doc.summary(s, colors);
-    const finTxt = m.lifecycle === 'completed' ? fmtDateTime(m.finalizedAt) : m.lifecycle === 'legacy_approved' ? fmtDateTime(m.legacyReview && m.legacyReview.approvedAt) : 'لم يُعتمد بعد';
+    const finTxt = m.lifecycle === 'completed' ? fmtDateTime(m.finalizedAt) : m.lifecycle === 'legacy_approved' ? fmtDateTime(m.legacyReview && m.legacyReview.approvedAt) : 'غير معتمد بعد';
     doc.infoGrid([
       ['الحالة', M.LC_LABEL[m.lifecycle] || '—'], ['الفئة المستهدفة', m.grade || 'كل الصفوف'],
       ['توزيعة الخدام', data.dist.approved ? 'معتمدة' : 'غير معتمدة'], ['الخدام والفقرات', `${data.dist.people} خادم · ${data.dist.segments} فقرة`],
@@ -482,10 +482,10 @@
     const gsum = GRADE_ORDER.map(g => { const r = data.rows.filter(x => x.s.grade === g); const p = r.filter(x => x.status === 'present').length, rec = r.filter(x => x.status !== 'unrecorded').length; return { g, n: r.length, p, rec, pct: rec ? Math.round(p / rec * 100) : 0 }; }).filter(x => x.n);
     if (gsum.length > 1) {
       doc.section('الحضور حسب الصف');
-      doc.bars(gsum.map(x => ({ label: x.g, sub: x.rec ? `حضر ${x.p} من ${x.rec} · %${x.pct}` : 'لم يُسجَّل', pct: x.pct, color: x.pct >= 85 ? colors.present : x.pct >= 70 ? colors.excused : colors.absent })));
+      doc.bars(gsum.map(x => ({ label: x.g, sub: x.rec ? `حضر ${x.p} من ${x.rec} · %${x.pct}` : 'غير مسجل', pct: x.pct, color: x.pct >= 85 ? colors.present : x.pct >= 70 ? colors.excused : colors.absent })));
     }
     doc.section('كشف الحضور الكامل', data.rows.length + ' مخدوم', 170);
-    const pill = { present: { label: 'حاضر', bg: '#DDF1E6', ink: C.green }, absent: { label: 'غائب', bg: '#F9DEDA', ink: C.red }, excused: { label: 'معتذر', bg: '#FCEBCB', ink: C.amber }, unrecorded: { label: 'لم يُسجَّل', bg: '#E9EDF5', ink: C.muted } };
+    const pill = { present: { label: 'حاضر', bg: '#DDF1E6', ink: C.green }, absent: { label: 'غائب', bg: '#F9DEDA', ink: C.red }, excused: { label: 'معتذر', bg: '#FCEBCB', ink: C.amber }, unrecorded: { label: 'غير مسجل', bg: '#E9EDF5', ink: C.muted } };
     const groups = GRADE_ORDER.concat([null]).map(g => { const rows = data.rows.filter(r => g ? r.s.grade === g : !GRADE_ORDER.includes(r.s.grade)); return g === null && !rows.length ? null : { title: g || 'غير محدد', sub: `${rows.filter(r => r.status === 'present').length} حاضر من ${rows.length}`, rows: rows.map(r => ({ name: r.s.name, grade: r.s.grade || '', status: r.status })) }; }).filter(g => g && g.rows.length);
     if (!groups.length) doc.empty('لا يوجد مخدومون.'); else doc.roster(groups, pill);
     const names = status => data.rows.filter(r => r.status === status).map(r => r.s.name);
@@ -494,9 +494,9 @@
     if (!ab.length && !ex.length && !un.length) doc.empty('لا يوجد غائبون ولا معتذرون.');
     if (ab.length) { doc.sub('الغائبون (' + ab.length + ')', C.red); doc.chips(ab, '#F9DEDA', C.red); }
     if (ex.length) { doc.sub('المعتذرون (' + ex.length + ')', C.amber); doc.chips(ex, '#FCEBCB', C.amber); }
-    if (un.length) { doc.sub('لم يُسجَّل حضورهم (' + un.length + ')', C.muted); doc.chips(un, '#E9EDF5', C.muted); }
+    if (un.length) { doc.sub('حضورهم غير مسجل (' + un.length + ')', C.muted); doc.chips(un, '#E9EDF5', C.muted); }
     doc.section('توزيعة الفقرات', (m.segments || []).length ? (m.segments || []).length + ' فقرة' : null);
-    const segs = (m.segments || []).map((g, i) => { const who = data.nameOf(g.servantId, g.servantName); return { n: i + 1, title: g.title || '—', who: who ? 'المسؤول: ' + who : 'لم يُحدَّد الخادم', missing: !who, time: g.start && g.end ? `${P().time12(g.start)} - ${P().time12(g.end)}` : g.start ? P().time12(g.start) : g.duration ? g.duration + ' دقيقة' : '—' }; });
+    const segs = (m.segments || []).map((g, i) => { const who = data.nameOf(g.servantId, g.servantName); return { n: i + 1, title: g.title || '—', who: who ? 'المسؤول: ' + who : 'الخادم غير محدد', missing: !who, time: g.start && g.end ? `${P().time12(g.start)} - ${P().time12(g.end)}` : g.start ? P().time12(g.start) : g.duration ? g.duration + ' دقيقة' : '—' }; });
     if (segs.length) doc.timeline(segs); else doc.empty('لا توجد فقرات.');
     const cls = GRADE_ORDER.map(g => ({ g, names: (m.classAssignments || []).filter(c => c.grade === g).map(c => data.nameOf(c.servantId, c.servantName)).filter(Boolean) })).filter(c => c.names.length);
     if (cls.length) { doc.section('توزيع الخدام على الفصول'); doc.people(cls.map(c => ({ name: c.g, items: c.names }))); }
@@ -521,30 +521,30 @@
     const need = rows.filter(r => r.category === 'follow' || r.category === 'irregular');
     const run = r => { let n = 0; for (const x of r.history.slice().sort((a, b) => b.date.localeCompare(a.date))) { if (x.status === 'absent') n++; else break; } return n; };
     doc.center('تقرير متابعة الانتظام', { size: 20, font: 'bold', color: C.navy });
-    const period = op.mode === 'range' ? `من ${op.from || 'البداية'} إلى ${op.to || 'اليوم'}` : `آخر ${rep.meetings.length} اجتماعات مُنهاة${first ? ` (${first.date} إلى ${last.date})` : ''}`;
+    const period = op.mode === 'range' ? `من ${op.from || 'البداية'} إلى ${op.to || 'اليوم'}` : `آخر ${rep.meetings.length} اجتماعات منتهية${first ? ` (${first.date} إلى ${last.date})` : ''}`;
     doc.center(period, { size: 11, color: C.muted });
     doc.center(`${op.grade || 'كل الصفوف'}${op.education ? ' · ' + (op.education === '__none' ? 'غير محدد' : op.education) : ''}${op.category ? ' · ' + M.CATEGORIES[op.category] : ''}`, { size: 10, color: C.goldDark });
     doc.space(8);
-    doc.kpis([{ label: 'عدد المخدومين', value: total }, { label: 'متوسط الحضور', value: pc(avg), color: C.green }, { label: 'يحتاجون متابعة', value: need.length, color: need.length ? C.red : C.green }, { label: 'اجتماعات محلَّلة', value: rep.meetings.length, color: C.goldDark }]);
+    doc.kpis([{ label: 'عدد المخدومين', value: total }, { label: 'متوسط الحضور', value: pc(avg), color: C.green }, { label: 'يحتاجون متابعة', value: need.length, color: need.length ? C.red : C.green }, { label: 'اجتماعات محللة', value: rep.meetings.length, color: C.goldDark }]);
     doc.heading('توزيع الانتظام');
-    doc.distBar([{ label: 'منتظم تمامًا', n: cnt('perfect'), color: '#1F8A5F' }, { label: 'منتظم', n: cnt('regular'), color: '#7CC8A4' }, { label: 'يحتاج متابعة', n: cnt('follow'), color: '#E0A030' }, { label: 'غير منتظم', n: cnt('irregular'), color: '#C0392B' }, ...(cnt('nodata') ? [{ label: 'لا بيانات', n: cnt('nodata'), color: '#B8C0CC' }] : [])], total);
+    doc.distBar([{ label: 'منتظم تماما', n: cnt('perfect'), color: '#1F8A5F' }, { label: 'منتظم', n: cnt('regular'), color: '#7CC8A4' }, { label: 'يحتاج متابعة', n: cnt('follow'), color: '#E0A030' }, { label: 'غير منتظم', n: cnt('irregular'), color: '#C0392B' }, ...(cnt('nodata') ? [{ label: 'لا بيانات', n: cnt('nodata'), color: '#B8C0CC' }] : [])], total);
     /* ملاحظات محسوبة */
     const notes = [];
-    if (need.length) { const w = need.slice().sort((a, b) => (a.pct == null ? 0 : a.pct) - (b.pct == null ? 0 : b.pct))[0]; notes.push(`${need.length} من ${total} مخدومًا يحتاجون متابعة، وأقلهم حضورًا ${w.student.name} (${pc(w.pct)}).`); }
+    if (need.length) { const w = need.slice().sort((a, b) => (a.pct == null ? 0 : a.pct) - (b.pct == null ? 0 : b.pct))[0]; notes.push(`${need.length} من ${total} مخدوما يحتاجون متابعة، وأقلهم حضورا ${w.student.name} (${pc(w.pct)}).`); }
     else if (total) notes.push('كل المخدومين منتظمون في هذه الفترة.');
     const long = rows.filter(r => run(r) >= 3).sort((a, b) => run(b) - run(a));
-    if (long.length) notes.push(`${long.length} مخدومًا غابوا 3 اجتماعات متتالية أو أكثر، أطولهم ${long[0].student.name} (${run(long[0])} اجتماعات).`);
+    if (long.length) notes.push(`${long.length} مخدوما غابوا 3 اجتماعات متتالية أو أكثر، أطولهم ${long[0].student.name} (${run(long[0])} اجتماعات).`);
     const gs = rep.byGrade.filter(g => g.pct != null);
-    if (gs.length > 1) { const gb = gs.reduce((a, b) => b.pct > a.pct ? b : a), gw = gs.reduce((a, b) => b.pct < a.pct ? b : a); if (gb.key !== gw.key) notes.push(`أعلى الصفوف حضورًا ${gb.key} (${pc(gb.pct)}) وأقلها ${gw.key} (${pc(gw.pct)}).`); }
+    if (gs.length > 1) { const gb = gs.reduce((a, b) => b.pct > a.pct ? b : a), gw = gs.reduce((a, b) => b.pct < a.pct ? b : a); if (gb.key !== gw.key) notes.push(`أعلى الصفوف حضورا ${gb.key} (${pc(gb.pct)}) وأقلها ${gw.key} (${pc(gw.pct)}).`); }
     notes.forEach(n => doc.para('-  ' + n, { size: 10.5 }));
     if (rep.legacyPending) doc.para(`تنبيه: يوجد ${rep.legacyPending} اجتماع قديم لم تتم مراجعته واعتماده، وهو غير محتسب.`, { size: 9.5, color: C.red });
 
     const catCol = r => ({ perfect: C.green, regular: C.green, follow: '#9A6420', irregular: C.red, nodata: C.muted })[r._cat];
     const catFill = r => ({ perfect: LG, regular: LG, follow: LA, irregular: LR })[r._cat] || null;
     doc.heading('أولوية المتابعة');
-    if (need.length) doc.para('مرتبون بالأولوية: الأقل حضورًا ثم الأكثر غيابًا متتاليًا. «عاجل» = غير منتظم، «متابعة» = يحتاج متابعة.', { size: 9, color: C.muted });
+    if (need.length) doc.para('مرتبون بالأولوية: الأقل حضورا ثم الأكثر غيابا متتاليا. «عاجل» = غير منتظم، «متابعة» = يحتاج متابعة.', { size: 9, color: C.muted });
     const prio = need.map(r => ({ r, run: run(r) })).sort((a, b) => ((100 - (b.r.pct || 0)) + b.run * 10) - ((100 - (a.r.pct || 0)) + a.run * 10));
-    doc.table([{ key: 'n', title: 'م', w: 5, align: 'center' }, { key: 'name', title: 'الاسم', w: 28, bold: true }, { key: 'grade', title: 'الصف', w: 16 }, { key: 'pct', title: 'الانتظام', w: 11, align: 'center', bold: true, color: catCol }, { key: 'p', title: 'حاضر', w: 8, align: 'center' }, { key: 'a', title: 'غائب', w: 8, align: 'center' }, { key: 'run', title: 'غياب متتالٍ', w: 11, align: 'center' }, { key: 'sev', title: 'الأولوية', w: 12, align: 'center', bold: true, color: catCol, fill: catFill }],
+    doc.table([{ key: 'n', title: 'م', w: 5, align: 'center' }, { key: 'name', title: 'الاسم', w: 28, bold: true }, { key: 'grade', title: 'الصف', w: 16 }, { key: 'pct', title: 'الانتظام', w: 11, align: 'center', bold: true, color: catCol }, { key: 'p', title: 'حاضر', w: 8, align: 'center' }, { key: 'a', title: 'غائب', w: 8, align: 'center' }, { key: 'run', title: 'غياب متتال', w: 11, align: 'center' }, { key: 'sev', title: 'الأولوية', w: 12, align: 'center', bold: true, color: catCol, fill: catFill }],
       prio.map((x, i) => ({ n: i + 1, name: x.r.student.name, grade: x.r.student.grade || '', pct: pc(x.r.pct), p: x.r.present, a: x.r.absent, run: x.run || '—', sev: x.r.category === 'irregular' ? 'عاجل' : 'متابعة', _cat: x.r.category })), { empty: 'لا يوجد مخدومون يحتاجون متابعة في هذه الفترة.' });
 
     doc.heading('مقارنة الصفوف');
@@ -554,16 +554,16 @@
 
     if (rep.meetings.length && rows.length) {
       doc.heading('سجل الحضور لكل مخدوم');
-      doc.para('ح = حاضر، غ = غائب، ع = معتذر، — = غير مسجَّل أو لا ينطبق. المخدومون مرتبون من الأعلى حضورًا إلى الأقل. الاجتماعات من الأحدث (يمين) إلى الأقدم.', { size: 9, color: C.muted });
+      doc.para('ح = حاضر، غ = غائب، ع = معتذر، — = غير مسجل أو لا ينطبق. المخدومون مرتبون من الأعلى حضورا إلى الأقل. الاجتماعات من الأحدث (يمين) إلى الأقدم.', { size: 9, color: C.muted });
       const ms = rep.meetings.slice().reverse(), stCol = { present: C.green, absent: C.red, excused: '#9A6420' }, stFill = { present: LG, absent: LR, excused: LA };
       const mc = ms.map((m, i) => ({ key: 'm' + i, title: dmy(m.date), w: 7, align: 'center', bold: true, color: r => stCol[r['_m' + i]] || C.muted, fill: r => stFill[r['_m' + i]] || null }));
       const cols = [{ key: 'n', title: 'م', w: 5, align: 'center' }, { key: 'name', title: 'الاسم', w: Math.max(26, 100 - 5 - ms.length * 7 - 22) }, ...mc, { key: 'pct', title: 'النسبة', w: 10, align: 'center', bold: true, color: catCol }, { key: 'cat', title: 'التصنيف', w: 12, align: 'center', color: catCol }];
       const sorted = rows.slice().sort((a, b) => (b.pct == null ? -1 : b.pct) - (a.pct == null ? -1 : a.pct) || b.present - a.present || KTText.name(a.student).localeCompare(KTText.name(b.student), 'ar'));
       doc.table(cols, sorted.map((r, i) => { const o = { n: i + 1, name: r.student.name + (r.incomplete ? ' *' : ''), pct: pc(r.pct), cat: M.CATEGORIES[r.category], _cat: r.category }; ms.forEach((m, j) => { const h = r.history.find(x => x.meetingId === m.id); o['_m' + j] = h ? h.status : ''; o['m' + j] = h ? ST_SHORT[h.status] : '—'; }); return o; }), { size: 9.5 });
-      if (rows.some(r => r.incomplete)) doc.para('* لدى المخدوم اجتماع مُنهى بلا حالة حضور مسجّلة؛ استُبعد من حسابه ولم يُعتبر غيابًا.', { size: 9, color: C.muted });
+      if (rows.some(r => r.incomplete)) doc.para('* لدى المخدوم اجتماع منتهي بلا حالة حضور مسجلة؛ استبعد من حسابه ولم يعتبر غيابا.', { size: 9, color: C.muted });
     }
     doc.heading('طريقة الحساب');
-    doc.para(`نسبة الانتظام = الاجتماعات التي حضرها ÷ إجمالي الاجتماعات المُنهاة المحلَّلة × 100. الاعتذار يدخل في المقام ولا يُحسب حضورًا. «لم يُسجَّل» لا يُحسب غيابًا. التصنيف: منتظم تمامًا ${pc(100)}؛ منتظم ${pc(rep.thresholds.regular)} فأكثر؛ يحتاج متابعة من ${pc(rep.thresholds.follow)} إلى أقل من ${pc(rep.thresholds.regular)}؛ غير منتظم أقل من ${pc(rep.thresholds.follow)}.`, { size: 9, color: C.muted });
+    doc.para(`نسبة الانتظام = الاجتماعات التي حضرها ÷ إجمالي الاجتماعات المنتهية المحللة × 100. الاعتذار يدخل في المقام ولا يحتسب حضورا. «غير مسجل» لا يحسب غيابا. التصنيف: منتظم تماما ${pc(100)}؛ منتظم ${pc(rep.thresholds.regular)} فأكثر؛ يحتاج متابعة من ${pc(rep.thresholds.follow)} إلى أقل من ${pc(rep.thresholds.regular)}؛ غير منتظم أقل من ${pc(rep.thresholds.follow)}.`, { size: 9, color: C.muted });
     return finishBlob(doc.finish(gen), 'تقرير-متابعة-الانتظام-' + (d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'))(new Date(gen)) + '.pdf');
   }
 
@@ -584,17 +584,17 @@
     doc.center(flt || 'كل الصفوف وكل الحالات', { size: 10, color: C.goldDark });
     doc.space(8);
     const next = rows.filter(r => r.daysUntil >= 0).sort((a, b) => a.daysUntil - b.daysUntil)[0];
-    doc.kpis([{ label: 'عدد أعياد الميلاد', value: n }, { label: 'عدد الأيام', value: rep.groups.length, color: C.goldDark }, { label: 'تم التواصل', value: cnt('confirmed'), color: C.green }, { label: 'لم يُتواصل بعد', value: cnt('none') + cnt('opened'), color: cnt('none') + cnt('opened') ? '#9A6420' : C.green }]);
+    doc.kpis([{ label: 'عدد أعياد الميلاد', value: n }, { label: 'عدد الأيام', value: rep.groups.length, color: C.goldDark }, { label: 'تم التواصل', value: cnt('confirmed'), color: C.green }, { label: 'لم يتم التواصل بعد', value: cnt('none') + cnt('opened'), color: cnt('none') + cnt('opened') ? '#9A6420' : C.green }]);
     if (n) {
       doc.heading('متابعة التهنئة');
-      doc.distBar([{ label: 'تم التواصل', n: cnt('confirmed'), color: '#1F8A5F' }, { label: 'فُتحت المحادثة فقط', n: cnt('opened'), color: '#E0A030' }, { label: 'لم يُتواصل', n: cnt('none'), color: '#B8C0CC' }], n);
+      doc.distBar([{ label: 'تم التواصل', n: cnt('confirmed'), color: '#1F8A5F' }, { label: 'فتحت المحادثة فقط', n: cnt('opened'), color: '#E0A030' }, { label: 'لم يتم التواصل', n: cnt('none'), color: '#B8C0CC' }], n);
       const gr = GRADE_ORDER.map(g => ({ k: g, c: rows.filter(r => r.grade === g).length })).filter(x => x.c);
       const mx = Math.max(1, ...gr.map(x => x.c));
       if (gr.length) doc.table([{ key: 'k', title: 'الصف', w: 30, bold: true }, { key: 'c', title: 'العدد', w: 14, align: 'center', bold: true }, { key: 'bar', title: 'التوزيع', w: 56, bar: r => r.v / mx * 100 }], gr.map(x => ({ k: x.k, c: x.c, v: x.c, bar: '' })));
       const notes = [];
-      if (next) notes.push(`أقرب عيد ميلاد: ${next.name} — ${next.daysUntil === 0 ? 'اليوم' : next.daysUntil === 1 ? 'غدًا' : 'بعد ' + next.daysUntil + ' يومًا'} (${Bd.dayMonthAr(next.occurrence)}).`);
+      if (next) notes.push(`أقرب عيد ميلاد: ${next.name} — ${next.daysUntil === 0 ? 'اليوم' : next.daysUntil === 1 ? 'غدا' : 'بعد ' + next.daysUntil + ' يوما'} (${Bd.dayMonthAr(next.occurrence)}).`);
       const bz = rep.groups.reduce((m, g) => g.rows.length > m.rows.length ? g : m, rep.groups[0]);
-      if (bz.rows.length > 1) notes.push(`أكثر الأيام ازدحامًا: ${Bd.dayMonthAr(bz.date)} (${bz.rows.length} أعياد ميلاد).`);
+      if (bz.rows.length > 1) notes.push(`أكثر الأيام ازدحاما: ${Bd.dayMonthAr(bz.date)} (${bz.rows.length} أعياد ميلاد).`);
       if (cnt('none')) notes.push(`${cnt('none')} من ${n} لم يتم التواصل معهم بعد.`);
       notes.forEach(t => doc.para('-  ' + t, { size: 10.5 }));
     }
@@ -657,27 +657,27 @@
     doc.space(6);
     doc.heading('ملخص الجولة');
     doc.stats([
-      { label: 'مكلّف', value: c.total }, { label: 'تم الافتقاد', value: c.visited, color: P().COLORS.green },
-      { label: 'تعذّر الوصول', value: c.unreachable, color: P().COLORS.red }, { label: 'لسه', value: c.pending, color: P().COLORS.amber },
+      { label: 'مكلف', value: c.total }, { label: 'تم الافتقاد', value: c.visited, color: P().COLORS.green },
+      { label: 'تعذر الوصول', value: c.unreachable, color: P().COLORS.red }, { label: 'لسه', value: c.pending, color: P().COLORS.amber },
       { label: 'نسبة الإنجاز', value: pc(c.rate), color: P().COLORS.navy }, { label: 'ملاحظات مكتوبة', value: c.notes },
     ]);
-    doc.para('نسبة الإنجاز = (تم + تعذّر) ÷ المكلّفين. «تعذّر» عمل مقصود: الخادم حاول والسبب مكتوب. «لسه» عمل لسه ما اتعملش.', { size: 9, color: P().COLORS.muted });
+    doc.para('نسبة الإنجاز = (تم + تعذر) ÷ المكلفين. «تعذر» عمل مقصود: الخادم حاول والسبب مكتوب. «لسه» عمل لسه ما اتعملش.', { size: 9, color: P().COLORS.muted });
     doc.heading('الخدام');
     doc.table([
       { key: 'n', title: '#', w: 6, align: 'center' }, { key: 'name', title: 'الخادم', w: 27, bold: true },
-      { key: 't', title: 'مكلّف', w: 10, align: 'center' }, { key: 'v', title: 'تم', w: 9, align: 'center' },
+      { key: 't', title: 'مكلف', w: 10, align: 'center' }, { key: 'v', title: 'تم', w: 9, align: 'center' },
       { key: 'u', title: 'تعذر', w: 9, align: 'center' }, { key: 'p', title: 'لسه', w: 9, align: 'center' },
       { key: 'rate', title: 'النسبة', w: 12, align: 'center', bold: true }, { key: 'notes', title: 'ملاحظات', w: 9, align: 'center' },
-      { key: 'fin', title: 'خلّص في', w: 19, align: 'center' },
+      { key: 'fin', title: 'خلص في', w: 19, align: 'center' },
     ], data.rows.map((g, i) => ({ n: i + 1, name: g.name, t: g.total, v: g.visited, u: g.unreachable, p: g.pending, rate: pc(g.rate), notes: g.notes, fin: g.finishedAt ? fmtDateTime(g.finishedAt) : (g.pending ? '—' : '') })), { empty: 'مفيش توزيع في الجولة دي.' });
-    doc.para('الترتيب: نسبة الإنجاز، ثم عدد الملاحظات المكتوبة، ثم اللي خلّص بدري. عمود «خلّص في» هو وقت آخر تعليم عند الخادم بعد ما يخلّص كل بنوده.', { size: 9, color: P().COLORS.muted });
-    doc.heading(`تعذّر الوصول (${data.unreachable.length})`);
+    doc.para('الترتيب: نسبة الإنجاز، ثم عدد الملاحظات المكتوبة، ثم اللي خلص بدري. عمود «خلص في» هو وقت آخر تعليم عند الخادم بعد ما يخلص كل بنوده.', { size: 9, color: P().COLORS.muted });
+    doc.heading(`تعذر الوصول (${data.unreachable.length})`);
     doc.table([
       { key: 'n', title: 'م', w: 6, align: 'center' }, { key: 'name', title: 'المخدوم', w: 26, bold: true },
       { key: 'grade', title: 'الصف', w: 16 }, { key: 'sv', title: 'الخادم', w: 18 },
       { key: 'why', title: 'السبب', w: 14, align: 'center', bold: true, color: () => P().COLORS.red },
       { key: 'note', title: 'ملاحظة', w: 20 },
-    ], data.unreachable.map((i, n) => ({ n: n + 1, name: i.studentName, grade: i.grade || '', sv: i.servantName || '', why: RD_REASON[i.reason] || i.reason || '—', note: i.note || '—' })), { empty: 'مفيش حد تعذّر الوصول ليه.' });
+    ], data.unreachable.map((i, n) => ({ n: n + 1, name: i.studentName, grade: i.grade || '', sv: i.servantName || '', why: RD_REASON[i.reason] || i.reason || '—', note: i.note || '—' })), { empty: 'مفيش حد تعذر الوصول ليه.' });
     const pend = data.items.filter(i => i.status === 'pending');
     if (pend.length) {
       doc.heading(`لسه ما اتفتقدوش (${pend.length})`);
