@@ -56,11 +56,15 @@
     const vis = visible();
     const items = vis.length ? vis.map(n => '<div class="kt-n" data-nid="' + esc(n.id) + '" style="margin:8px 0;overflow:hidden;touch-action:pan-y"><div class="ma-item kt-n-card ' + (n.read_at ? '' : 'unread') + '" style="padding:10px;border:1px solid #E3E9F4;border-radius:12px;background:#fff;will-change:transform,opacity;user-select:none;-webkit-user-select:none;' + (n.read_at ? '' : 'background:#FFFBEF;border-color:#F5B301') + '">' +
       '<strong>' + esc(n.title) + '</strong><div style="white-space:pre-line;font-size:13px;margin-top:3px">' + esc(n.body) + '</div><small style="opacity:.65">' + esc(fmt(n.created_at)) + '</small>' +
-      (n.meeting_id ? '<div style="margin-top:6px"><button class="mini-btn" data-open-mtg="' + esc(n.meeting_id) + '">فتح الاجتماع</button></div>' : '') + '</div></div>').join('') + '<div style="text-align:center;font-size:11px;opacity:.5;margin-top:4px">اسحب الإشعار يمين أو شمال لمسحه</div>' : '<div class="empty-hint">مفيش إشعارات.</div>';
+      /* زر الإجراء بيتحدد من نوع الإشعار: إشعار جولة مالوش meeting_id، فما ينفعش
+         يطلع زرار «فتح الاجتماع» ويفتح على الفاضي. */
+      (n.round_id ? '<div style="margin-top:6px"><button class="mini-btn" data-open-round="' + esc(n.round_id) + '">فتح الجولة</button></div>' : '')
+      + (n.meeting_id ? '<div style="margin-top:6px"><button class="mini-btn" data-open-mtg="' + esc(n.meeting_id) + '">فتح الاجتماع</button></div>' : '') + '</div></div>').join('') + '<div style="text-align:center;font-size:11px;opacity:.5;margin-top:4px">اسحب الإشعار يمين أو شمال لمسحه</div>' : '<div class="empty-hint">مفيش إشعارات.</div>';
     p.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center"><strong>الإشعارات</strong><span><button class="mini-btn" id="notifReadAll">تعليم الكل كمقروء</button> <button class="mini-btn" id="notifClose">إغلاق</button></span></div>' + items;
     $('notifClose').onclick = () => togglePanel(false);
     $('notifReadAll').onclick = async () => { await markRead(); togglePanel(true); };
     p.querySelectorAll('[data-open-mtg]').forEach(b => b.addEventListener('click', async () => { togglePanel(false); await openMeeting(b.dataset.openMtg); }));
+    p.querySelectorAll('[data-open-round]').forEach(b => b.addEventListener('click', async () => { togglePanel(false); await openRound(b.dataset.openRound); }));
     p.querySelectorAll('.kt-n').forEach(wireSwipe);
   }
 
@@ -130,12 +134,29 @@
       if (p && !p.querySelector('.kt-n')) togglePanel(true); /* آخر كارت اتمسح: نعرض "مفيش إشعارات" */
     }
   }
+  /* إشعار جولة: نفتح شاشة الجولات على الجولة نفسها */
+  async function openRound(id) {
+    try { if (root.go) await root.go('rounds'); if (root.KTRoundsUI && root.KTRoundsUI.open) root.KTRoundsUI.open(id); } catch (e) { console.warn(e); }
+  }
   async function openMeeting(id) {
     try {
       if (root.KTRole && root.KTRole.isServant() && root.KTMeetingsUI) return root.KTMeetingsUI.openTab(id, 'attendance');
       if (root.go) await root.go('plans');
       if (root.openPlan) root.openPlan(id, 'distribution');
     } catch (e) { console.warn(e); }
+  }
+  /* تنبيه جولة والتطبيق مقفول: الـ service worker بيفتح التطبيق على ?round=ID، وهنا نفتح الجولة
+     ونشيل الباراميتر من العنوان عشان إعادة التحميل ماتفتحهاش تاني. */
+  function openFromUrl() {
+    try {
+      const u = new URL(root.location.href);
+      const rid = u.searchParams.get('round');
+      if (!rid) return;
+      u.searchParams.delete('round');
+      const q = u.searchParams.toString();
+      root.history.replaceState(null, '', u.pathname + (q ? '?' + q : '') + u.hash);
+      openRound(rid);
+    } catch (e) { console.warn('open round from url failed', e); }
   }
 
   /* ---------- القراءة ---------- */
@@ -210,11 +231,22 @@
     const mine = (st.meetings || []).filter(m => m.status !== 'cancelled' && m.date >= today && R.placedIn(m)).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5);
     const un = unread();
     const newBy = new Set(un.map(n => n.meeting_id));
-    card.innerHTML = '<div class="section-heading"><div><h3>مهامي</h3><p>الاجتماعات اللي أمين الخدمة حطك فيها.</p></div></div>' +
-      (mine.length ? mine.map(m => '<div class="ma-item ' + (newBy.has(m.id) ? 'unread' : '') + '"><strong>' + esc(m.name) + '</strong>' + (newBy.has(m.id) ? ' <span class="chip orange">جديد</span>' : '') +
-        '<small>' + esc(m.date) + (m.startTime ? ' · ' + esc(m.startTime) : '') + '</small><small>' + esc(R.myPart(m) || 'متوزّع في الاجتماع') + '</small>' +
-        '<div class="ma-actions">' + (R.scopeGrades(m).length ? '<button class="primary-btn" data-ma-att="' + esc(m.id) + '">تسجيل الحضور</button>' : '') + '<button class="secondary-btn" data-ma-dist="' + esc(m.id) + '">عرض التوزيعة</button></div></div>').join('')
-        : '<div class="empty-hint">لسه مفيش اجتماع متوزّع فيه. أول ما أمين الخدمة يحطك في توزيعة هيجيلك إشعار هنا.</div>');
+    /* جولات الافتقاد: بند لكل جولة مفتوحة ليّا، بعدد اللي خلص واللي فاضل */
+    const myItems = (st.roundItems || []).filter(i => i.servantId === R.servantId());
+    const roundCards = (st.rounds || []).filter(r => r.status === 'open').map(r => {
+      const its = myItems.filter(i => i.roundId === r.id); if (!its.length) return '';
+      const done = its.filter(i => i.status !== 'pending').length;
+      const isNew = un.some(n => n.round_id === r.id);
+      return '<div class="ma-item ' + (isNew ? 'unread' : '') + '"><strong>' + esc(r.name) + '</strong>' + (isNew ? ' <span class="chip orange">جديد</span>' : '') +
+        '<small>مخدومينك: ' + its.length + ' · خلّصت ' + done + ' · فاضل ' + (its.length - done) + '</small><small>بتنتهي ' + esc(r.to || '—') + '</small>' +
+        '<div class="ma-actions"><button class="primary-btn" data-ma-round="' + esc(r.id) + '">افتح جولتي</button></div></div>';
+    }).join('');
+    const mineCards = mine.map(m => '<div class="ma-item ' + (newBy.has(m.id) ? 'unread' : '') + '"><strong>' + esc(m.name) + '</strong>' + (newBy.has(m.id) ? ' <span class="chip orange">جديد</span>' : '') +
+      '<small>' + esc(m.date) + (m.startTime ? ' · ' + esc(m.startTime) : '') + '</small><small>' + esc(R.myPart(m) || 'متوزّع في الاجتماع') + '</small>' +
+      '<div class="ma-actions">' + (R.scopeGrades(m).length ? '<button class="primary-btn" data-ma-att="' + esc(m.id) + '">تسجيل الحضور</button>' : '') + '<button class="secondary-btn" data-ma-dist="' + esc(m.id) + '">عرض التوزيعة</button></div></div>').join('');
+    card.innerHTML = '<div class="section-heading"><div><h3>مهامي</h3><p>الاجتماعات والجولات اللي أمين الخدمة حطك فيها.</p></div></div>' +
+      ((mineCards + roundCards) || '<div class="empty-hint">لسه مفيش حاجة متوزّعة عليك. أول ما أمين الخدمة يحطك في توزيعة اجتماع أو جولة افتقاد هيجيلك إشعار هنا.</div>');
+    card.querySelectorAll('[data-ma-round]').forEach(b => b.addEventListener('click', async () => { markRead(un.filter(n => n.round_id === b.dataset.maRound).map(n => n.id)); await root.go('rounds'); if (root.KTRoundsUI && root.KTRoundsUI.open) root.KTRoundsUI.open(b.dataset.maRound); }));
     card.querySelectorAll('[data-ma-att]').forEach(b => b.addEventListener('click', () => { markRead(un.filter(n => n.meeting_id === b.dataset.maAtt).map(n => n.id)); root.KTMeetingsUI.openTab(b.dataset.maAtt, 'attendance'); }));
     card.querySelectorAll('[data-ma-dist]').forEach(b => b.addEventListener('click', async () => { markRead(un.filter(n => n.meeting_id === b.dataset.maDist).map(n => n.id)); await root.go('plans'); root.openPlan(b.dataset.maDist, 'distribution'); }));
   }
@@ -233,6 +265,7 @@
     /* لما البيانات تتحدث (مزامنة)، نحدّث كارت مهامي */
     const orig = root.refreshAll;
     if (typeof orig === 'function') root.refreshAll = function () { const r = orig.apply(this, arguments); try { renderMine(); } catch (_) { /* تجاهل */ } return r; };
+    openFromUrl();
   }
   window.addEventListener('kt:ready', () => setTimeout(start, 200));
 
@@ -275,7 +308,11 @@
   async function pushResync() {
     try { if (pushSupported() && Notification.permission === 'granted' && root.KTRole && root.KTRole.get()) await pushEnable(); } catch (_) { /* تجاهل */ }
   }
-  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.type === 'kt-open-meeting' && ev.data.meetingId) openMeeting(ev.data.meetingId); });
+  if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => {
+    if (!ev.data) return;
+    if (ev.data.type === 'kt-open-round' && ev.data.roundId) openRound(ev.data.roundId);
+    else if (ev.data.type === 'kt-open-meeting' && ev.data.meetingId) openMeeting(ev.data.meetingId);
+  });
   root.KTPush = { supported: pushSupported, state: pushState, enable: pushEnable, disable: pushDisable, resync: pushResync, isIOS, isStandalone };
 
   root.KTNotify = { playAlert, refresh, markRead, list: () => list.slice(), unreadCount: () => unread().length, renderMine };

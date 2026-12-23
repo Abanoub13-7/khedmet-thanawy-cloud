@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.9.11-cloud">
+  <meta name="kt-version" content="v1-2.10.0-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -112,6 +112,7 @@
   <link rel="stylesheet" href="pw-eye.css">
   <link rel="stylesheet" href="data-hub.css">
   <link rel="stylesheet" href="followup.css">
+  <link rel="stylesheet" href="rounds.css">
   <link rel="stylesheet" href="coptic.css">
   <link rel="stylesheet" href="synaxarium.css">
   <link rel="stylesheet" href="ux-pass.css">
@@ -334,6 +335,7 @@
       <button class="nav-item side-item" data-view="regularity" title="متابعة الانتظام"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-activity"/></svg></span><span class="side-label">الانتظام</span></button>
       <span class="side-group" aria-hidden="true">التواصل</span>
       <button class="nav-item side-item" data-view="outreach" title="التواصل والافتقاد"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chat"/></svg></span><span class="side-label">التواصل والافتقاد</span></button>
+      <button class="nav-item side-item" data-view="rounds" title="جولات الافتقاد"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-clipboard"/></svg></span><span class="side-label">جولات الافتقاد</span></button>
       <button class="nav-item side-item" data-view="contests" title="المسابقات"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-trophy"/></svg></span><span class="side-label">المسابقات</span></button>
       <span class="side-group" aria-hidden="true">النظام</span>
       <button class="nav-item side-item" data-view="reports" title="التقارير"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chart"/></svg></span><span class="side-label">التقارير</span></button>
@@ -579,6 +581,11 @@
       </div>
     </section>
 
+    <section class="view" id="roundsView">
+      <div class="page-heading"><div><span class="eyebrow">افتقاد منظّم</span><h2>جولات الافتقاد</h2><p id="rdSub">جولة باسم ومدة، المخدومين متوزعين على الخدام، وكل خادم بيعلّم اللي افتقده. في الآخر تقرير كامل بالجولة.</p></div></div>
+      <div id="rdBody"></div>
+    </section>
+
     <section class="view" id="contestsView"><div id="contestsRoot"></div></section>
 
     <section class="view" id="settingsView">
@@ -663,7 +670,7 @@
         <div><h3>نسخة التطبيق</h3><p>الرقم ده هو اللي بيتقال لو حصلت مشكلة: <b id="appVersionText" dir="ltr">—</b></p></div>
         <button type="button" class="secondary-btn" id="appVersionCheck">تحقق من التحديث</button>
       </div>
-      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.9.11 · Supabase + PWA</div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.10.0 · Supabase + PWA</div>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>
@@ -683,6 +690,7 @@
       <div class="sheet-head"><h2 id="moreTitle">المزيد من الأقسام</h2><button type="button" class="close-btn" id="moreClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button></div>
       <div class="sheet-grid">
       <button type="button" class="sheet-item" data-view="outreach"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chat"/></svg></span><span class="sheet-txt"><strong>التواصل والافتقاد</strong><small>رسائل واتساب فردية وسجل الافتقاد</small></span></button>
+      <button type="button" class="sheet-item" data-view="rounds"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-clipboard"/></svg></span><span class="sheet-txt"><strong>جولات الافتقاد</strong><small>توزيع المخدومين على الخدام وتقرير الجولة</small></span></button>
       <button type="button" class="sheet-item" data-view="contests"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-trophy"/></svg></span><span class="sheet-txt"><strong>المسابقات</strong><small>نقط الحضور والاختبارات ولوحة الترتيب</small></span></button>
       <button type="button" class="sheet-item" data-view="servants"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-users"/></svg></span><span class="sheet-txt"><strong>الخدام</strong><small>فريق الخدمة والمسؤولون عن الفقرات</small></span></button>
       <button type="button" class="sheet-item" data-view="regularity"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-activity"/></svg></span><span class="sheet-txt"><strong>الانتظام</strong><small>متابعة انتظام المخدومين</small></span></button>
@@ -922,6 +930,7 @@
   <script defer src="synaxarium.js"></script>
   <script defer src="coptic-ui.js"></script>
   <script defer src="followup.js"></script>
+  <script defer src="rounds-ui.js"></script>
   <script defer src="weekly-dashboard.js"></script>
   <script defer src="ui.js"></script>
   <script defer src="shell.js"></script>

@@ -6,7 +6,7 @@
   const $ = id => document.getElementById(id);
   const TITLES = {
     dashboard: 'الرئيسية', students: 'المخدومون', attendance: 'تسجيل الحضور', servants: 'إدارة الخدام',
-    plans: 'الاجتماعات', outreach: 'التواصل والافتقاد', contests: 'المسابقات', regularity: 'متابعة الانتظام', reports: 'التقارير', settings: 'الإعدادات'
+    plans: 'الاجتماعات', outreach: 'التواصل والافتقاد', rounds: 'جولات الافتقاد', contests: 'المسابقات', regularity: 'متابعة الانتظام', reports: 'التقارير', settings: 'الإعدادات'
   };
   const UI_KEY = 'kt-ui-sidebar'; // تفضيل واجهة فقط، منفصل تمامًا عن بيانات الخدمة
   const safe = fn => { try { return fn(); } catch (e) { return undefined; } };

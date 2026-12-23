@@ -15,13 +15,13 @@
   const DB = root.KTDB;
 
   const LEGACY_KEY = 'khedmet-thanawy-v1';
-  const ENTITY_STORES = ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach'];
+  const ENTITY_STORES = ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach', 'rounds', 'roundItems'];
   const ALL_DATA_STORES = [...ENTITY_STORES, 'settings'];
   const INITIAL_DATA_URL = 'data/initial-data.json';
   const CHANNEL = 'khedmet-thanawy-sync';
 
   /* الحالة الحية. تُعدَّل في مكانها فقط (لا يُعاد إسنادها) حتى تبقى كل الإشارات إليها صالحة. */
-  const state = { version: 0, students: [], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} };
+  const state = { version: 0, students: [], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], rounds: [], roundItems: [], settings: {} };
 
   let hooks = { normalize: null, afterLoad: null, dataVersion: 5 };
   let snap = freshSnap();
@@ -35,7 +35,7 @@
     constructor(message, cause) { super(message); this.name = 'KTMigrationError'; this.cause = cause; }
   }
 
-  function freshSnap() { return { servants: new Map(), students: new Map(), meetings: new Map(), attendance: new Map(), auditLog: new Map(), outreach: new Map(), settings: new Map() }; }
+  function freshSnap() { return { servants: new Map(), students: new Map(), meetings: new Map(), attendance: new Map(), auditLog: new Map(), outreach: new Map(), rounds: new Map(), roundItems: new Map(), settings: new Map() }; }
   const ser = v => JSON.stringify(v);
   const nowIso = () => new Date().toISOString();
 
@@ -53,6 +53,7 @@
     state.version = d.version;
     state.students = d.students; state.meetings = d.meetings; state.attendance = d.attendance;
     state.servants = d.servants; state.auditLog = d.auditLog || []; state.outreach = d.outreach || []; state.settings = d.settings || {};
+    state.rounds = d.rounds || []; state.roundItems = d.roundItems || [];
   }
 
   /* ---------- قراءة كل شيء من القاعدة (معاملة قراءة واحدة = لقطة متسقة) ---------- */
@@ -1560,6 +1561,7 @@
       version: state.version,
       students: state.students, meetings: state.meetings, attendance: state.attendance,
       servants: state.servants, auditLog: state.auditLog, outreach: state.outreach, settings: state.settings,
+      rounds: state.rounds, roundItems: state.roundItems,
     };
   }
   /* بتتكتب بعد كل سحب ناجح وبعد كل حفظ ناجح: الحالي بيتنقل للاحتياطي قبل الكتابة */
@@ -1692,7 +1694,7 @@
     for (const r of settingsRows(d.settings)) await DB.reqP(s.settings.put(r));
     await DB.reqP(s.metadata.put({ key: 'dataVersion', value: hooks.dataVersion }));
   }
-  const countsOf = d => ({ servants: d.servants.length, students: d.students.length, meetings: d.meetings.length, attendance: d.attendance.length, auditLog: (d.auditLog || []).length, outreach: (d.outreach || []).length, settings: Object.keys(d.settings || {}).length });
+  const countsOf = d => ({ servants: d.servants.length, students: d.students.length, meetings: d.meetings.length, attendance: d.attendance.length, auditLog: (d.auditLog || []).length, outreach: (d.outreach || []).length, rounds: (d.rounds || []).length, roundItems: (d.roundItems || []).length, settings: Object.keys(d.settings || {}).length });
 
   async function verifyAgainst(d) {
     const got = await readAll();

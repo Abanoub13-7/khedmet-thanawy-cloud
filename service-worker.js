@@ -12,7 +12,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.9.11-cloud';
+const VERSION = 'v1-2.10.0-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 6000;               // ميزانية الصفحة من الشبكة لما مفيش نسخة محفوظة (هيدرز + جسم)
@@ -20,7 +20,7 @@ const SUB_TIMEOUT = 6000;               // ميزانية أي ملف: بعده�
 const INSTALL_BATCH = 6;                // التثبيت على دفعات صغيرة، عشان ما يزنقش أول فتح على نت بطيء
 const SHELL_PREFIX = 'khedmet-thanawy-cloud-shell-';
 const SHELL = [
-  './index.html', './supabase.min.js', './cloud-config.js', './cloud-auth.js', './invite.js', './roles.js', './notifications.js', './team-ui.js', './style.css', './redesign.css', './meetings.css', './identity.css', './students.css', './meetings-pro.css', './meetings-pro.js', './birthday-pro.css', './outreach-pro.css', './contest.css', './contest-service.js', './contest-ui.js', './contest-cert.js', './exam.css', './exam-ui.js', './app-lock.js', './drive-backup.js', './drive-backup.css', './app-lock.css', './weekly-dashboard.js', './followup.js', './followup.css', './synaxarium/synaxarium-index.js', './synaxarium.js', './synaxarium.css', './ux-pass.css', './coptic-calendar.js', './coptic-ui.js', './coptic.css', './birthday-pro.js', './motion.js',
+  './index.html', './supabase.min.js', './cloud-config.js', './cloud-auth.js', './invite.js', './roles.js', './notifications.js', './team-ui.js', './style.css', './redesign.css', './meetings.css', './identity.css', './students.css', './meetings-pro.css', './meetings-pro.js', './birthday-pro.css', './outreach-pro.css', './contest.css', './contest-service.js', './contest-ui.js', './contest-cert.js', './exam.css', './exam-ui.js', './app-lock.js', './drive-backup.js', './drive-backup.css', './app-lock.css', './weekly-dashboard.js', './followup.js', './followup.css', './rounds-ui.js', './rounds.css', './synaxarium/synaxarium-index.js', './synaxarium.js', './synaxarium.css', './ux-pass.css', './coptic-calendar.js', './coptic-ui.js', './coptic.css', './birthday-pro.js', './motion.js',
   './db.js', './data-service.js', './drafts.js', './contacts.js', './contacts-ui.js', './people-service.js', './xlsx-export.js', './xlsx-import.js', './outreach-service.js', './outreach-ui.js', './outreach.css', './birthday-service.js', './birthday-ui.js', './birthday.css', './design-system.css', './shell.js', './backup-service.js',
   './app.js', './attendance.js', './jsqr.js', './qr-gen.js', './pico.js', './resume.js', './face-crop.js', './cards-render.js', './qr-attendance.js', './students-ui.js', './plan.js', './settings-ui.js', './pw-eye.js', './pw-eye.css', './data-hub.js', './data-hub.css', './save-state.js', './pdf-loader.js', './ui.js', './main.js',
   './dialogs.js', './manager-pin.js', './meeting-service.js', './meetings-ui.js', './regularity-ui.js', './reports-pdf.js',
@@ -263,15 +263,17 @@ self.addEventListener('push', e => {
   e.waitUntil(self.registration.showNotification(title, {
     body: d.body || '', tag: d.tag || 'kt-push', renotify: true, requireInteraction: true, silent: false,
     vibrate: [300, 120, 300, 120, 600], dir: 'rtl', lang: 'ar', icon: 'assets/pwa-icon-192.png', badge: 'assets/pwa-icon-192.png',
-    data: { meetingId: d.meetingId || null }
+    data: { meetingId: d.meetingId || null, roundId: d.roundId || null }
   }));
 });
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const mid = e.notification.data && e.notification.data.meetingId;
+  const dt = e.notification.data || {};
+  const mid = dt.meetingId, rid = dt.roundId;
   e.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const c of all) { if ('focus' in c) { try { c.postMessage({ type: 'kt-open-meeting', meetingId: mid }); } catch (_) { } return c.focus(); } }
-    if (self.clients.openWindow) return self.clients.openWindow('./');
+    for (const c of all) { if ('focus' in c) { try { if (rid) c.postMessage({ type: 'kt-open-round', roundId: rid }); else if (mid) c.postMessage({ type: 'kt-open-meeting', meetingId: mid }); } catch (_) { } return c.focus(); } }
+    /* التطبيق مقفول: نفتحه على الجولة نفسها. تنبيه الاجتماع بيفتح التطبيق زي ما كان. */
+    if (self.clients.openWindow) return self.clients.openWindow(rid ? './?round=' + encodeURIComponent(rid) : './');
   })());
 });

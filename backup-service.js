@@ -16,7 +16,7 @@
   'use strict';
   const FORMAT = 'khedmet-thanawy/backup';
   const BACKUP_SCHEMA_VERSION = 3;
-  const APP_VERSION = '2.9.11';
+  const APP_VERSION = '2.10.0';
   const STATUSES = ['present', 'absent', 'excused'];
 
   const D = () => root.KTData;
@@ -30,7 +30,7 @@
   function segmentCount(meetings) { return meetings.reduce((n, m) => n + (isArr(m.segments) ? m.segments.length : 0), 0); }
   function countsOf(data) {
     return { servants: data.servants.length, students: data.students.length, meetings: data.meetings.length, attendance: data.attendance.length,
-      distributions: segmentCount(data.meetings), auditLog: (data.auditLog || []).length, outreach: (data.outreach || []).length, settings: Object.keys(data.settings || {}).length };
+      distributions: segmentCount(data.meetings), auditLog: (data.auditLog || []).length, outreach: (data.outreach || []).length, rounds: (data.rounds || []).length, roundItems: (data.roundItems || []).length, settings: Object.keys(data.settings || {}).length };
   }
 
   /* ---------- مقارنة المحتوى الفعلي (وليس الأعداد فقط) ---------- */
@@ -39,7 +39,7 @@
     if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter(k => v[k] !== undefined).map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
     return JSON.stringify(v === undefined ? null : v);
   }
-  const STORES = ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach'];
+  const STORES = ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach', 'rounds', 'roundItems'];
   const byId = a => [...(a || [])].sort((x, y) => (String(x.id) < String(y.id) ? -1 : String(x.id) > String(y.id) ? 1 : 0));
   /* حقول بيكتبها السيرفر نفسه (اسم اللي سجّل ووقته) — مش من الملف، وبتتغيّر مع كل كتابة.
      أي مقارنة بين «اللي اتخزن» و«اللي في الملف» لازم تتجاهلها، وإلا كل استعادة تبان فاشلة. */
@@ -47,7 +47,7 @@
   /* أسماء الأقسام بالعربي اللي المستخدم يعرفها — ما ينفعش نقول له «auditLog» */
   const SECTION_AR = {
     servants: 'الخدام', students: 'المخدومون', meetings: 'الاجتماعات', attendance: 'سجلات الحضور',
-    auditLog: 'سجل التدقيق', outreach: 'سجل التواصل', settings: 'الإعدادات'
+    auditLog: 'سجل التدقيق', outreach: 'سجل التواصل', rounds: 'جولات الافتقاد', roundItems: 'بنود جولات الافتقاد', settings: 'الإعدادات'
   };
   const sectionsAr = list => (list || []).map(k => SECTION_AR[k] || 'قسم غير معروف').join('، ');
   function clientOwned(rec) {
@@ -81,8 +81,8 @@
       dbName: DB().DB_NAME, dbSchemaVersion: DB().DB_VERSION, dataVersion: data.version,
       createdAt: stamp(), counts: countsOf(data),
       contains: { managerPin: !!(data.settings && data.settings.managerPin), regularitySettings: !!(data.settings && data.settings.regularitySettings), auditEvents: (data.auditLog || []).length, outreachRecords: (data.outreach || []).length, birthdayDates: (data.students || []).filter(s => /^\d{4}-\d{2}-\d{2}$/.test(String(s.birthDate || ''))).length, birthdayRecords: (data.outreach || []).filter(r => r && r.kind === 'birthday').length, birthdayTemplates: Array.isArray(data.settings && data.settings.birthdayTemplates) ? data.settings.birthdayTemplates.length : 0 },
-      digests: await digestsOf({ ...data, auditLog: data.auditLog || [], outreach: data.outreach || [] }),
-      data: { servants: data.servants, students: data.students, meetings: data.meetings, attendance: data.attendance, auditLog: data.auditLog || [], outreach: data.outreach || [], settings: data.settings },
+      digests: await digestsOf({ ...data, auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [] }),
+      data: { servants: data.servants, students: data.students, meetings: data.meetings, attendance: data.attendance, auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [], settings: data.settings },
       metadata: { migration: meta.migration ? { status: meta.migration.status, at: meta.migration.at, source: meta.migration.source } : null }
     };
   }
@@ -178,8 +178,10 @@
 
     if (data.auditLog !== undefined && !isArr(data.auditLog)) errors.push('القسم «auditLog» ليس قائمة.');
     if (data.outreach !== undefined && !isArr(data.outreach)) errors.push('القسم «outreach» ليس قائمة.');
+    if (data.rounds !== undefined && !isArr(data.rounds)) errors.push('القسم «rounds» ليس قائمة.');
+    if (data.roundItems !== undefined && !isArr(data.roundItems)) errors.push('القسم «roundItems» ليس قائمة.');
     if (errors.length) return { ok: false, error: errors.join(' ') };
-    const full = { students: data.students, meetings: data.meetings, attendance: data.attendance, servants: data.servants || [], auditLog: data.auditLog || [], outreach: data.outreach || [], settings: data.settings || {} };
+    const full = { students: data.students, meetings: data.meetings, attendance: data.attendance, servants: data.servants || [], auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [], settings: data.settings || {} };
 
     if (kind === 'v1') {
       const sIds = checkRecords(full.students, 'مخدوم', errors);
@@ -199,6 +201,11 @@
       validateV2(full, mIds, errors, warnings, info);
       checkRecords(full.outreach, 'سجل تواصل', errors);
       full.outreach.forEach((r, i) => { if (r && typeof r === 'object' && (!r.studentId || !r.status)) errors.push('سجل تواصل #' + (i + 1) + ': studentId أو status مفقود.'); });
+      /* الجولات اختيارية في أي ملف أقدم من 2.10: ملف مفيهوش الحقلين مش تالف. */
+      checkRecords(full.rounds, 'جولة افتقاد', errors);
+      checkRecords(full.roundItems, 'بند جولة', errors);
+      full.rounds.forEach((r, i) => { if (r && typeof r === 'object' && !r.name) errors.push('جولة افتقاد #' + (i + 1) + ': الاسم مفقود.'); });
+      full.roundItems.forEach((r, i) => { if (r && typeof r === 'object' && (!r.roundId || !r.studentId || !r.servantId)) errors.push('بند جولة #' + (i + 1) + ': roundId أو studentId أو servantId مفقود.'); });
     }
     if (errors.length) return { ok: false, error: 'النسخة الاحتياطية غير صالحة:\n' + errors.slice(0, 15).join('\n') + (errors.length > 15 ? '\n… و' + (errors.length - 15) + ' خطأ آخر' : '') };
 
@@ -251,7 +258,7 @@
     } catch (e) {
       let recovered = false, verified = false;
       try {
-        const exp = safetyRec.backup.data; const target = { ...exp, auditLog: exp.auditLog || [], outreach: exp.outreach || [], version: exp.version || safetyRec.backup.dataVersion };
+        const exp = safetyRec.backup.data; const target = { ...exp, auditLog: exp.auditLog || [], outreach: exp.outreach || [], rounds: exp.rounds || [], roundItems: exp.roundItems || [], version: exp.version || safetyRec.backup.dataVersion };
         let cur = await D().readAll();
         if (diffParts(cur, target, { server: true }).length) { await D().replaceAll(JSON.parse(JSON.stringify(target)), {}); cur = await D().readAll(); }
         recovered = true; verified = diffParts(cur, target, { server: true }).length === 0;

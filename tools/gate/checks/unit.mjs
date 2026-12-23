@@ -37,6 +37,34 @@ function meeting(over = {}) {
 export async function runUnit() {
   const r = createRun('L2 unit');
 
+  /* ============================================================ the home "محتاجين افتقاد" card */
+  {
+    /* البطاقة كانت بتقول «بسم الصليب، الكل منتظم» وعددها صفر ولسه مفيش سجل حضور واحد.
+       الصفر هنا معناه «مفيش بيانات»، مش «مفيش حد محتاج». الفحص بيثبت الحالتين. */
+    const mk = st => {
+      const sb = makeSandbox({ KTData: { state: st }, KTText: { name: s => (s && s.name) || '' } });
+      load(sb, 'meeting-service.js');
+      load(sb, 'weekly-dashboard.js');
+      return sb;
+    };
+    const empty = baseState();
+    const recorded = baseState({
+      meetings: [meeting({ id: 'W1', date: '2020-01-03', lifecycle: 'completed' })],
+      attendance: [
+        { id: 'A1', meetingId: 'W1', studentId: 'S1', status: 'present' },
+        { id: 'A2', meetingId: 'W1', studentId: 'S2', status: 'present' },
+      ],
+    });
+    r.check('I244', 'the home needs-visitation card claims «الكل منتظم» only when attendance rows exist, and says «لسه مفيش سجلات حضور» when there are none', () => {
+      const sbE = mk(empty), dE = sbE.KTWeekly.compute(empty), hE = sbE.KTWeekly.html(dE);
+      const sbR = mk(recorded), dR = sbR.KTWeekly.compute(recorded), hR = sbR.KTWeekly.html(dR);
+      const dash = h => (/<div class="wk-t wk-need"><span>[^<]*<\/span><b>([^<]*)<\/b>/.exec(h) || [, ''])[1];
+      const okEmpty = dE.hasAttendance === false && hE.includes('لسه مفيش سجلات حضور') && !hE.includes('الكل منتظم') && dash(hE) === '—';
+      const okReal = dR.hasAttendance === true && hR.includes('الكل منتظم') && !hR.includes('لسه مفيش سجلات حضور') && dash(hR) === '0';
+      return { ok: okEmpty && okReal, detail: JSON.stringify({ emptyNumber: dash(hE), emptyClaim: hE.includes('الكل منتظم'), recordedNumber: dash(hR), recordedClaim: hR.includes('الكل منتظم'), hasAttendance: [dE.hasAttendance, dR.hasAttendance] }) };
+    });
+  }
+
   /* ============================================================ cancel a Friday service */
   {
     const start = '2026-12-25', end = '2027-02-12';
@@ -3502,7 +3530,4 @@ export async function runUnit() {
       return r;
     })();
   }
-
-
-
 }

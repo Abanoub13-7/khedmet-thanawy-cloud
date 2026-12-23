@@ -76,6 +76,7 @@ create table public.kt_notifications (
   title text not null,
   body text default ''::text not null,
   meeting_id text default ''::text not null,
+  round_id text default ''::text not null,
   created_at timestamp with time zone default now() not null,
   read_at timestamp with time zone
 );
@@ -114,6 +115,20 @@ create table public.kt_push_subs (
   auth text not null,
   ua text,
   created_at timestamp with time zone default now() not null
+);
+
+create table public.kt_round_items (
+  id text not null,
+  data jsonb not null,
+  updated_at timestamp with time zone default now() not null,
+  rev bigint default 0 not null
+);
+
+create table public.kt_rounds (
+  id text not null,
+  data jsonb not null,
+  updated_at timestamp with time zone default now() not null,
+  rev bigint default 0 not null
 );
 
 create table public.kt_servants (
@@ -166,6 +181,8 @@ alter table public.kt_profiles add constraint kt_profiles_pkey PRIMARY KEY (user
 alter table public.kt_profiles add constraint kt_profiles_role_check CHECK ((role = ANY (ARRAY['admin'::text, 'servant'::text, 'test_admin'::text])));
 alter table public.kt_profiles add constraint kt_profiles_user_id_fkey FOREIGN KEY (user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
 alter table public.kt_pulse add constraint kt_pulse_pkey PRIMARY KEY (id);
+alter table public.kt_round_items add constraint kt_round_items_pkey PRIMARY KEY (id);
+alter table public.kt_rounds add constraint kt_rounds_pkey PRIMARY KEY (id);
 alter table public.kt_push_cfg add constraint kt_push_cfg_pkey PRIMARY KEY (key);
 alter table public.kt_push_subs add constraint kt_push_subs_pkey PRIMARY KEY (endpoint);
 alter table public.kt_servants add constraint kt_servants_pkey PRIMARY KEY (id);
@@ -180,7 +197,10 @@ alter table public.kt_students add constraint kt_students_pkey PRIMARY KEY (id);
 CREATE UNIQUE INDEX kt_attendance_meeting_student ON public.kt_attendance USING btree (((data ->> 'meetingId'::text)), ((data ->> 'studentId'::text)));
 CREATE INDEX kt_exam_attempts_exam_idx ON public.kt_exam_attempts USING btree (exam_id);
 CREATE UNIQUE INDEX kt_exam_attempts_student_exam ON public.kt_exam_attempts USING btree (student_id, exam_id);
-CREATE UNIQUE INDEX kt_notif_unread_uni ON public.kt_notifications USING btree (user_id, kind, meeting_id) WHERE (read_at IS NULL);
+CREATE UNIQUE INDEX kt_notif_unread_uni ON public.kt_notifications USING btree (user_id, kind, meeting_id) WHERE ((read_at IS NULL) AND (round_id = ''::text));
+CREATE UNIQUE INDEX kt_notif_unread_round ON public.kt_notifications USING btree (user_id, kind, round_id) WHERE ((read_at IS NULL) AND (round_id <> ''::text));
+CREATE INDEX kt_round_items_round ON public.kt_round_items USING btree (((data ->> 'roundId'::text)));
+CREATE INDEX kt_round_items_servant ON public.kt_round_items USING btree (((data ->> 'servantId'::text)));
 CREATE INDEX kt_notif_user_idx ON public.kt_notifications USING btree (user_id, created_at DESC);
 CREATE UNIQUE INDEX kt_profiles_servant_uni ON public.kt_profiles USING btree (servant_id) WHERE (servant_id IS NOT NULL);
 CREATE INDEX kt_push_subs_user ON public.kt_push_subs USING btree (user_id);
@@ -197,6 +217,8 @@ alter table public.kt_profiles enable row level security;
 alter table public.kt_pulse enable row level security;
 alter table public.kt_push_cfg enable row level security;
 alter table public.kt_push_subs enable row level security;
+alter table public.kt_round_items enable row level security;
+alter table public.kt_rounds enable row level security;
 alter table public.kt_servants enable row level security;
 alter table public.kt_settings enable row level security;
 alter table public.kt_staging enable row level security;
@@ -220,6 +242,10 @@ create policy "kt_profiles_read" on public.kt_profiles for select to authenticat
   using ((((user_id = auth.uid()) AND (kt__role() IS NOT NULL)) OR (kt__role() = 'admin'::text)));
 create policy "kt_pulse_read" on public.kt_pulse for select to authenticated
   using ((kt__role() IS NOT NULL));
+create policy "kt_read_admin" on public.kt_round_items for select to authenticated
+  using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
+create policy "kt_read_admin" on public.kt_rounds for select to authenticated
+  using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
 create policy "kt_read_admin" on public.kt_servants for select to authenticated
   using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
 create policy "kt_read_admin" on public.kt_settings for select to authenticated
@@ -267,6 +293,12 @@ grant insert, select, update, delete, truncate, references, trigger, maintain on
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_pulse to service_role;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_push_cfg to service_role;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_push_subs to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_round_items to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_round_items to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_round_items to service_role;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_rounds to anon;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_rounds to authenticated;
+grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_rounds to service_role;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_servants to anon;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_servants to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_servants to service_role;
@@ -336,6 +368,7 @@ begin
       when 'meetings' then 'kt_meetings' when 'attendance' then 'kt_attendance'
       when 'auditLog' then 'kt_auditlog' when 'outreach' then 'kt_outreach'
       when 'settings' then 'kt_settings' when 'metadata' then 'kt_metadata'
+      when 'rounds' then 'kt_rounds' when 'roundItems' then 'kt_round_items'
       else null end;
     if tbl is null then raise exception 'unknown store: %', op->>'s'; end if;
 
@@ -391,7 +424,7 @@ begin
         end if;
       end if;
       if op->>'o' = 'put' and op->'d' is not null then
-        foreach ref in array array['id', 'meetingId', 'studentId', 'servantId'] loop
+        foreach ref in array array['id', 'meetingId', 'studentId', 'servantId', 'roundId'] loop
           if coalesce(op->'d'->>ref, '') <> ''
              and starts_with(op->'d'->>ref, 'test-') <> is_test_role then
             raise exception 'مرجع % بره نطاق الحساب ده', ref;
@@ -940,6 +973,29 @@ revoke execute on function public.kt__role() from public;
 grant execute on function public.kt__role() to authenticated;
 grant execute on function public.kt__role() to service_role;
 
+-- kt__round_has(p_student_id text, p_sid text)
+CREATE OR REPLACE FUNCTION public.kt__round_has(p_student_id text, p_sid text)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  /* هل المخدوم ده متوزّع على الخادم ده في جولة افتقاد مفتوحة؟ ده أساس صلاحية الخادم
+     في الجولة: التوزيع نفسه هو الإذن، مش صفوفه في توزيعات الاجتماعات. */
+  select exists (
+    select 1
+      from public.kt_round_items i
+      join public.kt_rounds r on r.id = i.data->>'roundId'
+     where coalesce(p_sid, '') <> ''
+       and i.data->>'studentId' = p_student_id
+       and i.data->>'servantId' = p_sid
+       and coalesce(r.data->>'status', '') = 'open'
+       and not public.kt__is_test(i.id, i.data)
+       and not public.kt__is_test(r.id, r.data))
+$function$;
+revoke execute on function public.kt__round_has(text, text) from public;
+grant execute on function public.kt__round_has(text, text) to service_role;
+
 -- kt__scope(m jsonb, sid text)
 CREATE OR REPLACE FUNCTION public.kt__scope(m jsonb, sid text)
  RETURNS text[]
@@ -1107,7 +1163,10 @@ begin
         raise exception 'بيانات الاختبار مش متاحة لحساب الخادم';
       end if;
       select data->>'grade' into grade from public.kt_students where id = d->>'studentId';
-      if grade is null or not (grade = any(grades)) then
+      /* نطاق الخادم: صفوفه من توزيعات الاجتماعات، أو مخدوم متوزّع عليه في جولة افتقاد
+         مفتوحة (kt__round_has). الجولة نفسها هي الإذن، مش صفوفه في الاجتماعات. */
+      if grade is null then raise exception 'المخدوم ده مش من نطاقك'; end if;
+      if not (grade = any(grades)) and not public.kt__round_has(d->>'studentId', sid) then
         raise exception 'المخدوم ده مش من نطاقك';
       end if;
       -- تحديث سجل موجود: لازم يكون لنفس المخدوم (لا نقل سجل لمخدوم آخر)
@@ -1125,6 +1184,42 @@ begin
          or coalesce(old->>'by','') = sid then return; end if;
       raise exception 'مش مسموح تحذف سجل افتقاد سجّله غيرك';
     end if;
+  end if;
+
+  if s = 'rounds' then
+    raise exception 'جولات الافتقاد لأمين الخدمة بس';
+  end if;
+
+  if s = 'roundItems' then
+    /* الخادم بيكتب بند جولته هو بس، وجولة مفتوحة، وحقول الحالة والملاحظة بس.
+       مين مكلّف بمين، ومين شايل البند، ما يتغيّرش من الخادم: التوزيع نهائي. */
+    if o <> 'put' then raise exception 'حذف بنود الجولة لأمين الخدمة بس'; end if;
+    d := op->'d';
+    if d is null then raise exception 'بند جولة ناقص'; end if;
+    select data into old from public.kt_round_items where id = op->>'id';
+    if old is null then raise exception 'بنود الجولة بتتضاف من أمين الخدمة'; end if;
+    if public.kt__is_test(op->>'id', old) then raise exception 'بيانات الاختبار مش متاحة لحساب الخادم'; end if;
+    if coalesce(old->>'servantId','') <> sid then raise exception 'البند ده مش عليك'; end if;
+    if coalesce(d->>'servantId','') <> sid
+       or coalesce(d->>'studentId','') <> coalesce(old->>'studentId','')
+       or coalesce(d->>'roundId','') <> coalesce(old->>'roundId','') then
+      raise exception 'توزيع الجولة بيعدّله أمين الخدمة بس';
+    end if;
+    select data into m from public.kt_rounds where id = old->>'roundId';
+    if m is null then raise exception 'الجولة غير موجودة'; end if;
+    if public.kt__is_test(old->>'roundId', m) then raise exception 'بيانات الاختبار مش متاحة لحساب الخادم'; end if;
+    if coalesce(m->>'status','') <> 'open' then raise exception 'الجولة دي اتقفلت، مش ينفع تعدّل فيها'; end if;
+    if coalesce(d->>'status','') not in ('pending','visited','unreachable') then
+      raise exception 'حالة افتقاد غير صالحة';
+    end if;
+    if coalesce(d->>'method','') not in ('','whatsapp','call','visit') then
+      raise exception 'طريقة افتقاد غير صالحة';
+    end if;
+    if coalesce(d->>'status','') = 'unreachable' and btrim(coalesce(d->>'reason','')) = '' then
+      raise exception 'سبب تعذّر الوصول مطلوب';
+    end if;
+    if length(coalesce(d->>'note','')) > 300 then raise exception 'الملاحظة أطول من ٣٠٠ حرف'; end if;
+    return;
   end if;
 
   -- servants وauditLog وأي مخزن آخر: ممنوع تمامًا على الخادم
@@ -1387,6 +1482,7 @@ begin
       when 'servants' then 'kt_servants' when 'students' then 'kt_students'
       when 'meetings' then 'kt_meetings' when 'attendance' then 'kt_attendance'
       when 'outreach' then 'kt_outreach'
+      when 'rounds' then 'kt_rounds' when 'roundItems' then 'kt_round_items'
       else null end;
 
     if tbl is null then
@@ -1528,6 +1624,7 @@ begin
         when 'servants' then 'kt_servants' when 'students' then 'kt_students'
         when 'meetings' then 'kt_meetings' when 'attendance' then 'kt_attendance'
         when 'outreach' then 'kt_outreach'
+        when 'rounds' then 'kt_rounds' when 'roundItems' then 'kt_round_items'
         else null end;
       if tbl is null or coalesce(op->>'o','') <> 'put' then continue; end if;
       cur_rev := null;
@@ -1952,6 +2049,8 @@ begin
       'attendance', (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_attendance x where not public.kt__is_test(x.id, x.data)),
       'auditLog',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_auditlog x where not public.kt__is_test(x.id, x.data)),
       'outreach',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_outreach x where not public.kt__is_test(x.id, x.data)),
+      'rounds',     (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_rounds x where not public.kt__is_test(x.id, x.data)),
+      'roundItems', (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_round_items x where not public.kt__is_test(x.id, x.data)),
       'settings',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb) from public.kt_settings x where not starts_with(x.key, 'test:')),
       'metadata',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb) from public.kt_metadata x where not starts_with(x.key, 'test:'))
     );
@@ -1965,6 +2064,8 @@ begin
       'attendance', (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_attendance x where public.kt__is_test(x.id, x.data)),
       'auditLog',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_auditlog x where public.kt__is_test(x.id, x.data)),
       'outreach',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_outreach x where public.kt__is_test(x.id, x.data)),
+      'rounds',     (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_rounds x where public.kt__is_test(x.id, x.data)),
+      'roundItems', (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_round_items x where public.kt__is_test(x.id, x.data)),
       'settings',   (select coalesce(jsonb_object_agg(substr(x.key, 6), x.value), '{}'::jsonb) from public.kt_settings x where starts_with(x.key, 'test:')),
       'metadata',   (select coalesce(jsonb_object_agg(substr(x.key, 6), x.value), '{}'::jsonb) from public.kt_metadata x where starts_with(x.key, 'test:'))
     );
@@ -1977,8 +2078,8 @@ begin
     'servants',   (select coalesce(jsonb_agg((x.data - public.kt__hidden_fields('kt_servants', 'servant')) order by x.id), '[]'::jsonb) from public.kt_servants x where not public.kt__is_test(x.id, x.data)),
     'students',   (select coalesce(jsonb_agg((x.data - strip_student) order by x.id), '[]'::jsonb)
                      from public.kt_students x
-                    where (x.data->>'grade') = any(grades)
-                      and not public.kt__is_test(x.id, x.data)),
+                    where not public.kt__is_test(x.id, x.data)
+                      and ((x.data->>'grade') = any(grades) or public.kt__round_has(x.id, sid))),
     'meetings',   (select coalesce(jsonb_agg(x.data order by x.id), '[]'::jsonb) from public.kt_meetings x where not public.kt__is_test(x.id, x.data)),
     'attendance', (select coalesce(jsonb_agg(a.data order by a.id), '[]'::jsonb)
                      from public.kt_attendance a
@@ -1994,7 +2095,20 @@ begin
                       and exists (select 1 from public.kt_students s
                                    where s.id = o.data->>'studentId'
                                      and not public.kt__is_test(s.id, s.data)
-                                     and (s.data->>'grade') = any(grades))),
+                                     and ((s.data->>'grade') = any(grades)
+                                          or (public.kt__round_has(s.id, sid)
+                                              and (o.data->>'by' = sid or o.data->>'recordedByUid' = auth.uid()::text))))),
+    'rounds',     (select coalesce(jsonb_agg(r.data order by r.id), '[]'::jsonb)
+                     from public.kt_rounds r
+                    where not public.kt__is_test(r.id, r.data)
+                      and exists (select 1 from public.kt_round_items i
+                                   where i.data->>'roundId' = r.id
+                                     and i.data->>'servantId' = sid
+                                     and not public.kt__is_test(i.id, i.data))),
+    'roundItems', (select coalesce(jsonb_agg(i.data order by i.id), '[]'::jsonb)
+                     from public.kt_round_items i
+                    where not public.kt__is_test(i.id, i.data)
+                      and i.data->>'servantId' = sid),
     'settings',   (select coalesce(jsonb_object_agg(x.key, x.value), '{}'::jsonb)
                      from public.kt_settings x
                     where x.key = any(settings_read) and not starts_with(x.key, 'test:')),
@@ -2064,6 +2178,63 @@ end $function$;
 revoke execute on function public.kt_register_tokens(p_items jsonb) from public;
 grant execute on function public.kt_register_tokens(p_items jsonb) to authenticated;
 grant execute on function public.kt_register_tokens(p_items jsonb) to service_role;
+
+-- kt_round_notify(p_round_id text, p_mode text)
+CREATE OR REPLACE FUNCTION public.kt_round_notify(p_round_id text, p_mode text DEFAULT 'start'::text)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  r jsonb; me text; rec record; n integer := 0; kind text; ttl text; bdy text;
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  me := public.kt__role();
+  if me is null then raise exception 'no_profile'; end if;
+  if p_mode not in ('start', 'remind') then raise exception 'نوع إشعار غير معروف'; end if;
+  /* البدء يبعته أمين الخدمة بعد التوزيع؛ التذكير بيبعته أي حساب شغّال (الخادم نفسه لما
+     يفتح التطبيق) لأنه إشعار للخدمة كلها، والفاعل الحقيقي هو السيرفر. */
+  if p_mode = 'start' and me not in ('admin', 'test_admin') then
+    raise exception 'إشعار بدء الجولة لأمين الخدمة بس';
+  end if;
+  select data into r from public.kt_rounds where id = p_round_id;
+  if r is null then raise exception 'الجولة غير موجودة'; end if;
+  if public.kt__is_test(p_round_id, r) then raise exception 'بيانات الاختبار مش متاحة'; end if;
+  if coalesce(r->>'status', '') <> 'open' then return 0; end if;
+  kind := 'round_' || p_mode;
+  ttl := case when p_mode = 'remind' then 'جولة الافتقاد بتخلص قريب' else 'اتوزّعت عليك جولة افتقاد' end;
+  for rec in
+    select p.user_id as uid,
+           count(*) as total,
+           count(*) filter (where coalesce(i.data->>'status', 'pending') = 'pending') as pending
+      from public.kt_round_items i
+      join public.kt_profiles p on p.servant_id = i.data->>'servantId'
+     where i.data->>'roundId' = p_round_id
+       and not public.kt__is_test(i.id, i.data)
+       and p.active and p.role <> 'test_admin'
+     group by p.user_id
+  loop
+    if p_mode = 'remind' and rec.pending = 0 then continue; end if;
+    /* إشعار واحد لكل جولة لكل خادم: لو اتبعت قبل كده (مقروء أو لأ) ما نكررش */
+    if exists (select 1 from public.kt_notifications n2
+                where n2.user_id = rec.uid and n2.kind = kind and n2.round_id = p_round_id) then
+      continue;
+    end if;
+    bdy := case when p_mode = 'remind'
+             then 'فاضل من جولتك ' || rec.pending || ' من ' || rec.total || ' مخدوم'
+             else 'المخدومين بتوعك ' || rec.total || ' مخدوم' end
+           || E'\n' || coalesce(nullif(r->>'name', ''), 'جولة افتقاد')
+           || coalesce(' · تنتهي ' || nullif(r->>'to', ''), '');
+    insert into public.kt_notifications (user_id, kind, title, body, round_id)
+      values (rec.uid, kind, ttl, bdy, p_round_id);
+    n := n + 1;
+  end loop;
+  return n;
+end $function$;
+revoke execute on function public.kt_round_notify(text, text) from public;
+grant execute on function public.kt_round_notify(text, text) to authenticated;
+grant execute on function public.kt_round_notify(text, text) to service_role;
 
 -- kt_stage_abort(batch uuid)
 CREATE OR REPLACE FUNCTION public.kt_stage_abort(batch uuid)
@@ -2227,6 +2398,10 @@ drop trigger if exists kt_test_marker_guard on public.kt_auditlog;
 CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.kt_auditlog FOR EACH ROW EXECUTE FUNCTION kt__test_marker_guard();
 drop trigger if exists kt_test_marker_guard on public.kt_outreach;
 CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.kt_outreach FOR EACH ROW EXECUTE FUNCTION kt__test_marker_guard();
+drop trigger if exists kt_test_marker_guard on public.kt_rounds;
+CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.kt_rounds FOR EACH ROW EXECUTE FUNCTION kt__test_marker_guard();
+drop trigger if exists kt_test_marker_guard on public.kt_round_items;
+CREATE TRIGGER kt_test_marker_guard BEFORE INSERT OR DELETE OR UPDATE ON public.kt_round_items FOR EACH ROW EXECUTE FUNCTION kt__test_marker_guard();
 
 -- kt-push-hook: AFTER INSERT trigger on public.kt_notifications calling the
 -- kt-push Edge Function via supabase_functions.http_request (Database Webhook,
@@ -2258,3 +2433,5 @@ CREATE TRIGGER kt_servants_rev BEFORE UPDATE ON public.kt_servants FOR EACH ROW 
 CREATE TRIGGER kt_meetings_rev BEFORE UPDATE ON public.kt_meetings FOR EACH ROW EXECUTE FUNCTION kt__bump_rev();
 CREATE TRIGGER kt_attendance_rev BEFORE UPDATE ON public.kt_attendance FOR EACH ROW EXECUTE FUNCTION kt__bump_rev();
 CREATE TRIGGER kt_outreach_rev BEFORE UPDATE ON public.kt_outreach FOR EACH ROW EXECUTE FUNCTION kt__bump_rev();
+CREATE TRIGGER kt_rounds_rev BEFORE UPDATE ON public.kt_rounds FOR EACH ROW EXECUTE FUNCTION kt__bump_rev();
+CREATE TRIGGER kt_round_items_rev BEFORE UPDATE ON public.kt_round_items FOR EACH ROW EXECUTE FUNCTION kt__bump_rev();

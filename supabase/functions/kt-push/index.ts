@@ -53,7 +53,9 @@ Deno.serve(async (req) => {
   const k = await getKeys();
   webpush.setVapidDetails(SUBJECT, k.publicKey, k.privateKey);
   const { data: subs } = await sb.from("kt_push_subs").select("endpoint,p256dh,auth").eq("user_id", rec.user_id);
-  const payload = JSON.stringify({ title: rec.title || "خدمة ثانوي", body: rec.body || "", meetingId: rec.meeting_id || null, tag: rec.id || undefined });
+  /* roundId: إشعار الجولة هدفه round_id (meeting_id بيفضل فاضي)، فلازم يتبعت للجهاز
+     وإلا التنبيه يوصل وميفتحش الجولة. */
+  const payload = JSON.stringify({ title: rec.title || "خدمة ثانوي", body: rec.body || "", meetingId: rec.meeting_id || null, roundId: rec.round_id || null, tag: rec.id || undefined });
   let sent = 0, removed = 0, failed = 0;
   for (const s of subs || []) {
     try {

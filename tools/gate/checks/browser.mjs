@@ -99,8 +99,8 @@ async function coldOpenCase(browser, base, o) {
       let saved = { ok: false };
       if (snap) {
         saved = await window.KTDB.snapshotSave({
-          uid, role: 'admin', me, at: new Date().toISOString(), appVersion: 'gate', dataVersion: 7, counts: { students: 1 },
-          data: { version: 7, students: [{ id: 'S-OFF1', name: 'SAVED-ROW', grade: 'g', active: true }], meetings: [], servants: [], attendance: [], outreach: [], settings: {}, auditLog: [] },
+          uid, role: 'admin', me, at: new Date().toISOString(), appVersion: 'gate', dataVersion: 8, counts: { students: 1 },
+          data: { version: 8, students: [{ id: 'S-OFF1', name: 'SAVED-ROW', grade: 'g', active: true }], meetings: [], servants: [], attendance: [], outreach: [], settings: {}, auditLog: [] },
         });
       }
       return { ok: saved && saved.ok };
@@ -340,9 +340,9 @@ export async function runBrowser() {
         const names = ['سناب مينا', 'سناب مارينا', 'سناب بطرس'];
         const rec = {
           uid: 'u-snap', role: 'admin', me: { role: 'admin', name: 'أمين' }, at: new Date().toISOString(),
-          appVersion: 'gate', dataVersion: 7, counts: { students: names.length },
+          appVersion: 'gate', dataVersion: 8, counts: { students: names.length },
           data: {
-            version: 7,
+            version: 8,
             students: names.map((n, i) => ({ id: 'SNAP-' + i, name: n, grade: 'أولى ثانوي', active: true })),
             meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {},
           },
@@ -373,9 +373,9 @@ export async function runBrowser() {
         const today = new Date().toISOString().slice(0, 10);
         const rec = {
           uid: 'u-scan', role: 'admin', me: { role: 'admin', name: 'أمين' }, at: new Date().toISOString(),
-          appVersion: 'gate', dataVersion: 7, counts: { students: 2 },
+          appVersion: 'gate', dataVersion: 8, counts: { students: 2 },
           data: {
-            version: 7,
+            version: 8,
             students: [
               { id: 'SC1', name: 'مخدوم أول', grade: 'أولى ثانوي', active: true, examToken: 'Tok3nAbCdEfGhIjKlMnOp' },
               { id: 'SC2', name: 'مخدوم تاني', grade: 'أولى ثانوي', active: true, examToken: 'Zz9Yy8Xx7Ww6Vv5Uu4Tt' },
