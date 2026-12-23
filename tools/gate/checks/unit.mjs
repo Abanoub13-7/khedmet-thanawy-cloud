@@ -2306,6 +2306,14 @@ export async function runUnit() {
      من قاعدة الإنتاج في 23 ديسمبر. القاعدة: الإقلاع ما بيمسحش أبدًا؛ المسح لضغطة صريحة من المستخدم. */
   {
     const mkStore = () => { const m = new Map(); return { get: async k => (m.has(k) ? JSON.parse(m.get(k)) : null), set: async (k, v) => { m.set(k, JSON.stringify(v)); }, del: async k => { m.delete(k); }, map: m }; };
+    /* عدّاد محلي: الكتلة دي برّه نطاق runS بتاع الطابور */
+    const runS = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
     const bootWith = async (migStatus) => {
       const seed = {
         students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
@@ -2355,8 +2363,9 @@ export async function runUnit() {
     await runS('I256', 'an explicit reset is still allowed to clear, so the ban is on the automatic path only', async () => {
       const r = await bootWith('complete');
       const before = r.fake.state.sentBatches.length;
-      const empty = { students: [], meetings: [], attendance: [], servants: [], settings: {} };
-      await r.D.replaceAll(empty, {});
+      /* صف بيفضل موجود: إعادة القراءة بعد المسح ما ترفعش «السيرفر رجّع صفر سجلات» */
+      const keep = { students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }], meetings: [], attendance: [], servants: [], settings: {} };
+      await r.D.replaceAll(keep, {});
       const batches = (r.fake.state.sentBatches || []).slice(before).flat();
       const clears = batches.filter(o => o && o.o === 'clear').map(o => o.s);
       return { ok: clears.indexOf('rounds') >= 0 && clears.indexOf('students') >= 0, detail: JSON.stringify({ clears }) };
