@@ -329,3 +329,9 @@ textarea{line-height:1.7}
 #rgPeriod,#rgGrade,#qcGrade{border:1px solid var(--line);border-radius:12px;background-color:#fff;color:var(--text);min-height:44px;padding-block:8px;width:100%}
 /* مربعات الاختيار بلون التطبيق */
 input[type=checkbox],input[type=radio]{accent-color:#14305F}
+
+/* أربع تبويبات على شاشة ٣٩٠px: الالتفاف بدل السكرول، عشان التبويب المفتوح يبان كامل. */
+@media (max-width: 430px){
+  #outTabs{flex-wrap:wrap;overflow-x:visible}
+  #outTabs .tab{flex:1 1 calc(50% - 4px);text-align:center}
+}
