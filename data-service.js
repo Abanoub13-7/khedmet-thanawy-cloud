@@ -1716,10 +1716,16 @@
   }
   const countsOf = d => ({ servants: d.servants.length, students: d.students.length, meetings: d.meetings.length, attendance: d.attendance.length, auditLog: (d.auditLog || []).length, outreach: (d.outreach || []).length, rounds: (d.rounds || []).length, roundItems: (d.roundItems || []).length, settings: Object.keys(d.settings || {}).length });
 
-  async function verifyAgainst(d) {
+  /* exact=true: مطابقة تامة — للاستعادة وإعادة الضبط، اللي بيمسحوا الأول فمفيش زيادة.
+     exact=false: كل صف متوقّع موجود، والزيادة مسموحة — للإقلاع، اللي بقى بيكتب بدون مسح،
+     فصفوف قديمة على الجهاز بتفضل مكانها وما تخلّيش الترحيل يفشل. */
+  async function verifyAgainst(d, opts) {
+    const exact = !opts || opts.exact !== false;
     const got = await readAll();
     const exp = countsOf(d), act = countsOf(got);
-    for (const k of Object.keys(exp)) if (exp[k] !== act[k]) return { ok: false, detail: k + ': ' + exp[k] + ' ≠ ' + act[k] };
+    for (const k of Object.keys(exp)) {
+      if (exact ? exp[k] !== act[k] : act[k] < exp[k]) return { ok: false, detail: k + ': ' + exp[k] + ' ≠ ' + act[k] };
+    }
     /* مطابقة المعرّفات أيضًا وليس الأعداد فقط */
     for (const n of ENTITY_STORES) {
       const ids = new Set(got[n].map(r => r.id));
@@ -1777,7 +1783,7 @@
         if (!scopeStill(t)) return stop();
         info.migration = rec;
       } else {
-        info.migration = await firstRun(ownPartial);
+        info.migration = await firstRun();
         /* الإنشاء الأول بيكتب بيانات وعلامة ترحيل: ما يكتبش تحت حساب تاني */
         if (!scopeStill(t)) return stop();
         info.source = info.migration.source;
@@ -1801,7 +1807,9 @@
     return info;
   }
 
-  async function firstRun(clearPartial) {
+  /* مفيش معامل «امسح» هنا خالص: المسح مش قرار إقلاع. الضغطة الصريحة (إعادة الضبط/الاستعادة)
+     هي الوحيدة اللي بتمسح، وده في replaceAll. */
+  async function firstRun() {
     const t = scopeTicket();
     const initial = await fetchInitialData();
     /* السحب ممكن يطول: أي كتابة بعد كده لازم تتأكد إن النطاق هو اللي بدأ بيه */
@@ -1814,7 +1822,9 @@
       const rec = { status: 'fresh-install', at: nowIso(), source: 'fresh', initialDataLoaded: !!initial, counts: countsOf(d) };
       if (!scopeStill(t)) return { status: 'scope-changed', at: nowIso(), source: 'fresh' };
       await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
-        await writeFull(s, d, { clearFirst: clearPartial });
+        /* بدون مسح: الـ clear هنا مش محلي، بيتحوّل لعملية {o:'clear'} على كل مخزن في kt_apply،
+           يعني مسح كل صفوف الجدول على السيرفر. الإقلاع مش مستخدم بيدوس، فما يمسحش. */
+        await writeFull(s, d, { clearFirst: false });
         await DB.reqP(s.metadata.put({ key: 'migration', value: rec }));
       });
       return rec;
@@ -1829,7 +1839,9 @@
         note: 'تعذر ترحيل البيانات القديمة. حُفظت نسخة منها داخل قاعدة البيانات ولم تُحذف من المتصفح.' };
       if (!scopeStill(t)) return { status: 'scope-changed', at: nowIso(), source: 'fresh' };
       await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
-        await writeFull(s, d, { clearFirst: clearPartial });
+        /* نفس القاعدة في الفرع ده كمان: الإقلاع ما بيمسحش. الفرع ده بيوصل له جهاز عليه
+           علامة «in-progress» وملف قديم تالف — بالظبط الحالة اللي كان المسح بيحصل فيها. */
+        await writeFull(s, d, { clearFirst: false });
         await DB.reqP(s.metadata.put({ key: 'legacyRaw', value: { key: LEGACY_KEY, raw, savedAt: nowIso(), valid: false } }));
         await DB.reqP(s.metadata.put({ key: 'migration', value: rec }));
       });
@@ -1846,7 +1858,9 @@
     try {
       await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
         await DB.reqP(s.metadata.put({ key: 'migration', value: { status: 'in-progress', at: rec.at } }));
-        await writeFull(s, d, { clearFirst: true });
+        /* نفس السبب: المسح هنا كان بيمسح الجداول على السيرفر، وأي علامة «in-progress» باقية
+           كانت بتخلي كل جهاز يعيد المسح. الكتابة بقت إضافة بدون حذف. */
+        await writeFull(s, d, { clearFirst: false });
         /* نسخة قابلة للاسترجاع من البيانات القديمة، داخل القاعدة الجديدة (والأصل يبقى في localStorage) */
         await DB.reqP(s.metadata.put({ key: 'legacyRaw', value: { key: LEGACY_KEY, raw, savedAt: nowIso(), valid: true } }));
         await DB.reqP(s.metadata.put({ key: 'migration', value: rec }));
@@ -1854,7 +1868,7 @@
     } catch (e) {
       throw new KTMigrationError('تعذر ترحيل البيانات إلى قاعدة البيانات الجديدة (لم يحدث أي تغيير، وبياناتك القديمة سليمة في المتصفح). السبب: ' + (e && e.message || 'غير معروف'), e);
     }
-    const v = await verifyAgainst(d);
+    const v = await verifyAgainst(d, { exact: false });
     if (!v.ok) {
       await DB.setMeta('migration', { status: 'verification-failed', at: nowIso(), detail: v.detail, counts: rec.counts });
       throw new KTMigrationError('فشل التحقق بعد الترحيل (' + v.detail + '). بياناتك القديمة لم تُحذف، وسيُعاد الترحيل عند فتح التطبيق مرة أخرى.');

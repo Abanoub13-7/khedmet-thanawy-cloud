@@ -2298,6 +2298,90 @@ export async function runUnit() {
     });
   }
 
+  /* ============================================================ الحذف الجماعي في الإقلاع: علامة ترحيل ناقصة ما تمسحش السيرفر
+     أول مرة البيانات القديمة (localStorage) تتحوّل، التطبيق بيكتب علامة «in-progress» جوه نفس المعاملة،
+     وبعدها بينادي writeFull(clearFirst:true) — والـ clear ده مش محلي: db.js بيحوّله لعملية {o:'clear'}
+     على كل مخزن في kt_apply، يعني كل صفوف الجداول دي تتمسح على السيرفر. لو العلامة فضلت «in-progress»
+     (المعاملة اتقطعت، أو التطبيق اتقفل) كل جهاز بيفتح بعد كده بيعيد نفس المسح. ده اللي مسح جولتين
+     من قاعدة الإنتاج في 23 ديسمبر. القاعدة: الإقلاع ما بيمسحش أبدًا؛ المسح لضغطة صريحة من المستخدم. */
+  {
+    const mkStore = () => { const m = new Map(); return { get: async k => (m.has(k) ? JSON.parse(m.get(k)) : null), set: async (k, v) => { m.set(k, JSON.stringify(v)); }, del: async k => { m.delete(k); }, map: m }; };
+    /* عدّاد محلي: الكتلة دي برّه نطاق runS بتاع الطابور */
+    const runS = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
+    const bootWith = async (migStatus, legacyRaw) => {
+      const seed = {
+        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+        servants: [{ id: 'V1', name: 'خادم أول', active: true }],
+        meetings: [], attendance: [], auditLog: [], outreach: [], settings: [],
+        rounds: [{ id: 'R-SERVER-1', name: 'جولة على السيرفر', from: '2026-12-01', to: '2026-12-31', status: 'open' }],
+        roundItems: [{ id: 'RI-SERVER-1', roundId: 'R-SERVER-1', servantId: 'V1', studentId: 'S1', status: 'pending' }],
+        metadata: [{ key: 'migration', value: { status: migStatus, at: '2026-12-01T00:00:00Z' } }],
+      };
+      const fake = makeFakeDB(seed);
+      const sb = makeSandbox({ KTDB: fake.DB });
+      sb.toast = () => {};
+      /* ملف البيانات القديم: بيفرق في فرع «legacy-invalid» اللي كان بياخد clearPartial */
+      if (legacyRaw) sb.localStorage.setItem('khedmet-thanawy-v1', legacyRaw);
+      load(sb, 'cloud-config.js');
+      load(sb, 'db.js');
+      const real = sb.KTDB;
+      sb.KTDB = fake.DB;
+      ['queueGet', 'queueSet', 'queueDel', '__setQueueStore'].forEach(k => { if (real && typeof real[k] === 'function') sb.KTDB[k] = real[k]; });
+      if (typeof sb.KTDB.__setQueueStore === 'function') sb.KTDB.__setQueueStore(mkStore());
+      load(sb, 'data-service.js');
+      const D = sb.KTData;
+      D.setAccountScope('u-1');
+      let info = null, err = null;
+      try { info = await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 }); } catch (e) { err = String(e && e.message || e); }
+      const batches = (fake.state.sentBatches || []).flat();
+      return { fake, D, info, err, clears: batches.filter(o => o && o.o === 'clear').map(o => o.s), dels: batches.filter(o => o && o.o === 'del').map(o => o.s + ':' + o.id) };
+    };
+
+    await runS('I256', 'a boot that finds a half-finished migration never sends a clear, so the server keeps its rounds', async () => {
+      const r = await bootWith('in-progress');
+      const rounds = (r.fake.tables.rounds || []).map(x => x.id);
+      const items = (r.fake.tables.roundItems || []).map(x => x.id);
+      const students = (r.fake.tables.students || []).map(x => x.id);
+      return {
+        ok: r.clears.length === 0 && rounds.length === 1 && items.length === 1 && students.indexOf('S1') >= 0,
+        detail: JSON.stringify({ err: r.err, source: r.info && r.info.source, clears: r.clears, rounds, items, students }),
+      };
+    });
+
+    await runS('I256', 'a boot that finds a failed verification never sends a clear either', async () => {
+      const r = await bootWith('verification-failed');
+      const rounds = (r.fake.tables.rounds || []).map(x => x.id);
+      return { ok: r.clears.length === 0 && rounds.length === 1, detail: JSON.stringify({ clears: r.clears, rounds }) };
+    });
+
+    /* الاتجاه التاني: المسح لضغطة صريحة — إعادة الضبط/الاستعادة لسه بتقدر تمسح، وإلا الفحص بيعدّي
+       لأن مفيش مسح خالص في أي حتة. */
+    /* الفرع اللي المراجعة مسكتها: علامة «in-progress» + ملف قديم تالف. الاتنين بيحصلوا مع بعض
+       فعلًا (العلامة بتفضل لو الترحيل اتقطع، والملف القديم هو اللي ممكن يكون تالف). */
+    await runS('I256', 'a boot with a half-finished migration and an unparseable legacy blob sends no clear either', async () => {
+      const r = await bootWith('in-progress', '{ this is not valid json');
+      const rounds = (r.fake.tables.rounds || []).map(x => x.id);
+      return { ok: r.clears.length === 0 && rounds.length === 1, detail: JSON.stringify({ err: r.err, migration: r.info && r.info.migration && r.info.migration.status, clears: r.clears, rounds }) };
+    });
+
+    await runS('I256', 'an explicit reset is still allowed to clear, so the ban is on the automatic path only', async () => {
+      const r = await bootWith('complete');
+      const before = r.fake.state.sentBatches.length;
+      /* صف بيفضل موجود: إعادة القراءة بعد المسح ما ترفعش «السيرفر رجّع صفر سجلات» */
+      const keep = { students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }], meetings: [], attendance: [], servants: [], settings: {} };
+      await r.D.replaceAll(keep, {});
+      const batches = (r.fake.state.sentBatches || []).slice(before).flat();
+      const clears = batches.filter(o => o && o.o === 'clear').map(o => o.s);
+      return { ok: clears.indexOf('rounds') >= 0 && clears.indexOf('students') >= 0, detail: JSON.stringify({ clears }) };
+    });
+  }
+
   /* ============================================================ I114-I118 stage 2: the queue on IndexedDB, its identity, its retry and its lock */
   {
     const seed = {
