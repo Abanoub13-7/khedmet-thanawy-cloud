@@ -438,6 +438,8 @@ async function deleteMeeting(id){
   const gate=KTMeeting.deleteGate(m,db);
   if(!gate.ok){await askDialog({title:'غير مسموح',message:gate.reason,okText:'حسنًا',hideCancel:true});return;}
   const n=entriesOf(id).length;
+  /* الحذف نيّة صريحة: الضغطة دي معناها حذف، مش فرق بين الذاكرة واللقطة. */
+  try{ if(window.KTData&&KTData.markDelete){KTData.markDelete('meetings',[id]);KTData.markDelete('attendance',(db.attendance||[]).filter(a2=>a2.meetingId===id).map(a2=>a2.id));} }catch(_){ }
   if(m.type==='weekly'){
     if(!await askDialog({title:'مسح سجلات الحضور',message:`مسح كل سجلات حضور «${m.name}» بتاريخ ${fmtDate(m.date)}؟ الاجتماع الأسبوعي نفسه سيبقى.`,items:[`سيتم مسح ${n} سجل حضور.`,'ينصح بتنزيل نسخة احتياطية قبل ذلك.'],okText:'مسح الحضور',danger:true}))return;
     db.attendance=db.attendance.filter(a=>a.meetingId!==id);

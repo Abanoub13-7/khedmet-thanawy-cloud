@@ -100,6 +100,22 @@
      - puts: نسخ عميقة (structuredClone) من السجلات المتغيّرة، فلا تتأثر بتعديلات الذاكرة أثناء المعاملة غير المتزامنة.
      - next: خريطة التجزئة (JSON) لكل السجلات كما كانت لحظة الالتقاط تمامًا؛ تصبح snap فقط بعد نجاح المعاملة.
        هكذا أي تعديل يحدث أثناء الحفظ يبقى مختلفًا عن snap فيُكتشف ويُحفظ في الحفظ التالي. */
+  /* الحذف ما بيتولّدش من فرق الحالة.
+     صف ناقص من الذاكرة مش دليل إن المستخدم مسحه: الذاكرة ممكن تكون لسه ما شافتش الصف
+     (فتح على جهاز تاني، لقطة قديمة، قراءة ناقصة). قبل كده أي فرق زي ده كان بيتحوّل
+     لعملية حذف على السيرفر عند أول حفظ عادي — يعني جولة موجودة تتمسح من غير ما حد يمسحها.
+     دلوقتي الحذف لازم نيّة صريحة: ضغطة معناها حذف. */
+  const delIntents = new Set();
+  const intentKey = (n, id) => n + '|' + String(id);
+  function markDelete(n, ids) {
+    (Array.isArray(ids) ? ids : [ids]).forEach(id => { if (id != null) delIntents.add(intentKey(n, id)); });
+    return delIntents.size;
+  }
+  function hasIntent(n, id) { return delIntents.has(intentKey(n, id)); }
+  function clearIntents(diff) {
+    ENTITY_STORES.forEach(n => (diff.dels[n] || []).forEach(id => delIntents.delete(intentKey(n, id))));
+    (diff.dels.settings || []).forEach(k => delIntents.delete(intentKey('settings', k)));
+  }
   function computeDiff() {
     const diff = { puts: {}, dels: {}, count: 0, next: freshSnap(), skipped: 0 };
     ENTITY_STORES.forEach(n => {
@@ -112,12 +128,12 @@
         const j = ser(r); cur.set(r.id, j);
         if (snap[n].get(r.id) !== j) puts.push(structuredClone(r));
       });
-      snap[n].forEach((_, id) => { if (!cur.has(id)) dels.push(id); });
+      snap[n].forEach((_, id) => { if (!cur.has(id) && hasIntent(n, id)) dels.push(id); });
       diff.puts[n] = puts; diff.dels[n] = dels; diff.count += puts.length + dels.length;
     });
     const curS = diff.next.settings; const sPuts = []; const sDels = [];
     settingsRows(state.settings).forEach(r => { const j = ser(r); curS.set(r.key, j); if (snap.settings.get(r.key) !== j) sPuts.push(structuredClone(r)); });
-    snap.settings.forEach((_, k) => { if (!curS.has(k)) sDels.push(k); });
+    snap.settings.forEach((_, k) => { if (!curS.has(k) && hasIntent('settings', k)) sDels.push(k); });
     diff.puts.settings = sPuts; diff.dels.settings = sDels; diff.count += sPuts.length + sDels.length;
     return diff;
   }
@@ -139,6 +155,7 @@
       await DB.reqP(s.metadata.put({ key: 'dataVersion', value: hooks.dataVersion }));
     });
     snap = diff.next;          /* ما كُتب فعلًا (لقطة لحظة الالتقاط) وليس الحالة الحالية للذاكرة */
+    clearIntents(diff);        /* النيّة استُهلكت بعد ما الحذف اتنفّذ فعلًا */
     if (root.KTRole && !root.KTRole.isAdmin() && diff.puts.attendance && diff.puts.attendance.length) {
       /* الخادم: السيرفر بيختم اسم المسجِّل. بنجيب الختم ونحطه في الذاكرة عشان يظهر فورًا من غير ما يتحسب تعديل جديد */
       try {
@@ -1905,7 +1922,9 @@
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
-    lastSaveAt: () => lastSaveAt
+    lastSaveAt: () => lastSaveAt,
+    markDelete,
+    saveState: () => { const pi = pendingInfo(); return { confirmed: !!lastSaveAt, at: lastSaveAt, pending: pi.count, notStored: pi.notStored, backend: pi.backend }; }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
 

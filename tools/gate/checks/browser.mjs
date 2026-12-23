@@ -2185,6 +2185,137 @@ export async function runBrowser() {
       return { ok: bytes.length > 1000 && head === '%PDF-', detail: JSON.stringify({ name: dl.suggestedFilename(), bytes: bytes.length, head, tab: tabbed.tabText, paneBody: shown.body, created: afterCreate.rounds, assigned: afterEven.assigned, seeded }) };
     });
 
+    /* ---------- 2.11.3: الجولات كجزء من شغل الخادم ---------- */
+    const freshRoundPage = async (p) => { await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 }); await p.waitForSelector('#dashboardView', { timeout: 15000 }); };
+    const seedRound = async (p, o) => p.evaluate((o) => {
+      const items = o.items || 2, role = o.role || 'admin', me = o.me || 'V1';
+      const st = window.KTData.state;
+      st.servants = [{ id: 'V1', name: 'خادم أول', active: true }, { id: 'V2', name: 'خادم تاني', active: true }];
+      st.students = [
+        { id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true, whatsappNumber: '01000000001' },
+        { id: 'S2', name: 'مريم', grade: 'أولى ثانوي', active: true, whatsappNumber: '01000000002' },
+        { id: 'S3', name: 'كيرلس', grade: 'تانية ثانوي', active: true, whatsappNumber: '01000000003' },
+      ];
+      st.rounds = [{ id: 'R-T1', name: 'جولة الفحص', from: '2026-12-01', to: '2026-12-31', status: 'open', createdAt: '2026-12-01T10:00:00Z' }];
+      st.roundItems = [
+        { id: 'RI-T1', roundId: 'R-T1', servantId: me, studentId: 'S1', studentName: 'أحمد', grade: 'أولى ثانوي', status: 'pending', method: '', reason: '', note: '' },
+        { id: 'RI-T2', roundId: 'R-T1', servantId: me, studentId: 'S2', studentName: 'مريم', grade: 'أولى ثانوي', status: 'pending', method: '', reason: '', note: '' },
+        { id: 'RI-T3', roundId: 'R-T1', servantId: 'V2', studentId: 'S3', studentName: 'كيرلس', grade: 'تانية ثانوي', status: 'pending', method: '', reason: '', note: '' },
+      ].slice(0, items === 2 ? 2 : 3);
+      st.outreach = [];
+      window.KTRole.set({ role, servantId: me, name: role === 'servant' ? 'خادم أول' : 'أمين الخدمة', active: true });
+      try { window.markAllDirty(); } catch (_) { }
+      return { rounds: st.rounds.length, items: st.roundItems.length };
+    }, o || {});
+
+    await step('I250', 'a round notification takes the servant to the send page, and the message marks the item itself', async p => {
+      await freshRoundPage(p);
+      const seeded = await seedRound(p, { role: 'servant' });
+      await p.evaluate(() => window.go('outreach'));
+      await p.waitForTimeout(300);
+      await p.evaluate(() => window.KTRoundsUI.focus('R-T1'));
+      await p.waitForTimeout(700);
+      const focused = await p.evaluate(() => ({ rows: [...document.querySelectorAll('#outList input[data-sid]')].map(x => x.dataset.sid), chip: !!document.getElementById('outClearRound') }));
+      if (!focused.rows.length || focused.rows.indexOf('S3') >= 0 || !focused.chip) return { ok: false, detail: 'focus did not limit the list: ' + JSON.stringify({ focused, seeded }) };
+      const sid = focused.rows[0];
+      await p.evaluate((sid) => { const c = document.querySelector('#outList input[data-sid="' + sid + '"]'); if (c) c.click(); }, sid);
+      await p.evaluate(() => { const t = document.getElementById('outTemplate'); t.value = 'مساء الخير يا {اسم المخدوم}، بنطمن عليك وبنفتقدك.'; t.dispatchEvent(new Event('input', { bubbles: true })); });
+      await p.waitForTimeout(300);
+      const startState = await p.evaluate(() => { const b = document.getElementById('outStart'); return { disabled: !b || b.disabled, exists: !!b }; });
+      await p.evaluate(() => { const b = document.getElementById('outStart'); if (b && !b.disabled) b.click(); });
+      await p.waitForSelector('#osSent', { timeout: 6000 }).catch(() => null);
+      await p.waitForTimeout(300);
+      const sentPressed = await p.evaluate(() => { const b = document.getElementById('osSent'); if (!b) return false; b.click(); return true; });
+      const sessionDiag = await p.evaluate(() => ({ session: !!document.getElementById('outSession'), selected: document.querySelectorAll('#outList input[data-sid]:checked').length, txt: (document.getElementById('outSession') || {}).innerText ? document.getElementById('outSession').innerText.replace(/\s+/g, ' ').slice(0, 160) : '' }));
+      await p.waitForTimeout(1200);
+      const after = await p.evaluate((sid) => {
+        const it = (window.KTData.state.roundItems || []).find(i => i.studentId === sid);
+        const rec = (window.KTData.state.outreach || []).find(r => r.studentId === sid && r.status === 'sent_confirmed');
+        return { status: it && it.status, method: it && it.method, linked: !!(it && it.outreachId && rec && it.outreachId === rec.id) };
+      }, sid);
+      const ok = sentPressed && after.status === 'visited' && after.method === 'whatsapp' && after.linked;
+      return { ok, detail: JSON.stringify({ focused: focused.rows.length, startState, sentPressed, sessionDiag, after }) };
+    });
+
+    await step('I251', 'a visitation record shows which round it belongs to', async p => {
+      await freshRoundPage(p);
+      await seedRound(p, { items: 2 });
+      await p.evaluate(() => {
+        const st = window.KTData.state;
+        st.outreach = [{ id: 'O-T1', studentId: 'S1', kind: 'general', status: 'sent_confirmed', channel: 'whatsapp', message: 'رسالة', whatsappNumber: '01000000001', createdAt: '2026-12-10T09:00:00Z', roundId: 'R-T1' }];
+        window.KTRole.set({ role: 'admin', servantId: 'V1', name: 'أمين الخدمة', active: true });
+        window.go('outreach');
+        const t = document.querySelector('#outTabs [data-otab="history"]'); if (t) t.click();
+      });
+      await p.waitForTimeout(900);
+      const row = await p.evaluate(() => { const el = document.querySelector('#ohList .out-hist'); return el ? (el.textContent || '') : ''; });
+      return { ok: row.indexOf('جولة الفحص') >= 0, detail: JSON.stringify({ row: row.slice(0, 120) }) };
+    });
+
+    await step('I252', 'choosing servants and saving the assignment is one save, with no refresh', async p => {
+      await freshRoundPage(p);
+      await seedRound(p, { items: 2 });
+      await p.evaluate(() => { window.go('outreach'); const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); });
+      await p.waitForTimeout(600);
+      await p.evaluate(() => { const b = document.querySelector('[data-rd-open][data-rd-tab="assign"]'); if (b) b.click(); });
+      await p.waitForTimeout(800);
+      const hasBtn = await p.evaluate(() => !!document.getElementById('rdSaveAssign'));
+      let applies = 0;
+      const onResp = r => { if (r.url().indexOf('kt_apply') >= 0) applies++; };
+      p.on('response', onResp);
+      const chosen = await p.evaluate(() => {
+        const sels = [...document.querySelectorAll('[data-rd-move]')];
+        sels.forEach((el, i) => { el.value = i % 2 ? 'V2' : 'V1'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+        const b = document.getElementById('rdSaveAssign'); if (b) b.click();
+        return sels.length;
+      });
+      await p.waitForTimeout(2500);
+      p.off('response', onResp);
+      const after = await p.evaluate(() => {
+        const its = window.KTData.state.roundItems || [];
+        return { assigned: its.filter(i => i.servantId).length, total: its.length, by: [...new Set(its.map(i => i.servantId))] };
+      });
+      const ok = hasBtn && chosen > 0 && after.assigned === after.total && applies <= 1;
+      return { ok, detail: JSON.stringify({ hasBtn, chosen, applies, after }) };
+    });
+
+    await step('I253', 'an ameen can delete a whole round, and a servant cannot', async p => {
+      await freshRoundPage(p);
+      await seedRound(p, { items: 3, role: 'admin' });
+      await p.evaluate(() => { window.go('outreach'); const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); });
+      await p.waitForTimeout(800);
+      const adminBtn = await p.evaluate(() => !!document.querySelector('[data-rd-delete]'));
+      await p.evaluate(() => { const b = document.querySelector('[data-rd-delete]'); if (b) b.click(); });
+      await p.waitForTimeout(600);
+      const confirmShown = await p.evaluate(() => !!document.querySelector('#askDialog[open]'));
+      await p.evaluate(() => { const ok = document.getElementById('askOk'); if (ok) ok.click(); });
+      await p.waitForTimeout(1800);
+      const after = await p.evaluate(() => ({ rounds: (window.KTData.state.rounds || []).length, items: (window.KTData.state.roundItems || []).length }));
+      const servantSees = await p.evaluate(() => { window.KTRole.set({ role: 'servant', servantId: 'V1', name: 'خادم أول', active: true }); window.go('outreach'); const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); return !!document.querySelector('[data-rd-delete]'); });
+      const ok = adminBtn && confirmShown && after.rounds === 0 && after.items === 0 && servantSees === false;
+      return { ok, detail: JSON.stringify({ adminBtn, confirmShown, after, servantBtn: servantSees }) };
+    });
+
+    await step('I254', 'the rounds screens fit a 390px phone: nothing wider than the screen, the create button inside its card', async p => {
+      await freshRoundPage(p);
+      await seedRound(p, { items: 2, role: 'admin' });
+      await p.evaluate(() => { window.go('outreach'); const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); });
+      await p.waitForTimeout(900);
+      const geo = await p.evaluate(() => {
+        const vw = window.innerWidth;
+        const wide = [...document.querySelectorAll('#outRoundsPane *')]
+          .filter(el => !el.closest('[aria-hidden="true"]') && !el.classList.contains('op-orb') && !el.classList.contains('op-plane'))
+          .filter(el => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.right > vw + 1 || r.left < -1); })
+          .map(el => el.tagName + '.' + String(el.className || '').slice(0, 20));
+        const btn = document.getElementById('rdCreate');
+        const card = btn ? btn.closest('.panel') : null;
+        const inside = !!(btn && card && btn.getBoundingClientRect().bottom <= card.getBoundingClientRect().bottom + 1 && btn.getBoundingClientRect().right <= card.getBoundingClientRect().right + 1);
+        return { vw, scrollW: document.documentElement.scrollWidth, wide: wide.slice(0, 5), inside, btnW: btn ? Math.round(btn.getBoundingClientRect().width) : 0 };
+      });
+      const ok = geo.wide.length === 0 && geo.inside && geo.scrollW <= geo.vw + 1;
+      return { ok, detail: JSON.stringify(geo) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

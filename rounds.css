@@ -77,3 +77,32 @@
   .rd-row{grid-template-columns:1fr}
   .rd-row .rd-note{order:3}
 }
+
+/* ---------- 2.11.3: النموذج والكارت على عرض الموبايل ----------
+   السبب: عناصر الشبكة مش بتصغرش تحت عرض المحتوى (input[type=date] له عرض أدنى),
+   فالصف كان بيفيض: الزر يطلع بره الكارت وحقول التاريخ تعدّي حرف الشاشة. */
+.rd-new .rd-form > *{min-width:0;max-width:100%}
+.rd-new .rd-form input{width:100%;min-width:0}
+.rd-new .rd-form button{white-space:nowrap}
+@media (max-width:430px){
+  .rd-new .rd-form{grid-template-columns:1fr}
+  .rd-new .rd-form button{grid-column:1/-1;width:100%}
+}
+.rd-card-badges{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.rd-save-chip{font-size:10.5px}
+.rd-save-chip.ok{background:#EAF4EE;color:#2d6a4f}
+.chip.warn{background:#FFF3DA;color:#8a5a12}
+
+/* حركة خفيفة زي باقي التطبيق: نفس الإحساس على كل زر في الجولات */
+.rd-card .primary-btn,.rd-card .secondary-btn,.rd-card .danger-btn,
+.rd-bar .primary-btn,.rd-bar .secondary-btn,
+.rd-new .primary-btn,.rd-u-act .mini-btn,.rd-acts .mini-btn{
+  transition:transform .12s ease,box-shadow .12s ease,background-color .12s ease;
+}
+.rd-card .primary-btn:active,.rd-card .secondary-btn:active,.rd-card .danger-btn:active,
+.rd-bar .primary-btn:active,.rd-bar .secondary-btn:active,
+.rd-new .primary-btn:active,.rd-u-act .mini-btn:active,.rd-acts .mini-btn:active{transform:scale(.97)}
+@media (prefers-reduced-motion:reduce){
+  .rd-card button,.rd-bar button,.rd-new button,.rd-u-act button,.rd-acts button{transition:none}
+  .rd-card button:active,.rd-bar button:active,.rd-new button:active{transform:none}
+}
