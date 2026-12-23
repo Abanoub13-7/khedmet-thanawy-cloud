@@ -2137,7 +2137,36 @@ export async function runBrowser() {
       if (!tabbed.tab || tabbed.standalone || tabbed.nav || !shown.visible || !shown.body) {
         return { ok: false, detail: 'rounds tab not in place: ' + JSON.stringify({ tabbed, shown, seeded }) };
       }
-      const opened = await p.evaluate(() => { const b = document.querySelector('[data-rd-open][data-rd-tab="report"]'); if (!b) return false; b.click(); return true; });
+      /* الزر الأول: «إنشاء الجولة» من النموذج على شاشة إدارة حقيقية */
+      const createRes = await p.evaluate(() => {
+        const n = document.getElementById('rdName');
+        if (!n) return { ok: false, why: 'no create form on the rounds screen' };
+        n.value = 'جولة الفحص'; n.dispatchEvent(new Event('input', { bubbles: true }));
+        const before = (window.KTData.state.rounds || []).length;
+        document.getElementById('rdCreate').click();
+        return { ok: true, before };
+      });
+      await p.waitForTimeout(1200);
+      const afterCreate = await p.evaluate(() => ({
+        rounds: (window.KTData.state.rounds || []).length,
+        named: (window.KTData.state.rounds || []).filter(r => r.name === 'جولة الفحص').length,
+        toast: (document.querySelector('.toast.show') || {}).textContent || '',
+      }));
+      if (!createRes.ok || !afterCreate.named) {
+        return { ok: false, detail: 'the create button produced no round: ' + JSON.stringify({ createRes, afterCreate, seeded }) };
+      }
+      /* الزر التاني: «وزّع بالتساوي» — لازم كل بند يتوزّع على خادم */
+      const evenPressed = await p.evaluate(() => { const b = document.getElementById('rdEvenGo'); if (!b) return false; b.click(); return true; });
+      await p.waitForTimeout(1200);
+      const afterEven = await p.evaluate(() => {
+        const its = window.KTData.state.roundItems || [];
+        const assigned = its.filter(i => i.servantId);
+        return { items: its.length, assigned: assigned.length, servants: [...new Set(assigned.map(i => i.servantId))].length, toast: (document.querySelector('.toast.show') || {}).textContent || '' };
+      });
+      if (!evenPressed || afterEven.items < 2 || afterEven.assigned !== afterEven.items) {
+        return { ok: false, detail: 'the even-split button left items unassigned: ' + JSON.stringify({ evenPressed, afterEven, seeded }) };
+      }
+      const opened = await p.evaluate(() => { const b = document.querySelector('.rd-tabs [data-rd-tab="report"]') || document.querySelector('[data-rd-open][data-rd-tab="report"]'); if (!b) return false; b.click(); return true; });
       await p.waitForTimeout(700);
       if (!opened) return { ok: false, detail: 'no report tab; seeded ' + JSON.stringify(seeded) };
       if (!(await p.evaluate(() => !!document.getElementById('rdPdf')))) return { ok: false, detail: 'no PDF button; seeded ' + JSON.stringify(seeded) };
@@ -2153,7 +2182,7 @@ export async function runBrowser() {
       await dl.saveAs(file);
       const bytes = readFileSync(file);
       const head = bytes.slice(0, 5).toString('latin1');
-      return { ok: bytes.length > 1000 && head === '%PDF-', detail: JSON.stringify({ name: dl.suggestedFilename(), bytes: bytes.length, head, tab: tabbed.tabText, paneBody: shown.body, seeded }) };
+      return { ok: bytes.length > 1000 && head === '%PDF-', detail: JSON.stringify({ name: dl.suggestedFilename(), bytes: bytes.length, head, tab: tabbed.tabText, paneBody: shown.body, created: afterCreate.rounds, assigned: afterEven.assigned, seeded }) };
     });
 
     await step('I11', 'no script error on any screen the gate visited', async () => {
