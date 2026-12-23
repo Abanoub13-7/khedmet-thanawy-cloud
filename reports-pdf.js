@@ -150,7 +150,7 @@
         k.rect(pg.fg, L, fy - 14, CW, 0.8, C.gold);
         k.addText(pg, (draft ? 'خدمة ثانوي — مسودة غير معتمدة' : 'خدمة ثانوي — كنيسة الملكة والأنبا إبرام بالتحدي'), { x: R, y: fy + 2, size: 8.5, color: draft ? C.red : C.muted });
         k.addText(pg, `صفحة ${i + 1} من ${pages.length}`, { x: L, y: fy + 2, size: 8.5, color: C.muted, align: 'left' });
-        k.addText(pg, 'أنشئ في: ' + fmtDateTime(generatedAt), { x: PW / 2, y: fy + 2, size: 8.5, color: C.muted, align: 'center' });
+        k.addText(pg, 'تاريخ الإنشاء: ' + fmtDateTime(generatedAt), { x: PW / 2, y: fy + 2, size: 8.5, color: C.muted, align: 'center' });
       });
       return { pages, title: doc.title };
     };
@@ -454,7 +454,7 @@
         k.rect(pg.fg, L, fy - 16, CW, 1, GOLD); k.rect(pg.fg, L, fy - 13.5, CW, 0.5, NAVY);
         k.addText(pg, draft ? 'خدمة ثانوي — مسودة غير معتمدة' : 'خدمة ثانوي — كنيسة الملكة والأنبا إبرام بالتحدي', { x: R, y: fy + 2, size: 8.5, color: draft ? C.red : C.muted });
         k.addText(pg, `صفحة ${i + 1} من ${pages.length}`, { x: L, y: fy + 2, size: 8.5, color: C.muted, align: 'left' });
-        k.addText(pg, 'أنشئ في: ' + fmtDateTime(generatedAt), { x: PW / 2, y: fy + 2, size: 8.5, color: C.muted, align: 'center' });
+        k.addText(pg, 'تاريخ الإنشاء: ' + fmtDateTime(generatedAt), { x: PW / 2, y: fy + 2, size: 8.5, color: C.muted, align: 'center' });
       });
       return { pages, title: doc.title };
     };
@@ -560,7 +560,7 @@
       const cols = [{ key: 'n', title: 'م', w: 5, align: 'center' }, { key: 'name', title: 'الاسم', w: Math.max(26, 100 - 5 - ms.length * 7 - 22) }, ...mc, { key: 'pct', title: 'النسبة', w: 10, align: 'center', bold: true, color: catCol }, { key: 'cat', title: 'التصنيف', w: 12, align: 'center', color: catCol }];
       const sorted = rows.slice().sort((a, b) => (b.pct == null ? -1 : b.pct) - (a.pct == null ? -1 : a.pct) || b.present - a.present || KTText.name(a.student).localeCompare(KTText.name(b.student), 'ar'));
       doc.table(cols, sorted.map((r, i) => { const o = { n: i + 1, name: r.student.name + (r.incomplete ? ' *' : ''), pct: pc(r.pct), cat: M.CATEGORIES[r.category], _cat: r.category }; ms.forEach((m, j) => { const h = r.history.find(x => x.meetingId === m.id); o['_m' + j] = h ? h.status : ''; o['m' + j] = h ? ST_SHORT[h.status] : '—'; }); return o; }), { size: 9.5 });
-      if (rows.some(r => r.incomplete)) doc.para('* لدى المخدوم اجتماع منتهي بلا حالة حضور مسجلة؛ استبعد من حسابه ولم يعتبر غيابا.', { size: 9, color: C.muted });
+      if (rows.some(r => r.incomplete)) doc.para('* لدى المخدوم اجتماع منتهي بلا حالة حضور مسجلة؛ لا يحتسب في حسابه ولا يعتبر غيابا.', { size: 9, color: C.muted });
     }
     doc.heading('طريقة الحساب');
     doc.para(`نسبة الانتظام = الاجتماعات التي حضرها ÷ إجمالي الاجتماعات المنتهية المحللة × 100. الاعتذار يدخل في المقام ولا يحتسب حضورا. «غير مسجل» لا يحسب غيابا. التصنيف: منتظم تماما ${pc(100)}؛ منتظم ${pc(rep.thresholds.regular)} فأكثر؛ يحتاج متابعة من ${pc(rep.thresholds.follow)} إلى أقل من ${pc(rep.thresholds.regular)}؛ غير منتظم أقل من ${pc(rep.thresholds.follow)}.`, { size: 9, color: C.muted });
