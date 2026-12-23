@@ -2328,6 +2328,121 @@ export async function runBrowser() {
       return { ok: bad.length === 0, detail: JSON.stringify(out) };
     });
 
+    /* ---------- 2.11.3: نيّة الحذف بعد التأكيد بس ----------
+       لو المستخدم داس حذف ورجع في التأكيد، ما يفضلش في الجلسة نيّة حذف معلّقة: الصف اللي غاب
+       من الذاكرة بعد كده (قراءة قديمة، جهاز تاني) كان بيتمسح من السيرفر من غير ما حد يمسحه.
+       الفحص بيقيس الحاجتين اللي بيبانوا من بره التطبيق:
+       (١) الإلغاء ما بيسجّلش نيّة، والحفظ اللي بعده ما بيكتبش عملية حذف — وده بنشوفه من عمليات
+           معاملة الحفظ نفسها (نفس الدفعة اللي بتروح kt_apply).
+       (٢) التأكيد بيسجّل النيّة على الاجتماع وسجلات حضوره، والعمليات بتتحط في الطابور للرفع. */
+    await step('I255', 'cancelling a delete leaves no intent behind: the next save writes no delete, while a confirmed delete marks and queues one', async p => {
+      await freshRoundPage(p);
+      const hooked = await p.evaluate(() => {
+        window.__gateWire = [];
+        window.__gateMark = [];
+        if (!window.KTData || typeof window.KTData.markDelete !== 'function') return false;
+        const md = window.KTData.markDelete;
+        window.KTData.markDelete = function (n, ids) { window.__gateMark.push([n, [].concat(ids)]); return md.apply(window.KTData, arguments); };
+        const K = window.KTDB;
+        if (!K || typeof K.transaction !== 'function') return false;
+        const orig = K.transaction.bind(K);
+        K.transaction = function (names, mode, fn) {
+          if (mode !== 'readwrite' || typeof fn !== 'function') return orig(names, mode, fn);
+          const wrapped = stores => {
+            const rec = {};
+            Object.keys(stores || {}).forEach(n => {
+              const s = stores[n];
+              rec[n] = {
+                put: v => { window.__gateWire.push({ s: n, o: 'put', id: v && v.id }); return s.put(v); },
+                delete: id => { window.__gateWire.push({ s: n, o: 'del', id: String(id) }); return s.delete(id); },
+                clear: () => { window.__gateWire.push({ s: n, o: 'clear' }); return s.clear(); },
+                get: id => s.get(id),
+                getAll: () => s.getAll(),
+                count: () => s.count(),
+                index: ix => s.index(ix),
+              };
+            });
+            return fn(rec, null);
+          };
+          return orig(names, mode, wrapped);
+        };
+        return true;
+      });
+      const readWire = () => p.evaluate(() => (window.__gateWire || []).slice());
+      const readMark = () => p.evaluate(() => (window.__gateMark || []).slice());
+      const delsOf = (ops, store, id) => ops.filter(o => o && o.o === 'del' && o.s === store && String(o.id) === String(id)).length;
+      const marksOf = (marks, store, id) => marks.filter(m => m[0] === store && (m[1] || []).map(String).indexOf(String(id)) >= 0).length;
+      const seeded = await p.evaluate(() => {
+        const st = window.KTData.state;
+        st.students = [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }];
+        st.servants = [{ id: 'V1', name: 'أمين الخدمة', active: true }];
+        st.meetings = [
+          { id: 'M-C', type: 'manual', name: 'اجتماع الإلغاء', date: '2026-12-10', grade: 'أولى ثانوي', status: 'open' },
+          { id: 'M-K', type: 'manual', name: 'اجتماع التأكيد', date: '2026-12-11', grade: 'أولى ثانوي', status: 'open' },
+        ];
+        st.attendance = [
+          { id: 'A-C', meetingId: 'M-C', studentId: 'S1', status: 'present' },
+          { id: 'A-K', meetingId: 'M-K', studentId: 'S1', status: 'present' },
+        ];
+        st.auditLog = [];
+        window.KTRole.set({ role: 'admin', servantId: 'V1', name: 'أمين الخدمة', active: true });
+        ['reportFrom', 'reportTo', 'reportGrade'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+        try { window.markAllDirty(); } catch (_) { }
+        window.go('reports');
+        window.refreshAll();
+        return { meetings: (st.meetings || []).length, buttons: document.querySelectorAll('[data-meeting-delete]').length };
+      });
+      /* حفظ أولي: الصفوف تبقى في اللقطة، فالحذف بعد كده ليه معنى (فرق حقيقي مش صف عمره ما اتكتب) */
+      await p.evaluate(() => window.KTData.commitQueued().then(() => null, () => null));
+      await p.waitForTimeout(600);
+      await p.waitForSelector('[data-meeting-delete="M-C"]', { timeout: 5000 }).catch(() => null);
+      const pressed = await p.evaluate(() => { const b = document.querySelector('[data-meeting-delete="M-C"]'); if (!b) return false; b.click(); return true; });
+      await p.waitForSelector('#askDialog[open]', { timeout: 5000 }).catch(() => null);
+      const asked = await p.evaluate(() => !!document.querySelector('#askDialog[open]'));
+      await p.evaluate(() => { const c = document.getElementById('askCancel'); if (c) c.click(); });
+      await p.waitForTimeout(500);
+      const afterCancel = await p.evaluate(() => ({
+        inMemory: (window.KTData.state.meetings || []).some(m => m.id === 'M-C'),
+        rowShown: !!document.querySelector('[data-meeting-delete="M-C"]'),
+        attendance: (window.KTData.state.attendance || []).filter(a => a.meetingId === 'M-C').length,
+      }));
+      const marksAfterCancel = await readMark();
+      /* نفس اللي بيحصل لما قراءة قديمة ما تشوفش الصف: الصف يغيب من الذاكرة، والنيّة لو فضلت
+         هي اللي بتطلّع الحذف. */
+      /* صف جديد كمان: يضمن إن الحفظ اللي بعده فيه عملية فعلية تتكتب، فالفحص مش بيمرّ على حفظ فاضي */
+      await p.evaluate(() => {
+        window.KTData.state.meetings = window.KTData.state.meetings.filter(m => m.id !== 'M-C');
+        window.KTData.state.students.push({ id: 'S2', name: 'مريم', grade: 'أولى ثانوي', active: true });
+      });
+      /* نفس نداء الحفظ اللي التطبيق بيستخدمه (trySave): بيكتب الدفعة في المعاملة اللي بنقيسها */
+      await p.evaluate(() => window.KTData.commitQueued().then(() => null, () => null));
+      await p.waitForTimeout(800);
+      const afterCancelWire = await readWire();
+      const cancelDels = delsOf(afterCancelWire, 'meetings', 'M-C');
+      const cancelAttDels = delsOf(afterCancelWire, 'attendance', 'A-C');
+      /* الاتجاه التاني: التأكيد لسه بيسجّل النيّة وبيطلع عمليات الحذف. من غيره الفحص بيمرّ من
+         غير ما يقيس حاجة. */
+      await p.evaluate(() => { window.refreshAll(); const b = document.querySelector('[data-meeting-delete="M-K"]'); if (b) b.click(); });
+      await p.waitForSelector('#askDialog[open]', { timeout: 5000 }).catch(() => null);
+      const askedAgain = await p.evaluate(() => !!document.querySelector('#askDialog[open]'));
+      const confirmed = await p.evaluate(() => { const ok = document.getElementById('askOk'); if (!ok) return false; ok.click(); return true; });
+      await p.waitForTimeout(2000);
+      const marksAfterConfirm = await readMark();
+      const afterConfirm = await p.evaluate(() => ({
+        gone: !(window.KTData.state.meetings || []).some(m => m.id === 'M-K'),
+        attendance: (window.KTData.state.attendance || []).filter(a => a.meetingId === 'M-K').length,
+        pending: (window.KTData.pendingInfo() || {}).count,
+      }));
+      const ok = hooked && seeded.buttons === 2 && pressed && asked
+        && afterCancel.inMemory && afterCancel.rowShown && afterCancel.attendance === 1
+        && marksAfterCancel.length === 0
+        && afterCancelWire.length > 0 && cancelDels === 0 && cancelAttDels === 0
+        && askedAgain && confirmed && afterConfirm.gone && afterConfirm.attendance === 0
+        && marksOf(marksAfterConfirm, 'meetings', 'M-K') === 1 && marksOf(marksAfterConfirm, 'attendance', 'A-K') === 1
+        && marksAfterConfirm.length === 2 && afterConfirm.pending > 0;
+      return { ok, detail: JSON.stringify({ hooked, pressed, asked, afterCancel, marksAfterCancel, cancelDels, cancelAttDels, askedAgain, confirmed, marksAfterConfirm, afterConfirm, saveOps: afterCancelWire.length, seeded }) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

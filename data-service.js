@@ -256,6 +256,9 @@
     corruptInfo = null; corruptNotified = false; corruptBlocked = false;
     pendingStoreFailed = false; pendingStoreFailedNotified = false;
     lastSaveError = null;
+    /* نيّات الحذف كمان ملك الحساب اللي اتقالت فيه: نيّة معلّقة على حساب قديم ما تتحوّلش
+       لعملية حذف تحت الحساب الجديد لو الصف غاب من الذاكرة بعد تبديل النطاق. */
+    delIntents.clear();
     /* مفيش ترحيل: طابور قديم غير مربوط بحساب ما يترفعش لحساب بيدخل بعده على جهاز مشترك.
        بيفضل مكانه زي ما هو، وبيتعرض في الإعدادات (legacyPending)، وما بيتمسحش. */
     accountScope = next;

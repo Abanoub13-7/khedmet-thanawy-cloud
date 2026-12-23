@@ -2572,7 +2572,29 @@ export async function runUnit() {
       D.state.students = D.state.students.filter(x => x.id !== 'S9');
       await D.commitQueued();
       const wire = JSON.stringify(((fake.state.sentBatches[batchesBefore] || []).filter(o => o.s !== 'metadata')));
-      return { ok: wire === '[]', detail: JSON.stringify({ wire, batchesBefore }) };
+      /* الاتنين مطلوبين: ولا عملية حذف على السلك، والصف اللي في القاعدة لسه مكانه.
+         الأول لوحده يعدّي لو الحفظ ما اتبعتش أصلًا لأي سبب تاني. */
+      const onServer = (fake.tables.students || []).some(s2 => s2 && s2.id === 'S9');
+      return { ok: wire === '[]' && onServer === true, detail: JSON.stringify({ wire, onServer, batchesBefore }) };
+    });
+
+    /* النيّة معلّقة على الحساب اللي اتقالت فيه: تبديل النطاق بيسقطها.
+       من غير كده نيّة من حساب قديم بتتحوّل لعملية حذف تحت الحساب الجديد لو الصف غاب من الذاكرة. */
+    await runS('I118', 'a delete intent does not survive a switch to another account', async () => {
+      const store = mkStore();
+      const { fake, D } = mk(store);
+      await D.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      D.state.students.push({ id: 'S8', name: 'مخدوم نطاق', grade: 'أولى ثانوي', active: true });
+      await D.commitQueued();
+      D.markDelete('students', ['S8']);
+      D.setAccountScope('u-2');                     /* حساب تاني على نفس الجهاز */
+      const batchesBefore = fake.state.sentBatches.length;
+      D.state.students = D.state.students.filter(x => x.id !== 'S8');
+      await D.commitQueued();
+      const wire = JSON.stringify(((fake.state.sentBatches[batchesBefore] || []).filter(o => o.s !== 'metadata')));
+      const onServer = (fake.tables.students || []).some(s2 => s2 && s2.id === 'S8');
+      D.setAccountScope('u-1');                     /* نرجّع النطاق للفحص اللي بعده */
+      return { ok: wire === '[]' && onServer === true, detail: JSON.stringify({ wire, onServer, batchesBefore }) };
     });
 
     /* ---------- الفتح من اللقطة: الطابور الحقيقي، مش localStorage ---------- */
