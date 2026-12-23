@@ -191,6 +191,12 @@
       : ((d && d[store]) || []).map(r => structuredClone(r));
   }
 
+  /* مخازن جولات الافتقاد (2.10.0): لو النسخة اتنشرت قبل ما migration 0019 يتنفّذ، الجدول
+     لسه مش موجود. القراءة المباشرة بتاعت الأمين كانت هتقع والتطبيق كله يفتح فاضي — بدل كده
+     المخزن الجديد بيرجع فاضي، والميزة بتقول إن مفيش جولات لحد ما الترحيل يتنفّذ. */
+  const ROUND_STORES = { rounds: true, roundItems: true };
+  const missingTable = e => /42P01|does not exist|schema cache/i.test(String((e && (e.message || e.code)) || e || ''));
+
   async function selectAll(store) {
     if (myRole && myRole !== 'admin') return pulledStore(store);
     /* الـ metadata موجودة جوّه السحب المبكر: نقراها من هناك بدل رحلة تانية */
@@ -203,7 +209,10 @@
     let r;
     try { r = await withNetTimeout(c.from(t).select(cols).order(KV_STORES[store] ? 'key' : 'id'), 'read:' + store); }
     catch (e) { throw wrap(e, 'مشكلة في الاتصال بالسيرفر.', 'network'); }
-    if (r.error) throw wrap(r.error, 'تعذرت قراءة البيانات من السيرفر.', 'server');
+    if (r.error) {
+      if (ROUND_STORES[store] && missingTable(r.error)) { try { console.warn('store not migrated yet: ' + store); } catch (_) { /* تجاهل */ } return []; }
+      throw wrap(r.error, 'تعذرت قراءة البيانات من السيرفر.', 'server');
+    }
     return (r.data || []).map(row => KV_STORES[store] ? { key: row.key, value: row.value } : row.data);
   }
 
