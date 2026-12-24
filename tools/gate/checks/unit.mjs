@@ -4548,6 +4548,24 @@ export async function runUnit() {
           return { ok: isFn && postRunOk && resultShown, detail: JSON.stringify({ handler: typeof handler, threw, undoHandler: typeof (undoBtn && undoBtn.onclick), resultShown }) };
         });
 
+        r.check('I306', 'a run followed immediately by an undo works inside the pull cache window: the undo reads the record in hand, not the stale settings copy', () => {
+          /* التسلسل اللي كسر الزر فعلًا: settings لسه فيها سجل قديم «اترجع»، والسجل الجديد
+             في الإيد. لو التراجع قري settings هيرفض؛ لازم يقرا السجل اللي في الإيد. */
+          const P = promo();
+          const oldRec = { year: '2027', at: '2026-12-24T10:00:00Z', undoneAt: '2026-12-24T12:00:00Z' };
+          const freshRec = { year: '2027', at: new Date().toISOString(), moved: 35, graduated: 27 };
+          const st = pst({ settings: { 'promotionRun:2027': oldRec } });
+          const fromSettings = P.undoFor(st, '2027', Date.now());
+          const fromHand = P.undoOf(st, freshRec, Date.now());
+          const ui = read('promotion-ui.js');
+          const runBody = ui.slice(ui.indexOf('async function run()'), ui.indexOf('async function undoRun()'));
+          const writesAfterReload = runBody.indexOf('rememberRun(run)') > runBody.indexOf('KTData.reload');
+          const undoBody = ui.slice(ui.indexOf('async function undoRun()'));
+          const readsHand = /P\.undoOf\(db\(\), rec, Date\.now\(\)\)/.test(undoBody) && !/P\.undoFor\(/.test(undoBody);
+          const ok = !fromSettings.allowed && fromHand && fromHand.allowed === true && writesAfterReload && readsHand;
+          return { ok, detail: JSON.stringify({ settingsRefuses: !fromSettings.allowed, handAllows: !!(fromHand && fromHand.allowed), writesAfterReload, readsHand }) };
+        });
+
         r.check('I290', 'the promotion screen is wired as an admin-only view, loads its two files, and is precached', () => {
           const app = read('app.js');
           const html = read('index.html');
@@ -4557,7 +4575,8 @@ export async function runUnit() {
           const nav = /data-view="promotion"[^>]*/.test(html) && /class="nav-item side-item admin-only" data-view="promotion"/.test(html);
           /* الشريط الجانبي بيتسكرول: البند لازم يبقى فوق الطية، ولوحة «المزيد» على الموبايل
              لازم فيها نفس البند — الإتنين اتقاسوا في المتصفح بعد النشر. */
-          const aboveReports = html.indexOf('data-view="promotion"') < html.indexOf('data-view="reports"');
+          const aboveReports = html.indexOf('data-view="promotion"') < html.indexOf('data-view="reports"')
+            && html.indexOf('data-view="promotion"') < html.indexOf('data-view="students"');
           const inSheet = /class="sheet-item admin-only" data-view="promotion"/.test(html);
           const scripts = /promotion-service\.js/.test(html) && /promotion-ui\.js/.test(html);
           const precached = /'\.\/promotion-service\.js', '\.\/promotion-ui\.js'/.test(sw);
