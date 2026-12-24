@@ -54,6 +54,30 @@ select json_build_object(
         and lower(grantee) in ('anon', 'authenticated', 'service_role', 'public')
       group by table_name
     ) g
+  ),
+  /* Privilege by privilege, not just "this role has something here": a table that
+     keeps SELECT but gains TRUNCATE back is invisible to the role list above.
+     Keyed "table|role", values uppercase privilege names. */
+  /* MAINTAIN does not appear in information_schema at all (PG17 keeps it out of the
+     standard view), so it is read directly. A non-empty list here means production
+     still hands maintenance rights on a public table to an app role. */
+  'maintain', (
+    select coalesce(json_agg(c.relname || '|' || r.role order by c.relname, r.role), '[]'::json)
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    cross join (values ('anon'), ('authenticated')) r(role)
+    where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
+      and has_table_privilege(r.role, c.oid, 'MAINTAIN')
+  ),
+  'grants_detail', (
+    select coalesce(json_object_agg(k, privs), '{}'::json)
+    from (
+      select table_name || '|' || lower(grantee) as k,
+             json_agg(distinct privilege_type order by privilege_type) as privs
+      from information_schema.role_table_grants
+      where table_schema = 'public'
+        and lower(grantee) in ('anon', 'authenticated', 'service_role', 'public')
+      group by 1
+    ) gd
   )
 
 );

@@ -4886,6 +4886,31 @@ export async function runUnit() {
             detail: JSON.stringify({ revokeAnon, revokeAuth, roundHas, enumerated, namesUses, recorded, ddl }) };
         });
 
+        r.check('I322', 'no table in the schema mirror grants TRUNCATE, REFERENCES, TRIGGER or MAINTAIN to anon or authenticated, and kt__round_has is not executable by them', () => {
+          /* الفحص ده بيقرا الكتالوج كما هو مسجّل في المرآة (supabase/schema.sql)، والمرآة
+             مربوطة بالإنتاج بفحص الانحراف. الغرض: الصلاحيات الأربعة ما ترجعش لا في جدول
+             جديد ولا في migration جديدة، وkt__round_has ما ترجعش على السطح العام. */
+          const sql = read('supabase/schema.sql');
+          const FOUR = ['truncate', 'references', 'trigger', 'maintain'];
+          const offenders = [];
+          const re = /grant\s+([a-z0-9_,\s]+?)\s+on\s+public\.([a-z0-9_]+)\s+to\s+([a-z0-9_,\s]+);/gi;
+          let m;
+          while ((m = re.exec(sql))) {
+            const privs = m[1].split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+            const tbl = m[2];
+            const roles = m[3].split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+            if (!roles.some(r => r === 'anon' || r === 'authenticated')) continue;
+            const bad = privs.filter(pr => FOUR.includes(pr));
+            if (bad.length) offenders.push(tbl + ':' + bad.join('+'));
+          }
+          const fnRoles = [];
+          const fg = /grant\s+execute\s+on\s+function\s+public\.kt__round_has\([^)]*\)\s+to\s+([^;]+);/gi;
+          while ((m = fg.exec(sql))) fnRoles.push(...m[1].split(',').map(x => x.trim().toLowerCase()).filter(Boolean));
+          const fnBad = fnRoles.filter(r => r === 'public' || r === 'anon' || r === 'authenticated');
+          return { ok: offenders.length === 0 && fnBad.length === 0,
+            detail: JSON.stringify({ offenders: offenders.slice(0, 40), offenderCount: offenders.length, fnBad }) };
+        });
+
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
           /* طلبه ٢٣:٤٥: نفس الكارت بيتقرأ تاني فالموبايل بيفضل يهتز. الحضور نفسه صح
              (بيتعدّ مرة واحدة) — اللي غلط إن الإحساس بيتكرر. الفحص بيشغّل feedback الحقيقية
