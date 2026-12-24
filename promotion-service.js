@@ -52,6 +52,29 @@
     return { year: String(o.year || ''), moves, graduating, excluded, hidden, byFrom, issues: gradeIssues(st) };
   }
 
+  /* التحديد اليدوي: كل الأسماء متعلمة افتراضيًا، واللي بيتشال بيتسجّل بكوده ويفضل
+     مستثنى بالاسم في «المستثنيين». اللي بيتنفّذ هو القايمة بعد الشيل — والسيرفر
+     ما بياخدش غير اللي فيها، فمخدوم مش في الدفعة ما بيتلمسش أصلًا. */
+  const MANUAL_WHY = 'اتشال من الدفعة يدويًا';
+  function withTicks(p, unticked) {
+    const off = unticked instanceof Set ? unticked : new Set(unticked || []);
+    const keep = m => !off.has(String(m.id));
+    const moves = ((p && p.moves) || []).filter(keep);
+    const graduating = ((p && p.graduating) || []).filter(keep);
+    const dropped = ((p && p.moves) || []).concat((p && p.graduating) || [])
+      .filter(m => off.has(String(m.id)))
+      .map(m => ({ id: m.id, name: m.name, from: m.from, why: MANUAL_WHY, manual: true }));
+    const byFrom = {};
+    ORDER.forEach(g => { byFrom[g] = moves.filter(m => m.from === g).length; });
+    return Object.assign({}, p, {
+      moves, graduating, byFrom,
+      excluded: ((p && p.excluded) || []).concat(dropped),
+      ticked: moves.length + graduating.length,
+      unticked: dropped.length,
+      untickedNames: dropped.map(m => m.name),
+    });
+  }
+
   /* رقم إصدار كل صف وقت المراجعة. السيرفر بيرفض الدفعة كلها لو الصف اتغيّر بعده
      (خادم سجّل من جهاز أوفلاين، أو حد عدّل من تاب تاني). */
   function attachRevs(moves, revs) {
@@ -205,5 +228,5 @@
     return out;
   }
 
-  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, plan, attachRevs, servantGaps, openRounds, undoState, undoFor, undoOf, lastRunOf, revsComplete, yearBlocked, freeze, preflight, gradeIssues, isTest, nameOf, gradeOf };
+  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, MANUAL_WHY, withTicks, plan, attachRevs, servantGaps, openRounds, undoState, undoFor, undoOf, lastRunOf, revsComplete, yearBlocked, freeze, preflight, gradeIssues, isTest, nameOf, gradeOf };
 })(typeof window !== 'undefined' ? window : globalThis);

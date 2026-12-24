@@ -316,3 +316,19 @@ body.booting{overflow:hidden}
 .acct-form[hidden]{display:none}
 .acct-foot{margin-top:8px;text-align:left}
 .acct-foot .text-btn{font-size:12px;padding:2px 0}
+
+/* ---------- ترقية السنة: تحديد المخدومين (2.11.25) ----------
+   الاسم كله علامة على المربع، والصف بارتفاع ٤٤ بكسل على الأقل: هدف لمس مريح
+   على الموبايل، مش مربع ١٦ بكسل جنبه اسم مش بيتلمس. */
+.promo-list{display:flex;flex-direction:column;gap:2px}
+.promo-tick{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 4px;border-radius:10px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.promo-tick input[type=checkbox]{width:22px;height:22px;margin:0;flex:0 0 auto;accent-color:var(--navy)}
+.promo-tick-name{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.promo-tick .chip{flex:0 0 auto;white-space:nowrap}
+.promo-tick.off .promo-tick-name{opacity:.55;text-decoration:line-through}
+.promo-tick:active{background:#F1F4F9}
+@media (max-width:480px){
+  .promo-tick{min-height:48px;gap:12px}
+  .promo-tick input[type=checkbox]{width:24px;height:24px}
+  .promo-tick .chip{font-size:12px}
+}
