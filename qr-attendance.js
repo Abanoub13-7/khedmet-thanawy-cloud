@@ -167,8 +167,10 @@
     const prev = ex ? JSON.parse(JSON.stringify(ex)) : null;
     const auditLen = (st.auditLog || []).length;
     const aid = ex ? ex.id : uid('A');
-    if (ex) { ex.status = 'present'; ex.markedAt = markedAt; }
-    else st.attendance.push({ id: aid, meetingId: m.id, studentId: sid, status: 'present', markedAt });
+    /* 2.11.13: الصف وقت المسح، وما بنكتبوش فوق صف محفوظ لسجل قديم */
+    const sGrade = s.grade || '';
+    if (ex) { ex.status = 'present'; ex.markedAt = markedAt; if (!ex.grade) ex.grade = sGrade; }
+    else st.attendance.push({ id: aid, meetingId: m.id, studentId: sid, status: 'present', markedAt, grade: sGrade });
     KTMeeting.syncLifecycle(m, st);
     KTMeeting.logAttendanceChange(m, st, [{ studentId: sid, from, to: 'present' }]);
     /* الدليل بيتحفظ مع العملية قبل أي إرسال، وبيتشال أول ما تخرج من الطابور.
@@ -374,8 +376,8 @@
       const ex = st.attendance.find(a => a.meetingId === m.id && a.studentId === s.id);
       const from = ex ? ex.status : null;
       const markedAt = new Date().toISOString();
-      if (ex) { ex.status = 'absent'; ex.markedAt = markedAt; }
-      else st.attendance.push({ id: uid('A'), meetingId: m.id, studentId: s.id, status: 'absent', markedAt });
+      if (ex) { ex.status = 'absent'; ex.markedAt = markedAt; if (!ex.grade) ex.grade = s.grade || ''; }
+      else st.attendance.push({ id: uid('A'), meetingId: m.id, studentId: s.id, status: 'absent', markedAt, grade: s.grade || '' });
       changes.push({ studentId: s.id, from, to: 'absent' });
     });
     KTMeeting.syncLifecycle(m, st);

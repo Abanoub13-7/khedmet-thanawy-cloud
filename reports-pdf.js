@@ -221,7 +221,9 @@
   function meetingReportData(m, d) {
     const M = root.KTMeeting; const st = d || root.KTData.state;
     const rec = M.recordsOf(m, st), exp = M.expectedStudents(m, st).slice().sort(byGradeName);
-    const rows = exp.map(s => ({ s, status: M.STATUSES.includes(rec.get(s.id)) ? rec.get(s.id) : 'unrecorded' }));
+    /* 2.11.13: صف المخدوم وقت الاجتماع من سجله، مش صفه الحالي */
+    const gRec = new Map(((st.attendance) || []).filter(a => a.meetingId === m.id).map(a => [a.studentId, a]));
+    const rows = exp.map(s => ({ s, grade: M.gradeAt(gRec.get(s.id), s), status: M.STATUSES.includes(rec.get(s.id)) ? rec.get(s.id) : 'unrecorded' }));
     const stats = M.attendanceStats(m, st), dist = M.distributionInfo(m);
     /* الخدام: من الفقرات والفصول. الاسم المحفوظ يُفضَّل في الاجتماعات المقفلة للحفاظ على السجل النهائي. */
     const locked = M.isLocked(m); const servants = new Map();
@@ -261,8 +263,8 @@
     const col = { present: P().COLORS.green, absent: P().COLORS.red, excused: P().COLORS.amber, unrecorded: P().COLORS.muted };
     doc.heading('كشف الحضور الكامل');
     doc.table([{ key: 'n', title: 'م', w: 7, align: 'center' }, { key: 'name', title: 'الاسم', w: 45 }, { key: 'grade', title: 'الصف', w: 24 }, { key: 'st', title: 'الحالة', w: 24, align: 'center', bold: true, color: r => col[r._st] }],
-      data.rows.map((r, i) => ({ n: i + 1, name: r.s.name, grade: r.s.grade || '', st: ST_AR[r.status], _st: r.status })), { empty: 'لا يوجد مخدومون.' });
-    const listOf = status => data.rows.filter(r => r.status === status).map((r, i) => ({ n: i + 1, name: r.s.name, grade: r.s.grade || '' }));
+      data.rows.map((r, i) => ({ n: i + 1, name: r.s.name, grade: r.grade || '', st: ST_AR[r.status], _st: r.status })), { empty: 'لا يوجد مخدومون.' });
+    const listOf = status => data.rows.filter(r => r.status === status).map((r, i) => ({ n: i + 1, name: r.s.name, grade: r.grade || '' }));
     const smallCols = () => [{ key: 'n', title: 'م', w: 8, align: 'center' }, { key: 'name', title: 'الاسم', w: 60 }, { key: 'grade', title: 'الصف', w: 32 }];
     doc.heading('قائمة الغائبين'); doc.table(smallCols(), listOf('absent'), { empty: 'لا يوجد غائبون.' });
     doc.heading('قائمة المعتذرين'); doc.table(smallCols(), listOf('excused'), { empty: 'لا يوجد معتذرون.' });
@@ -535,14 +537,14 @@
       ['تاريخ الإنهاء والاعتماد', finTxt], ['ملاحظات', (m.notes || '').trim() || '—']
     ]);
     /* الحضور حسب الصف */
-    const gsum = GRADE_ORDER.map(g => { const r = data.rows.filter(x => x.s.grade === g); const p = r.filter(x => x.status === 'present').length, rec = r.filter(x => x.status !== 'unrecorded').length; return { g, n: r.length, p, rec, pct: rec ? Math.round(p / rec * 100) : 0 }; }).filter(x => x.n);
+    const gsum = GRADE_ORDER.map(g => { const r = data.rows.filter(x => x.grade === g); const p = r.filter(x => x.status === 'present').length, rec = r.filter(x => x.status !== 'unrecorded').length; return { g, n: r.length, p, rec, pct: rec ? Math.round(p / rec * 100) : 0 }; }).filter(x => x.n);
     if (gsum.length > 1) {
       doc.section('الحضور حسب الصف');
       doc.bars(gsum.map(x => ({ label: x.g, sub: x.rec ? `حضر ${x.p} من ${x.rec} · %${x.pct}` : 'غير مسجل', pct: x.pct, color: x.pct >= 85 ? colors.present : x.pct >= 70 ? colors.excused : colors.absent })));
     }
     doc.section('كشف الحضور الكامل', data.rows.length + ' مخدوم', 170);
     const pill = { present: { label: 'حاضر', bg: '#DDF1E6', ink: C.green }, absent: { label: 'غائب', bg: '#F9DEDA', ink: C.red }, excused: { label: 'معتذر', bg: '#FCEBCB', ink: C.amber }, unrecorded: { label: 'غير مسجل', bg: '#E9EDF5', ink: C.muted } };
-    const groups = GRADE_ORDER.concat([null]).map(g => { const rows = data.rows.filter(r => g ? r.s.grade === g : !GRADE_ORDER.includes(r.s.grade)); return g === null && !rows.length ? null : { title: g || 'غير محدد', sub: `${rows.filter(r => r.status === 'present').length} حاضر من ${rows.length}`, rows: rows.map(r => ({ name: r.s.name, grade: r.s.grade || '', status: r.status })) }; }).filter(g => g && g.rows.length);
+    const groups = GRADE_ORDER.concat([null]).map(g => { const rows = data.rows.filter(r => g ? r.grade === g : !GRADE_ORDER.includes(r.grade)); return g === null && !rows.length ? null : { title: g || 'غير محدد', sub: `${rows.filter(r => r.status === 'present').length} حاضر من ${rows.length}`, rows: rows.map(r => ({ name: r.s.name, grade: r.grade || '', status: r.status })) }; }).filter(g => g && g.rows.length);
     if (!groups.length) doc.empty('لا يوجد مخدومون.'); else doc.roster(groups, pill);
     const names = status => data.rows.filter(r => r.status === status).map(r => r.s.name);
     doc.section('يحتاجون متابعة');
@@ -601,7 +603,7 @@
     if (need.length) doc.para('مرتبون بالأولوية: الأقل حضورا ثم الأكثر غيابا متتاليا. «عاجل» = غير منتظم، «متابعة» = يحتاج متابعة.', { size: 9, color: C.muted });
     const prio = need.map(r => ({ r, run: run(r) })).sort((a, b) => ((100 - (b.r.pct || 0)) + b.run * 10) - ((100 - (a.r.pct || 0)) + a.run * 10));
     doc.table([{ key: 'n', title: 'م', w: 5, align: 'center' }, { key: 'name', title: 'الاسم', w: 28, bold: true }, { key: 'grade', title: 'الصف', w: 16 }, { key: 'pct', title: 'الانتظام', w: 11, align: 'center', bold: true, color: catCol }, { key: 'p', title: 'حاضر', w: 8, align: 'center' }, { key: 'a', title: 'غائب', w: 8, align: 'center' }, { key: 'run', title: 'غياب متتال', w: 11, align: 'center' }, { key: 'sev', title: 'الأولوية', w: 12, align: 'center', bold: true, color: catCol, fill: catFill }],
-      prio.map((x, i) => ({ n: i + 1, name: x.r.student.name, grade: x.r.student.grade || '', pct: pc(x.r.pct), p: x.r.present, a: x.r.absent, run: x.run || '—', sev: x.r.category === 'irregular' ? 'عاجل' : 'متابعة', _cat: x.r.category })), { empty: 'لا يوجد مخدومون يحتاجون متابعة في هذه الفترة.' });
+      prio.map((x, i) => ({ n: i + 1, name: x.r.student.name, grade: x.r.grade || '', pct: pc(x.r.pct), p: x.r.present, a: x.r.absent, run: x.run || '—', sev: x.r.category === 'irregular' ? 'عاجل' : 'متابعة', _cat: x.r.category })), { empty: 'لا يوجد مخدومون يحتاجون متابعة في هذه الفترة.' });
 
     doc.heading('مقارنة الصفوف');
     const sumRows = [...rep.byGrade.map(g => ({ k: g.key, st: g.students, p: g.pct, f: g.cats.follow + g.cats.irregular })), ...rep.byEducation.filter(g => g.key !== '—' && rep.byEducation.length > 1).map(g => ({ k: g.key + ' (تعليم)', st: g.students, p: g.pct, f: g.cats.follow + g.cats.irregular }))];

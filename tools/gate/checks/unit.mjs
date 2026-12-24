@@ -4078,6 +4078,84 @@ export async function runUnit() {
         });
       }
 
+      /* ============================================================ صف المخدوم وقت الاجتماع (2.11.13)
+         الحضور كان فاضي تمامًا وقت الإضافة، فمفيش سجل قديم محتاج ترقيع. من هنا ورايح كل سجل
+         حضور بياخد الصف اللي المخدوم كان عليه وقت التسجيل، والتقارير بتقرا منه — مش من صفه
+         الحالي — عشان الترقية ما تقلبش تقارير قديمة. */
+      {
+        const st = {
+          version: 7,
+          servants: [{ id: 'V1', name: 'خادم أول', active: true }],
+          students: [
+            { id: 'S1', name: 'كيرلس', grade: 'تانية ثانوي', active: true },   /* اترقّى بعد الاجتماع */
+            { id: 'S2', name: 'مريم', grade: 'أولى ثانوي', active: true },
+          ],
+          meetings: [{ id: 'M1', date: '2026-12-18', slot: '2026-12-18', name: 'اجتماع الخدمة', grade: '', type: 'weekly', status: 'completed', lifecycle: 'completed', segments: [], classAssignments: [], finalSummary: { expectedIds: ['S1', 'S2'] } }],
+          attendance: [
+            { id: 'A1', meetingId: 'M1', studentId: 'S1', status: 'present', markedAt: '2026-12-18T18:00:00Z', grade: 'أولى ثانوي' },
+            { id: 'A2', meetingId: 'M1', studentId: 'S2', status: 'absent', markedAt: '2026-12-18T18:00:00Z', grade: 'أولى ثانوي' },
+          ],
+          auditLog: [], outreach: [], rounds: [], roundItems: [], settings: {},
+        };
+        const mk = () => {
+          const sb = makeSandbox({ KTData: { state: st } });
+          load(sb, 'meeting-service.js');
+          load(sb, 'reports-pdf.js');
+          return sb;
+        };
+
+        r.check('I281', 'the meeting report and the regularity report print the grade the member had at that meeting, not his current grade', () => {
+          const sb = mk();
+          const rep = sb.KTReportsPDF.meetingReportData(st.meetings[0], st);
+          const row = (rep.rows || []).find(x => x.s && x.s.id === 'S1');
+          const reg = sb.KTMeeting.regularity(st, { mode: 'range', from: '2026-12-01', to: '2026-12-31' });
+          const rrow = (reg.rows || []).find(x => x.student.id === 'S1');
+          const byGrade = (reg.byGrade || []).map(g => g.key);
+          const ok = !!row && row.grade === 'أولى ثانوي'
+            && !!rrow && rrow.grade === 'أولى ثانوي'
+            && byGrade.includes('أولى ثانوي') && !byGrade.includes('تانية ثانوي');
+          return { ok, detail: JSON.stringify({ meetingRowGrade: row && row.grade, currentGrade: 'تانية ثانوي', regularityRowGrade: rrow && rrow.grade, byGrade }) };
+        });
+
+        r.check('I281b', 'a record with no stored grade still falls back to the member\'s current grade, so an older row is never printed blank', () => {
+          const sb = mk();
+          const legacy = JSON.parse(JSON.stringify(st));
+          legacy.attendance.forEach(a => { delete a.grade; });
+          const rep = sb.KTReportsPDF.meetingReportData(legacy.meetings[0], legacy);
+          const row = (rep.rows || []).find(x => x.s && x.s.id === 'S1');
+          const reg = sb.KTMeeting.regularity(legacy, { mode: 'range', from: '2026-12-01', to: '2026-12-31' });
+          const rrow = (reg.rows || []).find(x => x.student.id === 'S1');
+          return {
+            ok: !!row && row.grade === 'تانية ثانوي' && !!rrow && rrow.grade === 'تانية ثانوي',
+            detail: JSON.stringify({ meetingRowGrade: row && row.grade, regularityRowGrade: rrow && rrow.grade }),
+          };
+        });
+      }
+
+      /* ============================================================ كل كتابة حضور بتحمل الصف
+         الفحص بيقرا مواقع الكتابة نفسها: أي سجل حضور جديد لازم ياخد grade، وأي تعديل على سجل
+         موجود ما يكتبش فوق صف محفوظ (بيسدّ الفراغ بس). */
+      r.check('I282', 'every attendance write site stores the member\'s grade, and an existing record keeps the grade it was saved with', () => {
+        const problems = [];
+        const sites = [];
+        ['attendance.js', 'qr-attendance.js'].forEach(f => {
+          const src = read(f);
+          const re = /(?:attendance\.push\(\{)[^}]*\}/g;
+          let m;
+          while ((m = re.exec(src))) {
+            const line = src.slice(0, m.index).split('\n').length;
+            sites.push({ f, line, text: m[0] });
+            if (!/\bgrade:/.test(m[0])) problems.push(f + ':' + line + ' writes an attendance row with no grade');
+          }
+        });
+        const guarded = (read('attendance.js') + read('qr-attendance.js')).match(/if \(!ex\.grade\)/g) || [];
+        const sets = sites.filter(x => /attendance\.push\(\{/.test(x.text)).length;
+        return {
+          ok: !problems.length && sites.length >= 3 && guarded.length >= 3,
+          detail: JSON.stringify({ sites: sites.length, problems, guardedUpdates: guarded.length }),
+        };
+      });
+
       /* ============================================================ معاينة التقرير قبل التنزيل
          زر «تقرير PDF» في الجولة كان بينزّل الملف على طول. المطلوب: يفتح العارض
          (نفس مسار باقي التقارير) والتنزيل من جواه. الفحص بيقرا مصدر الشاشة نفسه
