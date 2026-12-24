@@ -4825,12 +4825,15 @@ export async function runUnit() {
             detail: JSON.stringify({ adminOnly, noServant, insertOnly, revokes }) };
         });
 
-        r.check('I318', 'the client refuses the token RPC loudly for anyone but the admin, and registers the printed sheet at the print action so a member with a token but no row is fixed by printing his card', () => {
+        r.check('I318', 'the client refuses the token RPC loudly for anyone but the admin, treats the staging test admin as a no-op, and registers the printed sheet at the print action so a member with a token but no row is fixed by printing his card', () => {
           /* الفخ اللي كشفته المراجعة: الاعتماد على «اللي اتولّد دلوقتي» أو على ذاكرة الجلسة
              بيضيّع مخدوم عنده رمز محفوظ ومفيش له صف على السيرفر — كارنيهه بيطبع وصفحته
-             بترجع bad_token. التسجيل بقى على فعل الطبع، لقايمة اللي بيتطبعوا. */
+             بترجع bad_token. التسجيل بقى على فعل الطبع، لقايمة اللي بيتطبعوا.
+             وtest_admin: واجهته واجهة أمين كاملة (isAdmin/guardExport) والسيرفر بيستبعد صفوف
+             الاختبار أصلًا، فنداؤه مالوش لازم — رميه كان بيطلّع toast فشل في كل طبعة على staging. */
           const db = read('db.js');
-          const loud = /registerTokens: async \(items\) => \{\s*\n\s*if \(myRole !== 'admin'\) throw new Error\('تسجيل رموز المخدومين لأمين الخدمة بس'\);\s*\n\s*return rpc\('kt_register_tokens'/.test(db);
+          const testAdminNoop = /if \(myRole === 'test_admin'\) return 0;\s*\n\s*if \(myRole !== 'admin'\) throw new Error\('تسجيل رموز المخدومين لأمين الخدمة بس'\);/.test(db);
+          const loud = /if \(myRole !== 'admin'\) throw new Error\('تسجيل رموز المخدومين لأمين الخدمة بس'\);\s*\n\s*return rpc\('kt_register_tokens'/.test(db);
           const notSilent = !/registerTokens: async \(items\) => \{ if \(myRole !== 'admin'\) return 0;/.test(db);
           const qa = read('qr-attendance.js');
           /* التسجيل جوه previewCards (فعل الطبع) لقايمة list نفسها */
@@ -4839,8 +4842,20 @@ export async function runUnit() {
           /* ومفيش اعتماد على ذاكرة جلسة ولا قايمة كاملة على فتح التطبيق */
           const noMemory = !/pendingReg/.test(qa);
           const noReadyBatch = !/await registerTokens\(\(st\.students \|\| \[\]\)\.filter\(x => x\.active !== false\)\);/.test(qa);
-          return { ok: loud && notSilent && atPrint && noMemory && noReadyBatch,
-            detail: JSON.stringify({ loud, notSilent, atPrint, noMemory, noReadyBatch }) };
+          return { ok: testAdminNoop && loud && notSilent && atPrint && noMemory && noReadyBatch,
+            detail: JSON.stringify({ testAdminNoop, loud, notSilent, atPrint, noMemory, noReadyBatch }) };
+        });
+
+        r.check('I320', 'the token registration failure message tells the admin what actually recovers it — printing the card again — and does not promise a page refresh or an automatic retry that no longer exists', () => {
+          /* بعد ما اتشال باتش الفتح، التحديث ما بيعيدش تسجيل رمز موجود بلا صف؛ اللي بيصلّح
+             هو إعادة طبع الكارنيه. النص القديم كان بيوعد بالاتنين. */
+          const qa = read('qr-attendance.js');
+          const body = qa.slice(qa.indexOf('async function registerTokens('), qa.indexOf('async function registerTokens(') + 1400);
+          const toastText = (body.match(/toast\('([^']*تسجيلها على السيرفر فشل[^']*)'\)/) || [])[1] || '';
+          const saysPrint = /اطبع الكارنيه/.test(toastText);
+          const noRefresh = !/تحديث الصفحة/.test(toastText);
+          const noAuto = !/هيتكرر تلقائيًا/.test(toastText);
+          return { ok: !!toastText && saysPrint && noRefresh && noAuto, detail: JSON.stringify({ saysPrint, noRefresh, noAuto, toastText }) };
         });
 
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
