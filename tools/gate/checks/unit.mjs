@@ -4347,6 +4347,51 @@ export async function runUnit() {
           return { ok, detail: JSON.stringify({ before, revs, reopen, snapshotBeforeWrite }) };
         });
 
+        r.check('I296', 'the revision guard is mandatory at both ends: no revs means the screen refuses to run, and the server refuses an item that arrives without one', () => {
+          const P = promo();
+          const p = P.plan(pst(), { year: '2027' });
+          const all = p.moves.concat(p.graduating);
+          const good = {}; all.forEach(m => { good[m.id] = 7; });
+          const partial = Object.assign({}, good); delete partial[all[0].id];
+          const zero = Object.assign({}, good); zero[all[0].id] = 0;
+          const complete = P.revsComplete(p, good);
+          const missing = P.revsComplete(p, partial);
+          const zeroed = P.revsComplete(p, zero);
+          const none = P.revsComplete(p, null);
+          const sql = read('supabase/migrations/0021_promotion_rpc.sql');
+          const serverRefuses = /وصل من غير رقم إصدار/.test(sql) && /jsonb_typeof\(m->'rev'\) = 'null'/.test(sql);
+          const serverOptional = /m->'rev' is not null and jsonb_typeof\(m->'rev'\) <> 'null'/.test(sql);
+          const ui = read('promotion-ui.js');
+          const uiBlocks = /revsMissing\(\)/.test(ui) && /P\.revsComplete\(state\.plan, state\.revs\)/.test(ui) && /مش قادر أقرا أرقام إصدارات/.test(ui);
+          const ok = complete && !missing && !zeroed && !none && serverRefuses && !serverOptional && uiBlocks;
+          return { ok, detail: JSON.stringify({ complete, missing, zeroed, none, serverRefuses, serverOptional, uiBlocks }) };
+        });
+
+        r.check('I297', 'a year is blocked only while its run is not undone — the screen and the server agree', () => {
+          const P = promo();
+          const live = pst({ settings: { 'promotionRun:2027': { year: '2027', at: '2026-12-24T10:00:00Z' } } });
+          const undone = pst({ settings: { 'promotionRun:2027': { year: '2027', at: '2026-12-24T10:00:00Z', undoneAt: '2026-12-24T11:00:00Z' } } });
+          const empty = pst({ settings: {} });
+          const blockedLive = P.yearBlocked(live, '2027');
+          const blockedUndone = P.yearBlocked(undone, '2027');
+          const blockedEmpty = P.yearBlocked(empty, '2027');
+          const sql = read('supabase/migrations/0021_promotion_rpc.sql');
+          const serverSame = /already is not null and coalesce\(already->>'undoneAt', ''\) = '' then/.test(sql);
+          const uiSame = /function alreadyRun\(year\) \{ return P\.yearBlocked\(db\(\), year\); \}/.test(read('promotion-ui.js'));
+          const ok = blockedLive && !blockedUndone && !blockedEmpty && serverSame && uiSame;
+          return { ok, detail: JSON.stringify({ blockedLive, blockedUndone, blockedEmpty, serverSame, uiSame }) };
+        });
+
+        r.check('I298', 'the server validates the grade transition itself: أولى to تانية, تانية to تالتة, تالتة to graduated, and nothing else', () => {
+          const sql = read('supabase/migrations/0021_promotion_rpc.sql');
+          const map = /cur_grade = 'أولى ثانوي' and \(m->>'to'\) = 'تانية ثانوي'/.test(sql)
+            && /cur_grade = 'تانية ثانوي' and \(m->>'to'\) = 'تالتة ثانوي'/.test(sql)
+            && /cur_grade is distinct from 'تالتة ثانوي' then[\s\S]{0,120}التخرّج من تالتة ثانوي بس/.test(sql);
+          const named = /انتقال غير مسموح: % ← %/.test(sql);
+          const orderedLocks = /order by s\.id\s+for update/.test(sql) && /jsonb_array_elements\(p_moves\) e order by e\.value->>'id'/.test(sql);
+          return { ok: map && named && orderedLocks, detail: JSON.stringify({ map, named, orderedLocks }) };
+        });
+
         r.check('I290', 'the promotion screen is wired as an admin-only view, loads its two files, and is precached', () => {
           const app = read('app.js');
           const html = read('index.html');

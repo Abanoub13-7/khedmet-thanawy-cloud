@@ -35,13 +35,16 @@
 -- قواعد مقفولة هنا:
 --   1. أمين الخدمة بس (kt__role() = 'admin') — النداء من الواجهة مش دليل.
 --   2. ترقية واحدة في السنة: وجود سجل للسنة بيرفض الترقية التانية.
---   3. حارس الطابور القديم: كل بند جاي من المعاينة معاه rev وقت المراجعة. لو صف المخدوم
+--   3. حارس الطابور القديم إلزامي: كل بند لازم يجي معاه rev وقت المراجعة — بند من غيره بيترفض. لو صف المخدوم
 --      اتغيّر بعد كده (خادم سجّل من جهاز أوفلاين، أو حد عدّل من تاب)، الترقية كلها بتترفض
 --      برسالة فيها اسم المخدوم — مش بتتنفذ نصها.
 --   4. الصف الحالي لازم يطابق اللي المستخدم شافه في المعاينة (from)، وإلا رفض.
 --   5. غير النشط أو المتخرج: بيتخطى برفض صريح — مش بيتنقل ومش بيتفعّل تلقائيًا.
 --   6. طالب الاختبار مرفوض (زي kt__protect_student_fields).
---   7. سجل واحد فيه السنة والوقت والمنفّذ والسبب والأعداد وأسماء المتخرجين والمستثنيين.
+--   7. سجل واحد فيه السنة والوقت والمنفّذ والسبب والأعداد وأسماء المتخرجين والمستثنيين،
+--      ولقطة «قبل» وأرقام الإصدارات بعد التنفيذ اللي التراجع بيتحقق منها.
+--   9. الانتقال مقفول على السيرفر: أولى←تانية، تانية←تالتة، تالتة←تخرّج، وغيره مرفوض بالاسم.
+--  10. الأقفال بتتاخد بترتيب كود المخدوم، فمفيش deadlock من ترتيب قايمة العميل.
 --   8. kt_pulse بيتحرك في الآخر، فباقي الأجهزة بتعرف إن في تغيير.
 
 create or replace function public.kt_promote(
@@ -94,7 +97,15 @@ begin
     raise exception 'ترقية % اتعملت قبل كده — مش هتتنفذ مرتين', p_year;
   end if;
 
-  for m in select * from jsonb_array_elements(p_moves) loop
+  /* الأقفال بتتاخد بترتيب ثابت (كود المخدوم) قبل أي شغل على الصفوف: قايمة العميل بترتيبها
+     هي، واثنين بينفّذوا في نفس الوقت بأتربة مختلفة كانوا يقدروا يعملوا deadlock ويطلع
+     خطأ Postgres خام بدل رفض مسمّى. */
+  perform s.id from public.kt_students s
+   where s.id in (select e.value->>'id' from jsonb_array_elements(p_moves) e)
+   order by s.id
+   for update;
+
+  for m in select e.value from jsonb_array_elements(p_moves) e order by e.value->>'id' loop
     if coalesce(m->>'id', '') = '' then
       raise exception 'بند في قايمة الترقية من غير كود مخدوم';
     end if;
@@ -107,11 +118,13 @@ begin
     if public.kt__is_test(cur_data->>'id', cur_data) then
       raise exception '«%» طالب اختبار — مش بيدخل الترقية', nm;
     end if;
-    /* حارس الطابور القديم */
-    if m->'rev' is not null and jsonb_typeof(m->'rev') <> 'null' and (m->>'rev') ~ '^[0-9]+$' then
-      if (m->>'rev')::bigint <> cur_rev then
-        raise exception '«%» اتعدّل بعد المعاينة — راجع الأسماء تاني قبل التنفيذ', nm;
-      end if;
+    /* حارس الطابور القديم — إلزامي: بند من غير رقم إصدار بيترفض، مش بيعدّي بهدوء.
+       (كان اختياري، ونداء واحد فاشل لـkt_student_revs كان بيعطّل الحماية كلها من غير ما حد يعرف.) */
+    if m->'rev' is null or jsonb_typeof(m->'rev') = 'null' or coalesce(m->>'rev', '') !~ '^[0-9]+$' then
+      raise exception '«%» وصل من غير رقم إصدار — الترقية محتاجة مراجعة كاملة قبل التنفيذ', nm;
+    end if;
+    if (m->>'rev')::bigint <> cur_rev then
+      raise exception '«%» اتعدّل بعد المعاينة — راجع الأسماء تاني قبل التنفيذ', nm;
     end if;
     cur_grade := cur_data->>'grade';
     cur_status := coalesce(cur_data->>'status', '');
@@ -134,6 +147,18 @@ begin
     end if;
     if coalesce((cur_data->>'active')::boolean, true) is false then
       raise exception '«%» غير نشط — مش هيتنقل ولا هيتفعّل تلقائيًا', nm;
+    end if;
+
+    /* خريطة الانتقال مقفولة على السيرفر، مش على ثقة العميل:
+       أولى ← تانية، تانية ← تالتة، تالتة ← تخرّج. أي انتقال تاني بيترفض بالاسم. */
+    if (m->>'to') = 'graduated' then
+      if cur_grade is distinct from 'تالتة ثانوي' then
+        raise exception '«%» في % — التخرّج من تالتة ثانوي بس', nm, coalesce(cur_grade, '—');
+      end if;
+    elsif not ((cur_grade = 'أولى ثانوي' and (m->>'to') = 'تانية ثانوي')
+            or (cur_grade = 'تانية ثانوي' and (m->>'to') = 'تالتة ثانوي')) then
+      raise exception '«%» انتقال غير مسموح: % ← % — المسموح أولى←تانية، تانية←تالتة، تالتة←تخرّج',
+        nm, coalesce(cur_grade, '—'), coalesce(m->>'to', '—');
     end if;
 
     if (m->>'to') = 'graduated' then

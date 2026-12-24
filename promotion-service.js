@@ -139,6 +139,20 @@
     return { allowed: true, reason: '', until: new Date(capMs).toISOString(), blockers: [] };
   }
 
+  /* أرقام الإصدارات إلزامية: بند من غير rev معناه إن حارس الطابور القديم مالوش قيمة،
+     فالشاشة ما بتنفّذش وبالسيرفر بيرفض كمان. */
+  function revsComplete(p, revs) {
+    const all = ((p && p.moves) || []).concat((p && p.graduating) || []);
+    if (!revs || !all.length) return false;
+    return all.every(m => Number(revs[m.id]) > 0);
+  }
+
+  /* السنة مقفولة بس لو الترقية مسجّلة ولسه ما اترجعتش — نفس شرط السيرفر. */
+  function yearBlocked(st, year) {
+    const r = lastRunOf(st, year);
+    return !!(r && !r.undoneAt);
+  }
+
   /* كل أسباب الرفض قبل التنفيذ، في مكان واحد، عشان الشاشة تقول السبب مش تختفي. */
   function preflight(ctx) {
     const c = ctx || {};
@@ -152,5 +166,5 @@
     return out;
   }
 
-  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, plan, attachRevs, servantGaps, openRounds, undoState, lastRunOf, preflight, gradeIssues, isTest, nameOf, gradeOf };
+  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, plan, attachRevs, servantGaps, openRounds, undoState, lastRunOf, revsComplete, yearBlocked, preflight, gradeIssues, isTest, nameOf, gradeOf };
 })(typeof window !== 'undefined' ? window : globalThis);

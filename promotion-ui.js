@@ -23,14 +23,24 @@
     return String(t.getMonth() >= 8 ? t.getFullYear() + 1 : t.getFullYear());
   }
 
-  function alreadyRun(year) {
-    const s = (db().settings) || {};
-    return !!(year && s['promotionRun:' + year]);
-  }
+  /* نفس شرط السيرفر بالحرف: السنة مقفولة بس لو الترقية مسجّلة **ولسه ما اترجعتش**.
+     قبل كده كان مجرد وجود السجل بيقفل السنة، فالتراجع كان بيشتغل على السيرفر
+     والزر يفضل مقفول في الشاشة. */
+  function alreadyRun(year) { return P.yearBlocked(db(), year); }
 
   async function loadRevs() {
     try { const rows = await root.KTDB.rpc('kt_student_revs'); const map = {}; (rows || []).forEach(r => { if (r && r.id) map[r.id] = r.rev; }); return map; }
+    /* فشل القراءة معناه مفيش أرقام إصدارات — والشاشة مش هتنفّذ من غيرهم */
     catch (e) { return null; }
+  }
+
+  /* أرقام الإصدارات بتتجاب أول ما الشاشة تتفتح: من غيرها الشاشة بتقول إنها مش قادرة
+     تقراها، ومابتسمحش بالتنفيذ. null = لسه ماجابتش، {} = فشلت القراءة. */
+  function ensureRevs() {
+    if (state.revs !== null || state.loadingRevs) return;
+    state.loadingRevs = true;
+    loadRevs().then(map => { state.revs = map || {}; state.loadingRevs = false; render(); },
+                      () => { state.revs = {}; state.loadingRevs = false; render(); });
   }
 
   async function build() {
@@ -39,11 +49,16 @@
     state.loadedFor = state.year;
   }
 
+  function revsMissing() { return !P.revsComplete(state.plan, state.revs); }
+
   function preflightList() {
-    return P.preflight({
+    const stops = P.preflight({
       admin: isAdmin(), year: state.year, plan: state.plan,
       pending: pending(), online: online(), alreadyRun: alreadyRun(state.year),
     });
+    /* أرقام الإصدارات إلزامية: من غيرها حارس الطابور القديم بيبقى مفيش */
+    if (revsMissing()) stops.push('مش قادر أقرا أرقام إصدارات المخدومين من السيرفر — الترقية محتاجة مراجعة كاملة قبل التنفيذ');
+    return stops;
   }
 
   function names(list, cls) {
@@ -55,6 +70,7 @@
     if (!host) return;
     if (!isAdmin()) { host.innerHTML = '<div class="panel empty-hint">ترقية السنة لأمين الخدمة بس.</div>'; return; }
     if (!state.year) state.year = defaultYear();
+    ensureRevs();
     const p = state.plan || P.plan(db(), { year: state.year });
     state.plan = p;
     const stops = preflightList();
@@ -149,6 +165,7 @@
     state.busy = true; render();
     try {
       await build();
+      if (revsMissing()) { state.busy = false; render(); toast('مش قادر أقرا أرقام إصدارات المخدومين من السيرفر — الترقية محتاجة مراجعة كاملة قبل التنفيذ'); return; }
       const moves = P.attachRevs(state.plan.moves, state.revs || {});
       const graduating = state.plan.graduating.map(g => ({ id: g.id, from: g.from, to: 'graduated' }));
       const payload = P.attachRevs(moves.concat(graduating), state.revs || {});
