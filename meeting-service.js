@@ -52,6 +52,12 @@
 
   function recordsOf(m, d) { const map = new Map(); (d || D()).attendance.forEach(a => { if (a.meetingId === m.id) map.set(a.studentId, a.status); }); return map; }
 
+  /* صف المخدوم وقت الاجتماع (2.11.13): سجل الحضور بيحمل الصف اللي كان عليه وقت التسجيل،
+     فتقارير الاجتماعات القديمة ما بتتقلبش لو الصف اتغيّر بعدين. سجل قديم (قبل 2.11.13)
+     أو عضو ليه سطر من غير سجل: نرجع لصفه الحالي. الحضور كان فاضي وقت الإضافة، فمفيش
+     سجل قديم فعليًا محتاج ترقيع. */
+  const gradeAt = (rec, s) => ((rec && rec.grade) ? rec.grade : ((s && s.grade) || ''));
+
   /* المخدومون المتوقَّع حضورهم في الاجتماع:
      - اجتماع مفتوح: المخدومون النشطون من صف الاجتماع (إن حُدِّد)، إضافة إلى كل من له سجل حضور.
      - اجتماع مُنهى/معتمد: القائمة «المجمَّدة» وقت الإنهاء (expectedIds) فلا يتغير السجل بإضافة مخدومين جدد لاحقًا.
@@ -406,30 +412,34 @@
     else { const n = Math.max(1, parseInt(o.n, 10) || 8); pool = pool.slice(0, n); }
     const meetings = pool.slice().sort((a, b) => a.date.localeCompare(b.date) || String(a.startTime || '').localeCompare(String(b.startTime || '')) || String(a.id).localeCompare(String(b.id)));   /* الترتيب بتاريخ الاجتماع نفسه (ثم وقته ثم المعرّف) وليس بوقت التسجيل */
     const recByMeeting = new Map(meetings.map(m => [m.id, recordsOf(m, st)]));
+    const fullByMeeting = new Map(meetings.map(m => [m.id, new Map(((st.attendance) || []).filter(a => a.meetingId === m.id).map(a => [a.studentId, a]))]));
     const expByMeeting = new Map(meetings.map(m => [m.id, new Set(expectedStudents(m, st).map(x => x.id))]));
     let students = st.students.filter(s => (!o.grade || s.grade === o.grade) && (!o.education || (o.education === '__none' ? !s.education : s.education === o.education)) && (!o.studentId || s.id === o.studentId));
     const rows = [];
     students.forEach(s => {
       const history = []; let present = 0, absent = 0, excused = 0, unrecorded = 0;
+      let gradeSeen = '';                                  /* آخر صف اتحفظ مع سجل له في الفترة */
       meetings.forEach(m => {
         const rec = recByMeeting.get(m.id);
         if (!expByMeeting.get(m.id).has(s.id)) return;     /* لم يكن ضمن المتوقَّعين في ذلك الاجتماع */
         const v = rec.get(s.id);
+        const full = fullByMeeting.get(m.id).get(s.id);
+        if (full && full.grade) gradeSeen = full.grade;
         if (v === 'present') present++; else if (v === 'absent') absent++; else if (v === 'excused') excused++; else unrecorded++;
         history.push({ meetingId: m.id, date: m.date, name: m.name, status: STATUSES.includes(v) ? v : 'unrecorded' });
       });
       const analyzed = present + absent + excused;
       if (!history.length && s.active === false) return;
-      rows.push({ student: s, present, absent, excused, unrecorded, analyzed, pct: pctOf(present, analyzed), category: categoryOf(present, analyzed, th), incomplete: unrecorded > 0, history });
+      rows.push({ student: s, grade: gradeSeen || s.grade || '', present, absent, excused, unrecorded, analyzed, pct: pctOf(present, analyzed), category: categoryOf(present, analyzed, th), incomplete: unrecorded > 0, history });
     });
     let filtered = o.category ? rows.filter(r => r.category === o.category) : rows;
     filtered.sort((a, b) => (a.pct == null ? 1e9 : a.pct) - (b.pct == null ? 1e9 : b.pct) || KTText.name(a.student).localeCompare(KTText.name(b.student), 'ar'));
-    const group = keyFn => { const g = new Map(); rows.forEach(r => { const k = keyFn(r.student) || '—'; if (!g.has(k)) g.set(k, { key: k, students: 0, present: 0, analyzed: 0, absent: 0, excused: 0, cats: { perfect: 0, regular: 0, follow: 0, irregular: 0, nodata: 0 } }); const x = g.get(k); x.students++; x.present += r.present; x.analyzed += r.analyzed; x.absent += r.absent; x.excused += r.excused; x.cats[r.category]++; }); return [...g.values()].map(x => Object.assign(x, { pct: pctOf(x.present, x.analyzed) })); };
-    return { options: o, thresholds: th, meetings, rows: filtered, allRows: rows, byGrade: group(s => s.grade), byEducation: group(s => s.education || 'غير محدد'), legacyPending, countableTotal: all.length, needFollowUp: rows.filter(r => r.category === 'follow' || r.category === 'irregular') };
+    const group = keyFn => { const g = new Map(); rows.forEach(r => { const k = keyFn(r) || '—'; if (!g.has(k)) g.set(k, { key: k, students: 0, present: 0, analyzed: 0, absent: 0, excused: 0, cats: { perfect: 0, regular: 0, follow: 0, irregular: 0, nodata: 0 } }); const x = g.get(k); x.students++; x.present += r.present; x.analyzed += r.analyzed; x.absent += r.absent; x.excused += r.excused; x.cats[r.category]++; }); return [...g.values()].map(x => Object.assign(x, { pct: pctOf(x.present, x.analyzed) })); };
+    return { options: o, thresholds: th, meetings, rows: filtered, allRows: rows, byGrade: group(r => r.grade), byEducation: group(r => r.student.education || 'غير محدد'), legacyPending, countableTotal: all.length, needFollowUp: rows.filter(r => r.category === 'follow' || r.category === 'irregular') };
   }
 
   root.KTMeeting = {
-    LC, LC_LABEL, LC_VALUES, ACTOR_LOCAL, ACTOR_LOCAL_AR, ACTOR_MANAGER, EVENT_LABEL, CATEGORIES, DEFAULT_THRESHOLDS, SETTINGS_KEY, STATUSES,
+    LC, LC_LABEL, LC_VALUES, ACTOR_LOCAL, ACTOR_LOCAL_AR, ACTOR_MANAGER, EVENT_LABEL, CATEGORIES, DEFAULT_THRESHOLDS, SETTINGS_KEY, STATUSES, gradeAt,
     startsAt, hasStarted, isLocked, isCountable, recordsOf, expectedStudents, attendanceStats, distHash, distributionInfo, distributionProblems, detailsProblems, detailsOf,
     audit, auditOf, coreOf, syncLifecycle, deriveLifecycle, ensureLifecycle, attendanceGate, editGate, deleteGate,
     cancelGate, cancelMeeting, uncancelGate, uncancelMeeting, weeklyMissingDays,
