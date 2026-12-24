@@ -192,10 +192,10 @@
       state.lastRun = run || null;
       state.frozen = null;
       state.busy = false;
-      /* السجل اللي رجع من السيرفر بيتكتب في settings المحلية على طول: الشاشة ما تستناش
-         kt_pull (اللي ممكن يرجع نسخة قديمة من الكاش لثانية ونص) عشان توري التنفيذ والتراجع. */
-      rememberRun(run);
       try { if (root.KTData && root.KTData.reload) await root.KTData.reload(); } catch (_) { }
+      /* بعد الـreload مش قبله: kt_pull ليه كاش ١.٥ ثانية وبيرجّع نسخة قبل التنفيذ، فلو كتبنا
+         السجل المحلي قبل الـreload بيتدهس بسجل قديم (اترجع قبل كده) والتراجع يترفض غلط. */
+      rememberRun(run);
       state.plan = P.plan(db(), { year: state.year });
       refreshAll(); render();
       toast('اتنفّذت ترقية ' + state.year);
@@ -208,7 +208,8 @@
   async function undoRun() {
     if (state.undoBusy) return;
     const rec = state.lastRun || P.lastRunOf(db(), state.year);
-    const u = rec ? P.undoFor(db(), state.year, Date.now()) : { allowed: false, reason: 'مفيش ترقية مسجّلة' };
+    /* السجل اللي في الإيد، مش نسخة settings: نفس سبب الكتابة بعد الـreload */
+    const u = rec ? P.undoOf(db(), rec, Date.now()) : { allowed: false, reason: 'مفيش ترقية مسجّلة' };
     if (!u.allowed) { toast(u.reason); return; }
     if (root.KTManager && root.KTManager.isConfigured && root.KTManager.isConfigured()) {
       const ok = await root.KTManager.prompt({ title: 'رمز المدير مطلوب — تراجع عن ترقية ' + (rec.year || state.year), message: 'التراجع بيرجّع صف ' + (rec.moved || 0) + ' مخدوم وحالة ' + (rec.graduated || 0) + ' متخرج زي ما كانوا قبل الترقية.', okText: 'تراجع', danger: true });
