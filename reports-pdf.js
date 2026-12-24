@@ -111,40 +111,56 @@
       segs.forEach(sg => { k.rect(page.fg, lx - 9, y - 8, 9, 9, sg.color); const t = `${sg.label}: ${sg.n}`; k.addText(page, t, { x: lx - 14, y: y, size: 9, color: C.text }); lx -= 14 + k.wrapText(t, 'reg', 9, 200)[0].length * 4.4 + 18; });
       y += 14;
     };
-    /* كتلة أسماء مضغوطة: أسماء بس، عدة أسماء في السطر، لون واحد لكل مجموعة.
-       بنقيس كل اسم بمحرك الخط نفسه (kit.measure) قبل ما نلفّ السطر، فالعرض مضمون على الورق.
-       المجموعة الطويلة بتتقسم على صفحتين من غير ما ترسم أسماء بره الصفحة. */
+    /* كتلة أسماء مضغوطة، مجمّعة تحت اسم الخادم: اسم الخادم أول السطر بالأبولد،
+       وأسماء مخدوميه بعده بنفس لون المجموعة، والسطر بيلف لو طال.
+       بنقيس كل حاجة بمحرك الخط نفسه (kit.measure) قبل ما نلفّ، فالعرض مضمون على الورق،
+       والمجموعة الطويلة بتتقسم على صفحتين بدل ما ترسم بره الصفحة. */
     doc.nameGroups = groups => {
       const FS = 9, LEAD = 15.5, PAD = 7, HEAD = 17, BAR = 3.2, SEP = '، ';
       const innerW = CW - 2 * PAD - BAR - 6;
       (groups || []).forEach(g => {
-        const names = (g.names || []).map(s => String(s == null ? '' : s).trim()).filter(Boolean);
-        const lines = []; let cur = '';
-        names.forEach(n => {
-          if (k.measure(n, 'reg', FS) > innerW) { if (cur) { lines.push(cur); cur = ''; } k.wrapText(n, 'reg', FS, innerW).forEach(l => { if (l) lines.push(l); }); return; }
-          const t = cur ? cur + SEP + n : n;
-          if (cur && k.measure(t, 'reg', FS) > innerW) { lines.push(cur); cur = n; } else cur = t;
+        /* سطور مسطّحة: كل سطر إما بداية خادم (معاه اسمه) أو تكملة أسماء */
+        const rows = [];
+        (g.sections || []).forEach(sec => {
+          const names = (sec.names || []).map(x => String(x == null ? '' : x).trim()).filter(Boolean);
+          if (!names.length) return;
+          const labelText = sec.label ? String(sec.label).trim() + ':' : '';
+          const labelW = labelText ? k.measure(labelText, 'bold', FS) + 6 : 0;
+          let cur = '', avail = innerW - labelW, first = true;
+          const flush = () => { if (!cur) return; rows.push({ text: cur, label: first ? labelText : '', labelW: first ? labelW : 0 }); first = false; cur = ''; avail = innerW; };
+          names.forEach(n => {
+            if (k.measure(n, 'reg', FS) > avail && cur) flush();
+            const t = cur ? cur + SEP + n : n;
+            if (cur && k.measure(t, 'reg', FS) > avail) { flush(); cur = n; }
+            else if (!cur && k.measure(n, 'reg', FS) > avail) { k.wrapText(n, 'reg', FS, avail).forEach(l => { if (l) rows.push({ text: l, label: first ? labelText : '', labelW: first ? labelW : 0 }); first = false; }); avail = innerW; }
+            else cur = t;
+          });
+          flush();
         });
-        if (cur) lines.push(cur);
-        const empty = !lines.length;
-        const head = `${g.label} (${g.count == null ? names.length : g.count})`;
+        const empty = !rows.length;
+        const head = `${g.label} (${g.count == null ? rows.length : g.count})`;
         let i = 0, withHead = true, guard = 0;
         for (;;) {
-          if (++guard > 200) break;
+          if (++guard > 400) break;
           const headH = withHead ? HEAD : 5;
           const room = Math.floor((bottom - y - headH - PAD) / LEAD);
           if (room < 1) { doc.ensure(bottom); withHead = false; continue; }
-          const chunk = lines.slice(i, i + room);
+          const chunk = rows.slice(i, i + room);
           const h = headH + Math.max(chunk.length, 1) * LEAD + PAD;
           k.rect(page.bg, L, y, CW, h, g.tint || C.tint);
           k.rect(page.fg, R - BAR, y, BAR, h, g.color);
           if (withHead) k.addText(page, head, { x: R - BAR - 8, y: y + 12, size: 10, font: 'bold', color: g.color });
           let ly = y + headH;
           if (empty) k.addText(page, 'لا يوجد', { x: R - BAR - 8, y: ly + FS * 1.15, size: FS, color: C.muted });
-          chunk.forEach(l => { k.addText(page, l, { x: R - BAR - 8, y: ly + FS * 1.15, size: FS, color: g.color }); ly += LEAD; });
+          chunk.forEach(r => {
+            const rx = R - BAR - 8;
+            if (r.label) k.addText(page, r.label, { x: rx, y: ly + FS * 1.15, size: FS, font: 'bold', color: C.text });
+            k.addText(page, r.text, { x: rx - r.labelW, y: ly + FS * 1.15, size: FS, color: g.color });
+            ly += LEAD;
+          });
           y += h + 5;
           i += chunk.length; withHead = false;
-          if (i >= lines.length) break;
+          if (i >= rows.length) break;
         }
       });
     };
@@ -688,14 +704,32 @@
      في المجموعتين. «تعذر» مش في ولا مجموعة: ليه جدوله فوق بالسبب والملاحظة.
      العدد اللي جنب العنوان هو عدد الأسماء المعروضة فعلًا — مش رقم محسوب من حتة تانية. */
   const GROUP_TINT = { visited: '#EDF5F0', pending: '#FBEDEA' };
+  /* مجموعتا الأسماء، وكل مجموعة متجمّعة تحت الخادم المسؤول.
+     ترتيب الخدام هو ترتيب جدول الخدام فوق بالظبط (data.rows)، واللي بلا خادم آخر الكل
+     بنفس الاسم اللي الجدول بيستخدمه. خادم ملوش حد في المجموعة مش بيطبع سطر فاضي. */
   function roundNameGroups(data) {
     const sortAr = (a, b) => String(a).localeCompare(String(b), 'ar');
-    const pick = st => (data.items || []).filter(i => i.status === st)
-      .map(i => String(i.studentName == null ? '' : i.studentName).trim()).filter(Boolean).sort(sortAr);
-    const visited = pick('visited'), pending = pick('pending');
+    const order = (data.rows || []).map(r => String(r.name));
+    const rank = n => { const i = order.indexOf(n); return i < 0 ? order.length : i; };
+    const build = st => {
+      const by = new Map();
+      (data.items || []).filter(i => i.status === st).forEach(i => {
+        const sv = String(i.servantName == null ? '' : i.servantName).trim() || 'بدون خادم';
+        const nm = String(i.studentName == null ? '' : i.studentName).trim();
+        if (!nm) return;
+        if (!by.has(sv)) by.set(sv, []);
+        by.get(sv).push(nm);
+      });
+      return [...by.entries()]
+        .sort((a, b) => rank(a[0]) - rank(b[0]) || String(a[0]).localeCompare(String(b[0]), 'ar'))
+        .map(([label, names]) => ({ label, names: names.sort(sortAr) }))
+        .filter(sec => sec.names.length);
+    };
+    const count = secs => secs.reduce((n, x) => n + x.names.length, 0);
+    const visited = build('visited'), pending = build('pending');
     return [
-      { key: 'visited', label: 'تم الافتقاد', count: visited.length, names: visited, color: P().COLORS.green, tint: GROUP_TINT.visited },
-      { key: 'pending', label: 'لسه ما اتفتقدوش', count: pending.length, names: pending, color: P().COLORS.red, tint: GROUP_TINT.pending },
+      { key: 'visited', label: 'تم الافتقاد', count: count(visited), sections: visited, color: P().COLORS.green, tint: GROUP_TINT.visited },
+      { key: 'pending', label: 'لسه ما اتفتقدوش', count: count(pending), sections: pending, color: P().COLORS.red, tint: GROUP_TINT.pending },
     ];
   }
 

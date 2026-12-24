@@ -459,10 +459,15 @@
     /* نفس حارس التصدير في باقي التطبيق: تقرير الجولة فيه أسماء وأرقام مخدومين */
     if (!(root.KTRole && root.KTRole.guardExport && root.KTRole.guardExport())) return;
     if (!root.KTReportsPDF || !root.KTReportsPDF.roundReport) { toast('ملف التقارير لسه ما اتحمّلش، جرّب تاني'); return; }
+    /* معاينة قبل التصدير: نفس مسار باقي التقارير — الصفحات تتعرض في العارض والتنزيل من جواه،
+       بدل ما الزر ينزّل الملف على طول. بلا opts: reports-pdf هو اللي بيبني بياناته من الحالة
+       (roundReportData)؛ شكل الشاشة ({round, rows, unreachable, c}) مش شكل roundReport. */
+    if (root.KTMeetingsUI && root.KTMeetingsUI.showPdfPreview) {
+      try { return root.KTMeetingsUI.showPdfPreview('تقرير جولة افتقاد — ' + (r.name || ''), () => root.KTReportsPDF.roundReport(r.id)); }
+      catch (e) { console.error(e); toast('تعذّر تجهيز التقرير'); return; }
+    }
+    /* لو العارض مش متحمّل لأي سبب: مسار التنزيل القديم بدل ما الزر يبقى ميّت */
     try {
-      /* بلا opts: reports-pdf هو اللي بيبني بياناته من الحالة (roundReportData). الشكل اللي
-         الشاشة بتبنيه ({round, rows, unreachable, c}) مش شكل roundReport (بيقرا data.r وdata.items)،
-         فتمريره هنا كان بيرمي TypeError جوّه catch ويفضل الزر ميّت من غير رسالة. */
       const out = root.KTReportsPDF.roundReport(r.id);
       const url = URL.createObjectURL(out.blob), a = document.createElement('a');
       a.href = url; a.download = out.name; document.body.appendChild(a); a.click(); a.remove();

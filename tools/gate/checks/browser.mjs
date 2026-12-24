@@ -2385,7 +2385,7 @@ export async function runBrowser(opts = {}) {
       return { ok, detail: JSON.stringify(out) };
     });
 
-    await step('I249', 'rounds live in the outreach tab and its report button produces a real PDF', async p => {
+    await step('I249', 'rounds live in the outreach tab, and its report button previews the real PDF before the export downloads it', async p => {
       await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
       await p.waitForSelector('#dashboardView', { timeout: 15000 });
       const seeded = await p.evaluate(() => {
@@ -2455,8 +2455,24 @@ export async function runBrowser(opts = {}) {
         ? window.KTEnsurePDF().then(() => ({ ok: !!(window.PlanPDF && window.PlanPDF.kit && window.PlanPDF.kit.A) })).catch(e => ({ ok: false, err: String(e && e.message || e) }))
         : Promise.resolve({ ok: false, err: 'no KTEnsurePDF on the page' }));
       if (!ready.ok) return { ok: false, detail: 'pdf assets never loaded: ' + JSON.stringify(ready) + ' seeded ' + JSON.stringify(seeded) };
-      const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }).catch(() => null), p.evaluate(() => document.getElementById('rdPdf').click())]);
-      if (!dl) return { ok: false, detail: 'no download from the PDF button; seeded ' + JSON.stringify(seeded) };
+      /* 2.11.11: الزر بيفتح معاينة الأول (زي باقي التقارير)، والتنزيل من جوه المعاينة.
+         الفحص بيمشي المسار اللي المستخدم بيمشيه: ضغط الزر -> المعاينة اترسمت -> تصدير PDF. */
+      const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 25000 }).catch(() => null), (async () => {
+        await p.evaluate(() => document.getElementById('rdPdf').click());
+        const drawn = await p.waitForFunction(() => {
+          const d = document.getElementById('previewDialog');
+          return !!(d && d.open && document.querySelectorAll('#previewPages canvas').length);
+        }, { timeout: 20000 }).then(() => true).catch(() => false);
+        if (!drawn) return false;
+        await p.evaluate(() => document.getElementById('previewExport').click());
+        return true;
+      })()]);
+      const preview = await p.evaluate(() => {
+        const d = document.getElementById('previewDialog');
+        return { open: !!(d && d.open), pages: document.querySelectorAll('#previewPages canvas').length, title: (document.getElementById('previewTitle') || {}).textContent || '' };
+      });
+      if (!preview.pages) return { ok: false, detail: 'the PDF button did not open a rendered preview; seeded ' + JSON.stringify({ preview, seeded }) };
+      if (!dl) return { ok: false, detail: 'no download from the preview export button; seeded ' + JSON.stringify({ preview, seeded }) };
       const file = '/tmp/' + dl.suggestedFilename();
       await dl.saveAs(file);
       const bytes = readFileSync(file);
