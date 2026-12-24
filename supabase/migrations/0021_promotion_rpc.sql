@@ -238,7 +238,11 @@ begin
 end $function$;
 
 revoke all on function public.kt_student_revs() from public;
+/* Supabase بيدّي anon صلاحية على أي دالة جديدة في public بشكل صريح، وrevoke من public
+   مابيشيلهاش. الترقية لأمين الخدمة بس، فanon بتتشال صراحةً — زي kt_pull. */
+revoke execute on function public.kt_student_revs() from anon;
 grant execute on function public.kt_student_revs() to authenticated;
 
 revoke all on function public.kt_promote(text, jsonb, jsonb, text) from public;
+revoke execute on function public.kt_promote(text, jsonb, jsonb, text) from anon;
 grant execute on function public.kt_promote(text, jsonb, jsonb, text) to authenticated;

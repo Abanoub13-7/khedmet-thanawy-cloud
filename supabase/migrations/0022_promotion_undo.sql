@@ -161,4 +161,5 @@ begin
 end $function$;
 
 revoke all on function public.kt_unpromote(text, text) from public;
+revoke execute on function public.kt_unpromote(text, text) from anon;
 grant execute on function public.kt_unpromote(text, text) to authenticated;
