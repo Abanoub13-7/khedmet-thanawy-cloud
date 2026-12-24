@@ -221,9 +221,18 @@ export async function runBrowser(opts = {}) {
       await p.evaluate(() => { window.go('attendance'); window.KTAttendance.render(); });
       await p.waitForTimeout(400);
       const servantHidden = await p.evaluate(() => { const b = document.getElementById('attRoundBtn'); return b ? b.hidden : 'missing'; });
+      /* البوابة نفسها: خادم بينادي الفتح مباشرةً (زي أي عنصر اتزرع في DOM) لازم يترفض،
+         ومفيش صفحة مخدوم تتفتح. */
+      const servantRefused = await p.evaluate(() => {
+        const ret = window.KTLink ? window.KTLink.openStudent('S1') : 'no-ktlink';
+        const body = document.getElementById('qpBody');
+        const dlg = body && body.closest('dialog');
+        return { ret, profileOpen: !!(dlg && dlg.open) };
+      });
       const ok = adminBtn.exists && adminBtn.hidden === false && servantHidden === true
+        && servantRefused.ret === false && servantRefused.profileOpen === false
         && made.rounds.length === 2 && JSON.stringify(made.students) === JSON.stringify(['S1']) && made.meetingId[0] === 'M-T1';
-      return { ok, detail: JSON.stringify({ adminBtn, servantHidden, made }) };
+      return { ok, detail: JSON.stringify({ adminBtn, servantHidden, servantRefused, made }) };
     });
 
     await step('I265', 'a round item opens the member page without stealing the mark, and closing comes back to the same round', async p => {
@@ -335,7 +344,7 @@ export async function runBrowser(opts = {}) {
       return { ok, detail: JSON.stringify({ follow, detailBtn }) };
     });
 
-    await step('I268', 'a cold start carries the target: the meeting opens, and a bad id lands on the dashboard quietly', async p => {
+    await step('I268', 'a cold start carries the target, and an unknown id clears the URL without opening anything', async p => {
       await linkPage(p);
       await seedLinks(p, 'admin');
       /* نفس المسار اللي بيحصل لما الإشعار يفتح التطبيق: العنوان + openFromUrl بعد الجاهزية */
@@ -345,7 +354,18 @@ export async function runBrowser(opts = {}) {
         await new Promise(r => setTimeout(r, 900));
         return { target: t, url: location.search, view: document.querySelector('.view.active') && document.querySelector('.view.active').id };
       });
+      /* هدف بشكل صحيح ومعرّف مش موجود: العنوان بيتنضف، ومفيش صفحة مخدوم ولا نافذة بتتفتح.
+         الشاشة اللي بيقف عليها هي شاشة الاجتماعات — لأن ده مسار فتح الاجتماع نفسه،
+         والفحص بيقول اللي بيحصل مش أكتر. */
       const bad = await p.evaluate(async () => {
+        history.replaceState(null, '', '/?open=student&id=DOES-NOT-EXIST');
+        const t = await window.KTLink.openFromUrl();
+        await new Promise(r => setTimeout(r, 600));
+        const body = document.getElementById('qpBody');
+        const dlg = body && body.closest('dialog');
+        return { target: t, url: location.search, profileOpen: !!(dlg && dlg.open) };
+      });
+      const badMeeting = await p.evaluate(async () => {
         history.replaceState(null, '', '/?open=meeting&id=DOES-NOT-EXIST');
         const t = await window.KTLink.openFromUrl();
         await new Promise(r => setTimeout(r, 600));
@@ -357,8 +377,11 @@ export async function runBrowser(opts = {}) {
         await new Promise(r => setTimeout(r, 900));
         return { target: t, url: location.search };
       });
-      const ok = good.target && good.target.type === 'meeting' && good.url === '' && bad.target && bad.url === '' && legacy.target && legacy.target.type === 'round' && legacy.url === '';
-      return { ok, detail: JSON.stringify({ good, bad, legacy }) };
+      const ok = good.target && good.target.type === 'meeting' && good.url === '' && good.view === 'plansView'
+        && bad.target && bad.url === '' && bad.profileOpen === false
+        && badMeeting.target && badMeeting.url === '' && badMeeting.view === 'plansView'
+        && legacy.target && legacy.target.type === 'round' && legacy.url === '';
+      return { ok, detail: JSON.stringify({ good, bad, badMeeting, legacy }) };
     });
 
     await step('I269', 'a contest standing opens the member page and the contest actions still work', async p => {
