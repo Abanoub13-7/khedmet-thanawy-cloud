@@ -63,6 +63,10 @@ begin
     raise exception 'سنة الترقية لازم تكون سنة زي 2027';
   end if;
 
+  /* قفل على السنة نفسها: ترقية وتراجع (أو اتنين منهم) في نفس اللحظة ما يعدّوش
+     الفحص سوا. القفل بيطلع لوحده آخر الترانزاكشن. */
+  perform pg_advisory_xact_lock(hashtext('kt_promotion:' || p_year));
+
   run_key := 'promotionRun:' || p_year;
   select s.value into run from public.kt_settings s where s.key = run_key;
   if run is null then
@@ -95,8 +99,9 @@ begin
   /* جولة افتقاد بدأت بعد الترقية */
   select r.data->>'name' into blk
     from public.kt_rounds r
-   where coalesce(r.data->>'status', '') = 'open'
-     and coalesce(nullif(r.data->>'startedAt', ''), nullif(r.data->>'createdAt', ''))::timestamptz > at
+   /* بالوقت اللي بدأت فيه، مش بحالتها دلوقتي: جولة بدأت بعد الترقية واتقفلت بعدها
+      لسه بتعرقل التراجع، لأن بنودها اشتغلت على الصفوف الجديدة. */
+   where coalesce(nullif(r.data->>'startedAt', ''), nullif(r.data->>'createdAt', ''))::timestamptz > at
    limit 1;
   if blk is not null then
     raise exception 'بدأت جولة بعد الترقية: % — التراجع مابعدش متاح', blk;

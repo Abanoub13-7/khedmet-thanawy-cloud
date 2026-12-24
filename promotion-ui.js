@@ -6,7 +6,7 @@
   const P = root.KTPromotion;
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const state = { year: '', reason: '', plan: null, revs: null, busy: false, lastRun: null, undoBusy: false, loadedFor: null };
+  const state = { year: '', reason: '', plan: null, revs: null, busy: false, lastRun: null, undoBusy: false, loadedFor: null, frozen: null, backupAt: null };
 
   const db = () => (root.KTData && root.KTData.state) || {};
   const isAdmin = () => !!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin());
@@ -73,6 +73,7 @@
     ensureRevs();
     const p = state.plan || P.plan(db(), { year: state.year });
     state.plan = p;
+    state.frozen = P.freeze(state.plan, state.revs, state.year);
     const stops = preflightList();
     const gaps = P.servantGaps(db(), p);
     const rounds = P.openRounds(db());
@@ -95,6 +96,7 @@
       '<h3 class="group-title">المعاينة</h3>',
       '<div class="panel data-panel">',
       '  <p class="dh-line"><strong>' + total + '</strong> في القايمة — <strong>' + p.moves.length + '</strong> بيتنقلوا، <strong>' + p.graduating.length + '</strong> بيتخرجوا، <strong>' + p.excluded.length + '</strong> مستثنى.</p>',
+      state.frozen ? '  <p class="dh-line">هيتنفّذ بالظبط القايمة دي (' + (state.frozen.moves.length + state.frozen.graduating.length) + ' اسم) بأرقام إصداراتها وقت المعاينة — أي إضافة بعد كده مش هتدخل، وأي تعديل على حد فيها بيرفض الدفعة.</p>' : '',
       '  <p class="dh-line">خارج القوايم خالص: ' + p.hidden.inactive + ' غير نشط، ' + p.hidden.graduated + ' متخرج بالفعل — ما بيتنقلوش وما بيتفعّلوش تلقائيًا.</p>',
       p.issues.length ? '  <p class="dh-line">صفوف فيها مسافات زيادة اتصلّحت في الحساب: ' + p.issues.map(i => esc(i.name) + ' (' + esc(i.raw) + ')').join('، ') + '</p>' : '',
       '</div>',
@@ -159,18 +161,24 @@
     if (stops.length) { toast(stops[0]); return; }
     /* رمز المدير: نفس بوابة باقي العمليات الحساسة. التحقق النهائي على السيرفر. */
     if (root.KTManager && root.KTManager.isConfigured && root.KTManager.isConfigured()) {
-      const ok = await root.KTManager.prompt({ title: 'رمز المدير مطلوب — ترقية ' + state.year, message: 'الترقية بتغيّر صف ' + state.plan.moves.length + ' مخدوم وبتخرّج ' + state.plan.graduating.length + '.', okText: 'تنفيذ', danger: true });
+      const fz = state.frozen || { moves: [], graduating: [] };
+      const ok = await root.KTManager.prompt({ title: 'رمز المدير مطلوب — ترقية ' + state.year, message: 'الترقية بتغيّر صف ' + fz.moves.length + ' مخدوم وبتخرّج ' + fz.graduating.length + ' — القايمة اللي شفتها بالظبط.', okText: 'تنفيذ', danger: true });
       if (!ok) return;
     }
+    /* ممنوع إعادة البناء هنا: القايمة اللي هتتنفّذ هي اللي اتفرج عليها بالظبط */
+    const frozen = state.frozen;
+    if (!frozen) { toast('القايمة مش جاهزة — راجع المعاينة الأول'); return; }
     state.busy = true; render();
     try {
-      await build();
-      if (revsMissing()) { state.busy = false; render(); toast('مش قادر أقرا أرقام إصدارات المخدومين من السيرفر — الترقية محتاجة مراجعة كاملة قبل التنفيذ'); return; }
-      const moves = P.attachRevs(state.plan.moves, state.revs || {});
-      const graduating = state.plan.graduating.map(g => ({ id: g.id, from: g.from, to: 'graduated' }));
-      const payload = P.attachRevs(moves.concat(graduating), state.revs || {});
-      const run = await root.KTDB.rpc('kt_promote', { p_year: state.year, p_moves: payload, p_excluded: state.plan.excluded, p_reason: state.reason });
+      /* نسخة أمان على الجهاز قبل الترانزاكشن — لو فشلت، الترقية مابتتمشيش */
+      if (!root.KTBackup || typeof root.KTBackup.createSafetyBackup !== 'function') throw new Error('نسخة الأمان مش متاحة — الترقية مابتدأتش');
+      const safety = await root.KTBackup.createSafetyBackup('before-promotion');
+      if (!safety || !safety.createdAt) throw new Error('تعذر حفظ نسخة الأمان قبل الترقية — الترقية مابتدأتش');
+      state.backupAt = safety.createdAt;
+      const payload = P.attachRevs(frozen.moves.concat(frozen.graduating), state.revs || {});
+      const run = await root.KTDB.rpc('kt_promote', { p_year: frozen.year, p_moves: payload, p_excluded: frozen.excluded, p_reason: state.reason });
       state.lastRun = run || null;
+      state.frozen = null;
       state.busy = false;
       try { if (root.KTData && root.KTData.reload) await root.KTData.reload(); } catch (_) { }
       state.plan = P.plan(db(), { year: state.year });

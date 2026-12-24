@@ -4392,6 +4392,66 @@ export async function runUnit() {
           return { ok: map && named && orderedLocks, detail: JSON.stringify({ map, named, orderedLocks }) };
         });
 
+        r.check('I299', 'the run executes the frozen preview: the list and its revisions are captured at preview time, and a member added afterwards never enters it', () => {
+          const P = promo();
+          const st = pst();
+          const p1 = P.plan(st, { year: '2027' });
+          const revs = {}; p1.moves.concat(p1.graduating).forEach(m => { revs[m.id] = 4; });
+          const frozen = P.freeze(p1, revs, '2027');
+          /* عضو جديد اتضاف بعد المعاينة، وواحد اتعدّل: القايمة المجمّدة ما تتغيّرش */
+          const st2 = pst({ students: st.students.concat([{ id: 'S9', name: 'جديد', grade: 'أولى ثانوي', active: true }]) });
+          const p2 = P.plan(st2, { year: '2027' });
+          const frozenIds = frozen.moves.concat(frozen.graduating).map(m => m.id).sort().join(',');
+          const planIds = p1.moves.concat(p1.graduating).map(m => m.id).sort().join(',');
+          const newIds = p2.moves.concat(p2.graduating).map(m => m.id);
+          const noRevs = P.freeze(p1, {}, '2027');
+          const partial = Object.assign({}, revs); delete partial[p1.moves[0].id];
+          const partialFrozen = P.freeze(p1, partial, '2027');
+          const ui = read('promotion-ui.js');
+          const runBody = ui.slice(ui.indexOf('async function run()'), ui.indexOf('async function undoRun()'));
+          const noRebuild = runBody.indexOf('build()') < 0;
+          const usesFrozen = /const frozen = state\.frozen;/.test(runBody) && /frozen\.moves\.concat\(frozen\.graduating\)/.test(runBody) && /p_year: frozen\.year/.test(runBody);
+          const addedAfterPreview = newIds.indexOf('S9') >= 0 && frozenIds.split(',').indexOf('S9') < 0;
+          const ok = !!frozen && frozenIds === planIds && addedAfterPreview
+            && !noRevs && !partialFrozen && frozen.moves.every(m => m.rev === 4) && noRebuild && usesFrozen;
+          return { ok, detail: JSON.stringify({ frozenIds, planIds, addedAfter: 'S9', noRevs: !!noRevs, partialFrozen: !!partialFrozen, noRebuild, usesFrozen }) };
+        });
+
+        r.check('I300', 'a real safety backup is taken on the device before the promotion transaction, and a failed backup stops the run', () => {
+          const ui = read('promotion-ui.js');
+          const runBody = ui.slice(ui.indexOf('async function run()'), ui.indexOf('async function undoRun()'));
+          const calls = runBody.split('\n').filter(l => /createSafetyBackup\(/.test(l) && !/typeof/.test(l));
+          const realCall = calls.length === 1 && /await root\.KTBackup\.createSafetyBackup\('before-promotion'\)/.test(calls[0]);
+          const atBackup = runBody.indexOf(calls[0] || '\u0000');
+          const atRpc = runBody.indexOf("KTDB.rpc('kt_promote'");
+          const guards = /const safety = await root\.KTBackup\.createSafetyBackup\([^)]*\);\s*if \(!safety \|\| !safety\.createdAt\) throw new Error/.test(runBody);
+          const unavailable = /typeof root\.KTBackup\.createSafetyBackup !== 'function'/.test(runBody);
+          const inv = read('docs/INVARIANTS.md');
+          const documented = /createSafetyBackup\('before-promotion'\)/.test(inv);
+          const ok = realCall && atBackup > 0 && atRpc > atBackup && guards && unavailable && documented;
+          return { ok, detail: JSON.stringify({ calls: calls.length, realCall, atBackup, atRpc, guards, unavailable, documented }) };
+        });
+
+        r.check('I301', 'the year guard is concurrency-safe (an advisory lock on the year in both functions), and a round blocks the undo by its start time, not by its current status', () => {
+          const m21 = read('supabase/migrations/0021_promotion_rpc.sql');
+          const m22 = read('supabase/migrations/0022_promotion_undo.sql');
+          const svc = read('promotion-service.js');
+          const lock21 = /pg_advisory_xact_lock\(hashtext\('kt_promotion:' \|\| p_year\)\)/.test(m21);
+          const lock22 = /pg_advisory_xact_lock\(hashtext\('kt_promotion:' \|\| p_year\)\)/.test(m22);
+          const lockBeforeGuard21 = m21.indexOf('pg_advisory_xact_lock') < m21.indexOf("select s.value into already from public.kt_settings");
+          const serverRoundByStart = !/status', ''\) = 'open'/.test(m22) && /nullif\(r\.data->>'startedAt', ''\), nullif\(r\.data->>'createdAt', ''\)\)::timestamptz > at/.test(m22);
+          const clientRoundByStart = !/r\.status !== 'open'/.test(svc);
+          const closedStillBlocks = (() => {
+            const P = promo();
+            const at = '2026-12-24T10:00:00Z';
+            const st = pst({ settings: {}, rounds: [{ id: 'R7', name: 'جولة اتقفلت', status: 'closed', createdAt: '2026-12-30T09:00:00Z', closedAt: '2026-12-31T09:00:00Z', items: [] }] });
+            const u = P.undoState(st, at, Date.parse(at) + 24 * 3600 * 1000);
+            return !u.allowed && /جولة اتقفلت/.test(u.reason);
+          })();
+          const ok = lock21 && lock22 && lockBeforeGuard21 && serverRoundByStart && clientRoundByStart && closedStillBlocks;
+          return { ok, detail: JSON.stringify({ lock21, lock22, lockBeforeGuard21, serverRoundByStart, clientRoundByStart, closedStillBlocks }) };
+        });
+
         r.check('I290', 'the promotion screen is wired as an admin-only view, loads its two files, and is precached', () => {
           const app = read('app.js');
           const html = read('index.html');

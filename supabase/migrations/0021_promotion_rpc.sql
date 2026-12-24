@@ -90,6 +90,10 @@ begin
     raise exception 'قايمة المستثنيين لازم تكون قايمة';
   end if;
 
+  /* قفل على السنة: ترقيتين في نفس اللحظة ما يعدّوش حارس السنة سوا. القفل بيطلع لوحده
+     آخر الترانزاكشن — نجاح أو رفض. */
+  perform pg_advisory_xact_lock(hashtext('kt_promotion:' || p_year));
+
   run_key := 'promotionRun:' || p_year;
   select s.value into already from public.kt_settings s where s.key = run_key;
   /* الترقية مرة واحدة في السنة، إلا لو اللي مسجّل اترجع — ساعتها السنة مفتوحة تاني */

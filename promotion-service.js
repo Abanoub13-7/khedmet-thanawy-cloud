@@ -126,8 +126,10 @@
       if (Number.isFinite(started) && started > at) blockers.push({ kind: 'meeting', name });
       else if (done && String(m.date || '') > runDay) blockers.push({ kind: 'meeting', name });
     });
+    /* الجولة بتمنع بالوقت اللي بدأت فيه، مش بحالتها دلوقتي: جولة بدأت بعد الترقية
+       واتقفلت بعدها لسه بتعرقل التراجع — البنود اشتغلت على الصفوف الجديدة. */
     ((st && st.rounds) || []).forEach(r => {
-      if (!r || r.status !== 'open') return;
+      if (!r) return;
       const started = Date.parse(String(r.startedAt || r.createdAt || ''));
       if (Number.isFinite(started) && started > at) blockers.push({ kind: 'round', name: String(r.name || '') });
     });
@@ -145,6 +147,21 @@
     const all = ((p && p.moves) || []).concat((p && p.graduating) || []);
     if (!revs || !all.length) return false;
     return all.every(m => Number(revs[m.id]) > 0);
+  }
+
+  /* القايمة المجمّدة: المعاينة اللي المستخدم شافها بالظبط، بأرقام إصداراتها.
+     التنفيذ بيمشي على دي — مش على إعادة بناء بعد ما يدخل الرمز، فمخدوم اتضاف
+     بعد المعاينة ما بيدخلش، ومخدوم اتعدّل بيعمل رفض على السيرفر. */
+  function freeze(p, revs, year) {
+    if (!p || !revsComplete(p, revs)) return null;
+    const pack = (list, to) => list.map(m => ({ id: m.id, name: m.name, from: m.from, to: to || m.to, rev: Number(revs[m.id]) }));
+    return {
+      year: String(year || ''),
+      moves: pack((p.moves || [])),
+      graduating: pack((p.graduating || []), 'graduated'),
+      excluded: (p.excluded || []).slice(),
+      at: new Date().toISOString(),
+    };
   }
 
   /* السنة مقفولة بس لو الترقية مسجّلة ولسه ما اترجعتش — نفس شرط السيرفر. */
@@ -166,5 +183,5 @@
     return out;
   }
 
-  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, plan, attachRevs, servantGaps, openRounds, undoState, lastRunOf, revsComplete, yearBlocked, preflight, gradeIssues, isTest, nameOf, gradeOf };
+  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, plan, attachRevs, servantGaps, openRounds, undoState, lastRunOf, revsComplete, yearBlocked, freeze, preflight, gradeIssues, isTest, nameOf, gradeOf };
 })(typeof window !== 'undefined' ? window : globalThis);
