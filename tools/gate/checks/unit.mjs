@@ -4858,6 +4858,34 @@ export async function runUnit() {
           return { ok: !!toastText && saysPrint && noRefresh && noAuto, detail: JSON.stringify({ saysPrint, noRefresh, noAuto, toastText }) };
         });
 
+        r.check('I321', 'the surplus table privileges are revoked from anon and authenticated across the whole schema, the round-placement oracle is off the public surface, and no client file issues DDL', () => {
+          /* الفحص ده بيقفل عيب الصلاحيات الافتراضية على مستوى الـschema، مش جدول واحد:
+             0025 نضّفت kt_students، و16 جدول تاني كان لسه عليهم TRUNCATE/REFERENCES/
+             TRIGGER/MAINTAIN للـanon وauthenticated. والمراجعة طلبت إن السحب ما يكسرش
+             مسار حقيقي، فالملف لازم يوثّق العدّ اللي اتwork قبل السحب. */
+          let mig = '';
+          try { mig = read('supabase/migrations/0026_revoke_surplus_privileges.sql'); } catch (_) { mig = ''; }
+          const norm = mig.replace(/\s+/g, ' ');
+          const revokeAnon = /revoke truncate, references, trigger, maintain on all tables in schema public from anon;/i.test(norm);
+          const revokeAuth = /revoke truncate, references, trigger, maintain on all tables in schema public from authenticated;/i.test(norm);
+          const roundHas = ['public', 'anon', 'authenticated'].every(r =>
+            new RegExp('revoke execute on function public\\.kt__round_has\\(text, text\\) from ' + r + ';', 'i').test(norm));
+          /* التوثيق: العدّ اللي اتاخد قبل السحب، والدليل اللي بيتقاس بعده */
+          const enumerated = ['TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN'].every(w => new RegExp('\\b' + w + '\\b', 'i').test(mig));
+          const namesUses = /foreign key/i.test(mig) && /SECURITY DEFINER/i.test(mig);
+          const inv = read('docs/INVARIANTS.md');
+          const recorded = /0026/.test(inv) && /kt__round_has/.test(inv);
+          /* مفيش DDL من الكلاينت: التطبيق بيعدّل بيانات بس */
+          const files = ['db.js', 'data-service.js', 'attendance.js', 'students-ui.js', 'team-ui.js', 'qr-attendance.js', 'cloud-auth.js', 'roles.js'];
+          const ddl = files.filter(f => {
+            let src = '';
+            try { src = read(f); } catch (_) { return false; }
+            return /\bcreate\s+(table|trigger|index|policy)\b/i.test(src) || /\balter\s+table\b/i.test(src) || /\btruncate\s+table\b/i.test(src) || /\bdrop\s+(table|trigger)\b/i.test(src);
+          });
+          return { ok: revokeAnon && revokeAuth && roundHas && enumerated && namesUses && recorded && ddl.length === 0,
+            detail: JSON.stringify({ revokeAnon, revokeAuth, roundHas, enumerated, namesUses, recorded, ddl }) };
+        });
+
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
           /* طلبه ٢٣:٤٥: نفس الكارت بيتقرأ تاني فالموبايل بيفضل يهتز. الحضور نفسه صح
              (بيتعدّ مرة واحدة) — اللي غلط إن الإحساس بيتكرر. الفحص بيشغّل feedback الحقيقية
