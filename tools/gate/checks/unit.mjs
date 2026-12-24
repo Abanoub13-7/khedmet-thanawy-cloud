@@ -4791,6 +4791,43 @@ export async function runUnit() {
             detail: JSON.stringify({ scoped, flagExempt, undoClearsGrade, flagSetInUndo }) };
         });
 
+        r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
+          /* طلبه ٢٣:٤٥: نفس الكارت بيتقرأ تاني فالموبايل بيفضل يهتز. الحضور نفسه صح
+             (بيتعدّ مرة واحدة) — اللي غلط إن الإحساس بيتكرر. الفحص بيشغّل feedback الحقيقية
+             بنافيغيتور مزيّف وبيعدّ الاهتزازات لكل نوع نتيجة. */
+          const src = read('qr-attendance.js');
+          const start = src.indexOf('let actx = null;');
+          const end = src.indexOf('/* ---------- شاشة المسح ---------- */');
+          const slice = src.slice(start, end);
+          const calls = [];
+          const sb = makeSandbox({
+            navigator: { vibrate: p => { calls.push(p); return true; } },
+            AudioContext: function () { this.state = 'running'; this.currentTime = 0; this.resume = () => {}; this.destination = {}; this.createOscillator = () => ({ type: '', frequency: { value: 0 }, connect() {}, start() {}, stop() {} }); this.createGain = () => ({ gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }); },
+            console,
+          });
+          let api = null;
+          try {
+            api = new Function('root', 'navigator', 'AudioContext', slice + '\n return { feedback, buzz };')(sb, sb.navigator, sb.AudioContext);
+          } catch (e) { return { ok: false, detail: 'feedback slice no longer evaluates: ' + String(e && e.message) }; }
+          if (!api || typeof api.feedback !== 'function') return { ok: false, detail: 'no feedback function in the slice' };
+          api.feedback('ok');
+          const afterFirst = calls.length;
+          api.feedback('dup');
+          const afterDup = calls.length;
+          api.feedback('tdup');
+          const afterTeamDup = calls.length;
+          api.feedback('refused');
+          const afterErr = calls.length;
+          /* والمكرر لسه بيظهر: الشاشة بترسم أيقونة المكرر، والقايمة بتسجّله بعلامة dup */
+          const dupIcon = /ICON_DUP/.test(src) && /kind === 'dup'/.test(src);
+          const recentMarked = /dup: res\.kind === 'dup' \|\| res\.kind === 'tdup'/.test(src);
+          const stillListed = /S\.recent\.unshift\(\{ id: res\.student\.id, name: res\.student\.name, dup:/.test(src);
+          /* والأصوات مش موجودة في مسار الحضور اليدوي ولا في مسار الغياب المسجَّل بالمسح */
+          const manualSilent = !/vibrate|buzz\(/.test(read('attendance.js'));
+          return { ok: afterFirst === 1 && afterDup === 1 && afterTeamDup === 1 && afterErr === 2 && dupIcon && recentMarked && stillListed && manualSilent,
+            detail: JSON.stringify({ afterFirst, afterDup, afterTeamDup, afterErr, dupIcon, recentMarked, stillListed, manualSilent }) };
+        });
+
         r.check('I290', 'the promotion lives in الإعدادات as an admin-only card, not in the nav, and the view is still reachable at its own address', () => {
           /* طلبه ٢٤ ديسمبر: «ترقية السنة» بتتستخدم مرة في السنة، فمكانها بطاقة في الإعدادات
              مش بند تنقل. الشاشة نفسها ما اتغيّرتش، والرابط #view=promotion لسه شغال. */
