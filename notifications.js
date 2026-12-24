@@ -134,38 +134,24 @@
       if (p && !p.querySelector('.kt-n')) togglePanel(true); /* آخر كارت اتمسح: نعرض "مفيش إشعارات" */
     }
   }
-  /* إشعار جولة: نفتح شاشة الجولات على الجولة نفسها */
+  /* إشعار جولة: نفتح شاشة الجولات على الجولة نفسها.
+     التركيب كله (شاشة ← تاب ← السجل) بقى في links.js عشان يبقى في مكان واحد. */
   async function openRound(id) {
-    try {
-      /* الخادم مش محتاج شاشة إدارة: الإشعار بيوديه على «إرسال رسائل» ببنود جولته بس،
-         والرسالة اللي بيبعتها هي الافتقاد نفسه. الأمين بيفتح الجولة زي الأول. */
-      const servant = !!(root.KTRole && root.KTRole.isServant && root.KTRole.isServant());
-      if (servant && root.KTRoundsUI && root.KTRoundsUI.focus) { root.KTRoundsUI.focus(id); return; }
-      if (root.go) await root.go('outreach');
-      try { const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); } catch (_) { }
-      if (root.KTRoundsUI && root.KTRoundsUI.open) root.KTRoundsUI.open(id);
-    } catch (e) { console.warn(e); }
+    if (root.KTLink) return root.KTLink.openRound(id);
+    return false;
   }
   async function openMeeting(id) {
-    try {
-      if (root.KTRole && root.KTRole.isServant() && root.KTMeetingsUI) return root.KTMeetingsUI.openTab(id, 'attendance');
-      if (root.go) await root.go('plans');
-      if (root.openPlan) root.openPlan(id, 'distribution');
-    } catch (e) { console.warn(e); }
+    if (root.KTLink) return root.KTLink.openMeeting(id);
+    return false;
   }
-  /* تنبيه جولة والتطبيق مقفول: الـ service worker بيفتح التطبيق على ?round=ID، وهنا نفتح الجولة
-     ونشيل الباراميتر من العنوان عشان إعادة التحميل ماتفتحهاش تاني. */
-  function openFromUrl() {
-    try {
-      const u = new URL(root.location.href);
-      const rid = u.searchParams.get('round');
-      if (!rid) return;
-      u.searchParams.delete('round');
-      const q = u.searchParams.toString();
-      root.history.replaceState(null, '', u.pathname + (q ? '?' + q : '') + u.hash);
-      openRound(rid);
-    } catch (e) { console.warn('open round from url failed', e); }
+  /* إشعار افتقاد/متابعة: صفحة المخدوم. البوابة جوه links.js (أمين بس في الخطوة دي). */
+  async function openStudent(id) {
+    if (root.KTLink) return root.KTLink.openStudent(id);
+    return false;
   }
+  /* تنبيه جولة أو اجتماع والتطبيق مقفول: الـ service worker بيفتح التطبيق على
+     ?open=…&id=… (والصيغة القديمة ?round=)، والتحليل والفتح في links.js. */
+  async function openFromUrl() { if (root.KTLink) await root.KTLink.openFromUrl(); }
 
   /* ---------- القراءة ---------- */
   async function markRead(ids) {

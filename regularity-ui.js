@@ -71,6 +71,9 @@
     host.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => { f.view = 'all'; f.category = b.dataset.cat; render(); window.scrollTo({ top: 0 }); }));
     host.querySelectorAll('[data-detail]').forEach(b => b.addEventListener('click', () => studentDetail(b.dataset.detail, rep)));
     host.querySelectorAll('[data-follow]').forEach(b => b.addEventListener('click', async () => {
+      /* «يحتاج متابعة» بيفتح صفحة المخدوم (فيها آخر تواصل وأزرار الافتقاد)،
+         ولغير الأمين بيفضل يروح للافتقاد مباشرة زي الأول. */
+      if (root.KTLink && root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin() && root.KTLink.openStudent(b.dataset.follow)) return;
       const stu = S.students.find(x => x.id === b.dataset.follow); if (!stu) return;
       await root.go('outreach'); const q = $('outSearch'); if (q) { q.value = stu.name; q.dispatchEvent(new Event('input')); }
     }));
@@ -149,6 +152,16 @@
     r.history.slice().sort((a, c) => a.date.localeCompare(c.date)).forEach(h => { const tr = document.createElement('tr'); tr.appendChild(mk('td', h.date)); tr.appendChild(mk('td', h.name)); const td = mk('td'); td.appendChild(mk('span', STAT_AR[h.status], 'chip ' + ({ present: 'green', absent: 'red', excused: 'orange' }[h.status] || ''))); tr.appendChild(td); tb.appendChild(tr); });
     if (!r.history.length) { const tr = document.createElement('tr'); tr.appendChild(mk('td', 'لا اجتماعات مُنهاة في الفترة.', 'muted')); tr.firstChild.colSpan = 3; tb.appendChild(tr); }
     t.appendChild(tb); hist.appendChild(t); b.appendChild(hist);
+    /* رابط ٤: من تفاصيل الانتظام لصفحة المخدوم نفسها. القايمة والتفاصيل زي ما هي،
+       والصفحة بتتفتح جنبها مش بدلها. */
+    const acts = mk('div', null, 'btn-row');
+    const pb = mk('button', 'صفحة المخدوم', 'secondary-btn'); pb.type = 'button';
+    pb.addEventListener('click', () => {
+      if (!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin())) { toast('صفحة المخدوم للأمين بس في الخطوة دي'); return; }
+      dlg.close();
+      if (root.KTLink) root.KTLink.openStudent(r.student.id);
+    });
+    acts.appendChild(pb); b.appendChild(acts);
     dlg.showModal();
   }
 

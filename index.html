@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.11.8-cloud">
+  <meta name="kt-version" content="v1-2.11.9-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -445,7 +445,7 @@
         <div id="attScopeNote" class="plan-banner" hidden role="status"></div>
         <div id="attDraftNote" class="plan-banner" hidden role="status"></div>
         <label class="search-box att-search"><span class="search-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></span><input id="attendanceSearch" type="search" placeholder="ابحث باسم المخدوم" autocomplete="off"></label>
-        <div class="attendance-toolbar"><strong id="attendanceListTitle">كشف الحضور</strong><div class="quick-actions"><button type="button" class="soft-btn" id="allPresentBtn">الكل حاضر</button><button type="button" class="soft-btn" id="allAbsentBtn">الكل غائب</button><button type="button" class="soft-btn" id="clearStatusBtn">تفريغ الكل</button></div></div>
+        <div class="attendance-toolbar"><strong id="attendanceListTitle">كشف الحضور</strong><div class="quick-actions"><button type="button" class="soft-btn" id="attRoundBtn" hidden>ابدأ جولة من الغائبين</button><button type="button" class="soft-btn" id="allPresentBtn">الكل حاضر</button><button type="button" class="soft-btn" id="allAbsentBtn">الكل غائب</button><button type="button" class="soft-btn" id="clearStatusBtn">تفريغ الكل</button></div></div>
         <div class="att-select-bar">
           <label class="checkbox-label"><input type="checkbox" id="attSelectAll"> تحديد كل النتائج الظاهرة</label>
           <button type="button" class="mini-btn" id="attSelectMyClasses" hidden>تحديد كل فصولي</button>
@@ -669,7 +669,7 @@
         <div><h3>نسخة التطبيق</h3><p>الرقم ده هو اللي بيتقال لو حصلت مشكلة: <b id="appVersionText" dir="ltr">—</b></p></div>
         <button type="button" class="secondary-btn" id="appVersionCheck">تحقق من التحديث</button>
       </div>
-      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.8 · Supabase + PWA</div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.9 · Supabase + PWA</div>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>
@@ -920,6 +920,7 @@
   <script defer src="contest-ui.js"></script>
   <script defer src="exam-ui.js"></script>
   <script defer src="app-lock.js"></script>
+  <script defer src="links.js"></script>
   <script defer src="notifications.js"></script>
   <script defer src="team-ui.js"></script>
   <script defer src="drive-backup.js"></script>

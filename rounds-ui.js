@@ -18,6 +18,8 @@
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const toast = m => { try { root.toast && root.toast(m); } catch (_) { /* تجاهل */ } };
   const R = () => root.KTRole || { isAdmin: () => false, isServant: () => false, servantId: () => '', get: () => null };
+  /* بوابة الرابط: الخطوة الأولى للأمين بس — والخادم بيفضل على شاشته زي النهاردة. */
+  const canOpenStudent = () => !!(R().isAdmin && R().isAdmin());
 
   const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
   const GEN = [['ولد', 'ولاد'], ['بنت', 'بنات'], ['غير محدد', 'غير محدد']];
@@ -169,6 +171,54 @@
       '<p class="muted small">المستهدف: كل المخدومين النشطين (' + activeStudents().length + '). تقدر تعمل أكتر من جولة، وكل جولة بتتحفظ بتقريرها.</p></section>';
   }
 
+  /* ---------- جولة من غائبي اجتماع ----------
+     نفس مسار الإنشاء الموجود (نفس الكتابة على rounds/roundItems)، بس البنود
+     بتتولد من حضور الاجتماع: الغائب بس — مش المعتذر ومش اللي ما اتسجلش.
+     الغائبين دالة صافية على الحالة عشان تتفحص من غير متصفح. */
+  function absenteesOf(meetingId, state) {
+    const st = state || S();
+    const byId = new Map(((st && st.students) || []).map(s => [s.id, s]));
+    const seen = new Set(), out = [];
+    ((st && st.attendance) || []).forEach(a => {
+      if (!a || a.meetingId !== meetingId || a.status !== 'absent') return;
+      const s = byId.get(a.studentId);
+      if (!s || s.active === false || seen.has(s.id)) return;
+      seen.add(s.id); out.push(s);
+    });
+    return out;
+  }
+
+  async function fromMeeting(meetingId) {
+    if (!meetingId) return null;
+    if (!R().isAdmin || !R().isAdmin()) { toast('الجولة للأمين بس'); return null; }
+    const absent = absenteesOf(meetingId);
+    if (!absent.length) { toast('مفيش غائبين في الاجتماع ده'); return null; }
+    const pool = servants();
+    if (!pool.length) { toast('مفيش خدام نشطين'); return null; }
+    const st = S(); st.rounds = st.rounds || []; st.roundItems = st.roundItems || [];
+    const m = (st.meetings || []).find(x => x.id === meetingId);
+    const from = todayStr(), to = addDays(from, 14);
+    const r = { id: (typeof uid === 'function' ? uid('R') : 'R-' + Date.now().toString(36)),
+      name: 'جولة غائبي ' + (m ? (m.name || fmtDate(m.date)) : 'الاجتماع'), from, to, status: 'open',
+      createdAt: new Date().toISOString(), createdBy: (me() && me().name) || '', meetingId };
+    const roundsBefore = st.rounds.length, itemsBefore = st.roundItems.length;
+    st.rounds.push(r);
+    let turn = 0, n = 0;
+    absent.forEach(s => { n += addItems(r.id, [s], pool[turn % pool.length]); turn++; });
+    const ok = await persist();
+    if (!ok) {
+      /* نفس دلالة التراجع في createRound: مفيش جولة نصّ-نص */
+      st.rounds.length = roundsBefore; st.roundItems.length = itemsBefore;
+      return null;
+    }
+    sel = r.id; tab = 'list';
+    await notifyStart(r.id);
+    toast('اتعملت جولة على ' + n + ' غائب — وزّعها أو سيبها زي ما هي');
+    render();
+    if (root.KTLink && root.KTLink.openRound) await root.KTLink.openRound(r.id);
+    return r.id;
+  }
+
   async function createRound() {
     const name = String(($('rdName') || {}).value || '').trim() || ('جولة افتقاد ' + fmtDate(todayStr()));
     const from = ($('rdFrom') || {}).value || todayStr();
@@ -234,7 +284,7 @@
           '<button type="button" class="mini-btn" data-rd-fill="' + esc(u.key) + '">وزّع الوحدة</button>') + '</td></tr>';
     }).join('');
     const rows = its.slice().sort((a, b) => String(a.studentName).localeCompare(String(b.studentName), 'ar')).map(i =>
-      '<tr><td><b>' + esc(i.studentName) + '</b><small>' + esc(i.grade || '') + '</small></td>' +
+      '<tr><td>' + (canOpenStudent() ? '<button type="button" class="rd-open-student" data-rd-student="' + esc(i.studentId) + '"><b>' + esc(i.studentName) + '</b></button>' : '<b>' + esc(i.studentName) + '</b>') + '<small>' + esc(i.grade || '') + '</small></td>' +
       '<td>' + esc(i.servantName || '—') + '</td><td>' + statusChip(i.status) + '</td>' +
       '<td>' + (locked ? '' : '<select data-rd-move="' + esc(i.id) + '"><option value="">—</option>' + sv.map(x => '<option value="' + esc(x.id) + '"' + (x.id === i.servantId ? ' selected' : '') + '>' + esc(x.name) + '</option>').join('') + '</select>') + '</td></tr>').join('');
     const unassigned = activeStudents().filter(s => !assignedIds.has(s.id)).length;
@@ -571,7 +621,7 @@
     const host = $('rdBody'); if (!host || host.dataset.wired) return;
     host.dataset.wired = '1';
     host.addEventListener('click', async e => {
-      const t = e.target.closest('[data-rd-tab],[data-rd-open],[data-rd-close],[data-rd-delete],[data-rd-create],#rdSaveAssign,[data-rd-fill],[data-rd-even],[data-rd-mark],[data-rd-meth],[data-rd-wa],[data-rd-pdf],#rdCreate,#rdEvenGo,#rdPdf');
+      const t = e.target.closest('[data-rd-tab],[data-rd-open],[data-rd-close],[data-rd-delete],[data-rd-create],#rdSaveAssign,[data-rd-fill],[data-rd-even],[data-rd-mark],[data-rd-meth],[data-rd-wa],[data-rd-pdf],[data-rd-student],#rdCreate,#rdEvenGo,#rdPdf');
       if (!t) return;
       if (t.dataset.rdTab) { tab = t.dataset.rdTab; render(); return; }
       if (t.id === 'rdCreate') { await createRound(); return; }
@@ -581,6 +631,7 @@
       if (t.dataset.rdClose) { await closeRound(t.dataset.rdClose); return; }
       if (t.dataset.rdDelete) { await deleteRound(t.dataset.rdDelete); return; }
       if (t.id === 'rdSaveAssign') { await saveAssignments(); return; }
+      if (t.dataset.rdStudent) { if (root.KTLink) root.KTLink.openStudent(t.dataset.rdStudent); return; }
       if (t.dataset.rdFill) { await fillUnit(t.dataset.rdFill); return; }
       if (t.dataset.rdMark) { await markItem(t.dataset.rdMark, { status: t.dataset.rdVal }); return; }
       if (t.dataset.rdMeth) {
@@ -604,6 +655,6 @@
 
   function open(id) { if (id) { sel = id; tab = R().isAdmin && R().isAdmin() ? 'report' : 'list'; } render(); }
 
-  root.KTRoundsUI = { render, refresh: render, open, tick, reportData, counts, units, _mark: markItem, focus, focusRound, clearFocus, markFromOutreach, deleteRound, saveAssignments };
+  root.KTRoundsUI = { render, refresh: render, open, tick, reportData, counts, units, _mark: markItem, focus, focusRound, clearFocus, markFromOutreach, deleteRound, saveAssignments, fromMeeting, absenteesOf };
   root.addEventListener('kt:ready', () => setTimeout(() => { wire(); render(); }, 400));
 })(window);

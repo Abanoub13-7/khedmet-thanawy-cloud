@@ -127,6 +127,10 @@
   function renderMeetingSelect() {
     const t = today();
     if (!meetingId || !meetingById(meetingId)) meetingId = defaultMeetingId();
+    /* زرار الجولة تابع للدور: بيتظبط مع كل رسم، مش مرة واحدة وقت التحميل،
+       لأن الدور بيوصل بعد الإقلاع. */
+    const rb = $('attRoundBtn');
+    if (rb) rb.hidden = !(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin());
     const sel = $('meetingSelect');
     const upcoming = db().meetings.filter(m => m.date > t).sort((a, b) => a.date.localeCompare(b.date));
     const past = db().meetings.filter(m => m.date <= t).sort((a, b) => b.date.localeCompare(a.date));
@@ -407,6 +411,22 @@
     $('extraMeetingForm').addEventListener('submit', e => { e.preventDefault(); createExtraMeeting(); });
 
     window.addEventListener('beforeunload', e => { if (pending.size) { e.preventDefault(); e.returnValue = ''; } });
+
+    /* رابط ١: جولة من غائبي الاجتماع المحفوظ. البوابة هنا (أمين بس)، والكتابة نفس
+       مسار الإنشاء الموجود جوه rounds-ui. لو فيه تعديلات حضور لسه ما اتحفظتش،
+       بنطلب الحفظ الأول — الجولة بتتعمل من الحضور المحفوظ مش من المسودة. */
+    const roundBtn = $('attRoundBtn');
+    if (roundBtn) {
+      roundBtn.hidden = !(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin());
+      roundBtn.addEventListener('click', async () => {
+        /* الدور بيتقرأ وقت الضغط مش وقت التحميل: الحساب بيوصل بعد الإقلاع */
+        const admin = !!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin());
+        if (!admin) return;
+        if (pending.size) { if (root.toast) root.toast('احفظ الحضور الأول — الجولة بتتعمل من الحضور المحفوظ'); return; }
+        if (!meetingId) { if (root.toast) root.toast('اختار اجتماع الأول'); return; }
+        if (root.KTRoundsUI && root.KTRoundsUI.fromMeeting) await root.KTRoundsUI.fromMeeting(meetingId);
+      });
+    }
   }
 
   root.KTAttendance = {

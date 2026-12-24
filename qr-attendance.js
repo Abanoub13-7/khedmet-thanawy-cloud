@@ -565,6 +565,9 @@
     let next = null; if (bdOk && root.KTBirthday && KTBirthday.nextOccurrence) { try { const p = KTBirthday.usable(s); next = p ? KTBirthday.nextOccurrence(p) : null; } catch (e) { next = null; } }
     const streak = row ? (function () { let b = 0, c = 0; (row.history || []).forEach(h => { if (h.status === 'present') { c++; b = Math.max(b, c); } else if (h.status !== 'excused') c = 0; }); return b; })() : 0;
     const pctTxt = row && row.pct != null ? Math.round(row.pct) + '%' : '—';
+    /* رابط ٢ بالعكس: آخر جولة اشتغل عليها المخدوم ده، ومنها نرجع للجولة نفسها */
+    const lastItem = (st.roundItems || []).filter(x => x.studentId === id).sort((a, b) => String(b.at || '').localeCompare(String(a.at || '')))[0];
+    const lastRound = lastItem ? (st.rounds || []).find(r => r.id === lastItem.roundId) : null;
     $('qpBody').innerHTML = `
       <div class="qp-head"><button type="button" class="close-btn" id="qpClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
         <div class="qp-av ${s.gender === 'ولد' ? 'boy' : s.gender === 'بنت' ? 'girl' : ''}">${s.photo ? `<img alt="" src="${esc(s.photo)}">` : initial(s)}<button type="button" class="qp-cam" id="qpPhoto" aria-label="تغيير الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg></button><input type="file" id="qpPhotoIn" accept="image/*" hidden>${s.photo && root.KTRole && root.KTRole.isAdmin() ? `<button type="button" class="qp-cam qp-del" id="qpPhotoDel" aria-label="حذف الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>` : ''}</div>
@@ -572,6 +575,7 @@
         <div class="qp-qr" title="كود الكارنيه">${svgQr(payload(s))}</div></div>
       <div class="qp-stats"><div><b>${pctTxt}</b><span>نسبة الحضور</span></div><div><b>${row ? row.present : 0}</b><span>حاضر</span></div><div><b>${row ? row.absent : 0}</b><span>غائب</span></div><div><b>${row ? row.excused : 0}</b><span>بعذر</span></div></div>
       <div class="qp-sub">${hist.length ? `أطول حضور متتالي في آخر ${hist.length} اجتماعات: <b>${streak}</b> · ` : ''}${esc(lastContact(st, id))}</div>
+      ${lastRound ? `<div class="qp-sub qp-last-round">آخر جولة: <button type="button" class="fu-go" id="qpRound">${esc(lastRound.name)}</button></div>` : ''}
       ${contestSection(st, s)}
       <section class="qp-sec"><h3>آخر الاجتماعات</h3>${hist.length ? `<div class="qp-hist">${hist.map(h => { const t = STAT[h.status] || STAT.unrecorded; return `<div class="qp-h ${t[1]}" title="${esc(h.name)}"><i></i><span>${esc((h.date || '').slice(5).replace('-', '/'))}</span><em>${t[0]}</em></div>`; }).join('')}</div>` : '<p class="muted small">لا توجد اجتماعات مُنهاة محسوبة بعد.</p>'}</section>
       <section class="qp-sec"><h3>عيد الميلاد</h3>${bdOk ? `<p>${esc(dateAr(bd))}${ageText(bd) ? ' · ' + ageText(bd) : ''}</p>${next ? `<p class="muted small">${next.daysUntil === 0 ? 'عيد ميلاده النهاردة' : 'بعد ' + next.daysUntil + ' يوم'}</p>` : ''}` : '<p class="muted small">تاريخ الميلاد غير مسجّل.</p>'}</section>
@@ -600,6 +604,8 @@
     });
     $('qpPhotoIn').addEventListener('change', async e => { const f = e.target.files && e.target.files[0]; if (!f) return; try { const prev = s.photo; s.photo = await resizePhoto(f); if (typeof trySave === 'function' && !(await trySave())) { s.photo = prev; return; } if (typeof refreshAll === 'function') { try { refreshAll(); } catch (e2) {} } if (typeof toast === 'function') toast(resizePhoto.lastFace ? 'اتحفظت الصورة وقرّبت على الوجه' : 'اتحفظت الصورة (مفيش وجه واضح، اتقصت من النص)'); openProfile(id); } catch (er) { if (typeof toast === 'function') toast(er.message || 'تعذر حفظ الصورة'); } });
     $('qpFollow').addEventListener('click', () => { if (root.KTFollowup) KTFollowup.open(id, {}); });
+    const roundLink = $('qpRound');
+    if (roundLink && lastRound) roundLink.addEventListener('click', () => { dlg.close(); if (root.KTLink) root.KTLink.openRound(lastRound.id); });
     $('qpEdit').addEventListener('click', () => { dlg.close(); if (typeof openStudentForm === 'function') openStudentForm(id); });
     $('qpCard').addEventListener('click', () => { dlg.close(); previewCards([s]); });
   }

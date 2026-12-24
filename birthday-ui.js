@@ -139,7 +139,7 @@
     const nm = String(s.name || '').trim(), isT = i.occurrence === nowTag();
     return `<label class="out-row bd-row bd-card ${isT ? 'is-today' : ''} ${s.active === false ? 'inactive' : ''}"><input type="checkbox" data-bk="${esc(k)}" ${selected.has(k) ? 'checked' : ''} aria-label="تحديد ${esc(s.name)}">
       <span class="bd-av" aria-hidden="true">${(window.KTFace && KTFace.photoImg(s)) || esc(nm.slice(0, 1) || '؟')}<span class="bd-age">${esc(String(i.age))}</span></span>
-      <div class="bd-main"><strong>${esc(s.name)}</strong>${whenChip(i.occurrence, nowTag())}<small>وُلد <bdi>${esc(B().dmy(i.birthDate))}</bdi> · سيُتم ${esc(ageText(i.age))}${s.active === false ? ' · غير نشط' : ''}</small><small>${esc([s.grade, s.education ? 'تعليم ' + s.education : ''].filter(Boolean).join(' · '))}</small></div>
+      <div class="bd-main">${(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin()) ? `<button type="button" class="bd-open" data-bdprofile="${esc(s.id)}"><strong>${esc(s.name)}</strong></button>` : `<strong>${esc(s.name)}</strong>`}${whenChip(i.occurrence, nowTag())}<small>وُلد <bdi>${esc(B().dmy(i.birthDate))}</bdi> · سيُتم ${esc(ageText(i.age))}${s.active === false ? ' · غير نشط' : ''}</small><small>${esc([s.grade, s.education ? 'تعليم ' + s.education : ''].filter(Boolean).join(' · '))}</small></div>
       <div class="bd-foot out-wa">${s.whatsappNumber ? `<span dir="ltr" class="out-num">${esc(s.whatsappNumber)}</span>` : ''}${wa.status !== 'valid' ? `<span class="chip orange">${esc(wa.label)}</span>` : ''}${chipFor(st)}${(st === 'confirmed' ? whoFor(s, i.occurrence) : '')}<div class="out-act">${action}</div></div></label>`;
   }
   function previewText(item) {
@@ -243,7 +243,13 @@
     on('bdReviewBtn', 'click', () => { const d = $('bdReviewBox'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } });
     const list = $('bdList');
     if (list) list.addEventListener('change', e => { const k = e.target && e.target.dataset && e.target.dataset.bk; if (!k) return; e.target.checked ? selected.add(k) : selected.delete(k); render(); const again = document.querySelector('[data-bk="' + k.replace(/"/g, '') + '"]'); if (again) again.focus({ preventScroll: true }); });
-    if (list) list.addEventListener('click', e => { const m = e.target.closest('[data-manual]'), c = e.target.closest('[data-confirm]'); if (m) { e.preventDefault(); manualRecord(m.dataset.manual); } else if (c) { e.preventDefault(); confirmOpened(c.dataset.confirm); } });
+    if (list) list.addEventListener('click', e => {
+      const m = e.target.closest('[data-manual]'), c = e.target.closest('[data-confirm]'), pr = e.target.closest('[data-bdprofile]');
+      /* رابط ٦: من عيد الميلاد لصفحة المخدوم — ومنها الرسالة. الزر جوه label،
+         فبنمنع التحديد (checkbox) اللي كان هيحصل من الضغطة. */
+      if (pr) { e.preventDefault(); e.stopPropagation(); if (root.KTLink) root.KTLink.openStudent(pr.dataset.bdprofile); return; }
+      if (m) { e.preventDefault(); manualRecord(m.dataset.manual); } else if (c) { e.preventDefault(); confirmOpened(c.dataset.confirm); }
+    });
     host.querySelectorAll('[data-fixbd]').forEach(b => b.addEventListener('click', () => openStudentForm(b.dataset.fixbd)));
   }
 
