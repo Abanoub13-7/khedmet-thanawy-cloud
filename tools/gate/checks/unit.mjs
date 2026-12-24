@@ -4500,6 +4500,54 @@ export async function runUnit() {
           return { ok: wired && !shadow && fn, detail: JSON.stringify({ wired, shadow, fn }) };
         });
 
+        r.check('I305', 'the run button really gets the run function — proved by rendering the screen into a stub document and reading the handler', () => {
+          /* الفحص ده بيقيس السلوك مش النص: بيرندر الشاشة في document مزيّف وبيقرا onclick
+             بنفسه. قبل الإصلاح كان بيرجع السجل (object) بدل الدالة، فالزر ميّت. */
+          const el = id => ({
+            id, addEventListener() {}, removeEventListener() {}, appendChild() {}, remove() {},
+            setAttribute() {}, getAttribute: () => null, querySelector: () => null, querySelectorAll: () => [],
+            classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+            style: {}, dataset: {}, innerHTML: '', textContent: '', value: '', hidden: false,
+            insertBefore() {}, focus() {}, closest: () => null, dispatchEvent() {},
+          });
+          const nodes = {};
+          const get = id => (nodes[id] || (nodes[id] = el(id)));
+          const doc = {
+            readyState: 'complete',
+            addEventListener() {}, removeEventListener() {},
+            getElementById: get,
+            createElement: () => el('x'), createTextNode: () => el('x'),
+            querySelector: () => null, querySelectorAll: () => [],
+            body: el('body'), head: el('head'), documentElement: el('html'), hidden: false,
+          };
+          const st = pst({ settings: {} });
+          const sb = makeSandbox({
+            document: doc,
+            KTData: { state: st, pendingInfo: () => ({ count: 0 }), reload: async () => {} },
+            KTRole: { isAdmin: () => true },
+            KTDB: { rpc: async name => (name === 'kt_student_revs' ? st.students.map(s => ({ id: s.id, rev: 3 })) : null) },
+            KTManager: { isConfigured: () => false, prompt: async () => true },
+            KTBackup: { createSafetyBackup: async () => ({ createdAt: 'now' }) },
+            toast: () => {}, refreshAll: () => {},
+          });
+          load(sb, 'promotion-service.js');
+          load(sb, 'promotion-ui.js');
+          sb.KTPromotionUI.render();
+          const btn = get('promoRunBtn');
+          const handler = btn && btn.onclick;
+          const isFn = typeof handler === 'function';
+          /* والفرع التاني: بعد تنفيذ ناجح، العميل لسه من غير سجل في settings —
+             الشاشة لازم توري التنفيذ وزر التراجع، وما ترميش. */
+          const runRec = { year: '2027', at: new Date().toISOString(), moved: 35, graduated: 27, movedNames: [], graduatedNames: [], actor: 'ا.ابانوب اسحق' };
+          let threw = '';
+          sb.KTPromotionUI.__state.lastRun = runRec;
+          try { sb.KTPromotionUI.render(); } catch (e) { threw = String(e && e.message || e); }
+          const undoBtn = get('promoUndoBtn');
+          const postRunOk = !threw && typeof (undoBtn && undoBtn.onclick) === 'function';
+          const resultShown = !threw && /promoResult/.test(String(get('promotionRoot').innerHTML));
+          return { ok: isFn && postRunOk && resultShown, detail: JSON.stringify({ handler: typeof handler, threw, undoHandler: typeof (undoBtn && undoBtn.onclick), resultShown }) };
+        });
+
         r.check('I290', 'the promotion screen is wired as an admin-only view, loads its two files, and is precached', () => {
           const app = read('app.js');
           const html = read('index.html');
@@ -4507,9 +4555,13 @@ export async function runUnit() {
           const inViews = /VALID_VIEWS=new Set\(\[[^\]]*'promotion'/.test(app) && /promotion:\(\)=>\{if\(window\.KTPromotionUI\)/.test(app);
           const view = /<section class="view" id="promotionView">/.test(html);
           const nav = /data-view="promotion"[^>]*/.test(html) && /class="nav-item side-item admin-only" data-view="promotion"/.test(html);
+          /* الشريط الجانبي بيتسكرول: البند لازم يبقى فوق الطية، ولوحة «المزيد» على الموبايل
+             لازم فيها نفس البند — الإتنين اتقاسوا في المتصفح بعد النشر. */
+          const aboveReports = html.indexOf('data-view="promotion"') < html.indexOf('data-view="reports"');
+          const inSheet = /class="sheet-item admin-only" data-view="promotion"/.test(html);
           const scripts = /promotion-service\.js/.test(html) && /promotion-ui\.js/.test(html);
           const precached = /'\.\/promotion-service\.js', '\.\/promotion-ui\.js'/.test(sw);
-          return { ok: inViews && view && nav && scripts && precached, detail: JSON.stringify({ inViews, view, nav, scripts, precached }) };
+          return { ok: inViews && view && nav && aboveReports && inSheet && scripts && precached, detail: JSON.stringify({ inViews, view, nav, aboveReports, inSheet, scripts, precached }) };
         });
 
         r.check('I291', 'the promotion never writes a card, a QR token, a servant assignment or an attendance row', () => {

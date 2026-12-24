@@ -43,6 +43,14 @@
                       () => { state.revs = {}; state.loadingRevs = false; render(); });
   }
 
+  /* كتابة سجل الترقية في settings المحلية — مصدر الشاشة الفوري بعد التنفيذ أو التراجع. */
+  function rememberRun(rec) {
+    try {
+      const s = root.KTData && root.KTData.state && root.KTData.state.settings;
+      if (s && rec && rec.year) s['promotionRun:' + rec.year] = rec;
+    } catch (_) { }
+  }
+
   async function build() {
     state.plan = P.plan(db(), { year: state.year });
     state.revs = await loadRevs();
@@ -80,7 +88,7 @@
     /* الاسم هنا «rec» مقصود: «run» اسم دالة التنفيذ، ولو استخدمت نفس الاسم هنا
        اللي بيتحط على الزر بيبقى السجل مش الدالة — والزر يبقى ميّت من غير أي خطأ. */
     const rec = state.lastRun || P.lastRunOf(db(), state.year);
-    const undo = rec ? P.undoFor(db(), state.year, Date.now()) : null;
+    const undo = P.undoOf(db(), rec, Date.now());
     const total = p.moves.length + p.graduating.length;
 
     host.innerHTML = [
@@ -130,7 +138,7 @@
 
       '<div class="panel data-panel"><h3>التراجع</h3>',
       '  <p class="dh-line">التراجع متاح لحد أول اجتماع أو جولة تبدأ بعد الترقية، وبحد أقصى ' + P.UNDO_DAYS + ' يوم — أيهما أقرب. بيرجّع نفس القيم اللي الترقية سجّلتها قبل التنفيذ.</p>',
-      rec ? '  <p class="dh-line">ترقية ' + esc(rec.year || state.year) + ' اتنفّذت ' + esc(String(rec.at || '').slice(0, 16).replace('T', ' ')) + (undo.allowed ? ' — التراجع متاح لحد ' + esc(String(undo.until).slice(0, 10).replace(/-/g, '/')) : (undo.undone ? '' : ' — ' + esc(undo.reason))) + '</p>' : '',
+      rec ? '  <p class="dh-line">ترقية ' + esc(rec.year || state.year) + ' اتنفّذت ' + esc(String(rec.at || '').slice(0, 16).replace('T', ' ')) + (undo && undo.allowed ? ' — التراجع متاح لحد ' + esc(String(undo.until).slice(0, 10).replace(/-/g, '/')) : (undo && undo.undone ? '' : (undo ? ' — ' + esc(undo.reason) : ''))) + '</p>' : '',
       (undo && undo.undone) ? '  <p class="dh-line">اترجعت يوم ' + esc(String(undo.undoneAt).slice(0, 16).replace('T', ' ')) + ' — الترقية دي مقفولة، ولو محتاج ترقية السنة دي تاني ابدأ ترقية جديدة.</p>' : '',
       (rec && undo && undo.allowed) ? '  <div class="btn-row"><button class="secondary-btn" id="promoUndoBtn"' + (state.undoBusy ? ' disabled' : '') + '>تراجع عن الترقية</button></div>' : '',
       '</div>',
@@ -184,6 +192,9 @@
       state.lastRun = run || null;
       state.frozen = null;
       state.busy = false;
+      /* السجل اللي رجع من السيرفر بيتكتب في settings المحلية على طول: الشاشة ما تستناش
+         kt_pull (اللي ممكن يرجع نسخة قديمة من الكاش لثانية ونص) عشان توري التنفيذ والتراجع. */
+      rememberRun(run);
       try { if (root.KTData && root.KTData.reload) await root.KTData.reload(); } catch (_) { }
       state.plan = P.plan(db(), { year: state.year });
       refreshAll(); render();
@@ -207,6 +218,7 @@
     try {
       const res = await root.KTDB.rpc('kt_unpromote', { p_year: rec.year || state.year, p_reason: state.reason || '' });
       state.lastRun = res || null;
+      rememberRun(res);
       state.undoBusy = false;
       try { if (root.KTData && root.KTData.reload) await root.KTData.reload(); } catch (_) { }
       state.plan = P.plan(db(), { year: state.year });
