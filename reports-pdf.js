@@ -144,7 +144,10 @@
           if (++guard > 400) break;
           const headH = withHead ? HEAD : 5;
           const room = Math.floor((bottom - y - headH - PAD) / LEAD);
-          if (room < 1) { doc.ensure(bottom); withHead = false; continue; }
+          /* مفيش مكان لسطر: ننقل لصفحة جديدة ونفضل محتفظين بالعنوان لحد ما أول جزء
+             يتطبع فعلًا. (FIX-060: كان بيشيل العنوان هنا قبل أي رسم، فمجموعة تبدأ في
+             آخر الصفحة كانت بتطبع أسماءها من غير عنوان ولا عدد خالص.) */
+          if (room < 1) { doc.ensure(bottom); continue; }
           const chunk = rows.slice(i, i + room);
           const h = headH + Math.max(chunk.length, 1) * LEAD + PAD;
           k.rect(page.bg, L, y, CW, h, g.tint || C.tint);
@@ -705,8 +708,9 @@
      العدد اللي جنب العنوان هو عدد الأسماء المعروضة فعلًا — مش رقم محسوب من حتة تانية. */
   const GROUP_TINT = { visited: '#EDF5F0', pending: '#FBEDEA' };
   /* مجموعتا الأسماء، وكل مجموعة متجمّعة تحت الخادم المسؤول.
-     ترتيب الخدام هو ترتيب جدول الخدام فوق بالظبط (data.rows)، واللي بلا خادم آخر الكل
-     بنفس الاسم اللي الجدول بيستخدمه. خادم ملوش حد في المجموعة مش بيطبع سطر فاضي. */
+     ترتيب الخدام هو ترتيب جدول الخدام فوق بالظبط (data.rows)، واللي بلا خادم بياخد
+     مكانه في نفس الترتيب زي ما هو في الجدول (مش آخر الكل بالضرورة)، وبنفس الاسم اللي
+     الجدول بيستخدمه. خادم ملوش حد في المجموعة مش بيطبع سطر فاضي. */
   function roundNameGroups(data) {
     const sortAr = (a, b) => String(a).localeCompare(String(b), 'ar');
     const order = (data.rows || []).map(r => String(r.name));
