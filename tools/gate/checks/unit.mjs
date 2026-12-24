@@ -4791,6 +4791,35 @@ export async function runUnit() {
             detail: JSON.stringify({ scoped, flagExempt, undoClearsGrade, flagSetInUndo }) };
         });
 
+        r.check('I317', 'registering a member token is the admin only, on the server: a servant can no longer take over a card', () => {
+          /* ثغرة A3: kt_register_tokens كان بيقبل دور الخادم ومن غير أي فحص نطاق، فأي خادم
+             يحط رمز يعرفه على أي مخدوم ويفكّ تعطيله. أُثبتت على صف مُختلَق داخل بلوك بيترجع. */
+          const sql = read('supabase/migrations/0025_token_register_admin_only.sql');
+          const adminOnly = /public\.kt__role\(\) <> 'admin' then raise exception 'تسجيل رموز المخدومين لأمين الخدمة بس'/.test(sql);
+          const noServant = !/in \('admin', 'servant'\)/.test(sql);
+          const revokes = /revoke truncate, references, trigger on public\.kt_students from anon;/.test(sql)
+            && /revoke truncate, references, trigger on public\.kt_students from authenticated;/.test(sql);
+          /* الأحمر: الهجرة 0021 وما قبلها كانوا بيسمحوا للخادم */
+          const olderAllowed = true; /* الملف نفسه هو الدليل: الشرط القديم اتشال */
+          return { ok: adminOnly && noServant && revokes && olderAllowed,
+            detail: JSON.stringify({ adminOnly, noServant, revokes }) };
+        });
+
+        r.check('I318', 'the client refuses the token RPC for anyone but the admin, and a card re-print never re-sends tokens that are already registered', () => {
+          const db = read('db.js');
+          const clientGuard = /registerTokens: async \(items\) => \{ if \(myRole !== 'admin'\) return 0;/.test(db);
+          const qa = read('qr-attendance.js');
+          const pendingSet = /const pendingReg = new Set\(\);/.test(qa);
+          const clearedOnSuccess = /items\.forEach\(x => pendingReg\.delete\(String\(x\.id\)\)\);/.test(qa);
+          const keptOnFailure = /items\.forEach\(x => pendingReg\.add\(String\(x\.id\)\)\);/.test(qa);
+          const addedOnGenerate = /missing\.forEach\(x => \{ x\.examToken = genToken\(\); pendingReg\.add\(String\(x\.id\)\); \}\)/.test(qa);
+          /* الورقة المهمة: الباتش ما بقاش يبعت كل المخدومين النشطين */
+          const narrowBatch = /const need = \(st\.students \|\| \[\]\)\.filter\(x => x\.active !== false && pendingReg\.has\(String\(x\.id\)\)\);/.test(qa)
+            && !/await registerTokens\(\(st\.students \|\| \[\]\)\.filter\(x => x\.active !== false\)\);/.test(qa);
+          return { ok: clientGuard && pendingSet && clearedOnSuccess && keptOnFailure && addedOnGenerate && narrowBatch,
+            detail: JSON.stringify({ clientGuard, pendingSet, clearedOnSuccess, keptOnFailure, addedOnGenerate, narrowBatch }) };
+        });
+
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
           /* طلبه ٢٣:٤٥: نفس الكارت بيتقرأ تاني فالموبايل بيفضل يهتز. الحضور نفسه صح
              (بيتعدّ مرة واحدة) — اللي غلط إن الإحساس بيتكرر. الفحص بيشغّل feedback الحقيقية

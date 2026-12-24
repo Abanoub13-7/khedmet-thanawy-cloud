@@ -43,20 +43,28 @@
     const missing = targets.filter(x => !TOKEN_RE.test(String(x.examToken || '')));
     if (!missing.length) return true;
     if (!root.isSecureContext || !crypto.getRandomValues) { if (!opts.quiet && root.toast) toast('المتصفح ده مش بيدعم توليد الرموز الآمنة'); return false; }
-    missing.forEach(x => { x.examToken = genToken(); });
+    missing.forEach(x => { x.examToken = genToken(); pendingReg.add(String(x.id)); });
     const ok = await trySave();
-    if (!ok) { missing.forEach(x => { delete x.examToken; }); return false; }
+    if (!ok) { missing.forEach(x => { delete x.examToken; pendingReg.delete(String(x.id)); }); return false; }
     registerTokens(missing).catch(() => {});
     if (!opts.quiet && root.toast) toast('اتولّدت رموز الكارنيهات لـ ' + missing.length + ' مخدوم');
     return true;
   }
   /* تسجيل الرموز على السيرفر (جدول البحث بتاع صفحة المخدوم). idempotent: يتكرر بأمان. */
+  /* اللي محتاج تسجيل بس: اللي رمزه اتولّد دلوقتي، أو اللي تسجيله فشل قبل كده في الجلسة دي.
+     كل مخدوم متسجّل ما بيتبعتش تاني، فإعادة طبع الكارنيهات ما بتعيدش كتابة رمز موجود. */
+  const pendingReg = new Set();
   async function registerTokens(list) {
     const items = (list || []).filter(x => x && TOKEN_RE.test(String(x.examToken || ''))).map(x => ({ id: x.id, t: x.examToken }));
     if (!items.length) return true;
     if (!root.KTDB || typeof root.KTDB.registerTokens !== 'function') return false;
-    try { await root.KTDB.registerTokens(items); return true; }
+    try {
+      await root.KTDB.registerTokens(items);
+      items.forEach(x => pendingReg.delete(String(x.id)));
+      return true;
+    }
     catch (e) {
+      items.forEach(x => pendingReg.add(String(x.id)));
       /* الرسالة القديمة كانت بتقول للأمين يشغّل «باتش SQL 2.0.0» — تعليمات من نسخة قديمة، ومضللة
          لما السبب الحقيقي اتصال أو جلسة. دلوقتي بتقول اللي بيحصل فعلًا، وإن التسجيل بيتكرر لوحده. */
       if (root.toast) toast('الرموز محفوظة على الجهاز، بس تسجيلها على السيرفر فشل (غالبًا الاتصال أو الجلسة). هيتكرر تلقائيًا أول ما الاتصال يرجع — جرّب تحديث الصفحة، ولو فضلت، سجّل دخولك تاني.');
@@ -72,7 +80,10 @@
       try {
         if (!await ensureTokens(null, { quiet: true })) return false;
         const st = D();
-        await registerTokens((st.students || []).filter(x => x.active !== false));
+        /* اللي محتاج تسجيل بس — مش كل المخدومين. القايمة الكاملة كانت بتعيد كتابة
+           رموز متسجّلة أصلًا مع كل فتح لشاشة الكارنيهات. */
+        const need = (st.students || []).filter(x => x.active !== false && pendingReg.has(String(x.id)));
+        if (need.length) await registerTokens(need);
       } catch (e) { /* محاولة تانية عند الفتح الجاي */ autoEnsured = false; }
     })();
   }
