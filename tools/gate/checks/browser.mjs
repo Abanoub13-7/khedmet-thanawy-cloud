@@ -278,7 +278,7 @@ export async function runBrowser(opts = {}) {
       return { ok, detail: JSON.stringify({ line, after }) };
     });
 
-    await step('I267', 'the regularity screen opens the member page and keeps its own detail dialog', async p => {
+    await step('I267', 'regularity keeps its follow-up destination and its detail dialog now opens the member page', async p => {
       await linkPage(p);
       await seedLinks(p, 'admin');
       await p.evaluate(() => {
@@ -299,23 +299,40 @@ export async function runBrowser(opts = {}) {
       });
       await p.evaluate(() => window.go('regularity'));
       await p.waitForTimeout(900);
-      const follow = await p.evaluate(() => { const b = document.querySelector('[data-follow]'); if (!b) return 'none'; b.click(); return 'clicked'; });
-      await p.waitForTimeout(800);
-      const fromFollow = await p.evaluate(() => { const d = document.getElementById('qpBody'); const dlg = d && d.closest('dialog'); return !!(dlg && dlg.open); });
-      if (follow === 'clicked') { await p.evaluate(() => { const c = document.getElementById('qpClose'); if (c) c.click(); }); await p.waitForTimeout(400); }
-      const regText = await p.evaluate(() => (document.getElementById('regularityRoot') || document.querySelector('#regularityView') || {}).textContent ? (document.getElementById('regularityRoot') || document.querySelector('#regularityView')).textContent.slice(0, 120) : 'no-root');
-      const detailBtn = await p.evaluate(() => {
+      /* نصف أول: «يحتاج متابعة» لسه بيفتح الافتقاد — ده اختبار عدم-تغيير، لازم يعدي
+         على 2.11.8 كمان. نصف تاني: زرار «صفحة المخدوم» في التفاصيل بيفتح الصفحة. */
+      const follow = await p.evaluate(async () => {
+        const b = document.querySelector('[data-follow]');
+        if (!b) return { clicked: false };
+        b.click();
+        await new Promise(r => setTimeout(r, 900));
+        /* اليوم «يحتاج متابعة» بيودّي على التواصل وبيحط اسم المخدوم في البحث — ده
+           المسار اللي لازم يفضل زي ما هو. */
+        const q = document.getElementById('outSearch');
+        const profile = document.getElementById('qpBody');
+        const pdlg = profile && profile.closest('dialog');
+        const view = document.querySelector('.view.active');
+        return { clicked: true, view: view && view.id, search: q ? q.value : null, profileOpen: !!(pdlg && pdlg.open) };
+      });
+      await p.evaluate(() => { const c = document.querySelector('[data-fu-close], #fuClose'); if (c) c.click(); });
+      await p.waitForTimeout(300);
+      const detailBtn = await p.evaluate(async () => {
         const dbtn = document.querySelector('[data-detail]');
-        if (dbtn) dbtn.click();
+        if (!dbtn) return 'no-detail-button';
+        dbtn.click();
+        await new Promise(r => setTimeout(r, 500));
         const dlg = document.getElementById('regStudentDialog');
         if (!dlg || !dlg.open) return 'no-dialog';
         const b = Array.from(dlg.querySelectorAll('button')).find(x => x.textContent.trim() === 'صفحة المخدوم');
-        return b ? 'found' : 'missing';
+        if (!b) return 'missing';
+        b.click();
+        await new Promise(r => setTimeout(r, 700));
+        const pr = document.getElementById('qpBody');
+        const pdlg = pr && pr.closest('dialog');
+        return (pdlg && pdlg.open) ? 'opened' : 'not-opened';
       });
-      await p.waitForTimeout(500);
-      /* مسار «يحتاج متابعة» بيتأكد لما التصنيف يطلّع زرار؛ مسار التفاصيل بيتأكد دايمًا. */
-      const ok = detailBtn === 'found' && (follow === 'none' || fromFollow === true);
-      return { ok, detail: JSON.stringify({ follow, fromFollow, detailBtn, regText }) };
+      const ok = follow.clicked && follow.view === 'outreachView' && follow.search === 'أحمد' && !follow.profileOpen && detailBtn === 'opened';
+      return { ok, detail: JSON.stringify({ follow, detailBtn }) };
     });
 
     await step('I268', 'a cold start carries the target: the meeting opens, and a bad id lands on the dashboard quietly', async p => {

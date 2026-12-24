@@ -71,9 +71,9 @@
     host.querySelectorAll('[data-cat]').forEach(b => b.addEventListener('click', () => { f.view = 'all'; f.category = b.dataset.cat; render(); window.scrollTo({ top: 0 }); }));
     host.querySelectorAll('[data-detail]').forEach(b => b.addEventListener('click', () => studentDetail(b.dataset.detail, rep)));
     host.querySelectorAll('[data-follow]').forEach(b => b.addEventListener('click', async () => {
-      /* «يحتاج متابعة» بيفتح صفحة المخدوم (فيها آخر تواصل وأزرار الافتقاد)،
-         ولغير الأمين بيفضل يروح للافتقاد مباشرة زي الأول. */
-      if (root.KTLink && root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin() && root.KTLink.openStudent(b.dataset.follow)) return;
+      /* «يحتاج متابعة» بيفضل يفتح الافتقاد مباشرة زي ما كان — ده المسار اللي الأمين
+         بيدوس عليه أكتر حاجة، والخطوة دي زيادة مش تغيير. صفحة المخدوم ليها زرارها
+         في نافذة التفاصيل. */
       const stu = S.students.find(x => x.id === b.dataset.follow); if (!stu) return;
       await root.go('outreach'); const q = $('outSearch'); if (q) { q.value = stu.name; q.dispatchEvent(new Event('input')); }
     }));
