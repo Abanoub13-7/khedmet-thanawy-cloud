@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.11.25-cloud">
+  <meta name="kt-version" content="v1-2.11.26-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -328,7 +328,6 @@
     <nav class="side-nav" aria-label="التنقل الرئيسي">
       <button class="nav-item side-item active" data-view="dashboard" title="الرئيسية"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-home"/></svg></span><span class="side-label">الرئيسية</span></button>
       <span class="side-group" aria-hidden="true">الخدمة</span>
-      <button class="nav-item side-item admin-only" data-view="promotion" title="ترقية السنة"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-cap"/></svg></span><span class="side-label">ترقية السنة</span></button>
       <button class="nav-item side-item" data-view="students" title="المخدومون"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-cap"/></svg></span><span class="side-label">المخدومون</span></button>
       <button class="nav-item side-item" data-view="servants" title="الخدام"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-users"/></svg></span><span class="side-label">الخدام</span></button>
       <span class="side-group" aria-hidden="true">الاجتماعات</span>
@@ -644,6 +643,13 @@
         </div>
       </section>
 
+      <h3 class="group-title admin-only" id="grpYear">السنة الدراسية</h3>
+      <div class="panel settings-card admin-only" id="promotionCard">
+        <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-cap"/></svg></div>
+        <div><h3>ترقية السنة</h3><p>ترقية المخدومين مرة واحدة في السنة — بتنقل الصفوف وتخرّج تالتة، وبتفتح الشاشة الكاملة بمعاينتها.</p></div>
+        <button type="button" class="secondary-btn" id="openPromotionBtn" data-view="promotion">فتح</button>
+      </div>
+
       <h3 class="group-title" id="grpTemplates">القوالب</h3>
       <div class="panel data-panel set-list" id="templatesCard">
         <div class="set-row"><div class="set-txt"><b>رسائل أعياد الميلاد</b><small>تعديل القوالب واختيار الافتراضي</small></div><button type="button" class="secondary-btn" id="bdOpenTemplatesSettings">إدارة</button></div>
@@ -672,7 +678,7 @@
         <div><h3>نسخة التطبيق</h3><p>الرقم ده هو اللي بيتقال لو حصلت مشكلة: <b id="appVersionText" dir="ltr">—</b></p></div>
         <button type="button" class="secondary-btn" id="appVersionCheck">تحقق من التحديث</button>
       </div>
-      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.25 · Supabase + PWA</div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.26 · Supabase + PWA</div>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>
@@ -695,7 +701,6 @@
       <button type="button" class="sheet-item" data-view="contests"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-trophy"/></svg></span><span class="sheet-txt"><strong>المسابقات</strong><small>نقط الحضور والاختبارات ولوحة الترتيب</small></span></button>
       <button type="button" class="sheet-item" data-view="servants"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-users"/></svg></span><span class="sheet-txt"><strong>الخدام</strong><small>فريق الخدمة والمسؤولون عن الفقرات</small></span></button>
       <button type="button" class="sheet-item" data-view="regularity"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-activity"/></svg></span><span class="sheet-txt"><strong>الانتظام</strong><small>متابعة انتظام المخدومين</small></span></button>
-      <button type="button" class="sheet-item admin-only" data-view="promotion"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-cap"/></svg></span><span class="sheet-txt"><strong>ترقية السنة</strong><small>ترقية المخدومين مرة واحدة في السنة</small></span></button>
       <button type="button" class="sheet-item" data-view="reports"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chart"/></svg></span><span class="sheet-txt"><strong>التقارير</strong><small>ملخص الحضور والغياب</small></span></button>
       <button type="button" class="sheet-item" data-view="settings"><span class="sheet-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gear"/></svg></span><span class="sheet-txt"><strong>الإعدادات</strong><small>الأمان والبيانات والنسخ الاحتياطي</small></span></button>
       </div>
