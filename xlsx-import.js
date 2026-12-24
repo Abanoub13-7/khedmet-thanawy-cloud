@@ -108,6 +108,7 @@
       return rec;
     }).filter(p => p.number);
   }
+  const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
   const isoLike = s => /^\d{4}-\d{1,2}-\d{1,2}$/.test(s) || /^\d{1,2}[\/\-.]\d{1,2}[\/\-.]\d{4}$/.test(s);
 
   function rowsToStudents(rows, existingStudents) {
@@ -150,6 +151,16 @@
       out.push(rec);
     }
     if (!out.length) throw new Error('لا توجد صفوف مخدومين في الملف.');
+    /* الصفوف المعروفة بس. الملف كان بيعدّي أي صف دراسي زي «رابعة ثانوي»، والمخدوم
+       يظهر بعد كده تحت «المستثنيين» في الترقية كأنه صف غير معروف — يعني بيختفي من
+       الترقية بصمت. الرفض هنا بيسمّي كل صف وقيمته، والمعاينة مابتكملش. */
+    const badGrades = out.filter(r => GRADES.indexOf(String(r.grade || '').trim()) < 0);
+    if (badGrades.length) {
+      const list = badGrades.slice(0, 8).map(r => '«' + (r.name || r.id || 'بلا اسم') + '»: «' + (String(r.grade || '').trim() || '(فاضي)') + '»').join('، ');
+      throw new Error('الصف الدراسي لازم يكون واحد من: ' + GRADES.join('، ') + '. الملف فيه ' + badGrades.length
+        + ' صف بصف دراسي غير معروف: ' + list + (badGrades.length > 8 ? ' وغيرهم' : '')
+        + '. صحّح الصف في الملف واستورد تاني — مفيش استيراد ناقص.');
+    }
     return out;
   }
 

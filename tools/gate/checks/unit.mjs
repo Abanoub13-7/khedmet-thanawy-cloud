@@ -4566,6 +4566,231 @@ export async function runUnit() {
           return { ok, detail: JSON.stringify({ settingsRefuses: !fromSettings.allowed, handAllows: !!(fromHand && fromHand.allowed), writesAfterReload, readsHand }) };
         });
 
+        r.check('I307', 'the undo compares the member data, not the row revision: a no-op resync no longer blocks a legitimate undo, and a real edit still does', () => {
+          /* العيب اللي صاحب الخدمة شافه بنفسه: ترقية حقيقية، ثم استرجاع، فالسيرفر رفض
+             «حد عدّل بعد الترقية» و٤٠ من ٦٢ صف اتسمّوا — ولا حقل واحد اتغيّر. السبب إن
+             الحارس كان بيقارن رقم إصدار الصف، والتطبيق بيزوّد الرقم مع أي كتابة، حتى
+             كتابة بنفس القيم. المقارنة بقت على بيانات المخدوم نفسها. */
+          const sql = read('supabase/migrations/0023_promotion_guards.sql');
+          const old22 = read('supabase/migrations/0022_promotion_undo.sql');
+          const afterRecorded = /'after', after_snap/.test(sql) && /after_snap := after_snap \|\| jsonb_build_array/.test(sql);
+          const comparesFields = ['grade', 'status', 'active', 'graduatedAt', 'graduatedFrom', 'promotionYear']
+            .every(k => new RegExp("cur_data->>'" + k + "'").test(sql));
+          const fromAfter = /jsonb_array_elements\(coalesce\(run->'after'/.test(sql);
+          /* ولا مقارنة بأرقام الإصدارات في مسار الرفض */
+          const undoBody = sql.slice(sql.indexOf('create or replace function public.kt_unpromote'));
+          const noRevCompare = !/afterRevs/.test(undoBody) && !/cur_rev is distinct from/.test(undoBody);
+          /* الأحمر: النسخة اللي كانت في الإنتاج (0022) بتقارن بالأرقام ومفيش عندها after */
+          const oldComparesRevs = /afterRevs/.test(old22);
+          const oldHasNoAfter = !/'after', after_snap/.test(old22);
+          return { ok: afterRecorded && comparesFields && fromAfter && noRevCompare && oldComparesRevs && oldHasNoAfter,
+            detail: JSON.stringify({ afterRecorded, comparesFields, fromAfter, noRevCompare, oldComparesRevs, oldHasNoAfter }) };
+        });
+
+        r.check('I308', 'a device still holding the promoted state cannot write it back over an undo or a restore: promotion data is written by the promotion functions only', () => {
+          /* جهاز فاتح الصفحة قبل الترقية لسه شايل الحالة بعدها؛ أي كتابة منه بعد الاسترجاع
+             كانت بترجّع الصف المترقّي فوق اللي اترجع. الحارس في الـtrigger بيرفض أي كتابة
+             بتحطّ promotionYear على صف مفيهوش، إلا لو الدالة نفسها فاتحة العلم. */
+          const sql = read('supabase/migrations/0023_promotion_guards.sql');
+          const guard = sql.slice(sql.indexOf('حارس الترقية'), sql.indexOf('if public.kt__role() = \'admin\''));
+          const refuses = /coalesce\(current_setting\('kt\.promotion_write', true\), ''\) <> '1'/.test(guard)
+            && /new\.data \? 'promotionYear'/.test(guard) && /not \(old\.data \? 'promotionYear'\)/.test(guard);
+          const promoteSets = /set_config\('kt\.promotion_write', '1', true\)/.test(sql.slice(sql.indexOf('create or replace function public.kt_promote'), sql.indexOf('create or replace function public.kt_unpromote')));
+          const undoSets = /set_config\('kt\.promotion_write', '1', true\)/.test(sql.slice(sql.indexOf('create or replace function public.kt_unpromote')));
+          /* الحارس قبل فرع الأمين: بيغطي كتابة الأدمن من التطبيق كمان، مش الخادم بس */
+          const beforeAdminBranch = sql.indexOf('حارس الترقية') < sql.indexOf("if public.kt__role() = 'admin'");
+          /* الأحمر: النسخة اللي في الإنتاج (0022/0021) مفيهاش حارس خالص */
+          const oldHasNoGuard = !/promotion_write/.test(read('supabase/migrations/0022_promotion_undo.sql'));
+          return { ok: refuses && promoteSets && undoSets && beforeAdminBranch && oldHasNoGuard,
+            detail: JSON.stringify({ refuses, promoteSets, undoSets, beforeAdminBranch, oldHasNoGuard }) };
+        });
+
+        await run('I309', 'every member is ticked by default, one untick removes exactly that member from the run and shows them by name under «المستثنيين», and the counters follow', async () => {
+          /* الفحص بيقيس السلوك: بيرندر الشاشة في document مزيّف، بيقرا المربعات المرسومة،
+             بيعمل untick على واحد بنفس الـhandler المركّب، وبيقرا النتيجة. */
+          const el = id => {
+            const node = {
+              id, _html: '', addEventListener() {}, removeEventListener() {}, appendChild() {}, remove() {},
+              setAttribute() {}, getAttribute: () => null, classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+              style: {}, dataset: {}, textContent: '', value: '', hidden: false,
+              insertBefore() {}, focus() {}, closest: () => null, dispatchEvent() {},
+              querySelector: () => null,
+              /* نفس المربع بيرجع بنفس الكائن في كل نداء — عشان الـhandler اللي الشاشة
+                 بتركّبه يفضل على المربع اللي الفحص بيقراه (المتصفح الحقيقي بيعمل كده). */
+              querySelectorAll(sel) {
+                if (sel !== 'input[data-tick]') return [];
+                const cache = this._boxes || (this._boxes = {});
+                const tags = String(this.innerHTML).match(/<input[^>]*data-tick="[^"]+"[^>]*>/g) || [];
+                return tags.map(tag => {
+                  const tid = (tag.match(/data-tick="([^"]+)"/) || [])[1];
+                  const box = cache[tid] || (cache[tid] = { id: 'box-' + tid, onchange: null, getAttribute: k => (k === 'data-tick' ? tid : null), setAttribute() {}, classList: { add() {}, remove() {} } });
+                  box.checked = /\bchecked\b/.test(tag);
+                  return box;
+                });
+              },
+            };
+            Object.defineProperty(node, 'innerHTML', { get() { return this._html; }, set(v) { this._html = v; } });
+            return node;
+          };
+          const nodes = {};
+          const get = id => (nodes[id] || (nodes[id] = el(id)));
+          const doc = { readyState: 'complete', addEventListener() {}, removeEventListener() {}, getElementById: get,
+            createElement: () => el('x'), createTextNode: () => el('x'), querySelector: () => null, querySelectorAll: () => [],
+            body: el('body'), head: el('head'), documentElement: el('html'), hidden: false };
+          const st = pst({ students: [
+            { id: 'S1', name: 'كيرلس', grade: 'أولى ثانوي', active: true },
+            { id: 'S2', name: 'مارينا', grade: 'تانية ثانوي', active: true },
+            { id: 'S3', name: 'بيشوي', grade: 'تالتة ثانوي', active: true },
+          ], settings: {} });
+          const sb = makeSandbox({
+            document: doc,
+            KTData: { state: st, pendingInfo: () => ({ count: 0 }), reload: async () => {} },
+            KTRole: { isAdmin: () => true },
+            KTDB: { rpc: async name => (name === 'kt_student_revs' ? st.students.map(s => ({ id: s.id, rev: 5 })) : null) },
+            KTManager: { isConfigured: () => false, prompt: async () => true },
+            KTBackup: { createSafetyBackup: async () => ({ createdAt: 'now' }) },
+            toast: () => {}, refreshAll: () => {},
+          });
+          load(sb, 'promotion-service.js');
+          load(sb, 'promotion-ui.js');
+          sb.KTPromotionUI.render();
+          /* أرقام الإصدارات بتتجاب من السيرفر بعد أول رسم، والرسم بيتكرر لما توصل —
+             الفحص بيستنى الدورة دي زي ما المتصفح بيعمل. */
+          await new Promise(res => setTimeout(res, 30));
+          sb.KTPromotionUI.render();
+          await new Promise(res => setTimeout(res, 30));
+          const root = get('promotionRoot');
+          const boxes = root.querySelectorAll('input[data-tick]');
+          const allTicked = boxes.length === 3 && boxes.every(b => b.checked === true);
+          const box = boxes.filter(b => b.getAttribute('data-tick') === 'S1')[0];
+          const wired = !!(box && typeof box.onchange === 'function');
+          if (wired) box.onchange({ target: { getAttribute: () => 'S1', checked: false } });
+          await new Promise(res => setTimeout(res, 30));
+          const after = String(root.innerHTML);
+          const frozen = sb.KTPromotionUI.__state.frozen;
+          const plan = sb.KTPromotionUI.__state.plan;
+
+          const outOfRun = !!(frozen && frozen.moves.every(m => m.id !== 'S1'));
+          const namedUnderExcluded = /promoExcludedTitle/.test(after)
+            && new RegExp('data-tick="S1"[^>]*').test(after.slice(after.indexOf('promoExcludedTitle')))
+            && /المستثنيين \(1\)/.test(after) && /كيرلس/.test(after.slice(after.indexOf('promoExcludedTitle')));
+          const counters = /<strong>2<\/strong> في الدفعة/.test(after) && /شلتهم بنفسك/.test(after);
+          /* والرجوع بلمسة تانية */
+          const back = root.querySelectorAll('input[data-tick]').filter(b => b.getAttribute('data-tick') === 'S1')[0];
+          if (back && typeof back.onchange === 'function') back.onchange({ target: { getAttribute: () => 'S1', checked: true } });
+          const restored = sb.KTPromotionUI.__state.plan.moves.length === 2 && sb.KTPromotionUI.__state.unticked.size === 0;
+          return { ok: allTicked && wired && outOfRun && namedUnderExcluded && counters && restored,
+            detail: JSON.stringify({ boxes: boxes.length, allTicked, wired, outOfRun, namedUnderExcluded, counters, restored, planMoves: plan && plan.moves.length }) };
+        });
+
+        r.check('I310', 'the tick row is built for a phone: the whole name is the tap target and the CSS sets a 44px+ row (a layout reading of the CSS and markup, not a browser pixel measurement)', () => {
+          const css = read('redesign.css');
+          const rowRule = /\.promo-tick\{[^}]*min-height:44px/.test(css);
+          const mobileRule = /@media \(max-width:480px\)\{[^}]*\.promo-tick\{min-height:48px/.test(css.replace(/\n/g, ''));
+          const boxSize = /\.promo-tick input\[type=checkbox\]\{[^}]*width:22px;height:22px/.test(css);
+          const nameFlexes = /\.promo-tick-name\{[^}]*flex:1 1 auto/.test(css);
+          const chipStays = /\.promo-tick \.chip\{[^}]*flex:0 0 auto/.test(css);
+          const ui = read('promotion-ui.js');
+          /* الاسم جوّه label: الضغط على الاسم نفسه بيعلّم/يشيل، مش المربع الصغير بس */
+          const labelled = /<label class="promo-tick[^"]*">\s*'?\s*\+?\s*'<input type="checkbox" data-tick=/.test(ui) || /<label class="promo-tick/.test(ui);
+          const inputInside = ui.indexOf('<label class="promo-tick') < ui.indexOf('<input type="checkbox" data-tick=');
+          const precached = /'\.\/redesign\.css'/.test(read('service-worker.js'));
+          return { ok: rowRule && mobileRule && boxSize && nameFlexes && chipStays && labelled && inputInside && precached,
+            detail: JSON.stringify({ rowRule, mobileRule, boxSize, nameFlexes, chipStays, labelled, inputInside, precached }) };
+        });
+
+        r.check('I311', 'the Excel import refuses an unknown grade and names the member and the value, instead of letting him turn up under «المستثنيين» later', () => {
+          /* الملف كان بياخد عمود الصف زي ما هو: «رابعة ثانوي» بتدخل، وبعدها المخدوم
+             يظهر في الترقية كصف غير معروف ومش بيتحرك — يعني بيختفي بصمت. */
+          const sb = makeSandbox({ KTData: { state: { students: [] } } });
+          load(sb, 'xlsx-import.js');
+          const rows = (grade) => [
+            [{ v: 'كود المخدوم' }, { v: 'اسم المخدوم' }, { v: 'الصف الدراسي' }],
+            [{ v: 'S1' }, { v: 'كيرلس فؤاد' }, { v: grade }],
+          ];
+          let msg = '';
+          try { sb.KTXlsxImport.rowsToStudents(rows('رابعة ثانوي'), []); } catch (e) { msg = String(e && e.message || e); }
+          const names = msg.indexOf('كيرلس فؤاد') >= 0 && msg.indexOf('رابعة ثانوي') >= 0;
+          const refuses = msg.indexOf('الصف الدراسي لازم يكون واحد من') >= 0 && msg.indexOf('مفيش استيراد ناقص') >= 0;
+          let emptyMsg = '';
+          try { sb.KTXlsxImport.rowsToStudents(rows(''), []); } catch (e) { emptyMsg = String(e && e.message || e); }
+          const emptyRefused = emptyMsg.indexOf('كيرلس فؤاد') >= 0 && emptyMsg.indexOf('(فاضي)') >= 0;
+          const good = sb.KTXlsxImport.rowsToStudents(rows('تانية ثانوي'), []);
+          const passes = good.length === 1 && good[0].grade === 'تانية ثانوي';
+          /* الحارس في النموذج (select) ما بيقدرش ينتج رابع — الملف كان الباب الوحيد */
+          const formLimited = /<select id="studentGrade" required><option>أولى ثانوي<\/option><option>تانية ثانوي<\/option><option>تالتة ثانوي<\/option><\/select>/.test(read('index.html'));
+          return { ok: names && refuses && emptyRefused && passes && formLimited,
+            detail: JSON.stringify({ names, refuses, emptyRefused, passes, formLimited, msg: msg.slice(0, 160) }) };
+        });
+
+        r.check('I312', 'the server refuses a grade outside the three on the write path, and the promotion still passes because every grade it writes is one of the three', () => {
+          const sql = read('supabase/migrations/0024_grade_guard.sql');
+          const guard = sql.slice(sql.indexOf('حارس الصف'), sql.indexOf('حارس الترقية'));
+          const checks = /new\.data->>'grade', ''\) not in \('أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'\)/.test(guard);
+          const namesBoth = /new\.data->>'name'/.test(guard) && /nullif\(new\.data->>'grade', ''\), '\(فاضي\)'/.test(guard);
+          const beforeRoles = sql.indexOf('حارس الصف') < sql.indexOf("if public.kt__role() = 'admin'");
+          const internalBypass = sql.indexOf('if auth.uid() is null then return new; end if;') < sql.indexOf("coalesce(new.data->>'grade', '')");
+          /* الأحمر: النسخة اللي قبلها (0023) مفيهاش الحارس ده خالص */
+          const oldHasNone = !/حارس الصف/.test(read('supabase/migrations/0023_promotion_guards.sql'));
+          /* الفرضية الصح: kt_promote بيكتب الصف فعلًا (jsonb_set '{grade}' بالانتقال)،
+             واللي بيخلّي الحارس ما يعطّلهوش إن اللي بيكتبه من التلاتة بس. الفحص بيقرا
+             خريطة الانتقال من الملف نفسه: مفيش قيمة رابعة ممكنة. */
+          const m21 = read('supabase/migrations/0021_promotion_rpc.sql');
+          const writesGrade = /jsonb_set\(cur_data, '\{grade\}', to_jsonb\(m->>'to'\)/.test(m21);
+          const transitionMap = /\(cur_grade = 'أولى ثانوي' and \(m->>'to'\) = 'تانية ثانوي'\)/.test(m21)
+            && /\(cur_grade = 'تانية ثانوي' and \(m->>'to'\) = 'تالتة ثانوي'\)/.test(m21);
+          /* التخرّج ما بيكتبش صف: بيكتب status/graduatedAt/graduatedFrom/promotionYear/active بس */
+          const gradBranch = m21.slice(m21.indexOf("if (m->>'to') = 'graduated' then"), m21.indexOf('else', m21.indexOf("if (m->>'to') = 'graduated' then")));
+          const gradWritesNoGrade = !/\{grade\}/.test(gradBranch);
+          const onlyAllowedTos = (m21.match(/m->>'to'\) = '([^']+)'/g) || []).every(x => /تانية ثانوي|تالتة ثانوي|graduated/.test(x));
+          return { ok: checks && namesBoth && beforeRoles && internalBypass && oldHasNone && writesGrade && transitionMap && gradWritesNoGrade && onlyAllowedTos,
+            detail: JSON.stringify({ checks, namesBoth, beforeRoles, internalBypass, oldHasNone, writesGrade, transitionMap, gradWritesNoGrade, onlyAllowedTos }) };
+        });
+
+        r.check('I313', 'a run recorded before the comparison guard is refused with a plain message, not undone silently with no comparison at all', () => {
+          /* سجل 0022 فيه before وafterRevs بس — مفيش لقطة بعد، فحلقة المقارنة كانت
+             بتلف على [] وتعدّي، والتراجع بيمشي من غير أي فحص. */
+          const sql = read('supabase/migrations/0023_promotion_guards.sql');
+          const guard = /if not \(run \? 'after'\) then/.test(sql);
+          const plain = /اتسجلت قبل حارس المقارنة/.test(sql) && /نسخة احتياطية/.test(sql);
+          /* قبل حلقة المقارنة نفسها، وقبل حلقة الاسترجاع */
+          const beforeCompare = sql.indexOf("if not (run ? 'after')") < sql.indexOf("for b in select * from jsonb_array_elements(coalesce(run->'after'");
+          const beforeRestore = sql.indexOf("if not (run ? 'after')") < sql.indexOf("coalesce(run->'before', '[]'::jsonb)");
+          /* والأحمر: النسخة القديمة (0022) ما كانتش بتسجّل after ولا بتفحصه */
+          const old22 = read('supabase/migrations/0022_promotion_undo.sql');
+          const oldUnprotected = !/run \? 'after'/.test(old22);
+          return { ok: guard && plain && beforeCompare && beforeRestore && oldUnprotected,
+            detail: JSON.stringify({ guard, plain, beforeCompare, beforeRestore, oldUnprotected }) };
+        });
+
+        r.check('I314', 'the promotion guard works in both directions: adding the marker and removing it are both refused without the promotion flag', () => {
+          const sql = read('supabase/migrations/0023_promotion_guards.sql');
+          const adds = /\(new\.data \? 'promotionYear'\) and not \(old\.data \? 'promotionYear'\)/.test(sql)
+            && /بتتكتب من زرار الترقية بس/.test(sql);
+          const removes = /\(old\.data \? 'promotionYear'\) and not \(new\.data \? 'promotionYear'\)/.test(sql)
+            && /بتتشال من زرار التراجع بس/.test(sql);
+          const flagGated = /coalesce\(current_setting\('kt\.promotion_write', true\), ''\) <> '1'/.test(sql);
+          /* والاتنين قبل فرع الأمين، فالكتابة من التطبيق بحساب أمين مش مستثناة */
+          const beforeAdmin = sql.indexOf("(old.data ? 'promotionYear')") < sql.indexOf("if public.kt__role() = 'admin'");
+          /* الأحمر: 0022/0021 ما فيهمش الحارس خالص */
+          const oldHasNone = !/promotion_write/.test(read('supabase/migrations/0022_promotion_undo.sql'));
+          return { ok: adds && removes && flagGated && beforeAdmin && oldHasNone,
+            detail: JSON.stringify({ adds, removes, flagGated, beforeAdmin, oldHasNone }) };
+        });
+
+        r.check('I315', 'the grade guard fires only on a write that changes the grade, and never on a promotion or undo write, so an undo that restores an empty grade still works', () => {
+          const sql = read('supabase/migrations/0024_grade_guard.sql');
+          const scoped = /tg_op = 'INSERT' or coalesce\(new\.data->>'grade', ''\) is distinct from coalesce\(old\.data->>'grade', ''\)/.test(sql);
+          const flagExempt = /coalesce\(current_setting\('kt\.promotion_write', true\), ''\) <> '1'\s*\n\s*and \(tg_op = 'INSERT'/.test(sql);
+          /* التراجع بيشيل مفتاح الصف لما يكون فاضي (0023) — المسار ده لازم يفضل مفتوح */
+          const undoClearsGrade = /cur_data := cur_data - 'grade'/.test(read('supabase/migrations/0023_promotion_guards.sql'));
+          const flagSetInUndo = /set_config\('kt\.promotion_write', '1', true\)/.test(read('supabase/migrations/0023_promotion_guards.sql'));
+          /* الدليل الأحمر للفحص ده هو تشغيله على الشجرة قبل التعديل (كان بيفحص كل
+             كتابة من غير شرط تغيّر الصف)، مش شرط جوه الفحص نفسه. */
+          return { ok: scoped && flagExempt && undoClearsGrade && flagSetInUndo,
+            detail: JSON.stringify({ scoped, flagExempt, undoClearsGrade, flagSetInUndo }) };
+        });
+
         r.check('I290', 'the promotion screen is wired as an admin-only view, loads its two files, and is precached', () => {
           const app = read('app.js');
           const html = read('index.html');

@@ -6,7 +6,7 @@
   const P = root.KTPromotion;
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const state = { year: '', reason: '', plan: null, revs: null, busy: false, lastRun: null, undoBusy: false, loadedFor: null, frozen: null, backupAt: null };
+  const state = { year: '', reason: '', plan: null, base: null, unticked: new Set(), revs: null, busy: false, lastRun: null, undoBusy: false, loadedFor: null, frozen: null, backupAt: null };
 
   const db = () => (root.KTData && root.KTData.state) || {};
   const isAdmin = () => !!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin());
@@ -52,9 +52,26 @@
   }
 
   async function build() {
-    state.plan = P.plan(db(), { year: state.year });
+    state.base = P.plan(db(), { year: state.year });
+    pruneTicks();
+    state.plan = P.withTicks(state.base, state.unticked);
     state.revs = await loadRevs();
     state.loadedFor = state.year;
+  }
+
+  /* الشيل متعلّق بالكود: مخدوم اتشال من القايمة (اتخرج أو بقى غير نشط) ما يفضلش
+     معلّم كإنه متشال، ومخدوم جديد يدخل معلم زي الباقي. */
+  function pruneTicks() {
+    const live = new Set(((state.base && state.base.moves) || []).concat((state.base && state.base.graduating) || []).map(m => String(m.id)));
+    Array.from(state.unticked).forEach(id => { if (!live.has(String(id))) state.unticked.delete(id); });
+  }
+
+  /* لمسة واحدة بتشيل أو بترجّع، والأرقام والقوايم بتتحدّث في نفس اللحظة */
+  function toggleTick(id, on) {
+    const key = String(id || '');
+    if (!key) return;
+    if (on) state.unticked.delete(key); else state.unticked.add(key);
+    render(true);
   }
 
   function revsMissing() { return !P.revsComplete(state.plan, state.revs); }
@@ -69,17 +86,33 @@
     return stops;
   }
 
+  /* صف مخدوم واحد: المربع نفسه هو اللي بيتلمس، والاسم كله علامة عليه — هدف لمس
+     كبير على الموبايل بدل مربع ١٦ بكسل. */
+  function tickRow(m, toLabel, cls) {
+    const on = !state.unticked.has(String(m.id));
+    return '<label class="promo-tick' + (on ? '' : ' off') + '">' +
+      '<input type="checkbox" data-tick="' + esc(m.id) + '"' + (on ? ' checked' : '') + ' aria-label="' + esc(m.name) + '">' +
+      '<span class="promo-tick-name">' + esc(m.name) + '</span>' +
+      '<span class="chip ' + (cls || '') + '">' + esc(toLabel) + '</span>' +
+      '</label>';
+  }
+
   function names(list, cls) {
     return list.map(x => '<span class="chip ' + (cls || '') + '">' + esc(x.name) + (x.why ? ' — ' + esc(x.why) : '') + '</span>').join(' ');
   }
 
-  function render() {
+  function render(keepScroll) {
     const host = $('promotionRoot');
     if (!host) return;
+    /* التحديد بيعيد رسم الشاشة، فبنرجّع مكان التمرير زي ما كان — على الموبايل
+       إعادة الرسم من غير ده بترجّع الأمين لأول الصفحة مع كل لمسة. */
+    const sy = keepScroll ? (root.pageYOffset || 0) : 0;
     if (!isAdmin()) { host.innerHTML = '<div class="panel empty-hint">ترقية السنة لأمين الخدمة بس.</div>'; return; }
     if (!state.year) state.year = defaultYear();
     ensureRevs();
-    const p = state.plan || P.plan(db(), { year: state.year });
+    state.base = P.plan(db(), { year: state.year });
+    pruneTicks();
+    const p = P.withTicks(state.base, state.unticked);
     state.plan = p;
     state.frozen = P.freeze(state.plan, state.revs, state.year);
     const stops = preflightList();
@@ -105,22 +138,27 @@
 
       '<h3 class="group-title">المعاينة</h3>',
       '<div class="panel data-panel">',
-      '  <p class="dh-line"><strong>' + total + '</strong> في القايمة — <strong>' + p.moves.length + '</strong> بيتنقلوا، <strong>' + p.graduating.length + '</strong> بيتخرجوا، <strong>' + p.excluded.length + '</strong> مستثنى.</p>',
+      '  <p class="dh-line" id="promoCounts"><strong>' + total + '</strong> في الدفعة — <strong>' + p.moves.length + '</strong> بيتنقلوا، <strong>' + p.graduating.length + '</strong> بيتخرجوا، <strong>' + p.excluded.length + '</strong> مستثنى' + (p.unticked ? ' (منهم <strong>' + p.unticked + '</strong> شلتهم بنفسك)' : '') + '.</p>',
+      '  <p class="dh-line">كل الأسماء متعلمة. شيل علامة أي حد مش عايزه يتحرك — اللي تشيله بيتحوّل باسمه تحت «المستثنيين»، والأرقام بتتحدّث في نفس اللحظة.</p>',
       state.frozen ? '  <p class="dh-line">هيتنفّذ بالظبط القايمة دي (' + (state.frozen.moves.length + state.frozen.graduating.length) + ' اسم) بأرقام إصداراتها وقت المعاينة — أي إضافة بعد كده مش هتدخل، وأي تعديل على حد فيها بيرفض الدفعة.</p>' : '',
       '  <p class="dh-line">خارج القوايم خالص: ' + p.hidden.inactive + ' غير نشط، ' + p.hidden.graduated + ' متخرج بالفعل — ما بيتنقلوش وما بيتفعّلوش تلقائيًا.</p>',
       p.issues.length ? '  <p class="dh-line">صفوف فيها مسافات زيادة اتصلّحت في الحساب: ' + p.issues.map(i => esc(i.name) + ' (' + esc(i.raw) + ')').join('، ') + '</p>' : '',
       '</div>',
 
       '<div class="panel data-panel"><h3>اللي بيتنقل (' + p.moves.length + ')</h3>',
-      p.moves.length ? '<div>' + p.moves.map(m => '<div class="dh-line">' + esc(m.name) + ' <span class="chip">' + esc(m.from) + ' ← ' + esc(m.to) + '</span></div>').join('') + '</div>' : '<p class="dh-line">مفيش حد بيتنقل.</p>',
+      p.moves.length ? '<div class="promo-list">' + p.moves.map(m => tickRow(m, m.from + ' ← ' + m.to, '')).join('') + '</div>' : '<p class="dh-line">مفيش حد بيتنقل.</p>',
       '</div>',
 
       '<div class="panel data-panel"><h3>اللي بيتخرج (' + p.graduating.length + ')</h3>',
-      p.graduating.length ? '<div>' + p.graduating.map(m => '<div class="dh-line">' + esc(m.name) + ' <span class="chip green">متخرج — كان ' + esc(m.from) + '</span></div>').join('') + '</div>' : '<p class="dh-line">مفيش حد بيتخرج.</p>',
+      p.graduating.length ? '<div class="promo-list">' + p.graduating.map(m => tickRow(m, 'متخرج — كان ' + m.from, 'green')).join('') + '</div>' : '<p class="dh-line">مفيش حد بيتخرج.</p>',
       '</div>',
 
-      '<div class="panel data-panel"><h3>المستثنيين (' + p.excluded.length + ')</h3>',
-      p.excluded.length ? '<p class="dh-line">' + names(p.excluded, 'orange') + '</p>' : '<p class="dh-line">مفيش مستثنيين.</p>',
+      '<div class="panel data-panel"><h3 id="promoExcludedTitle">المستثنيين (' + p.excluded.length + ')</h3>',
+      p.excluded.length ? '<div class="promo-list">' + p.excluded.map(x => x.manual
+        ? tickRow(x, P.MANUAL_WHY, 'orange')
+        : '<div class="dh-line"><span class="chip orange">' + esc(x.name) + ' — ' + esc(x.why) + '</span></div>').join('') + '</div>'
+        : '<p class="dh-line">مفيش مستثنيين.</p>',
+      p.unticked ? '<p class="dh-line">شلتهم بنفسك (' + p.unticked + '): ' + p.untickedNames.map(esc).join('، ') + ' — دوس على الاسم لو رجعت في كلامك.</p>' : '',
       '</div>',
 
       '<div class="panel data-panel"><h3>الخدام والتوزيعة</h3>',
@@ -150,6 +188,10 @@
 
     $('promoYear').oninput = e => { state.year = String(e.target.value || '').trim(); state.plan = P.plan(db(), { year: state.year }); render(); };
     $('promoReason').oninput = e => { state.reason = String(e.target.value || ''); };
+    Array.prototype.forEach.call(host.querySelectorAll('input[data-tick]'), box => {
+      box.onchange = e => toggleTick(e.target.getAttribute('data-tick'), !!e.target.checked);
+    });
+    if (keepScroll && root.scrollTo) root.scrollTo(0, sy);
     const runBtn = $('promoRunBtn');
     if (runBtn) runBtn.onclick = run;
     const undoBtn = $('promoUndoBtn');
