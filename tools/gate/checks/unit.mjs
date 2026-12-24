@@ -4452,6 +4452,37 @@ export async function runUnit() {
           return { ok, detail: JSON.stringify({ lock21, lock22, lockBeforeGuard21, serverRoundByStart, clientRoundByStart, closedStillBlocks }) };
         });
 
+        r.check('I302', 'once a run is undone the undo control is gone and the screen says when — the client follows the server instead of leaving a button that only the server refuses', () => {
+          const P = promo();
+          const at = '2026-12-24T10:00:00Z';
+          const undoneAt = '2026-12-24T12:30:00Z';
+          const st = pst({ settings: { 'promotionRun:2027': { year: '2027', at, undoneAt } } });
+          const u = P.undoFor(st, '2027', Date.parse(at) + 3600 * 1000);
+          const live = P.undoFor(pst({ settings: { 'promotionRun:2027': { year: '2027', at } } }), '2027', Date.parse(at) + 3600 * 1000);
+          const none = P.undoFor(pst({ settings: {} }), '2027', Date.now());
+          const ui = read('promotion-ui.js');
+          const noButton = /\(run && undo && undo\.allowed\)/.test(ui) && /undo\.undone/.test(ui);
+          const ok = !!u && u.undone === true && u.allowed === false && /اترجعت/.test(u.reason)
+            && !!live && live.allowed === true && none === null && noButton;
+          return { ok, detail: JSON.stringify({ undone: u && u.undone, reason: u && u.reason, liveAllowed: live && live.allowed, none, noButton }) };
+        });
+
+        r.check('I303', 'the run sends exactly the revisions the preview showed, not a fresh read at click time', () => {
+          const ui = read('promotion-ui.js');
+          const runBody = ui.slice(ui.indexOf('async function run()'), ui.indexOf('async function undoRun()'));
+          const fromFrozen = /const payload = frozen\.moves\.concat\(frozen\.graduating\)\.map\(m => \(\{ id: m\.id, from: m\.from, to: m\.to, rev: m\.rev \}\)\)/.test(runBody);
+          const noReattach = runBody.indexOf('attachRevs') < 0 && runBody.indexOf('state.revs') < 0;
+          /* وسلوكيًا: القايمة المجمّدة بتحمل الإصدار اللي وقت المعاينة، ولو اتغيّر بعدها القايمة ما بتتغيّرش */
+          const P = promo();
+          const p = P.plan(pst(), { year: '2027' });
+          const revs = {}; p.moves.concat(p.graduating).forEach(m => { revs[m.id] = 5; });
+          const frozen = P.freeze(p, revs, '2027');
+          revs[p.moves[0].id] = 99;
+          const frozenRev = frozen.moves.find(m => m.id === p.moves[0].id).rev;
+          const ok = fromFrozen && noReattach && frozenRev === 5;
+          return { ok, detail: JSON.stringify({ fromFrozen, noReattach, frozenRev }) };
+        });
+
         r.check('I290', 'the promotion screen is wired as an admin-only view, loads its two files, and is precached', () => {
           const app = read('app.js');
           const html = read('index.html');

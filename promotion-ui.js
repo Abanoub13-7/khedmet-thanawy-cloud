@@ -78,7 +78,7 @@
     const gaps = P.servantGaps(db(), p);
     const rounds = P.openRounds(db());
     const run = state.lastRun || P.lastRunOf(db(), state.year);
-    const undo = run ? P.undoState(db(), run.at, Date.now()) : null;
+    const undo = run ? P.undoFor(db(), state.year, Date.now()) : null;
     const total = p.moves.length + p.graduating.length;
 
     host.innerHTML = [
@@ -128,7 +128,8 @@
 
       '<div class="panel data-panel"><h3>التراجع</h3>',
       '  <p class="dh-line">التراجع متاح لحد أول اجتماع أو جولة تبدأ بعد الترقية، وبحد أقصى ' + P.UNDO_DAYS + ' يوم — أيهما أقرب. بيرجّع نفس القيم اللي الترقية سجّلتها قبل التنفيذ.</p>',
-      run ? '  <p class="dh-line">ترقية ' + esc(run.year || state.year) + ' اتنفّذت ' + esc(String(run.at || '').slice(0, 16).replace('T', ' ')) + ' — ' + (undo.allowed ? 'التراجع متاح لحد ' + esc(String(undo.until).slice(0, 10).replace(/-/g, '/')) : esc(undo.reason)) + '</p>' : '',
+      run ? '  <p class="dh-line">ترقية ' + esc(run.year || state.year) + ' اتنفّذت ' + esc(String(run.at || '').slice(0, 16).replace('T', ' ')) + (undo.allowed ? ' — التراجع متاح لحد ' + esc(String(undo.until).slice(0, 10).replace(/-/g, '/')) : (undo.undone ? '' : ' — ' + esc(undo.reason))) + '</p>' : '',
+      (undo && undo.undone) ? '  <p class="dh-line">اترجعت يوم ' + esc(String(undo.undoneAt).slice(0, 16).replace('T', ' ')) + ' — الترقية دي مقفولة، ولو محتاج ترقية السنة دي تاني ابدأ ترقية جديدة.</p>' : '',
       (run && undo && undo.allowed) ? '  <div class="btn-row"><button class="secondary-btn" id="promoUndoBtn"' + (state.undoBusy ? ' disabled' : '') + '>تراجع عن الترقية</button></div>' : '',
       '</div>',
 
@@ -175,7 +176,8 @@
       const safety = await root.KTBackup.createSafetyBackup('before-promotion');
       if (!safety || !safety.createdAt) throw new Error('تعذر حفظ نسخة الأمان قبل الترقية — الترقية مابتدأتش');
       state.backupAt = safety.createdAt;
-      const payload = P.attachRevs(frozen.moves.concat(frozen.graduating), state.revs || {});
+      /* الإصدارات اللي المعاينة شافتها بالظبط — مش إعادة قراءة وقت التنفيذ */
+      const payload = frozen.moves.concat(frozen.graduating).map(m => ({ id: m.id, from: m.from, to: m.to, rev: m.rev }));
       const run = await root.KTDB.rpc('kt_promote', { p_year: frozen.year, p_moves: payload, p_excluded: frozen.excluded, p_reason: state.reason });
       state.lastRun = run || null;
       state.frozen = null;
@@ -193,7 +195,7 @@
   async function undoRun() {
     if (state.undoBusy) return;
     const run = state.lastRun || P.lastRunOf(db(), state.year);
-    const u = run ? P.undoState(db(), run.at, Date.now()) : { allowed: false, reason: 'مفيش ترقية مسجّلة' };
+    const u = run ? P.undoFor(db(), state.year, Date.now()) : { allowed: false, reason: 'مفيش ترقية مسجّلة' };
     if (!u.allowed) { toast(u.reason); return; }
     if (root.KTManager && root.KTManager.isConfigured && root.KTManager.isConfigured()) {
       const ok = await root.KTManager.prompt({ title: 'رمز المدير مطلوب — تراجع عن ترقية ' + (run.year || state.year), message: 'التراجع بيرجّع صف ' + (run.moved || 0) + ' مخدوم وحالة ' + (run.graduated || 0) + ' متخرج زي ما كانوا قبل الترقية.', okText: 'تراجع', danger: true });

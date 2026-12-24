@@ -111,8 +111,13 @@
 
   /* التراجع: نفس شروط السيرفر بالحرف (kt_unpromote) — أول اجتماع أو جولة بدأت بعد
      الترقية، وبحد أقصى ١٤ يوم. الرفض بيسمّي السبب، مش «مقدرش». */
-  function undoState(st, runAt, nowMs) {
+  function undoState(st, runAt, nowMs, undoneAt) {
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+    /* ترقية اترجعت خلاص: مفيش زر تراجع، والشاشة بتقول امتى — السيرفر بيرفض كمان */
+    if (undoneAt) {
+      const d = String(undoneAt).slice(0, 16).replace('T', ' ');
+      return { allowed: false, undone: true, undoneAt, reason: 'الترقية دي اترجعت يوم ' + d, until: null, blockers: [] };
+    }
     const at = Date.parse(String(runAt || ''));
     if (!Number.isFinite(at)) return { allowed: false, reason: 'مفيش ترقية مسجّلة — مفيش حاجة تترجع', until: null, blockers: [] };
     const capMs = at + UNDO_DAYS * 24 * 60 * 60 * 1000;
@@ -170,6 +175,13 @@
     return !!(r && !r.undoneAt);
   }
 
+  /* حالة التراجع لسنة معيّنة، من سجلها المحفوظ — بما فيها إنها اترجعت خلاص. */
+  function undoFor(st, year, nowMs) {
+    const rec = lastRunOf(st, year);
+    if (!rec) return null;
+    return undoState(st, rec.at, nowMs, rec.undoneAt);
+  }
+
   /* كل أسباب الرفض قبل التنفيذ، في مكان واحد، عشان الشاشة تقول السبب مش تختفي. */
   function preflight(ctx) {
     const c = ctx || {};
@@ -183,5 +195,5 @@
     return out;
   }
 
-  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, plan, attachRevs, servantGaps, openRounds, undoState, lastRunOf, revsComplete, yearBlocked, freeze, preflight, gradeIssues, isTest, nameOf, gradeOf };
+  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, plan, attachRevs, servantGaps, openRounds, undoState, undoFor, lastRunOf, revsComplete, yearBlocked, freeze, preflight, gradeIssues, isTest, nameOf, gradeOf };
 })(typeof window !== 'undefined' ? window : globalThis);
