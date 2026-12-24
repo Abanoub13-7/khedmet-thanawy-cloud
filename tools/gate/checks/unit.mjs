@@ -4217,6 +4217,120 @@ export async function runUnit() {
           return { ok: offenders.length === 0 && oneWriter, detail: JSON.stringify({ offenders, oneWriter }) };
         });
 
+        /* ============================================================ ترقية السنة: الخطة والتحذيرات
+           القرارات المقفولة (٢٤ ديسمبر): الخدام مابيتحركوش، الكارنيهات والـQR ما بتتلمسش،
+           الجولة المفتوحة مابتوقفش الترقية، وغير النشط ما بيظهرش أصلًا. */
+        const promo = st => { const sb = makeSandbox({}); load(sb, 'promotion-service.js'); return sb.KTPromotion; };
+        const pst = over => baseState(Object.assign({
+          students: [
+            { id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true },
+            { id: 'S2', name: 'مريم', grade: 'تانية ثانوي', active: true },
+            { id: 'S3', name: 'كيرلس', grade: 'تالتة ثانوي', active: true },
+            { id: 'S4', name: 'مارينا', grade: 'أولى ثانوي', active: false },
+            { id: 'S5', name: 'بيشوي', grade: 'تالتة ثانوي', active: false, status: 'graduated' },
+            { id: 'S6', name: 'مينا', grade: 'رابعة ثانوي', active: true },
+            { id: 'P-T1', name: 'طالب اختبار', grade: 'أولى ثانوي', active: true },
+          ],
+        }, over));
+
+        r.check('I285', 'the promotion plan moves the middle grades up, graduates the last one, and names every exclusion instead of guessing', () => {
+          const P = promo();
+          const p = P.plan(pst(), { year: '2027' });
+          const moved = p.moves.map(m => m.name + ':' + m.from + '>' + m.to).sort();
+          const grad = p.graduating.map(m => m.name + '>' + m.to);
+          const exc = p.excluded.map(m => m.name + ':' + m.why).sort();
+          const ok = moved.join('|') === ['أحمد:أولى ثانوي>تانية ثانوي', 'مريم:تانية ثانوي>تالتة ثانوي'].sort().join('|')
+            && grad.length === 1 && grad[0] === 'كيرلس>graduated'
+            && exc.length === 2 && exc.some(x => x.startsWith('مينا:صف غير معروف')) && exc.some(x => x.startsWith('طالب اختبار:'))
+            && p.hidden.inactive === 1 && p.hidden.graduated === 1;
+          return { ok, detail: JSON.stringify({ moved, grad, exc, hidden: p.hidden }) };
+        });
+
+        r.check('I286', 'the plan never touches the servants, and it names the classes that will have no servant after the promotion', () => {
+          const P = promo();
+          const st = pst({ meetings: [meeting({ id: 'W1', date: future, classAssignments: [{ grade: 'أولى ثانوي', servantId: 'V1' }] })] });
+          const before = JSON.stringify({ servants: st.servants, meetings: st.meetings });
+          const p = P.plan(st, { year: '2027' });
+          const gaps = P.servantGaps(st, p);
+          const after = JSON.stringify({ servants: st.servants, meetings: st.meetings });
+          const keys = gaps.map(g => g.grade + '/' + g.students).sort();
+          /* أولى: خادم متخصّص → مفيش نقص. تانية: أحمد بيتنقل ليها → بلا خادم. تالتة: مريم + كيرلس. */
+          const ok = before === after && keys.join('|') === ['تانية ثانوي/1', 'تالتة ثانوي/1'].sort().join('|')
+            && gaps.every(g => g.meetingId === 'W1');
+          return { ok, detail: JSON.stringify({ gaps: keys, untouched: before === after }) };
+        });
+
+        r.check('I287', 'an open visit round does not block the promotion: it shows as a warning with its item count and its items keep their grade', () => {
+          const P = promo();
+          const rounds = [{ id: 'R1', name: 'جولة الغائبين', status: 'open', items: [{ grade: 'أولى ثانوي' }, { grade: 'أولى ثانوي' }, { grade: 'تانية ثانوي' }] }, { id: 'R2', name: 'مقفولة', status: 'closed', items: [] }];
+          const st = pst({ rounds });
+          const snapshot = JSON.stringify(rounds);
+          const open = P.openRounds(st);
+          const p = P.plan(st, { year: '2027' });
+          const stops = P.preflight({ admin: true, year: '2027', plan: p, pending: 0, online: true, alreadyRun: false });
+          const ok = open.length === 1 && open[0].items === 3 && stops.length === 0 && JSON.stringify(rounds) === snapshot;
+          return { ok, detail: JSON.stringify({ open, stops }) };
+        });
+
+        r.check('I288', 'undo is allowed until the first meeting or round starts after the promotion, and never past 14 days', () => {
+          const P = promo();
+          const at = '2026-12-24T10:00:00Z';
+          const day = 24 * 60 * 60 * 1000;
+          const fresh = P.undoState(pst(), at, Date.parse(at) + day);
+          const late = P.undoState(pst(), at, Date.parse(at) + 15 * day);
+          const met = P.undoState(pst({ meetings: [meeting({ id: 'W9', date: '2026-12-25', lifecycle: 'in_progress', startedAt: '2026-12-25T18:00:00Z' })] }), at, Date.parse(at) + 2 * day);
+          const ok = fresh.allowed && !late.allowed && !met.allowed && /14/.test(late.reason) && /اجتماع/.test(met.reason);
+          return { ok, detail: JSON.stringify({ fresh: fresh.allowed, late: late.reason, met: met.reason }) };
+        });
+
+        r.check('I289', 'every refusal before the run is stated in words, including the pending offline queue and a second promotion in the same year', () => {
+          const P = promo();
+          const p = P.plan(pst(), { year: '2027' });
+          const base = { admin: true, year: '2027', plan: p, pending: 0, online: true, alreadyRun: false };
+          const none = P.preflight(base);
+          const servant = P.preflight(Object.assign({}, base, { admin: false }));
+          const year = P.preflight(Object.assign({}, base, { year: '27' }));
+          const queue = P.preflight(Object.assign({}, base, { pending: 3 }));
+          const off = P.preflight(Object.assign({}, base, { online: false }));
+          const twice = P.preflight(Object.assign({}, base, { alreadyRun: true }));
+          const ok = none.length === 0 && servant.length === 1 && year.length === 1 && queue.length === 1 && /3/.test(queue[0]) && off.length === 1 && twice.length === 1 && /قبل كده/.test(twice[0]);
+          return { ok, detail: JSON.stringify({ servant, year, queue, off, twice }) };
+        });
+
+        r.check('I290', 'the promotion screen is wired as an admin-only view, loads its two files, and is precached', () => {
+          const app = read('app.js');
+          const html = read('index.html');
+          const sw = read('service-worker.js');
+          const inViews = /VALID_VIEWS=new Set\(\[[^\]]*'promotion'/.test(app) && /promotion:\(\)=>\{if\(window\.KTPromotionUI\)/.test(app);
+          const view = /<section class="view" id="promotionView">/.test(html);
+          const nav = /data-view="promotion"[^>]*/.test(html) && /class="nav-item side-item admin-only" data-view="promotion"/.test(html);
+          const scripts = /promotion-service\.js/.test(html) && /promotion-ui\.js/.test(html);
+          const precached = /'\.\/promotion-service\.js', '\.\/promotion-ui\.js'/.test(sw);
+          return { ok: inViews && view && nav && scripts && precached, detail: JSON.stringify({ inViews, view, nav, scripts, precached }) };
+        });
+
+        r.check('I291', 'the promotion never writes a card, a QR token, a servant assignment or an attendance row', () => {
+          const files = ['promotion-service.js', 'promotion-ui.js'];
+          const offenders = [];
+          files.forEach(f => {
+            const src = read(f);
+            [['qrToken', /qrToken/], ['photo', /\bphoto\b/], ['cards-render', /cards-render|KTCards/], ['servants write', /servants\.(push|splice)|servantId\s*=/], ['attendance write', /attendance\.(push|splice)/], ['direct student save', /KTData\.(commit|writeFull)/]]
+              .forEach(([label, re]) => { if (re.test(src)) offenders.push(f + ':' + label); });
+          });
+          return { ok: offenders.length === 0, detail: JSON.stringify({ offenders }) };
+        });
+
+        r.check('I292', 'the run is one server call through kt_promote, and the preview takes the row revisions from the server rather than from this device', () => {
+          const ui = read('promotion-ui.js');
+          const calls = (ui.match(/KTDB\.rpc\('([a-z_]+)'/g) || []);
+          const promote = calls.filter(c => c.includes("'kt_promote'")).length;
+          const revs = /KTDB\.rpc\('kt_student_revs'\)/.test(ui);
+          const sql = read('supabase/migrations/0021_promotion_rpc.sql');
+          const fn = /create or replace function public\.kt_promote\(/.test(sql) && /create or replace function public\.kt_student_revs\(\)/.test(sql);
+          const adminOnly = /kt__role\(\)/.test(sql) && /is distinct from 'admin'/.test(sql);
+          return { ok: promote === 1 && revs && fn && adminOnly, detail: JSON.stringify({ calls, promote, revs, fn, adminOnly }) };
+        });
+
         r.check('I284', 'regularity groups by the last recorded grade in the period, and that limit is written down', () => {
           const { sb, st } = mk();
           st.students = [

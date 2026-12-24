@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.11.14-cloud">
+  <meta name="kt-version" content="v1-2.11.15-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -338,6 +338,7 @@
       <button class="nav-item side-item" data-view="contests" title="المسابقات"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-trophy"/></svg></span><span class="side-label">المسابقات</span></button>
       <span class="side-group" aria-hidden="true">النظام</span>
       <button class="nav-item side-item" data-view="reports" title="التقارير"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-chart"/></svg></span><span class="side-label">التقارير</span></button>
+      <button class="nav-item side-item admin-only" data-view="promotion" title="ترقية السنة"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-cap"/></svg></span><span class="side-label">ترقية السنة</span></button>
       <button class="nav-item side-item" data-view="settings" title="الإعدادات"><span class="side-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-gear"/></svg></span><span class="side-label">الإعدادات</span></button>
     </nav>
     <div class="side-foot">
@@ -587,6 +588,8 @@
 
     <section class="view" id="contestsView"><div id="contestsRoot"></div></section>
 
+    <section class="view" id="promotionView"><div id="promotionRoot"></div></section>
+
     <section class="view" id="settingsView">
       <div class="page-heading"><div><span class="eyebrow">إعدادات التطبيق</span><h2>الإعدادات</h2></div></div>
 
@@ -669,7 +672,7 @@
         <div><h3>نسخة التطبيق</h3><p>الرقم ده هو اللي بيتقال لو حصلت مشكلة: <b id="appVersionText" dir="ltr">—</b></p></div>
         <button type="button" class="secondary-btn" id="appVersionCheck">تحقق من التحديث</button>
       </div>
-      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.14 · Supabase + PWA</div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.15 · Supabase + PWA</div>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>
@@ -906,6 +909,8 @@
 <script defer src="regularity-ui.js"></script>
   <script defer src="outreach-ui.js"></script>
   <script defer src="birthday-ui.js"></script>
+  <script defer src="promotion-service.js"></script>
+  <script defer src="promotion-ui.js"></script>
   <script defer src="settings-ui.js"></script>
   <script defer src="pico.js"></script>
   <script defer src="face-crop.js"></script>

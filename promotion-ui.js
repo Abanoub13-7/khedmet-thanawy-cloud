@@ -1,0 +1,166 @@
+/* خدمة ثانوي — شاشة ترقية السنة (promotion-ui.js)
+   شاشة واحدة: معاينة بأسماء، أسباب الرفض ظاهرة، تنفيذ واحد على السيرفر (kt_promote)،
+   وبعد التنفيذ تنبيه بالتوزيعة اللي بقت ناقصة. الشاشة مابتكتبش صفوف بنفسها:
+   التنفيذ كله جوه ترانزاكشن السيرفر، والشاشة بتقرا النتيجة اللي رجعت منه. */
+(function (root) {
+  const P = root.KTPromotion;
+  const $ = id => document.getElementById(id);
+  const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const state = { year: '', reason: '', plan: null, revs: null, busy: false, lastRun: null, loadedFor: null };
+
+  const db = () => (root.KTData && root.KTData.state) || {};
+  const isAdmin = () => !!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin());
+  const pending = () => {
+    try { const i = root.KTData && root.KTData.pendingInfo && root.KTData.pendingInfo(); return (i && i.count) || 0; } catch (_) { return 0; }
+  };
+  const online = () => (typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+  const toast = m => { try { root.toast(m); } catch (_) { } };
+  const refreshAll = () => { try { root.refreshAll(); } catch (_) { } };
+
+  function defaultYear() {
+    const t = new Date();
+    /* الترقية بتحصل بداية السنة الميلادية الجديدة: بعد ١ سبتمبر بنقترح السنة الجاية */
+    return String(t.getMonth() >= 8 ? t.getFullYear() + 1 : t.getFullYear());
+  }
+
+  function alreadyRun(year) {
+    const s = (db().settings) || {};
+    return !!(year && s['promotionRun:' + year]);
+  }
+
+  async function loadRevs() {
+    try { const rows = await root.KTDB.rpc('kt_student_revs'); const map = {}; (rows || []).forEach(r => { if (r && r.id) map[r.id] = r.rev; }); return map; }
+    catch (e) { return null; }
+  }
+
+  async function build() {
+    state.plan = P.plan(db(), { year: state.year });
+    state.revs = await loadRevs();
+    state.loadedFor = state.year;
+  }
+
+  function preflightList() {
+    return P.preflight({
+      admin: isAdmin(), year: state.year, plan: state.plan,
+      pending: pending(), online: online(), alreadyRun: alreadyRun(state.year),
+    });
+  }
+
+  function names(list, cls) {
+    return list.map(x => '<span class="chip ' + (cls || '') + '">' + esc(x.name) + (x.why ? ' — ' + esc(x.why) : '') + '</span>').join(' ');
+  }
+
+  function render() {
+    const host = $('promotionRoot');
+    if (!host) return;
+    if (!isAdmin()) { host.innerHTML = '<div class="panel empty-hint">ترقية السنة لأمين الخدمة بس.</div>'; return; }
+    if (!state.year) state.year = defaultYear();
+    const p = state.plan || P.plan(db(), { year: state.year });
+    state.plan = p;
+    const stops = preflightList();
+    const gaps = P.servantGaps(db(), p);
+    const rounds = P.openRounds(db());
+    const undo = state.lastRun ? P.undoState(db(), state.lastRun.at, Date.now()) : null;
+    const total = p.moves.length + p.graduating.length;
+
+    host.innerHTML = [
+      '<div class="page-heading"><div><span class="eyebrow">مرة واحدة في السنة</span><h2>ترقية السنة</h2></div></div>',
+      '<div class="panel data-panel">',
+      '  <p class="dh-line">الترقية بتنفّذ مرة واحدة على السيرفر في ترانزاكشن واحد. لو حاجة اتغيّرت بعد المعاينة، الدفعة كلها بتترفض وباسم اللي اتغيّر.</p>',
+      '  <div class="btn-row">',
+      '    <label class="dh-line">سنة الترقية <input id="promoYear" inputmode="numeric" maxlength="4" value="' + esc(state.year) + '" style="width:6rem"></label>',
+      '  </div>',
+      '  <label class="dh-line" style="display:block;margin-top:8px">سبب الترقية (بيسجّل في سجل الترقية)<input id="promoReason" value="' + esc(state.reason) + '" style="width:100%"></label>',
+      '</div>',
+
+      stops.length ? '<div class="panel data-panel" id="promoStops"><h3>قبل ما تنفّذ</h3><ul>' + stops.map(s => '<li>' + esc(s) + '</li>').join('') + '</ul></div>' : '',
+
+      '<h3 class="group-title">المعاينة</h3>',
+      '<div class="panel data-panel">',
+      '  <p class="dh-line"><strong>' + total + '</strong> في القايمة — <strong>' + p.moves.length + '</strong> بيتنقلوا، <strong>' + p.graduating.length + '</strong> بيتخرجوا، <strong>' + p.excluded.length + '</strong> مستثنى.</p>',
+      '  <p class="dh-line">خارج القوايم خالص: ' + p.hidden.inactive + ' غير نشط، ' + p.hidden.graduated + ' متخرج بالفعل — ما بيتنقلوش وما بيتفعّلوش تلقائيًا.</p>',
+      p.issues.length ? '  <p class="dh-line">صفوف فيها مسافات زيادة اتصلّحت في الحساب: ' + p.issues.map(i => esc(i.name) + ' (' + esc(i.raw) + ')').join('، ') + '</p>' : '',
+      '</div>',
+
+      '<div class="panel data-panel"><h3>اللي بيتنقل (' + p.moves.length + ')</h3>',
+      p.moves.length ? '<div>' + p.moves.map(m => '<div class="dh-line">' + esc(m.name) + ' <span class="chip">' + esc(m.from) + ' ← ' + esc(m.to) + '</span></div>').join('') + '</div>' : '<p class="dh-line">مفيش حد بيتنقل.</p>',
+      '</div>',
+
+      '<div class="panel data-panel"><h3>اللي بيتخرج (' + p.graduating.length + ')</h3>',
+      p.graduating.length ? '<div>' + p.graduating.map(m => '<div class="dh-line">' + esc(m.name) + ' <span class="chip green">متخرج — كان ' + esc(m.from) + '</span></div>').join('') + '</div>' : '<p class="dh-line">مفيش حد بيتخرج.</p>',
+      '</div>',
+
+      '<div class="panel data-panel"><h3>المستثنيين (' + p.excluded.length + ')</h3>',
+      p.excluded.length ? '<p class="dh-line">' + names(p.excluded, 'orange') + '</p>' : '<p class="dh-line">مفيش مستثنيين.</p>',
+      '</div>',
+
+      '<div class="panel data-panel"><h3>الخدام والتوزيعة</h3>',
+      '  <p class="dh-line">الخدام مابيتحركوش مع الدفعة. بعد الترقية الفصول دي هتبقى بلا خادم متخصّص في الاجتماعات اللي لسه مابدأتش، ويعيد التوزيعة بنفسه:</p>',
+      gaps.length ? '<div>' + gaps.map(g => '<div class="dh-line">' + esc(g.meetingName) + ' <span class="chip orange">' + esc(g.grade) + ' — ' + g.students + ' مخدوم بلا خادم</span></div>').join('') + '</div>' : '<p class="dh-line">كل الفصول اللي فيها مخدومين ليها خادم في الاجتماعات الجاية.</p>',
+      '</div>',
+
+      '<div class="panel data-panel"><h3>الجولات المفتوحة</h3>',
+      rounds.length ? '<p class="dh-line">' + rounds.length + ' جولة مفتوحة — الترقية بتعدي، وبنود الجولات بتحتفظ بالصف اللي اتكتبت بيه: ' + rounds.map(r => esc(r.name) + ' (' + r.items + ' بند)').join('، ') + '</p>' : '<p class="dh-line">مفيش جولات مفتوحة.</p>',
+      '</div>',
+
+      '<div class="panel data-panel"><h3>الكارنيهات والـQR</h3>',
+      '  <p class="dh-line">الترقية بتغيّر بيانات المخدوم بس. الكارنيه المطبوع ممكن يفضل عليه الصف القديم، والـQR ما بيتغيّرش — مفيش إعادة طباعة ولا تجديد توكن.</p>',
+      '</div>',
+
+      '<div class="panel data-panel"><h3>التراجع</h3>',
+      '  <p class="dh-line">التراجع متاح لحد أول اجتماع أو جولة تبدأ بعد الترقية، وبحد أقصى ' + P.UNDO_DAYS + ' يوم — أيهما أقرب.</p>',
+      undo ? '<p class="dh-line">حالة التراجع الآن: ' + (undo.allowed ? 'متاح لحد ' + esc(undo.until.slice(0, 10)) : esc(undo.reason)) + '</p>' : '',
+      '</div>',
+
+      state.lastRun ? resultHtml(state.lastRun) : '',
+
+      '<div class="btn-row"><button class="primary-btn" id="promoRunBtn"' + (stops.length || state.busy ? ' disabled' : '') + '>تنفيذ الترقية</button></div>',
+    ].join('\n');
+
+    $('promoYear').oninput = e => { state.year = String(e.target.value || '').trim(); state.plan = P.plan(db(), { year: state.year }); render(); };
+    $('promoReason').oninput = e => { state.reason = String(e.target.value || ''); };
+    const runBtn = $('promoRunBtn');
+    if (runBtn) runBtn.onclick = run;
+  }
+
+  function resultHtml(run) {
+    const moved = (run.movedNames || []).join('، ');
+    const grad = (run.graduatedNames || []).join('، ');
+    return '<div class="panel data-panel" id="promoResult"><h3>اتنفّذت — ' + esc(run.year) + '</h3>' +
+      '<p class="dh-line">المنفّذ: ' + esc(run.actor || '—') + ' · ' + esc(String(run.at || '').slice(0, 16).replace('T', ' ')) + '</p>' +
+      '<p class="dh-line">اتنقل ' + (run.moved || 0) + (moved ? ': ' + esc(moved) : '') + '</p>' +
+      '<p class="dh-line">اتخرج ' + (run.graduated || 0) + (grad ? ': ' + esc(grad) : '') + '</p>' +
+      '<p class="dh-line">راجع التوزيعة: الفصول اللي بقت بلا خادم ظاهرة فوق.</p></div>';
+  }
+
+  async function run() {
+    if (state.busy) return;
+    const stops = preflightList();
+    if (stops.length) { toast(stops[0]); return; }
+    /* رمز المدير: نفس بوابة باقي العمليات الحساسة. التحقق النهائي على السيرفر. */
+    if (root.KTManager && root.KTManager.isConfigured && root.KTManager.isConfigured()) {
+      const ok = await root.KTManager.prompt({ title: 'رمز المدير مطلوب — ترقية ' + state.year, message: 'الترقية بتغيّر صف ' + state.plan.moves.length + ' مخدوم وبتخرّج ' + state.plan.graduating.length + '.', okText: 'تنفيذ', danger: true });
+      if (!ok) return;
+    }
+    state.busy = true; render();
+    try {
+      await build();
+      const moves = P.attachRevs(state.plan.moves, state.revs || {});
+      const graduating = state.plan.graduating.map(g => ({ id: g.id, from: g.from, to: 'graduated' }));
+      const payload = P.attachRevs(moves.concat(graduating), state.revs || {});
+      const run = await root.KTDB.rpc('kt_promote', { p_year: state.year, p_moves: payload, p_excluded: state.plan.excluded, p_reason: state.reason });
+      state.lastRun = run || null;
+      state.busy = false;
+      try { if (root.KTData && root.KTData.reload) await root.KTData.reload(); } catch (_) { }
+      state.plan = P.plan(db(), { year: state.year });
+      refreshAll(); render();
+      toast('اتنفّذت ترقية ' + state.year);
+    } catch (e) {
+      state.busy = false; render();
+      toast(String((e && e.message) || 'السيرفر رفض الترقية'));
+    }
+  }
+
+  function init() { render(); }
+  root.KTPromotionUI = { init, render, __state: state, build, run };
+})(typeof window !== 'undefined' ? window : globalThis);

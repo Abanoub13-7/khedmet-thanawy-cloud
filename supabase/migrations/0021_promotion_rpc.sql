@@ -13,14 +13,18 @@
 --   graduated names, excluded list) is written to kt_settings and kt_pulse is
 --   bumped, all inside the function's single transaction. rev is bumped by the
 --   existing kt_students_rev trigger, not by this function. No table, column or
---   policy changes; no data written by the migration itself.
+--   policy changes; no data written by the migration itself. 0021 also carries
+--   public.kt_student_revs() — the admin-only read of every student's rev, which the
+--   preview captures so the stale-queue guard works from a fresh device (kt_pull
+--   does not return rev).
 -- Verification: run inside a rolled-back transaction against the live schema —
 --   servant refused, year guard, stale rev, grade mismatch, inactive, already
 --   graduated, all-or-nothing on a mixed batch, a successful run (grade changed,
 --   rev 1→2, status graduated, promotionYear set, actor recorded) and the audit
 --   row — all passed; after the rollback pg_proc has no kt_promote and the test
 --   students are gone.
--- Revert: drop function public.kt_promote(text, jsonb, jsonb, text); the run
+-- Revert: drop function public.kt_promote(text, jsonb, jsonb, text);
+--   drop function public.kt_student_revs(); the run
 --   records already written stay in kt_settings unless deleted deliberately.
 -- ============================================================================
 --
@@ -159,6 +163,34 @@ begin
 
   return run;
 end $function$;
+
+-- ----------------------------------------------------------------------------
+-- kt_student_revs(): الأرقام اللي المعاينة بتلتقطها وقت المراجعة.
+-- السبب: kt_pull مابيرجّعش rev، والعميل بيعرف rev بس من ردود kt_apply اللي شافها
+-- على الجهاز ده. جهاز جديد أو تاب تاني معناها rev = 0، وحارس الطابور القديم يبقى
+-- بلا معنى. الدالة دي بترجّع rev الحقيقي لكل مخدوم لأمين الخدمة بس، فالمعاينة
+-- بتلتقط الرقم الصح من أي جهاز.
+-- ----------------------------------------------------------------------------
+create or replace function public.kt_student_revs()
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare
+  me text := public.kt__role();
+begin
+  if me is distinct from 'admin' then
+    raise exception 'أرقام الإصدارات لأمين الخدمة بس';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('id', s.id, 'rev', s.rev) order by s.id)
+    from public.kt_students s
+  ), '[]'::jsonb);
+end $function$;
+
+revoke all on function public.kt_student_revs() from public;
+grant execute on function public.kt_student_revs() to authenticated;
 
 revoke all on function public.kt_promote(text, jsonb, jsonb, text) from public;
 grant execute on function public.kt_promote(text, jsonb, jsonb, text) to authenticated;
