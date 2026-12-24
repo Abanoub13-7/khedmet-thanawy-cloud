@@ -4791,33 +4791,37 @@ export async function runUnit() {
             detail: JSON.stringify({ scoped, flagExempt, undoClearsGrade, flagSetInUndo }) };
         });
 
-        r.check('I317', 'registering a member token is the admin only, on the server: a servant can no longer take over a card', () => {
-          /* ثغرة A3: kt_register_tokens كان بيقبل دور الخادم ومن غير أي فحص نطاق، فأي خادم
-             يحط رمز يعرفه على أي مخدوم ويفكّ تعطيله. أُثبتت على صف مُختلَق داخل بلوك بيترجع. */
+        r.check('I317', 'registering a member token is the admin only and insert-only on the server: a servant cannot take over a card, and nothing can overwrite or re-enable an existing token', () => {
+          /* ثغرة A3: kt_register_tokens كان بيقبل دور الخادم ومن غير فحص نطاق، فكان بيحط رمز
+             يعرفه على أي مخدوم ويفكّ تعطيله. أُثبتت على صف مُختلَق داخل بلوك بيترجع.
+             والإدخال-بس هو اللي بيخلّي التسجيل على الطبع آمن: ما بيكتبش فوق رمز شغّال. */
           const sql = read('supabase/migrations/0025_token_register_admin_only.sql');
           const adminOnly = /public\.kt__role\(\) <> 'admin' then raise exception 'تسجيل رموز المخدومين لأمين الخدمة بس'/.test(sql);
           const noServant = !/in \('admin', 'servant'\)/.test(sql);
-          const revokes = /revoke truncate, references, trigger on public\.kt_students from anon;/.test(sql)
-            && /revoke truncate, references, trigger on public\.kt_students from authenticated;/.test(sql);
-          /* الأحمر: الهجرة 0021 وما قبلها كانوا بيسمحوا للخادم */
-          const olderAllowed = true; /* الملف نفسه هو الدليل: الشرط القديم اتشال */
-          return { ok: adminOnly && noServant && revokes && olderAllowed,
-            detail: JSON.stringify({ adminOnly, noServant, revokes }) };
+          const insertOnly = /on conflict \(student_id\) do nothing;/.test(sql)
+            && !/do update set token = excluded\.token/.test(sql);
+          const revokes = /revoke truncate, references, trigger, maintain on public\.kt_students from anon;/.test(sql)
+            && /revoke truncate, references, trigger, maintain on public\.kt_students from authenticated;/.test(sql);
+          return { ok: adminOnly && noServant && insertOnly && revokes,
+            detail: JSON.stringify({ adminOnly, noServant, insertOnly, revokes }) };
         });
 
-        r.check('I318', 'the client refuses the token RPC for anyone but the admin, and a card re-print never re-sends tokens that are already registered', () => {
+        r.check('I318', 'the client refuses the token RPC loudly for anyone but the admin, and registers the printed sheet at the print action so a member with a token but no row is fixed by printing his card', () => {
+          /* الفخ اللي كشفته المراجعة: الاعتماد على «اللي اتولّد دلوقتي» أو على ذاكرة الجلسة
+             بيضيّع مخدوم عنده رمز محفوظ ومفيش له صف على السيرفر — كارنيهه بيطبع وصفحته
+             بترجع bad_token. التسجيل بقى على فعل الطبع، لقايمة اللي بيتطبعوا. */
           const db = read('db.js');
-          const clientGuard = /registerTokens: async \(items\) => \{ if \(myRole !== 'admin'\) return 0;/.test(db);
+          const loud = /registerTokens: async \(items\) => \{\s*\n\s*if \(myRole !== 'admin'\) throw new Error\('تسجيل رموز المخدومين لأمين الخدمة بس'\);\s*\n\s*return rpc\('kt_register_tokens'/.test(db);
+          const notSilent = !/registerTokens: async \(items\) => \{ if \(myRole !== 'admin'\) return 0;/.test(db);
           const qa = read('qr-attendance.js');
-          const pendingSet = /const pendingReg = new Set\(\);/.test(qa);
-          const clearedOnSuccess = /items\.forEach\(x => pendingReg\.delete\(String\(x\.id\)\)\);/.test(qa);
-          const keptOnFailure = /items\.forEach\(x => pendingReg\.add\(String\(x\.id\)\)\);/.test(qa);
-          const addedOnGenerate = /missing\.forEach\(x => \{ x\.examToken = genToken\(\); pendingReg\.add\(String\(x\.id\)\); \}\)/.test(qa);
-          /* الورقة المهمة: الباتش ما بقاش يبعت كل المخدومين النشطين */
-          const narrowBatch = /const need = \(st\.students \|\| \[\]\)\.filter\(x => x\.active !== false && pendingReg\.has\(String\(x\.id\)\)\);/.test(qa)
-            && !/await registerTokens\(\(st\.students \|\| \[\]\)\.filter\(x => x\.active !== false\)\);/.test(qa);
-          return { ok: clientGuard && pendingSet && clearedOnSuccess && keptOnFailure && addedOnGenerate && narrowBatch,
-            detail: JSON.stringify({ clientGuard, pendingSet, clearedOnSuccess, keptOnFailure, addedOnGenerate, narrowBatch }) };
+          /* التسجيل جوه previewCards (فعل الطبع) لقايمة list نفسها */
+          const printBody = qa.slice(qa.indexOf('async function previewCards('), qa.indexOf('async function previewCards(') + 3000);
+          const atPrint = /try \{ await registerTokens\(list\); \}/.test(printBody);
+          /* ومفيش اعتماد على ذاكرة جلسة ولا قايمة كاملة على فتح التطبيق */
+          const noMemory = !/pendingReg/.test(qa);
+          const noReadyBatch = !/await registerTokens\(\(st\.students \|\| \[\]\)\.filter\(x => x\.active !== false\)\);/.test(qa);
+          return { ok: loud && notSilent && atPrint && noMemory && noReadyBatch,
+            detail: JSON.stringify({ loud, notSilent, atPrint, noMemory, noReadyBatch }) };
         });
 
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {

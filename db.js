@@ -699,8 +699,12 @@
     pushRemove: async (endpoint) => rpc('kt_push_remove', { p_endpoint: endpoint }),
     notifRead: async (ids) => rpc('kt_notif_read', { p_ids: ids && ids.length ? ids : null }),
     /* تسجيل رموز المخدومين لأمين الخدمة بس — نفس شرط السيرفر. حارس هنا كمان عشان
-       أي نداء من دور تاني يترفض قبل ما يروح للشبكة، مش بعدها. */
-    registerTokens: async (items) => { if (myRole !== 'admin') return 0; return rpc('kt_register_tokens', { p_items: items }); },
+       أي نداء من دور تاني يترفض قبل ما يروح للشبكة، مش بعدها. بيرمي مش بيرجّع صفر:
+       صفر رقم عمليات مسجّلة، وميناديش يقرا الرفض كإنه نجاح بعدّاد. */
+    registerTokens: async (items) => {
+      if (myRole !== 'admin') throw new Error('تسجيل رموز المخدومين لأمين الخدمة بس');
+      return rpc('kt_register_tokens', { p_items: items });
+    },
     examResults: async (examId) => rpc('kt_exam_results', { p_exam_id: examId }),
     examAnswers: async (attemptId) => rpc('kt_exam_answers', { p_attempt_id: attemptId }),
     examReset: async (attemptId) => rpc('kt_exam_reset', { p_attempt_id: attemptId }),
