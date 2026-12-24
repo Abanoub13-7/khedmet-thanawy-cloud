@@ -54,13 +54,23 @@ declare
 begin
   -- العمليات الداخلية بلا جلسة بلا قيود
   if auth.uid() is null then return new; end if;
-  /* حارس الترقية: بيانات الترقية (promotionYear / graduatedAt) بتتكتب من دوال الترقية بس.
-     جهاز قديم لسه شايل حالة «بعد الترقية» ما يقدرش يكتبها فوق استرجاع أو تعديل. */
+  /* حارس الترقية — في الاتجاهين. علامة الترقية (promotionYear) هي اللي بتفرّق بين
+     حالة «قبل» وحالة «بعد»: جهاز شايل الحالة بعد الترقية بيحط العلامة على صف مفيهوش
+     (اتجاه ١)، وجهاز شايل الحالة قبل الترقية بيشيل العلامة من صف فيها (اتجاه ٢) —
+     والاتنين إعادة كتابة لحالة قديمة فوق الحالة الحالية، فالاتنين بيترفضوا. الدالتين
+     بس هما اللي بيحطّوا العلم، فبيحطوا العلامة أو بيشيلوها في نفس المعاملة.
+     الحد الباقي (مذكور في §5): أمين بيعدّل صف بيسيب العلامة زي ما هي — ده تعديل
+     مقصود من الشاشة، مش إعادة كتابة حالة قديمة. */
   if tg_op = 'UPDATE'
-     and coalesce(current_setting('kt.promotion_write', true), '') <> '1'
-     and (new.data ? 'promotionYear') and not (old.data ? 'promotionYear') then
-    raise exception '«%»: بيانات الترقية بتتكتب من زرار الترقية بس — حدّث الصفحة وجرّب تاني',
-      coalesce(new.data->>'name', new.id);
+     and coalesce(current_setting('kt.promotion_write', true), '') <> '1' then
+    if (new.data ? 'promotionYear') and not (old.data ? 'promotionYear') then
+      raise exception '«%»: بيانات الترقية بتتكتب من زرار الترقية بس — حدّث الصفحة وجرّب تاني',
+        coalesce(new.data->>'name', new.id);
+    end if;
+    if (old.data ? 'promotionYear') and not (new.data ? 'promotionYear') then
+      raise exception '«%»: بيانات الترقية بتتشال من زرار التراجع بس — حدّث الصفحة وجرّب تاني',
+        coalesce(new.data->>'name', new.id);
+    end if;
   end if;
   -- أمين الخدمة: غير المعلّم بس، ممنوع يلمس طالب اختبار
   if public.kt__role() = 'admin' then
@@ -389,6 +399,14 @@ begin
    limit 1;
   if blk is not null then
     raise exception 'بدأت جولة بعد الترقية: % — التراجع مابعدش متاح', blk;
+  end if;
+
+  /* سجل قديم (مكتوب قبل 0023) مفيهوش لقطة «بعد»: مفيش مقارنة ممكنة، ومفيش استرجاع
+     آمن — تاريخ التخرج (graduatedAt) ما ينفعش يُستنتج من السجل القديم، فالرفض بيقول
+     السبب صريح بدل ما يعدّي من غير أي فحص. */
+  if not (run ? 'after') then
+    raise exception 'ترقية % اتسجلت قبل حارس المقارنة — مفيش لقطة «بعد» تتقارن بيها، فالتراجع من التطبيق مش آمن. رجّع بيانات المخدومين من نسخة احتياطية بدل كده',
+      coalesce(run->>'year', p_year);
   end if;
 
   /* اللي اتغيّر بعد الترقية بيتسمّى، والتراجع كله بيترفض. المقارنة على بيانات المخدوم

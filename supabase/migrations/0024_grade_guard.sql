@@ -3,7 +3,8 @@
 -- Date: 2026-12-24 (recorded in INVARIANTS §5 BEFORE applying)
 -- Statement: one function re-created, no table, column, policy, grant or data change.
 --   The student write trigger refuses any grade outside أولى/تانية/تالتة ثانوي —
---   empty included — naming the member and the value. The Excel import was the path
+--   empty included — naming the member and the value, on a write that changes the
+--   grade (or inserts a row), and never on a promotion/undo write (the session flag). The Excel import was the path
 --   that let a fourth value in: it took the column verbatim, and the member then
 --   showed up under «المستثنيين» in the promotion as «صف غير معروف», silently out of
 --   the run. The import now refuses the whole file and names every bad row, and this
@@ -50,19 +51,34 @@ begin
   /* حارس الصف: الصفوف المعروفة بس (أولى/تانية/تالتة ثانوي). أي قيمة تانية بترفض
      بالاسم والقيمة — كانت بتدخل من ملف Excel وتظهر بعدها كصف غير معروف، والمخدوم
      يختفي من الترقية من غير ما حد يعرف. الصف الفاضي مرفوض كمان: مخدوم بلا صف
-     ما ينفعش يتحرك ولا يتخرّج. */
-  if coalesce(new.data->>'grade', '') not in ('أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي') then
+     ما ينفعش يتحرك ولا يتخرّج.
+     الحارس بيشتغل على الكتابة اللي بتغيّر الصف (أو بتضيف صف جديد) بس، وبيستثني
+     كتابة الترقية والتراجع بالعلم: استرجاع مخدوم كان صفه فاضي أصلًا (التراجع
+     بيشيل المفتاح) كان هيترفض من غير الاستثناء ده، وده كان هيقفل التراجع نفسه. */
+  if coalesce(current_setting('kt.promotion_write', true), '') <> '1'
+     and (tg_op = 'INSERT' or coalesce(new.data->>'grade', '') is distinct from coalesce(old.data->>'grade', ''))
+     and coalesce(new.data->>'grade', '') not in ('أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي') then
     raise exception '«%»: الصف «%» مش من صفوف الخدمة (أولى ثانوي، تانية ثانوي، تالتة ثانوي) — صحّحه قبل الحفظ',
       coalesce(new.data->>'name', new.id),
       coalesce(nullif(new.data->>'grade', ''), '(فاضي)');
   end if;
-  /* حارس الترقية: بيانات الترقية (promotionYear / graduatedAt) بتتكتب من دوال الترقية بس.
-     جهاز قديم لسه شايل حالة «بعد الترقية» ما يقدرش يكتبها فوق استرجاع أو تعديل. */
+  /* حارس الترقية — في الاتجاهين. علامة الترقية (promotionYear) هي اللي بتفرّق بين
+     حالة «قبل» وحالة «بعد»: جهاز شايل الحالة بعد الترقية بيحط العلامة على صف مفيهوش
+     (اتجاه ١)، وجهاز شايل الحالة قبل الترقية بيشيل العلامة من صف فيها (اتجاه ٢) —
+     والاتنين إعادة كتابة لحالة قديمة فوق الحالة الحالية، فالاتنين بيترفضوا. الدالتين
+     بس هما اللي بيحطّوا العلم، فبيحطوا العلامة أو بيشيلوها في نفس المعاملة.
+     الحد الباقي (مذكور في §5): أمين بيعدّل صف بيسيب العلامة زي ما هي — ده تعديل
+     مقصود من الشاشة، مش إعادة كتابة حالة قديمة. */
   if tg_op = 'UPDATE'
-     and coalesce(current_setting('kt.promotion_write', true), '') <> '1'
-     and (new.data ? 'promotionYear') and not (old.data ? 'promotionYear') then
-    raise exception '«%»: بيانات الترقية بتتكتب من زرار الترقية بس — حدّث الصفحة وجرّب تاني',
-      coalesce(new.data->>'name', new.id);
+     and coalesce(current_setting('kt.promotion_write', true), '') <> '1' then
+    if (new.data ? 'promotionYear') and not (old.data ? 'promotionYear') then
+      raise exception '«%»: بيانات الترقية بتتكتب من زرار الترقية بس — حدّث الصفحة وجرّب تاني',
+        coalesce(new.data->>'name', new.id);
+    end if;
+    if (old.data ? 'promotionYear') and not (new.data ? 'promotionYear') then
+      raise exception '«%»: بيانات الترقية بتتشال من زرار التراجع بس — حدّث الصفحة وجرّب تاني',
+        coalesce(new.data->>'name', new.id);
+    end if;
   end if;
   -- أمين الخدمة: غير المعلّم بس، ممنوع يلمس طالب اختبار
   if public.kt__role() = 'admin' then

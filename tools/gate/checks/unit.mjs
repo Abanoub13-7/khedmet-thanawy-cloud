@@ -4683,7 +4683,7 @@ export async function runUnit() {
             detail: JSON.stringify({ boxes: boxes.length, allTicked, wired, outOfRun, namedUnderExcluded, counters, restored, planMoves: plan && plan.moves.length }) };
         });
 
-        r.check('I310', 'the tick control is usable on his phone: the whole name row is the tap target, at least 44px tall, and the chip never pushes the name off the row', () => {
+        r.check('I310', 'the tick row is built for a phone: the whole name is the tap target and the CSS sets a 44px+ row (a layout reading of the CSS and markup, not a browser pixel measurement)', () => {
           const css = read('redesign.css');
           const rowRule = /\.promo-tick\{[^}]*min-height:44px/.test(css);
           const mobileRule = /@media \(max-width:480px\)\{[^}]*\.promo-tick\{min-height:48px/.test(css.replace(/\n/g, ''));
@@ -4723,19 +4723,72 @@ export async function runUnit() {
             detail: JSON.stringify({ names, refuses, emptyRefused, passes, formLimited, msg: msg.slice(0, 160) }) };
         });
 
-        r.check('I312', 'the server refuses a grade outside the three on the write path itself, naming the member and the value — so no client can store one', () => {
+        r.check('I312', 'the server refuses a grade outside the three on the write path, and the promotion still passes because every grade it writes is one of the three', () => {
           const sql = read('supabase/migrations/0024_grade_guard.sql');
-          const guard = sql.slice(sql.indexOf('حارس الصف'), sql.indexOf("if public.kt__role() = 'admin'"));
+          const guard = sql.slice(sql.indexOf('حارس الصف'), sql.indexOf('حارس الترقية'));
           const checks = /new\.data->>'grade', ''\) not in \('أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'\)/.test(guard);
           const namesBoth = /new\.data->>'name'/.test(guard) && /nullif\(new\.data->>'grade', ''\), '\(فاضي\)'/.test(guard);
           const beforeRoles = sql.indexOf('حارس الصف') < sql.indexOf("if public.kt__role() = 'admin'");
           const internalBypass = sql.indexOf('if auth.uid() is null then return new; end if;') < sql.indexOf("coalesce(new.data->>'grade', '')");
           /* الأحمر: النسخة اللي قبلها (0023) مفيهاش الحارس ده خالص */
           const oldHasNone = !/حارس الصف/.test(read('supabase/migrations/0023_promotion_guards.sql'));
-          /* والترقية نفسها ما بتكتبش صف: بتغيّر الحالة والتخرج بس، فالحارس ما بيعطّلهاش */
-          const promoteWritesGrade = /cur_data := jsonb_set\([^)]*'grade'/.test(read('supabase/migrations/0021_promotion_rpc.sql'));
-          return { ok: checks && namesBoth && beforeRoles && internalBypass && oldHasNone && !promoteWritesGrade,
-            detail: JSON.stringify({ checks, namesBoth, beforeRoles, internalBypass, oldHasNone, promoteWritesGrade }) };
+          /* الفرضية الصح: kt_promote بيكتب الصف فعلًا (jsonb_set '{grade}' بالانتقال)،
+             واللي بيخلّي الحارس ما يعطّلهوش إن اللي بيكتبه من التلاتة بس. الفحص بيقرا
+             خريطة الانتقال من الملف نفسه: مفيش قيمة رابعة ممكنة. */
+          const m21 = read('supabase/migrations/0021_promotion_rpc.sql');
+          const writesGrade = /jsonb_set\(cur_data, '\{grade\}', to_jsonb\(m->>'to'\)/.test(m21);
+          const transitionMap = /\(cur_grade = 'أولى ثانوي' and \(m->>'to'\) = 'تانية ثانوي'\)/.test(m21)
+            && /\(cur_grade = 'تانية ثانوي' and \(m->>'to'\) = 'تالتة ثانوي'\)/.test(m21);
+          /* التخرّج ما بيكتبش صف: بيكتب status/graduatedAt/graduatedFrom/promotionYear/active بس */
+          const gradBranch = m21.slice(m21.indexOf("if (m->>'to') = 'graduated' then"), m21.indexOf('else', m21.indexOf("if (m->>'to') = 'graduated' then")));
+          const gradWritesNoGrade = !/\{grade\}/.test(gradBranch);
+          const onlyAllowedTos = (m21.match(/m->>'to'\) = '([^']+)'/g) || []).every(x => /تانية ثانوي|تالتة ثانوي|graduated/.test(x));
+          return { ok: checks && namesBoth && beforeRoles && internalBypass && oldHasNone && writesGrade && transitionMap && gradWritesNoGrade && onlyAllowedTos,
+            detail: JSON.stringify({ checks, namesBoth, beforeRoles, internalBypass, oldHasNone, writesGrade, transitionMap, gradWritesNoGrade, onlyAllowedTos }) };
+        });
+
+        r.check('I313', 'a run recorded before the comparison guard is refused with a plain message, not undone silently with no comparison at all', () => {
+          /* سجل 0022 فيه before وafterRevs بس — مفيش لقطة بعد، فحلقة المقارنة كانت
+             بتلف على [] وتعدّي، والتراجع بيمشي من غير أي فحص. */
+          const sql = read('supabase/migrations/0023_promotion_guards.sql');
+          const guard = /if not \(run \? 'after'\) then/.test(sql);
+          const plain = /اتسجلت قبل حارس المقارنة/.test(sql) && /نسخة احتياطية/.test(sql);
+          /* قبل حلقة المقارنة نفسها، وقبل حلقة الاسترجاع */
+          const beforeCompare = sql.indexOf("if not (run ? 'after')") < sql.indexOf("for b in select * from jsonb_array_elements(coalesce(run->'after'");
+          const beforeRestore = sql.indexOf("if not (run ? 'after')") < sql.indexOf("coalesce(run->'before', '[]'::jsonb)");
+          /* والأحمر: النسخة القديمة (0022) ما كانتش بتسجّل after ولا بتفحصه */
+          const old22 = read('supabase/migrations/0022_promotion_undo.sql');
+          const oldUnprotected = !/run \? 'after'/.test(old22);
+          return { ok: guard && plain && beforeCompare && beforeRestore && oldUnprotected,
+            detail: JSON.stringify({ guard, plain, beforeCompare, beforeRestore, oldUnprotected }) };
+        });
+
+        r.check('I314', 'the promotion guard works in both directions: adding the marker and removing it are both refused without the promotion flag', () => {
+          const sql = read('supabase/migrations/0023_promotion_guards.sql');
+          const adds = /\(new\.data \? 'promotionYear'\) and not \(old\.data \? 'promotionYear'\)/.test(sql)
+            && /بتتكتب من زرار الترقية بس/.test(sql);
+          const removes = /\(old\.data \? 'promotionYear'\) and not \(new\.data \? 'promotionYear'\)/.test(sql)
+            && /بتتشال من زرار التراجع بس/.test(sql);
+          const flagGated = /coalesce\(current_setting\('kt\.promotion_write', true\), ''\) <> '1'/.test(sql);
+          /* والاتنين قبل فرع الأمين، فالكتابة من التطبيق بحساب أمين مش مستثناة */
+          const beforeAdmin = sql.indexOf("(old.data ? 'promotionYear')") < sql.indexOf("if public.kt__role() = 'admin'");
+          /* الأحمر: 0022/0021 ما فيهمش الحارس خالص */
+          const oldHasNone = !/promotion_write/.test(read('supabase/migrations/0022_promotion_undo.sql'));
+          return { ok: adds && removes && flagGated && beforeAdmin && oldHasNone,
+            detail: JSON.stringify({ adds, removes, flagGated, beforeAdmin, oldHasNone }) };
+        });
+
+        r.check('I315', 'the grade guard fires only on a write that changes the grade, and never on a promotion or undo write, so an undo that restores an empty grade still works', () => {
+          const sql = read('supabase/migrations/0024_grade_guard.sql');
+          const scoped = /tg_op = 'INSERT' or coalesce\(new\.data->>'grade', ''\) is distinct from coalesce\(old\.data->>'grade', ''\)/.test(sql);
+          const flagExempt = /coalesce\(current_setting\('kt\.promotion_write', true\), ''\) <> '1'\s*\n\s*and \(tg_op = 'INSERT'/.test(sql);
+          /* التراجع بيشيل مفتاح الصف لما يكون فاضي (0023) — المسار ده لازم يفضل مفتوح */
+          const undoClearsGrade = /cur_data := cur_data - 'grade'/.test(read('supabase/migrations/0023_promotion_guards.sql'));
+          const flagSetInUndo = /set_config\('kt\.promotion_write', '1', true\)/.test(read('supabase/migrations/0023_promotion_guards.sql'));
+          /* الدليل الأحمر للفحص ده هو تشغيله على الشجرة قبل التعديل (كان بيفحص كل
+             كتابة من غير شرط تغيّر الصف)، مش شرط جوه الفحص نفسه. */
+          return { ok: scoped && flagExempt && undoClearsGrade && flagSetInUndo,
+            detail: JSON.stringify({ scoped, flagExempt, undoClearsGrade, flagSetInUndo }) };
         });
 
         r.check('I290', 'the promotion screen is wired as an admin-only view, loads its two files, and is precached', () => {
