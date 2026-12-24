@@ -185,6 +185,13 @@
     return undoState(st, rec.at, nowMs, rec.undoneAt);
   }
 
+  /* حالة التراجع من السجل اللي في الإيد مباشرة — مش من settings، لأن السجل ممكن
+     يكون لسه ما وصلش للعميل بعد التنفيذ (kt_pull بيتأخر أو بيرجع نسخة قديمة). */
+  function undoOf(st, rec, nowMs) {
+    if (!rec || !rec.at) return null;
+    return undoState(st, rec.at, nowMs, rec.undoneAt);
+  }
+
   /* كل أسباب الرفض قبل التنفيذ، في مكان واحد، عشان الشاشة تقول السبب مش تختفي. */
   function preflight(ctx) {
     const c = ctx || {};
@@ -198,5 +205,5 @@
     return out;
   }
 
-  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, plan, attachRevs, servantGaps, openRounds, undoState, undoFor, lastRunOf, revsComplete, yearBlocked, freeze, preflight, gradeIssues, isTest, nameOf, gradeOf };
+  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, plan, attachRevs, servantGaps, openRounds, undoState, undoFor, undoOf, lastRunOf, revsComplete, yearBlocked, freeze, preflight, gradeIssues, isTest, nameOf, gradeOf };
 })(typeof window !== 'undefined' ? window : globalThis);
