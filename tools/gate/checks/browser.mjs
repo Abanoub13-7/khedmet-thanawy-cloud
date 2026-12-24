@@ -125,7 +125,10 @@ async function coldOpenCase(browser, base, o) {
   } finally { try { await ctx.close(); } catch (_) { } }
 }
 
-export async function runBrowser() {
+/* opts.only: قائمة IDs لتشغيل جزء من الطبقة محليًا أثناء التطوير.
+   السكربت في CI بينادي من غير أي باراميتر، فبتشتغل كلها. */
+export async function runBrowser(opts = {}) {
+  const only = (opts.only && opts.only.length) ? new Set(opts.only) : null;
   const chromium = await loadChromium();
   if (!chromium) {
     return { name: 'L4 browser', results: [], passed: 0, total: 0, skipped: 'playwright-core not found (npm i playwright-core --prefix /workspace/gate-deps)' };
@@ -148,6 +151,7 @@ export async function runBrowser() {
     page.on('pageerror', e => errors.push(e.message));
 
     const step = async (id, label, fn) => {
+      if (only && !only.has(id)) return true;
       let ok = false, detail = '';
       try { const res = await fn(page); if (res && typeof res === 'object' && 'ok' in res) { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
       catch (e) { ok = false; detail = 'threw: ' + (e && e.message ? e.message.split('\n')[0] : String(e)); }
@@ -175,6 +179,281 @@ export async function runBrowser() {
       await p.reload({ waitUntil: 'domcontentloaded' });
       const controlled = await p.evaluate(() => !!navigator.serviceWorker.controller);
       return { ok: controlled, detail: 'controlled=' + controlled };
+    });
+
+    /* ---------- 2.11.9: الروابط السبعة وإصلاح البدء البارد ---------- */
+    const linkPage = async (p) => { await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 }); await p.waitForSelector('#dashboardView', { timeout: 15000 }); };
+    const seedLinks = async (p, role) => p.evaluate((role) => {
+      const st = window.KTData.state;
+      const mk = (id, name, grade, num) => ({ id, name, grade, active: true, gender: 'ولد', education: '', notes: '', address: '',
+        phone: num, contactNumber: num, whatsappNumber: num, noWhatsapp: false, sameWhatsappContact: false,
+        contactSchema: 1, legacyPhone: num, birthDate: id === 'S1' ? '2003-12-26' : '', createdAt: '2026-10-01', additionalPhones: [] });
+      st.servants = [{ id: 'V1', name: 'خادم أول', active: true }, { id: 'V2', name: 'خادمة أولى', active: true }];
+      st.students = [mk('S1', 'أحمد', 'أولى ثانوي', '01280520061'), mk('S2', 'مريم', 'أولى ثانوي', '01280520062'), mk('S3', 'كيرلس', 'تانية ثانوي', '01280520063'), Object.assign(mk('S4', 'مارينا', 'أولى ثانوي', '01280520064'), { gender: 'بنت' })];
+      st.meetings = [
+        { id: 'M-T1', name: 'اجتماع الجمعة', date: '2026-12-18', type: 'weekly', status: 'held', grade: 'أولى ثانوي' },
+        { id: 'M-T2', name: 'اجتماع تاني', date: '2026-12-19', type: 'weekly', status: 'held', grade: 'أولى ثانوي' },
+      ];
+      st.attendance = [
+        { id: 'A1', meetingId: 'M-T1', studentId: 'S1', status: 'absent' },
+        { id: 'A2', meetingId: 'M-T1', studentId: 'S2', status: 'present' },
+        { id: 'A3', meetingId: 'M-T1', studentId: 'S3', status: 'excused' },
+        { id: 'A4', meetingId: 'M-T1', studentId: 'S4', status: 'absent' },
+        { id: 'A5', meetingId: 'M-T2', studentId: 'S1', status: 'absent' },
+        { id: 'A6', meetingId: 'M-T2', studentId: 'S4', status: 'absent' },
+      ];
+      st.rounds = [{ id: 'R-T1', name: 'جولة الفحص', from: '2026-12-01', to: '2026-12-31', status: 'open', createdAt: '2026-12-01T10:00:00Z' }];
+      st.roundItems = [{ id: 'RI-T1', roundId: 'R-T1', servantId: 'V1', studentId: 'S1', studentName: 'أحمد', grade: 'أولى ثانوي', status: 'pending', method: '', reason: '', note: '', at: '2026-12-05T10:00:00Z' }];
+      st.outreach = []; st.contests = []; st.auditLog = [];
+      window.KTRole.set({ role: role || 'admin', servantId: 'V1', name: role === 'servant' ? 'خادم أول' : 'أمين الخدمة', active: true });
+      try { window.markAllDirty(); } catch (_) { }
+      return { rounds: st.rounds.length, items: st.roundItems.length };
+    }, role || 'admin');
+
+    await step('I264', 'the attendance screen makes a round from its absentees: admin only, and exactly the absentees', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      await p.evaluate(() => { window.go('attendance'); window.KTAttendance.setMeeting('M-T1'); window.KTAttendance.render(); });
+      await p.waitForTimeout(500);
+      const adminBtn = await p.evaluate(() => { const b = document.getElementById('attRoundBtn'); return b ? { exists: true, hidden: b.hidden } : { exists: false }; });
+      /* شبكة على النداءات: مفيش kt_round_notify قبل ما الأمين يبعت بنفسه */
+      await p.evaluate(() => {
+        window.__rpc = [];
+        const real = window.KTDB.rpc;
+        window.KTDB.rpc = function (n, a) { window.__rpc.push(n); return real.call(this, n, a); };
+      });
+      await p.evaluate(() => { const b = document.getElementById('attRoundBtn'); if (b) b.click(); });
+      await p.waitForTimeout(1500);
+      const made = await p.evaluate(() => ({
+        rounds: (window.KTData.state.rounds || []).map(r => r.id),
+        students: (window.KTData.state.roundItems || []).filter(i => i.roundId !== 'R-T1').map(i => i.studentId),
+        meetingId: (window.KTData.state.rounds || []).filter(r => r.id !== 'R-T1').map(r => r.meetingId),
+        /* كل وحدة على خادم: أحمد (ولد) ومارينا (بنت) لازم يكونوا على خادمين مختلفين */
+        byStudent: (window.KTData.state.roundItems || []).filter(i => i.roundId !== 'R-T1').map(i => i.studentId + ':' + i.servantId),
+        notify: (window.__rpc || []).filter(n => n === 'kt_round_notify'),
+      }));
+      /* نفس الضغطة تاني: الجولة المفتوحة للاجتماع بتتفتح، مش بتتعمل تانية */
+      await p.evaluate(() => { const b = document.getElementById('attRoundBtn'); if (b) b.click(); });
+      await p.waitForTimeout(1200);
+      const again = await p.evaluate(() => (window.KTData.state.rounds || []).length);
+      /* ضغطتين ورا بعض على اجتماع تاني: جولة واحدة */
+      const doublePress = await p.evaluate(async () => {
+        window.KTAttendance.setMeeting('M-T2'); window.KTAttendance.render();
+        await new Promise(r => setTimeout(r, 300));
+        const b = document.getElementById('attRoundBtn');
+        if (b) { b.click(); b.click(); }
+        await new Promise(r => setTimeout(r, 1500));
+        return { rounds: (window.KTData.state.rounds || []).length, forM2: (window.KTData.state.rounds || []).filter(r => r.meetingId === 'M-T2').length };
+      });
+      await p.evaluate(() => window.KTRole.set({ role: 'servant', servantId: 'V1', name: 'خادم أول', active: true }));
+      await p.evaluate(() => { window.go('attendance'); window.KTAttendance.render(); });
+      await p.waitForTimeout(400);
+      const servantHidden = await p.evaluate(() => { const b = document.getElementById('attRoundBtn'); return b ? b.hidden : 'missing'; });
+      /* البوابة نفسها: خادم بينادي الفتح مباشرةً (زي أي عنصر اتزرع في DOM) لازم يترفض،
+         ومفيش صفحة مخدوم تتفتح. */
+      const servantRefused = await p.evaluate(() => {
+        const ret = window.KTLink ? window.KTLink.openStudent('S1') : 'no-ktlink';
+        const body = document.getElementById('qpBody');
+        const dlg = body && body.closest('dialog');
+        return { ret, profileOpen: !!(dlg && dlg.open) };
+      });
+      const twoUnitsTwoServants = made.byStudent.length === 2 && made.byStudent[0].split(':')[1] !== made.byStudent[1].split(':')[1];
+      const ok = adminBtn.exists && adminBtn.hidden === false && servantHidden === true
+        && servantRefused.ret === false && servantRefused.profileOpen === false
+        && made.rounds.length === 2 && made.students.sort().join(',') === 'S1,S4' && made.meetingId[0] === 'M-T1'
+        && made.notify.length === 0 && twoUnitsTwoServants && again === 2 && doublePress.forM2 === 1;
+      return { ok, detail: JSON.stringify({ adminBtn, servantHidden, servantRefused, made, again, doublePress, twoUnitsTwoServants }) };
+    });
+
+    await step('I265', 'a round item opens the member page without stealing the mark, and closing comes back to the same round', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      await p.evaluate(async () => { await window.go('outreach'); const t = document.querySelector('#outTabs [data-otab="rounds"]'); if (t) t.click(); await new Promise(r => setTimeout(r, 400)); window.KTRoundsUI.open('R-T1'); const at = document.querySelector('[data-rd-tab="assign"]'); if (at) at.click(); });
+      await p.waitForTimeout(900);
+      const hasBtn = await p.evaluate(() => !!document.querySelector('#rdBody [data-rd-student="S1"]'));
+      await p.evaluate(() => { const b = document.querySelector('#rdBody [data-rd-student="S1"]'); if (b) b.click(); });
+      await p.waitForTimeout(800);
+      const opened = await p.evaluate(() => {
+        const d = document.getElementById('qpBody');
+        const dlg = d && d.closest('dialog');
+        return { shown: !!(dlg && dlg.open), text: d ? d.textContent.slice(0, 120) : '' };
+      });
+      await p.evaluate(() => { const c = document.getElementById('qpClose'); if (c) c.click(); });
+      await p.waitForTimeout(600);
+      const back = await p.evaluate(() => ({ view: document.querySelector('.view.active') && document.querySelector('.view.active').id, roundOpen: !!document.querySelector('#rdBody [data-rd-student="S1"]') }));
+      /* الاختبار المضاد: في شاشة الخادم، الضغط على الحالة نفسها لسه بيسجّل، مش بيفتح صفحة */
+      const marked = await p.evaluate(async () => {
+        window.KTRole.set({ role: 'servant', servantId: 'V1', name: 'خادم أول', active: true });
+        try { window.markAllDirty(); } catch (_) { }
+        await window.go('outreach');
+        const rt = document.querySelector('#outTabs [data-otab="rounds"]'); if (rt) rt.click();
+        await new Promise(r => setTimeout(r, 600));
+        /* الضغط على «تم» لوحده بيسأل عن الطريقة بالتصميم، فبنكمل الخطوة التانية:
+           اختيار الطريقة هو اللي بيسجّل الحالة — نفس مسار الخادم في الاستخدام الحقيقي. */
+        const m = document.querySelector('[data-rd-mark="RI-T1"][data-rd-val="visited"]');
+        if (!m) return ['no-chip'];
+        m.click();
+        await new Promise(r => setTimeout(r, 400));
+        const meth = document.querySelector('[data-rd-meth="RI-T1"][data-rd-val="whatsapp"]');
+        if (!meth) return ['no-method-chip'];
+        meth.click();
+        await new Promise(r => setTimeout(r, 900));
+        return (window.KTData.state.roundItems || []).map(i => i.id + ':' + i.status + ':' + i.method);
+      });
+      const ok = hasBtn && opened.shown && opened.text.indexOf('أحمد') >= 0 && back.roundOpen && marked.join(',').indexOf('RI-T1:visited:whatsapp') >= 0;
+      return { ok, detail: JSON.stringify({ hasBtn, opened: opened.shown, back, marked }) };
+    });
+
+    await step('I266', 'the member page names the last round and links back to it', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      await p.evaluate(() => window.KTQR.openProfile('S1'));
+      await p.waitForTimeout(800);
+      const line = await p.evaluate(() => { const b = document.getElementById('qpRound'); return b ? b.textContent.trim() : null; });
+      await p.evaluate(() => { const b = document.getElementById('qpRound'); if (b) b.click(); });
+      await p.waitForTimeout(1200);
+      const after = await p.evaluate(() => ({ view: document.querySelector('.view.active') && document.querySelector('.view.active').id, pane: (document.getElementById('rdBody') || {}).textContent || '' }));
+      const ok = line === 'جولة الفحص' && after.view === 'outreachView' && after.pane.indexOf('جولة الفحص') >= 0;
+      return { ok, detail: JSON.stringify({ line, after }) };
+    });
+
+    await step('I267', 'regularity keeps its follow-up destination and its detail dialog now opens the member page', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      await p.evaluate(() => {
+        const st = window.KTData.state;
+        st.meetings = [
+          { id: 'M-T0', name: 'اجتماع سابق', date: '2026-12-11', type: 'weekly', status: 'held', lifecycle: 'completed', grade: 'أولى ثانوي' },
+          { id: 'M-T1', name: 'اجتماع الجمعة', date: '2026-12-18', type: 'weekly', status: 'held', lifecycle: 'completed', grade: 'أولى ثانوي' },
+        ];
+        st.attendance = [
+          { id: 'A0', meetingId: 'M-T0', studentId: 'S1', status: 'absent' },
+          { id: 'A1', meetingId: 'M-T1', studentId: 'S1', status: 'absent' },
+          { id: 'A2', meetingId: 'M-T0', studentId: 'S2', status: 'present' },
+          { id: 'A3', meetingId: 'M-T1', studentId: 'S2', status: 'present' },
+          { id: 'A4', meetingId: 'M-T0', studentId: 'S3', status: 'present' },
+          { id: 'A5', meetingId: 'M-T1', studentId: 'S3', status: 'absent' },
+        ];
+        try { window.markAllDirty(); } catch (_) { }
+      });
+      await p.evaluate(() => window.go('regularity'));
+      await p.waitForTimeout(900);
+      /* نصف أول: «يحتاج متابعة» لسه بيفتح الافتقاد — ده اختبار عدم-تغيير، لازم يعدي
+         على 2.11.8 كمان. نصف تاني: زرار «صفحة المخدوم» في التفاصيل بيفتح الصفحة. */
+      const follow = await p.evaluate(async () => {
+        const b = document.querySelector('[data-follow]');
+        if (!b) return { clicked: false };
+        b.click();
+        await new Promise(r => setTimeout(r, 900));
+        /* اليوم «يحتاج متابعة» بيودّي على التواصل وبيحط اسم المخدوم في البحث — ده
+           المسار اللي لازم يفضل زي ما هو. */
+        const q = document.getElementById('outSearch');
+        const profile = document.getElementById('qpBody');
+        const pdlg = profile && profile.closest('dialog');
+        const view = document.querySelector('.view.active');
+        return { clicked: true, view: view && view.id, search: q ? q.value : null, profileOpen: !!(pdlg && pdlg.open) };
+      });
+      await p.evaluate(() => { const c = document.querySelector('[data-fu-close], #fuClose'); if (c) c.click(); });
+      await p.waitForTimeout(300);
+      const detailBtn = await p.evaluate(async () => {
+        const dbtn = document.querySelector('[data-detail]');
+        if (!dbtn) return 'no-detail-button';
+        dbtn.click();
+        await new Promise(r => setTimeout(r, 500));
+        const dlg = document.getElementById('regStudentDialog');
+        if (!dlg || !dlg.open) return 'no-dialog';
+        const b = Array.from(dlg.querySelectorAll('button')).find(x => x.textContent.trim() === 'صفحة المخدوم');
+        if (!b) return 'missing';
+        b.click();
+        await new Promise(r => setTimeout(r, 700));
+        const pr = document.getElementById('qpBody');
+        const pdlg = pr && pr.closest('dialog');
+        return (pdlg && pdlg.open) ? 'opened' : 'not-opened';
+      });
+      const ok = follow.clicked && follow.view === 'outreachView' && follow.search === 'أحمد' && !follow.profileOpen && detailBtn === 'opened';
+      return { ok, detail: JSON.stringify({ follow, detailBtn }) };
+    });
+
+    await step('I268', 'a cold start carries the target, and an unknown id clears the URL without opening anything', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      /* نفس المسار اللي بيحصل لما الإشعار يفتح التطبيق: العنوان + openFromUrl بعد الجاهزية */
+      const good = await p.evaluate(async () => {
+        history.replaceState(null, '', '/?open=meeting&id=M-T1');
+        const t = await window.KTLink.openFromUrl();
+        await new Promise(r => setTimeout(r, 900));
+        return { target: t, url: location.search, view: document.querySelector('.view.active') && document.querySelector('.view.active').id };
+      });
+      /* هدف بشكل صحيح ومعرّف مش موجود: العنوان بيتنضف، ومفيش صفحة مخدوم ولا نافذة بتتفتح.
+         الشاشة اللي بيقف عليها هي شاشة الاجتماعات — لأن ده مسار فتح الاجتماع نفسه،
+         والفحص بيقول اللي بيحصل مش أكتر. */
+      const bad = await p.evaluate(async () => {
+        history.replaceState(null, '', '/?open=student&id=DOES-NOT-EXIST');
+        const t = await window.KTLink.openFromUrl();
+        await new Promise(r => setTimeout(r, 600));
+        const body = document.getElementById('qpBody');
+        const dlg = body && body.closest('dialog');
+        return { target: t, url: location.search, profileOpen: !!(dlg && dlg.open) };
+      });
+      const badMeeting = await p.evaluate(async () => {
+        history.replaceState(null, '', '/?open=meeting&id=DOES-NOT-EXIST');
+        const t = await window.KTLink.openFromUrl();
+        await new Promise(r => setTimeout(r, 600));
+        return { target: t, url: location.search, view: document.querySelector('.view.active') && document.querySelector('.view.active').id };
+      });
+      const legacy = await p.evaluate(async () => {
+        history.replaceState(null, '', '/?round=R-T1');
+        const t = await window.KTLink.openFromUrl();
+        await new Promise(r => setTimeout(r, 900));
+        return { target: t, url: location.search };
+      });
+      const ok = good.target && good.target.type === 'meeting' && good.url === '' && good.view === 'plansView'
+        && bad.target && bad.url === '' && bad.profileOpen === false
+        && badMeeting.target && badMeeting.url === '' && badMeeting.view === 'plansView'
+        && legacy.target && legacy.target.type === 'round' && legacy.url === '';
+      return { ok, detail: JSON.stringify({ good, bad, badMeeting, legacy }) };
+    });
+
+    await step('I269', 'a contest standing opens the member page and the contest actions still work', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      const seeded = await p.evaluate(() => {
+        const st = window.KTData.state;
+        const c = window.KTContest.create({ name: 'مسابقة الفحص', type: 'individual', from: '2026-12-01', to: '2026-12-31' });
+        st.settings = st.settings || {}; st.settings.contests = [c];
+        return c.id;
+      });
+      await p.evaluate(() => { try { window.markAllDirty(); } catch (_) { } window.go('contests'); });
+      await p.waitForTimeout(600);
+      await p.evaluate((cid) => { const b = document.querySelector('[data-act="open"][data-id="' + cid + '"]'); if (b) b.click(); }, seeded);
+      await p.waitForTimeout(900);
+      const nameBtn = await p.evaluate(() => { const b = document.querySelector('[data-ct-student]'); if (!b) return false; b.click(); return true; });
+      await p.waitForTimeout(800);
+      const opened = await p.evaluate(() => { const d = document.getElementById('qpBody'); const dlg = d && d.closest('dialog'); return !!(dlg && dlg.open); });
+      await p.evaluate(() => { const c = document.getElementById('qpClose'); if (c) c.click(); });
+      await p.waitForTimeout(400);
+      const stillThere = await p.evaluate(() => !!document.querySelector('#contestsRoot [data-ct-student]'));
+      return { ok: nameBtn && opened && stillThere, detail: JSON.stringify({ nameBtn, opened, stillThere }) };
+    });
+
+    await step('I270', 'a birthday row opens the member page and the row is not selected by that click', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      await p.evaluate(async () => {
+        try { window.dispatchEvent(new CustomEvent('kt:ready', { detail: {} })); } catch (_) { }
+        await window.go('outreach');
+        const t = document.querySelector('#outTabs [data-otab="birthdays"]'); if (t) t.click();
+        if (window.KTBirthdayUI) window.KTBirthdayUI.refresh(true);
+      });
+      await p.waitForTimeout(1200);
+      const clicked = await p.evaluate(() => { const b = document.querySelector('[data-bdprofile]'); if (!b) return false; b.click(); return true; });
+      await p.waitForTimeout(800);
+      const res = await p.evaluate(() => {
+        const d = document.getElementById('qpBody'); const dlg = d && d.closest('dialog');
+        const cb = document.querySelector('[data-bk]');
+        return { opened: !!(dlg && dlg.open), checked: cb ? cb.checked : null };
+      });
+      return { ok: clicked && res.opened && res.checked === false, detail: JSON.stringify({ clicked, res }) };
     });
 
     await step('I6', 'a student page navigation is never answered with the app shell', async p => {

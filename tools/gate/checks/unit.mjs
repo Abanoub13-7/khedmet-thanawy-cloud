@@ -2442,6 +2442,105 @@ export async function runUnit() {
     });
   }
 
+  {
+    const runS = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
+
+    /* I271: هدف الرابط من العنوان. دالة صافية: الشكل الجديد ?open=…&id=…، والصيغة
+       القديمة ?round= اللي إشعارات قديمة لسه بتبعتها، وأي حاجة ناقصة أو غلط = مفيش هدف
+       (التطبيق بيفضل مكانه، مفيش رسالة خطأ). */
+    await runS('I271', 'the cold-start target parses for both URL shapes and refuses anything incomplete', async () => {
+      const sb = makeSandbox({});
+      load(sb, 'links.js');
+      const P = sb.KTLink && sb.KTLink.parseOpenTarget;
+      if (typeof P !== 'function') return { ok: false, detail: 'KTLink.parseOpenTarget is missing' };
+      const cases = [
+        ['?open=meeting&id=M1', { type: 'meeting', id: 'M1' }],
+        ['?open=round&id=R1', { type: 'round', id: 'R1' }],
+        ['?open=student&id=S1', { type: 'student', id: 'S1' }],
+        ['?round=R1', { type: 'round', id: 'R1' }],
+        ['?view=outreach&open=round&id=R2', { type: 'round', id: 'R2' }],
+        ['', null],
+        ['?open=meeting', null],
+        ['?id=M1', null],
+        ['?open=weird&id=1', null],
+        ['?open=meeting&id=', null],
+      ];
+      const bad = cases.filter(([q, want]) => JSON.stringify(P(q)) !== JSON.stringify(want)).map(([q, want]) => q + ' => ' + JSON.stringify(P(q)) + ' (want ' + JSON.stringify(want) + ')');
+      return { ok: bad.length === 0, detail: bad.join(' | ') };
+    });
+
+    /* I272: الغائبين اللي الجولة بتتعمل عليهم. الغائب بس — مش المعتذر، مش اللي ما اتسجلش،
+       مش غير النشط، ومن غير تكرار لو الحضور اتسجل مرتين. */
+    /* I273: التوزيع بالوحدة — الوحدة = صف + نوع. نفس قاعدة evenSplit، مش قاعدة تانية. */
+    await runS('I273', 'the round from a meeting distributes by unit, so two units never share one servant', async () => {
+      const sb = makeSandbox({});
+      sb.toast = () => {};
+      load(sb, 'cloud-config.js');
+      load(sb, 'db.js');
+      load(sb, 'data-service.js');
+      load(sb, 'outreach-service.js');
+      load(sb, 'rounds-ui.js');
+      const R = sb.KTRoundsUI;
+      if (!R || typeof R.planUnits !== 'function') return { ok: false, detail: 'KTRoundsUI.planUnits is missing' };
+      const pool = [{ id: 'V1', name: 'خادم أول' }, { id: 'V2', name: 'خادمة أولى' }];
+      const students = [
+        { id: 'S1', grade: 'أولى ثانوي', gender: 'ولد' }, { id: 'S2', grade: 'أولى ثانوي', gender: 'ولد' },
+        { id: 'S3', grade: 'أولى ثانوي', gender: 'بنت' }, { id: 'S4', grade: 'تانية ثانوي', gender: 'ولد' },
+      ];
+      const plan = R.planUnits(students, pool);
+      const servantOf = {};
+      const gendersPerServant = {};
+      plan.forEach(g => {
+        g.students.forEach(s => { servantOf[s.id] = g.servant.id; });
+        const sv = g.servant.id;
+        gendersPerServant[sv] = gendersPerServant[sv] || new Set();
+        g.students.forEach(s => gendersPerServant[sv].add(s.gender));
+      });
+      /* الوحدة بتفضل مع بعضها، ومفيش خادم بياخد ولاد وبنات مع بعض — لو الخدادم أقل من
+         الوحدات، خادم واحد بياخد أكتر من وحدة، بس من نفس النوع. */
+      const sameUnitTogether = servantOf.S1 === servantOf.S2;
+      const noMixedGender = Object.values(gendersPerServant).every(set => set.size === 1);
+      return {
+        ok: plan.length === 3 && sameUnitTogether && noMixedGender,
+        detail: JSON.stringify({ units: plan.length, servantOf, sameUnitTogether, noMixedGender, gendersPerServant: Object.fromEntries(Object.entries(gendersPerServant).map(([k, v]) => [k, [...v]])) }),
+      };
+    });
+
+    await runS('I272', 'the round made from a meeting takes exactly its absentees', async () => {
+      const sb = makeSandbox({});
+      sb.toast = () => {};
+      load(sb, 'cloud-config.js');
+      load(sb, 'db.js');
+      load(sb, 'data-service.js');
+      load(sb, 'outreach-service.js');
+      load(sb, 'rounds-ui.js');
+      const R = sb.KTRoundsUI;
+      if (!R || typeof R.absenteesOf !== 'function') return { ok: false, detail: 'KTRoundsUI.absenteesOf is missing' };
+      const state = {
+        students: [
+          { id: 'S1', name: 'أحمد', active: true }, { id: 'S2', name: 'مينا', active: true },
+          { id: 'S3', name: 'كيرلس', active: true }, { id: 'S4', name: 'مرقص', active: false },
+        ],
+        attendance: [
+          { meetingId: 'M1', studentId: 'S1', status: 'absent' },
+          { meetingId: 'M1', studentId: 'S2', status: 'present' },
+          { meetingId: 'M1', studentId: 'S3', status: 'excused' },
+          { meetingId: 'M1', studentId: 'S4', status: 'absent' },
+          { meetingId: 'M2', studentId: 'S2', status: 'absent' },
+          { meetingId: 'M1', studentId: 'S1', status: 'absent' },
+        ],
+      };
+      const got = R.absenteesOf('M1', state).map(x => x.id);
+      return { ok: JSON.stringify(got) === JSON.stringify(['S1']), detail: JSON.stringify({ got, want: ['S1'] }) };
+    });
+  }
+
   /* ============================================================ I114-I118 stage 2: the queue on IndexedDB, its identity, its retry and its lock */
   {
     const seed = {

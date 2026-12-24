@@ -495,7 +495,12 @@ export function runStatic({ updateManifest = false } = {}) {
     files.forEach(f => {
       const t = src[f];
       let m;
+      /* أسماء الكلمات المحجوزة مش دوال: `function` جوه نص أو تعليق كان بيطلّع def اسمه
+         «if»، ولما الجسم بتاعه يلمس return persist( الدالة المحجوزة دي تدخل المجموعة
+         القادرة على الحفظ وتقلب نتيجة الفحص كله. */
+      const RESERVED = new Set(['if', 'for', 'while', 'switch', 'return', 'function', 'catch', 'typeof', 'new', 'await', 'else', 'do', 'try']);
       const push = (name, at) => {
+        if (RESERVED.has(name)) return;
         const open = t.indexOf('{', at);
         if (open < 0) return;
         defs.push({ file: f, name, body: sliceBraces(t, open) });
@@ -613,7 +618,7 @@ export function runStatic({ updateManifest = false } = {}) {
       'app.js|trySave': 3, 'attendance.js|trySave': 2, 'birthday-ui.js|trySave': 4, 'contest-ui.js|persist': 7, 'contest-ui.js|trySave': 5,
       'coptic-ui.js|trySave': 5, 'exam-ui.js|trySave': 2, 'followup.js|trySave': 1, 'manager-pin.js|trySave': 2, 'meetings-ui.js|trySave': 6,
       'outreach-ui.js|persist': 9, 'outreach-ui.js|trySave': 6, 'plan.js|trySave': 2, 'qr-attendance.js|ensureTokens': 2, 'qr-attendance.js|trySave': 5,
-      'regularity-ui.js|trySave': 1, 'settings-ui.js|trySave': 1, 'rounds-ui.js|trySave': 1, 'rounds-ui.js|persist': 10,
+      'regularity-ui.js|trySave': 1, 'settings-ui.js|trySave': 1, 'rounds-ui.js|trySave': 1, 'rounds-ui.js|persist': 11,
     };
     const drift = [];
     Object.keys(INVENTORY).forEach(k => { if ((sites[k] || 0) !== INVENTORY[k]) drift.push(k + ': ' + (sites[k] || 0) + ' != ' + INVENTORY[k]); });
@@ -2279,10 +2284,10 @@ export function runStatic({ updateManifest = false } = {}) {
   });
 
 
-  r.check('I243', 'a round push opens the round, a meeting push still opens the meeting, and a cold start opens the round it was sent for', () => {
+  r.check('I243', 'a round push opens the round, a meeting push still opens the meeting, and a cold start opens the target it was sent for', () => {
     /* الإشعار بيتبعت من kt-push بالهدف اللي جوه الصف (meeting_id أو round_id)، والـ service
        worker بيحوّله لرسالة للصفحة. لو أي حلقة في السلسلة سابت الهدف، التنبيه بيوصل وما بيعملش حاجة. */
-    const src = { push: read('supabase/functions/kt-push/index.ts'), sw: read('service-worker.js'), notif: read('notifications.js') };
+    const src = { push: read('supabase/functions/kt-push/index.ts'), sw: read('service-worker.js'), notif: read('notifications.js'), links: read('links.js') };
     const judge = s => {
       const bad = [];
       if (!/roundId:\s*rec\.round_id/.test(s.push)) bad.push('kt-push: the payload carries no roundId');
@@ -2293,10 +2298,12 @@ export function runStatic({ updateManifest = false } = {}) {
       if (!click) bad.push('service-worker: no notificationclick handler');
       if (!/'kt-open-round'[\s\S]{0,60}roundId/.test(click)) bad.push('service-worker: the click never posts kt-open-round');
       if (!/'kt-open-meeting'[\s\S]{0,60}meetingId/.test(click)) bad.push('service-worker: the click never posts kt-open-meeting');
-      if (!/\?round=/.test(click)) bad.push('service-worker: a cold start opens the app without the round');
+      if (!/\?open=round/.test(click)) bad.push('service-worker: a cold start opens the app without the round');
+      if (!/\?open=meeting/.test(click)) bad.push('service-worker: a cold start opens the app without the meeting');
       if (!/'kt-open-round'[\s\S]{0,140}openRound\(/.test(s.notif)) bad.push('notifications: kt-open-round is not wired to openRound');
       if (!/'kt-open-meeting'[\s\S]{0,140}openMeeting\(/.test(s.notif)) bad.push('notifications: kt-open-meeting is not wired to openMeeting');
-      if (!/searchParams\.get\('round'\)/.test(s.notif)) bad.push('notifications: a cold start does not read ?round=');
+      if (!/\.get\('open'\)/.test(s.links)) bad.push('links: a cold start never reads ?open=');
+      if (!/\.get\('round'\)/.test(s.links)) bad.push('links: the legacy ?round= is no longer read');
       return bad;
     };
     const real = judge(src);
@@ -2307,9 +2314,11 @@ export function runStatic({ updateManifest = false } = {}) {
       'the push handler drops roundId': (() => { const v = cut(src.sw, ', roundId: d.roundId || null', ''); return v && judge({ ...src, sw: v }); })(),
       'the click ignores the round': (() => { const v = cut(src.sw, "type: 'kt-open-round', roundId: rid", "type: 'kt-open-x', roundId: rid"); return v && judge({ ...src, sw: v }); })(),
       'the click ignores the meeting': (() => { const v = cut(src.sw, "type: 'kt-open-meeting', meetingId: mid", "type: 'kt-open-y', meetingId: mid"); return v && judge({ ...src, sw: v }); })(),
-      'a cold start forgets the round': (() => { const v = cut(src.sw, "rid ? './?round=' + encodeURIComponent(rid) : './'", "'./'"); return v && judge({ ...src, sw: v }); })(),
+      'a cold start forgets the round': (() => { const v = cut(src.sw, "rid ? './?open=round&id=' + encodeURIComponent(rid)", "rid ? './'"); return v && judge({ ...src, sw: v }); })(),
+      'a cold start forgets the meeting': (() => { const v = cut(src.sw, ": mid ? './?open=meeting&id=' + encodeURIComponent(mid)", ": mid ? './'"); return v && judge({ ...src, sw: v }); })(),
       'the page ignores kt-open-round': (() => { const v = cut(src.notif, "ev.data.type === 'kt-open-round'", "ev.data.type === 'kt-open-x'"); return v && judge({ ...src, notif: v }); })(),
-      'the page ignores ?round=': (() => { const v = cut(src.notif, "searchParams.get('round')", "searchParams.get('rnd')"); return v && judge({ ...src, notif: v }); })(),
+      'the page ignores ?round=': (() => { const v = src.links.split("p.get('round')").join("p.get('rnd')"); return v !== src.links && judge({ ...src, links: v }); })(),
+      'the page ignores ?open=': (() => { const v = cut(src.links, "p.get('open')", "p.get('opn')"); return v && judge({ ...src, links: v }); })(),
     };
     const silent = Object.entries(muts).filter(([, v]) => v === null).map(([k]) => k + ' — the mutation no longer matches the code');
     const blind = Object.entries(muts).filter(([, v]) => v && v.length === 0).map(([k]) => k);
