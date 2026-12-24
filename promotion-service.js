@@ -151,7 +151,9 @@
   function revsComplete(p, revs) {
     const all = ((p && p.moves) || []).concat((p && p.graduating) || []);
     if (!revs || !all.length) return false;
-    return all.every(m => Number(revs[m.id]) > 0);
+    /* rev = 0 رقم إصدار حقيقي (صف عمره ما اتعدّل من ساعة ما اتزرع)، مش «مفيش رقم».
+       اللي ما ينفعش هو صف مفيهوش قيمة أصلًا أو قيمة مش رقم. */
+    return all.every(m => Object.prototype.hasOwnProperty.call(revs, m.id) && Number.isFinite(Number(revs[m.id])));
   }
 
   /* القايمة المجمّدة: المعاينة اللي المستخدم شافها بالظبط، بأرقام إصداراتها.

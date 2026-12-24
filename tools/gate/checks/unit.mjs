@@ -4356,15 +4356,18 @@ export async function runUnit() {
           const zero = Object.assign({}, good); zero[all[0].id] = 0;
           const complete = P.revsComplete(p, good);
           const missing = P.revsComplete(p, partial);
+          /* rev = 0 رقم حقيقي: 13 من الـ62 على السيرفر rev بتاعهم صفر (عمرهم ما اتعدّلوا)،
+             والحارس كان بيرفضهم — ده اتكشف في أول تشغيل حقيقي. */
           const zeroed = P.revsComplete(p, zero);
+          const nonNumeric = Object.assign({}, good); nonNumeric[all[0].id] = 'x';
           const none = P.revsComplete(p, null);
           const sql = read('supabase/migrations/0021_promotion_rpc.sql');
           const serverRefuses = /وصل من غير رقم إصدار/.test(sql) && /jsonb_typeof\(m->'rev'\) = 'null'/.test(sql);
           const serverOptional = /m->'rev' is not null and jsonb_typeof\(m->'rev'\) <> 'null'/.test(sql);
           const ui = read('promotion-ui.js');
           const uiBlocks = /revsMissing\(\)/.test(ui) && /P\.revsComplete\(state\.plan, state\.revs\)/.test(ui) && /مش قادر أقرا أرقام إصدارات/.test(ui);
-          const ok = complete && !missing && !zeroed && !none && serverRefuses && !serverOptional && uiBlocks;
-          return { ok, detail: JSON.stringify({ complete, missing, zeroed, none, serverRefuses, serverOptional, uiBlocks }) };
+          const ok = complete && !missing && zeroed && !none && !P.revsComplete(p, nonNumeric) && serverRefuses && !serverOptional && uiBlocks;
+          return { ok, detail: JSON.stringify({ complete, missing, zeroed, nonNumeric: P.revsComplete(p, nonNumeric), none, serverRefuses, serverOptional, uiBlocks }) };
         });
 
         r.check('I297', 'a year is blocked only while its run is not undone — the screen and the server agree', () => {
@@ -4412,9 +4415,11 @@ export async function runUnit() {
           const noRebuild = runBody.indexOf('build()') < 0;
           const usesFrozen = /const frozen = state\.frozen;/.test(runBody) && /frozen\.moves\.concat\(frozen\.graduating\)/.test(runBody) && /p_year: frozen\.year/.test(runBody);
           const addedAfterPreview = newIds.indexOf('S9') >= 0 && frozenIds.split(',').indexOf('S9') < 0;
-          const ok = !!frozen && frozenIds === planIds && addedAfterPreview
+          const zeroFreeze = P.freeze(p1, Object.fromEntries(p1.moves.concat(p1.graduating).map(m => [m.id, 0])), '2027');
+          const zeroKept = !!zeroFreeze && zeroFreeze.moves.every(m => m.rev === 0);
+          const ok = !!frozen && zeroKept && frozenIds === planIds && addedAfterPreview
             && !noRevs && !partialFrozen && frozen.moves.every(m => m.rev === 4) && noRebuild && usesFrozen;
-          return { ok, detail: JSON.stringify({ frozenIds, planIds, addedAfter: 'S9', noRevs: !!noRevs, partialFrozen: !!partialFrozen, noRebuild, usesFrozen }) };
+          return { ok, detail: JSON.stringify({ frozenIds, planIds, zeroKept, addedAfter: 'S9', noRevs: !!noRevs, partialFrozen: !!partialFrozen, noRebuild, usesFrozen }) };
         });
 
         r.check('I300', 'a real safety backup is taken on the device before the promotion transaction, and a failed backup stops the run', () => {
