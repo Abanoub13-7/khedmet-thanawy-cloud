@@ -77,8 +77,10 @@
     const stops = preflightList();
     const gaps = P.servantGaps(db(), p);
     const rounds = P.openRounds(db());
-    const run = state.lastRun || P.lastRunOf(db(), state.year);
-    const undo = run ? P.undoFor(db(), state.year, Date.now()) : null;
+    /* الاسم هنا «rec» مقصود: «run» اسم دالة التنفيذ، ولو استخدمت نفس الاسم هنا
+       اللي بيتحط على الزر بيبقى السجل مش الدالة — والزر يبقى ميّت من غير أي خطأ. */
+    const rec = state.lastRun || P.lastRunOf(db(), state.year);
+    const undo = rec ? P.undoFor(db(), state.year, Date.now()) : null;
     const total = p.moves.length + p.graduating.length;
 
     host.innerHTML = [
@@ -128,9 +130,9 @@
 
       '<div class="panel data-panel"><h3>التراجع</h3>',
       '  <p class="dh-line">التراجع متاح لحد أول اجتماع أو جولة تبدأ بعد الترقية، وبحد أقصى ' + P.UNDO_DAYS + ' يوم — أيهما أقرب. بيرجّع نفس القيم اللي الترقية سجّلتها قبل التنفيذ.</p>',
-      run ? '  <p class="dh-line">ترقية ' + esc(run.year || state.year) + ' اتنفّذت ' + esc(String(run.at || '').slice(0, 16).replace('T', ' ')) + (undo.allowed ? ' — التراجع متاح لحد ' + esc(String(undo.until).slice(0, 10).replace(/-/g, '/')) : (undo.undone ? '' : ' — ' + esc(undo.reason))) + '</p>' : '',
+      rec ? '  <p class="dh-line">ترقية ' + esc(rec.year || state.year) + ' اتنفّذت ' + esc(String(rec.at || '').slice(0, 16).replace('T', ' ')) + (undo.allowed ? ' — التراجع متاح لحد ' + esc(String(undo.until).slice(0, 10).replace(/-/g, '/')) : (undo.undone ? '' : ' — ' + esc(undo.reason))) + '</p>' : '',
       (undo && undo.undone) ? '  <p class="dh-line">اترجعت يوم ' + esc(String(undo.undoneAt).slice(0, 16).replace('T', ' ')) + ' — الترقية دي مقفولة، ولو محتاج ترقية السنة دي تاني ابدأ ترقية جديدة.</p>' : '',
-      (run && undo && undo.allowed) ? '  <div class="btn-row"><button class="secondary-btn" id="promoUndoBtn"' + (state.undoBusy ? ' disabled' : '') + '>تراجع عن الترقية</button></div>' : '',
+      (rec && undo && undo.allowed) ? '  <div class="btn-row"><button class="secondary-btn" id="promoUndoBtn"' + (state.undoBusy ? ' disabled' : '') + '>تراجع عن الترقية</button></div>' : '',
       '</div>',
 
       state.lastRun ? resultHtml(state.lastRun) : '',
@@ -194,16 +196,16 @@
 
   async function undoRun() {
     if (state.undoBusy) return;
-    const run = state.lastRun || P.lastRunOf(db(), state.year);
-    const u = run ? P.undoFor(db(), state.year, Date.now()) : { allowed: false, reason: 'مفيش ترقية مسجّلة' };
+    const rec = state.lastRun || P.lastRunOf(db(), state.year);
+    const u = rec ? P.undoFor(db(), state.year, Date.now()) : { allowed: false, reason: 'مفيش ترقية مسجّلة' };
     if (!u.allowed) { toast(u.reason); return; }
     if (root.KTManager && root.KTManager.isConfigured && root.KTManager.isConfigured()) {
-      const ok = await root.KTManager.prompt({ title: 'رمز المدير مطلوب — تراجع عن ترقية ' + (run.year || state.year), message: 'التراجع بيرجّع صف ' + (run.moved || 0) + ' مخدوم وحالة ' + (run.graduated || 0) + ' متخرج زي ما كانوا قبل الترقية.', okText: 'تراجع', danger: true });
+      const ok = await root.KTManager.prompt({ title: 'رمز المدير مطلوب — تراجع عن ترقية ' + (rec.year || state.year), message: 'التراجع بيرجّع صف ' + (rec.moved || 0) + ' مخدوم وحالة ' + (rec.graduated || 0) + ' متخرج زي ما كانوا قبل الترقية.', okText: 'تراجع', danger: true });
       if (!ok) return;
     }
     state.undoBusy = true; render();
     try {
-      const res = await root.KTDB.rpc('kt_unpromote', { p_year: run.year || state.year, p_reason: state.reason || '' });
+      const res = await root.KTDB.rpc('kt_unpromote', { p_year: rec.year || state.year, p_reason: state.reason || '' });
       state.lastRun = res || null;
       state.undoBusy = false;
       try { if (root.KTData && root.KTData.reload) await root.KTData.reload(); } catch (_) { }
