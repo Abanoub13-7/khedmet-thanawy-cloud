@@ -4297,6 +4297,56 @@ export async function runUnit() {
           return { ok, detail: JSON.stringify({ servant, year, queue, off, twice }) };
         });
 
+        r.check('I293', 'the undo refuses by name — a meeting or round started after the run, or the 14-day window — and reads the recorded run, not a local guess', () => {
+          const P = promo();
+          const at = '2026-12-24T10:00:00Z';
+          const day = 24 * 60 * 60 * 1000;
+          const rec = { year: '2027', at, moved: 4, graduated: 2, movedNames: ['أحمد'], graduatedNames: ['كيرلس'] };
+          const st = pst({ settings: { 'promotionRun:2027': rec } });
+          const run = P.lastRunOf(st, '2027');
+          const fresh = P.undoState(st, run && run.at, Date.parse(at) + day);
+          const met = P.undoState(pst({ settings: {}, meetings: [meeting({ id: 'W9', name: 'الجمعة ٢ يناير', date: '2027-01-02', lifecycle: 'in_progress', startedAt: '2027-01-02T18:00:00Z' })] }), at, Date.parse(at) + day);
+          const rnd = P.undoState(pst({ settings: {}, rounds: [{ id: 'R9', name: 'جولة يناير', status: 'open', createdAt: '2027-01-03T09:00:00Z', items: [] }] }), at, Date.parse(at) + day);
+          /* اجتماع لسه «قيد التحضير» لكن بدأ فعلًا (وقت بداية مسجّل) — الفحص لازم يمسكه
+             من فرع وقت البداية وحده، مش من تاريخ الاجتماع */
+          const startedOnly = P.undoState(pst({ settings: {}, meetings: [meeting({ id: 'W8', name: 'اجتماع بدأ', date: '2026-12-20', lifecycle: 'preparing', startedAt: '2026-12-25T18:00:00Z' })] }), at, Date.parse(at) + day);
+          const old = P.undoState(st, at, Date.parse(at) + 15 * day);
+          const ok = !!run && run.year === '2027' && fresh.allowed
+            && !met.allowed && /الجمعة ٢ يناير/.test(met.reason)
+            && !rnd.allowed && /جولة يناير/.test(rnd.reason)
+            && !startedOnly.allowed && /اجتماع بدأ/.test(startedOnly.reason)
+            && !old.allowed && /14/.test(old.reason);
+          return { ok, detail: JSON.stringify({ run: !!run, fresh: fresh.allowed, met: met.reason, rnd: rnd.reason, startedOnly: startedOnly.reason, old: old.reason }) };
+        });
+
+        r.check('I294', 'the undo is one server call to kt_unpromote, it writes no student itself, and 0022 refuses by name with the admin check on the server', () => {
+          const ui = read('promotion-ui.js');
+          const calls = (ui.match(/KTDB\.rpc\('([a-z_]+)'/g) || []);
+          const undoCall = calls.filter(c => c.includes("'kt_unpromote'")).length;
+          const directWrite = /kt_students|KTData\.(commit|writeFull)|students\.forEach\([^)]*save/.test(ui);
+          const sql = read('supabase/migrations/0022_promotion_undo.sql');
+          const admin = /kt__role\(\)/.test(sql) && /is distinct from 'admin'/.test(sql);
+          const names = /بدأ اجتماع بعد الترقية: %/.test(sql) && /بدأت جولة بعد الترقية: %/.test(sql) && /حد عدّل بعد الترقية: %/.test(sql);
+          const restores = /'before'/.test(sql) && /graduatedFrom/.test(sql) && /promotionYear/.test(sql);
+          const ok = undoCall === 1 && !directWrite && admin && names && restores;
+          return { ok, detail: JSON.stringify({ calls, undoCall, directWrite, admin, names, restores }) };
+        });
+
+        r.check('I295', 'the promotion records the before-snapshot and each row rev, and a year is only blocked while its run is not undone', () => {
+          const sql = read('supabase/migrations/0021_promotion_rpc.sql');
+          const before = /before := before \|\| jsonb_build_array/.test(sql) && /'before', before/.test(sql);
+          const revs = /after_revs := after_revs \|\| jsonb_build_array/.test(sql) && /'afterRevs', after_revs/.test(sql);
+          const reopen = /already->>'undoneAt', ''\) = '' then/.test(sql);
+          /* لقطة «قبل» لازم تشيل كل الحقول اللي الترقية بتغيّرها، وإلا التراجع بيرجّع نص الحالة.
+             الترتيب نفسه (اللقطة قبل التعديل) مثبت سلوكيًا في تجربة 0022: بعد التراجع رجع
+             الصف `تالتة ثانوي` واتشال عنه status/graduatedAt. */
+          const iSnap = sql.indexOf("before := before || jsonb_build_array");
+          const snap = iSnap > 0 ? sql.slice(iSnap, sql.indexOf('));', iSnap)) : '';
+          const snapshotBeforeWrite = ['grade', 'status', 'active', 'graduatedAt', 'graduatedFrom', 'promotionYear'].every(k => new RegExp("'" + k + "'").test(snap));
+          const ok = before && revs && reopen && snapshotBeforeWrite;
+          return { ok, detail: JSON.stringify({ before, revs, reopen, snapshotBeforeWrite }) };
+        });
+
         r.check('I290', 'the promotion screen is wired as an admin-only view, loads its two files, and is precached', () => {
           const app = read('app.js');
           const html = read('index.html');

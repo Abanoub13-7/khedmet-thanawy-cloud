@@ -71,6 +71,8 @@ declare
   run_key text;
   already jsonb;
   run jsonb;
+  before jsonb := '[]'::jsonb;      /* قيم كل مخدوم قبل الترقية — دي اللي التراجع بيرجّعها */
+  after_revs jsonb := '[]'::jsonb;  /* رقم إصدار كل صف بعد الترقية — دي اللي التراجع بیتحقق بيها */
 begin
   if me is distinct from 'admin' then
     raise exception 'ترقية السنة لأمين الخدمة بس';
@@ -87,7 +89,8 @@ begin
 
   run_key := 'promotionRun:' || p_year;
   select s.value into already from public.kt_settings s where s.key = run_key;
-  if already is not null then
+  /* الترقية مرة واحدة في السنة، إلا لو اللي مسجّل اترجع — ساعتها السنة مفتوحة تاني */
+  if already is not null and coalesce(already->>'undoneAt', '') = '' then
     raise exception 'ترقية % اتعملت قبل كده — مش هتتنفذ مرتين', p_year;
   end if;
 
@@ -112,6 +115,17 @@ begin
     end if;
     cur_grade := cur_data->>'grade';
     cur_status := coalesce(cur_data->>'status', '');
+
+    /* نسخة «قبل» بتتكتب قبل أي تغيير — هي المرجع اللي التراجع بيرجّع منه */
+    before := before || jsonb_build_array(jsonb_build_object(
+      'id', m->>'id',
+      'grade', coalesce(cur_data->>'grade', ''),
+      'status', coalesce(cur_data->>'status', ''),
+      'active', coalesce((cur_data->>'active')::boolean, true),
+      'graduatedAt', coalesce(cur_data->>'graduatedAt', ''),
+      'graduatedFrom', coalesce(cur_data->>'graduatedFrom', ''),
+      'promotionYear', coalesce(cur_data->>'promotionYear', '')
+    ));
     if cur_grade is distinct from (m->>'from') then
       raise exception 'صف «%» اتغيّر بعد المعاينة (كان % وبقى %) — راجع الأسماء تاني', nm, coalesce(m->>'from', '—'), coalesce(cur_grade, '—');
     end if;
@@ -141,6 +155,9 @@ begin
 
     /* rev بيتحرك من trigger kt_students_rev، فمش بنكتبه هنا */
     update public.kt_students set data = cur_data, updated_at = now() where id = m->>'id';
+
+    select s.rev into cur_rev from public.kt_students s where s.id = m->>'id';
+    after_revs := after_revs || jsonb_build_array(jsonb_build_object('id', m->>'id', 'rev', cur_rev));
   end loop;
 
   actor := public.kt__actor_name();
@@ -153,7 +170,9 @@ begin
     'graduated', n_grad,
     'movedNames', moved_names,
     'graduatedNames', grad_names,
-    'excluded', coalesce(p_excluded, '[]'::jsonb)
+    'excluded', coalesce(p_excluded, '[]'::jsonb),
+    'before', before,
+    'afterRevs', after_revs
   );
   insert into public.kt_settings(key, value, updated_at) values (run_key, run, now())
     on conflict (key) do update set value = excluded.value, updated_at = now();

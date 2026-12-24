@@ -102,27 +102,40 @@
       .map(r => ({ id: r.id, name: String(r.name || ''), items: ((r.items) || []).length, from: r.from || '', to: r.to || '' }));
   }
 
-  /* التراجع: لحد أول اجتماع بدأ أو أول جولة بدأت بعد الترقية، وبحد أقصى ١٤ يوم. */
+  /* سجل الترقية المحفوظ على السيرفر (kt_settings.'promotionRun:<year>'). */
+  function lastRunOf(st, year) {
+    const s = (st && st.settings) || {};
+    const r = s['promotionRun:' + String(year || '')];
+    return r && typeof r === 'object' ? r : null;
+  }
+
+  /* التراجع: نفس شروط السيرفر بالحرف (kt_unpromote) — أول اجتماع أو جولة بدأت بعد
+     الترقية، وبحد أقصى ١٤ يوم. الرفض بيسمّي السبب، مش «مقدرش». */
   function undoState(st, runAt, nowMs) {
     const now = Number.isFinite(nowMs) ? nowMs : Date.now();
     const at = Date.parse(String(runAt || ''));
-    if (!Number.isFinite(at)) return { allowed: false, reason: 'مفيش سجل ترقية', until: null };
+    if (!Number.isFinite(at)) return { allowed: false, reason: 'مفيش ترقية مسجّلة — مفيش حاجة تترجع', until: null, blockers: [] };
     const capMs = at + UNDO_DAYS * 24 * 60 * 60 * 1000;
     const blockers = [];
+    const runDay = new Date(at).toISOString().slice(0, 10);
     ((st && st.meetings) || []).forEach(m => {
-      const started = Date.parse(String((m && (m.startedAt || m.attendanceStartedAt)) || ''));
-      if (Number.isFinite(started) && started > at) blockers.push({ kind: 'meeting', name: String(m.name || m.date || '') });
-      else if (!Number.isFinite(started) && String((m && m.lifecycle) || '') === 'in_progress') {
-        const d = Date.parse(String((m && m.date) || ''));
-        if (Number.isFinite(d) && d > at) blockers.push({ kind: 'meeting', name: String(m.name || m.date || '') });
-      }
+      if (!m) return;
+      const started = Date.parse(String(m.startedAt || m.attendanceStartedAt || ''));
+      const done = ['in_progress', 'completed', 'legacy_approved'].indexOf(String(m.lifecycle || '')) >= 0;
+      const name = String(m.name || m.date || '');
+      if (Number.isFinite(started) && started > at) blockers.push({ kind: 'meeting', name });
+      else if (done && String(m.date || '') > runDay) blockers.push({ kind: 'meeting', name });
     });
     ((st && st.rounds) || []).forEach(r => {
-      const started = Date.parse(String((r && (r.startedAt || r.createdAt)) || ''));
-      if (r && r.status === 'open' && Number.isFinite(started) && started > at) blockers.push({ kind: 'round', name: String(r.name || '') });
+      if (!r || r.status !== 'open') return;
+      const started = Date.parse(String(r.startedAt || r.createdAt || ''));
+      if (Number.isFinite(started) && started > at) blockers.push({ kind: 'round', name: String(r.name || '') });
     });
-    if (blockers.length) return { allowed: false, reason: 'بدأ ' + (blockers[0].kind === 'round' ? 'جولة' : 'اجتماع') + ' بعد الترقية: ' + blockers[0].name, until: null, blockers };
-    if (now >= capMs) return { allowed: false, reason: 'عدّت ' + UNDO_DAYS + ' يوم على الترقية', until: new Date(capMs).toISOString(), blockers: [] };
+    if (blockers.length) {
+      const b = blockers[0];
+      return { allowed: false, reason: 'بدأ ' + (b.kind === 'round' ? 'جولة' : 'اجتماع') + ' بعد الترقية: ' + b.name + ' — التراجع مابعدش متاح', until: null, blockers };
+    }
+    if (now >= capMs) return { allowed: false, reason: 'عدّت ' + UNDO_DAYS + ' يوم على الترقية (' + runDay + ') — التراجع مابعدش متاح', until: new Date(capMs).toISOString(), blockers: [] };
     return { allowed: true, reason: '', until: new Date(capMs).toISOString(), blockers: [] };
   }
 
@@ -139,5 +152,5 @@
     return out;
   }
 
-  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, plan, attachRevs, servantGaps, openRounds, undoState, preflight, gradeIssues, isTest, nameOf, gradeOf };
+  root.KTPromotion = { ORDER, GRADUATED, GRADUATED_AR, UNDO_DAYS, plan, attachRevs, servantGaps, openRounds, undoState, lastRunOf, preflight, gradeIssues, isTest, nameOf, gradeOf };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -6,7 +6,7 @@
   const P = root.KTPromotion;
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const state = { year: '', reason: '', plan: null, revs: null, busy: false, lastRun: null, loadedFor: null };
+  const state = { year: '', reason: '', plan: null, revs: null, busy: false, lastRun: null, undoBusy: false, loadedFor: null };
 
   const db = () => (root.KTData && root.KTData.state) || {};
   const isAdmin = () => !!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin());
@@ -60,7 +60,8 @@
     const stops = preflightList();
     const gaps = P.servantGaps(db(), p);
     const rounds = P.openRounds(db());
-    const undo = state.lastRun ? P.undoState(db(), state.lastRun.at, Date.now()) : null;
+    const run = state.lastRun || P.lastRunOf(db(), state.year);
+    const undo = run ? P.undoState(db(), run.at, Date.now()) : null;
     const total = p.moves.length + p.graduating.length;
 
     host.innerHTML = [
@@ -108,8 +109,9 @@
       '</div>',
 
       '<div class="panel data-panel"><h3>التراجع</h3>',
-      '  <p class="dh-line">التراجع متاح لحد أول اجتماع أو جولة تبدأ بعد الترقية، وبحد أقصى ' + P.UNDO_DAYS + ' يوم — أيهما أقرب.</p>',
-      undo ? '<p class="dh-line">حالة التراجع الآن: ' + (undo.allowed ? 'متاح لحد ' + esc(undo.until.slice(0, 10)) : esc(undo.reason)) + '</p>' : '',
+      '  <p class="dh-line">التراجع متاح لحد أول اجتماع أو جولة تبدأ بعد الترقية، وبحد أقصى ' + P.UNDO_DAYS + ' يوم — أيهما أقرب. بيرجّع نفس القيم اللي الترقية سجّلتها قبل التنفيذ.</p>',
+      run ? '  <p class="dh-line">ترقية ' + esc(run.year || state.year) + ' اتنفّذت ' + esc(String(run.at || '').slice(0, 16).replace('T', ' ')) + ' — ' + (undo.allowed ? 'التراجع متاح لحد ' + esc(String(undo.until).slice(0, 10).replace(/-/g, '/')) : esc(undo.reason)) + '</p>' : '',
+      (run && undo && undo.allowed) ? '  <div class="btn-row"><button class="secondary-btn" id="promoUndoBtn"' + (state.undoBusy ? ' disabled' : '') + '>تراجع عن الترقية</button></div>' : '',
       '</div>',
 
       state.lastRun ? resultHtml(state.lastRun) : '',
@@ -121,6 +123,8 @@
     $('promoReason').oninput = e => { state.reason = String(e.target.value || ''); };
     const runBtn = $('promoRunBtn');
     if (runBtn) runBtn.onclick = run;
+    const undoBtn = $('promoUndoBtn');
+    if (undoBtn) undoBtn.onclick = undoRun;
   }
 
   function resultHtml(run) {
@@ -161,6 +165,30 @@
     }
   }
 
+  async function undoRun() {
+    if (state.undoBusy) return;
+    const run = state.lastRun || P.lastRunOf(db(), state.year);
+    const u = run ? P.undoState(db(), run.at, Date.now()) : { allowed: false, reason: 'مفيش ترقية مسجّلة' };
+    if (!u.allowed) { toast(u.reason); return; }
+    if (root.KTManager && root.KTManager.isConfigured && root.KTManager.isConfigured()) {
+      const ok = await root.KTManager.prompt({ title: 'رمز المدير مطلوب — تراجع عن ترقية ' + (run.year || state.year), message: 'التراجع بيرجّع صف ' + (run.moved || 0) + ' مخدوم وحالة ' + (run.graduated || 0) + ' متخرج زي ما كانوا قبل الترقية.', okText: 'تراجع', danger: true });
+      if (!ok) return;
+    }
+    state.undoBusy = true; render();
+    try {
+      const res = await root.KTDB.rpc('kt_unpromote', { p_year: run.year || state.year, p_reason: state.reason || '' });
+      state.lastRun = res || null;
+      state.undoBusy = false;
+      try { if (root.KTData && root.KTData.reload) await root.KTData.reload(); } catch (_) { }
+      state.plan = P.plan(db(), { year: state.year });
+      refreshAll(); render();
+      toast('اترجعت ترقية ' + ((res && res.year) || state.year));
+    } catch (e) {
+      state.undoBusy = false; render();
+      toast(String((e && e.message) || 'السيرفر رفض التراجع'));
+    }
+  }
+
   function init() { render(); }
-  root.KTPromotionUI = { init, render, __state: state, build, run };
+  root.KTPromotionUI = { init, render, __state: state, build, run, undoRun };
 })(typeof window !== 'undefined' ? window : globalThis);
