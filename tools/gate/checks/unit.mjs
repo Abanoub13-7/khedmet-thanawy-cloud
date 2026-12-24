@@ -4022,6 +4022,60 @@ export async function runUnit() {
           const tableRow = b.data.rows.some(r => String(r.name) === 'بدون خادم');
           return { ok: placed && drawn && noEmpty && tableRow, detail: JSON.stringify({ placed, drawn, noEmpty, tableRow, sections: [vis.sections.map(s => s.label), pen.sections.map(s => s.label)] }) };
         });
+
+        r.check('I280', 'a group that starts at the bottom of a page still prints its heading and count on the next page, and an empty group keeps its heading too', () => {
+          /* FIX-060: الفرع اللي بيقول «مفيش مكان لسطر» كان بيشيل withHead قبل أي رسم،
+             فمجموعة تبدأ في آخر صفحة كانت بتطبع أسماءها بلونها من غير عنوان ولا عدد.
+             الحالة بتتبني بقياس المحرك نفسه: أكبر عدد أسماء تفضل مجموعته الأولى على
+             الصفحة الأولى = آخر حالة قبل ما تنزل صفحة تانية، وساعتها المكان المتبقي
+             أقل من سطر. البحث ثنائي على العدد، مش رقم سحري. */
+          const BOTTOM = 841.89 - 46;
+          const names = n => Array.from({ length: n }, (_, i) => ['مخدوم ' + (i + 1), 'أولى ثانوي', 'visited']);
+          const pend = [['مينا رمزي', 'أولى ثانوي', 'pending'], ['سارة جمال', 'تالتة ثانوي', 'pending']];
+          const greenLast = b => { const g = b.panels.filter(p => p.fill === '#EDF5F0'); return g[g.length - 1]; };
+          const findCase = (mk) => {
+            let lo = 4, hi = 900;
+            while (lo < hi) {
+              const mid = Math.ceil((lo + hi) / 2);
+              const last = greenLast(build(mk(mid)));
+              if (last && last.page === 1) lo = mid; else hi = mid - 1;
+            }
+            const b = build(mk(lo)), last = greenLast(b);
+            if (!last || last.page !== 1) return null;
+            const gap = BOTTOM - (last.y + last.h);
+            return gap < 44.5 ? { n: lo, b, gap: Math.round(gap * 10) / 10 } : null;
+          };
+          const full = findCase(n => [{ servant: SERVANTS[0], names: names(n).concat(pend.map(p => [p[0], p[1], p[2]])) }]);
+          const emptyCase = findCase(n => [{ servant: SERVANTS[0], names: names(n) }]);
+          if (!full || !emptyCase) return { ok: false, detail: 'the fixture never reached the page-bottom case: ' + JSON.stringify({ full: !!full, empty: !!emptyCase }) };
+
+          const at = (b, s, color) => b.texts.filter(t => t.s === s && (!color || t.color === color));
+          const redHead = at(full.b, 'لسه ما اتفتقدوش (2)', RED);
+          const greenHead = at(full.b, 'تم الافتقاد (' + full.n + ')', GREEN);
+          /* «مخدوم 1» جزء من «مخدوم 10»، فبنعدّ من سطور الكتلة نفسها بعد التقسيم على الفاصل */
+          const drawnNames = new Set();
+          blockLines(full.b).filter(t => t.font !== 'bold').forEach(t => t.s.split(/، /).forEach(x => drawnNames.add(x.trim())));
+          const want = names(full.n).map(x => x[0]).concat(pend.map(p => p[0]));
+          const eachName = want.every(n => drawnNames.has(n)) && drawnNames.size === want.length
+            && pend.every(p => hits(full.b, p[0], RED) === 1);
+          const redOnNewPage = redHead.length === 1 && redHead[0].page > 1;
+          const greenOnce = greenHead.length === 1;
+          const body = full.b.texts.filter(t => t.y <= 800);
+          const outside = body.filter(t => t.x0 < 35.5 || t.x1 > 560 || t.y > 796).map(t => t.s.slice(0, 14));
+
+          /* مجموعة فاضية («لا يوجد») بدأت في آخر الصفحة: عنوانها لازم يطبع برضه */
+          const emptyHead = at(emptyCase.b, 'لسه ما اتفتقدوش (0)', RED);
+          const emptyMark = at(emptyCase.b, 'لا يوجد');
+          const emptyOk = emptyHead.length === 1 && emptyHead[0].page > 1 && emptyMark.length === 1;
+
+          return {
+            ok: redOnNewPage && greenOnce && eachName && !outside.length && emptyOk,
+            detail: JSON.stringify({
+              full: { n: full.n, gap: full.gap, pages: full.b.pages, redHead: redHead.map(t => t.page), greenHead: greenHead.length, eachName, outside },
+              empty: { n: emptyCase.n, gap: emptyCase.gap, pages: emptyCase.b.pages, head: emptyHead.map(t => t.page), marks: emptyMark.length },
+            }),
+          };
+        });
       }
 
       /* ============================================================ معاينة التقرير قبل التنزيل
