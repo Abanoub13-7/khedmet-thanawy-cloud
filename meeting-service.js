@@ -437,13 +437,13 @@
     const rows = [];
     students.forEach(s => {
       const history = []; let present = 0, absent = 0, excused = 0, unrecorded = 0;
-      let gradeSeen = '';                                  /* صف أول اجتماع ليه سجل في الفترة (بداية الفترة) */
+      let gradeSeen = '';                                  /* الصف اللي التجميع بيمشي عليه: آخر صف مسجَّل في الفترة */
       meetings.forEach(m => {
         const rec = recByMeeting.get(m.id);
         if (!expByMeeting.get(m.id).has(s.id)) return;     /* لم يكن ضمن المتوقَّعين في ذلك الاجتماع */
         const v = rec.get(s.id);
         const full = fullByMeeting.get(m.id).get(s.id);
-        if (!gradeSeen && full && full.grade) gradeSeen = full.grade;   /* الأول بس: الصف اللي بدأ بيه الفترة */
+        if (full && full.grade) gradeSeen = full.grade;   /* آخر صف مسجَّل — الحدّ مكتوب في INVARIANTS I18b */
         if (v === 'present') present++; else if (v === 'absent') absent++; else if (v === 'excused') excused++; else unrecorded++;
         history.push({ meetingId: m.id, date: m.date, name: m.name, status: STATUSES.includes(v) ? v : 'unrecorded' });
       });
@@ -453,8 +453,9 @@
     });
     let filtered = o.category ? rows.filter(r => r.category === o.category) : rows;
     filtered.sort((a, b) => (a.pct == null ? 1e9 : a.pct) - (b.pct == null ? 1e9 : b.pct) || KTText.name(a.student).localeCompare(KTText.name(b.student), 'ar'));
-    /* التجميع بالصف اللي المخدوم بدأ بيه الفترة (أول اجتماع ليه سجل فيها)، مش بآخر صف:
-       اللي اترقّى في نص الفترة بيفضل محسوب على الصف اللي كان فيه، والفترة تفضل قابلة للمقارنة. */
+    /* التجميع بآخر صف مسجَّل للمخدوم في الفترة. ده حدّ مقبول ومكتوب (INVARIANTS I18b)، مش سهو:
+       اللي اترقّى في نص الفترة بيتحسب على صفه الجديد بكل حضوره، فمجاميع الفترة لكل صف مش
+       هتطابق مجموع تقارير الاجتماعات لوحدها، وفلتر الصف فوق لسه بيستخدم الصف الحالي. */
     const group = keyFn => { const g = new Map(); rows.forEach(r => { const k = keyFn(r) || '—'; if (!g.has(k)) g.set(k, { key: k, students: 0, present: 0, analyzed: 0, absent: 0, excused: 0, cats: { perfect: 0, regular: 0, follow: 0, irregular: 0, nodata: 0 } }); const x = g.get(k); x.students++; x.present += r.present; x.analyzed += r.analyzed; x.absent += r.absent; x.excused += r.excused; x.cats[r.category]++; }); return [...g.values()].map(x => Object.assign(x, { pct: pctOf(x.present, x.analyzed) })); };
     return { options: o, thresholds: th, meetings, rows: filtered, allRows: rows, byGrade: group(r => r.grade), byEducation: group(r => r.student.education || 'غير محدد'), legacyPending, countableTotal: all.length, needFollowUp: rows.filter(r => r.category === 'follow' || r.category === 'irregular') };
   }

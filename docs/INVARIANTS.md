@@ -203,14 +203,16 @@ An invariant is violated by *any* change that makes it false, including changes 
 **I18a — The grade on an attendance row is the member's grade at the moment the row is written, and nothing rewrites it later.**
 - *Why:* promotion changes `student.grade`. The record of which class he was in when he attended has to survive it, or a promoted member's whole history silently moves into his new class and every per-grade report shifts under the reader.
 - *Enforced by:* `KTMeeting.recordAttendance` in `meeting-service.js` is the only attendance write path (`attendance.js:317`, `qr-attendance.js:171`, `377`). It copies `student.grade` onto a new row, keeps the stored grade on an existing row, and fills it only when it is blank.
+- *Known edge (documented, not fixed):* the fill-blank path stores the grade as it is at edit time, so a row created while the member had no grade and edited after he got one would put the newer grade on an older meeting. Narrow, and attendance is zero today.
 - *Breaks if:* a screen writes an attendance row itself, or any save rewrites `grade` on an existing row.
 - *Checked by:* I282 (behavioural, against the helper), I282b (no other write site), I284.
 
-**I18b — Regularity groups a member by the grade he was in at the start of the period.**
-- *Why:* a member promoted mid-period must not appear twice in the per-grade summary, nor be credited to the class he moved to for meetings held before he moved. (Decision, 24 Dec 2026: the grade at the first recorded meeting in the period; a member with no row in the period falls back to his current grade.)
-- *Enforced by:* `gradeSeen` in `regularity()` (`meeting-service.js`) takes the first recorded grade in the period, and the `group()` comment states the rule.
-- *Breaks if:* `gradeSeen` takes the last grade, or `byGrade` keys off `student.grade`.
-- *Checked by:* I284.
+**I18b — Regularity groups a member by the grade at the last recorded meeting in the period, and the two limits that follow from it are stated, not silently lived with.**
+- *Why:* a member appears once in the per-grade summary, under one grade. The rule is accepted as it is (reviewer decision, 24 Dec 2026); what must not happen is the limits being discovered by a reader of the report.
+- *The stated limits:* (1) a period that spans a promotion will not match the sum of the individual meeting reports per grade — the member's earlier meetings are credited to the grade at his **last recorded meeting** in the period; the period totals still add up. (2) The regularity grade filter still uses the member's **current grade**, so filtering by the old class can miss a member who has since moved.
+- *Enforced by:* `gradeSeen` in `regularity()` (`meeting-service.js`) takes the last non-empty grade in the period, and the `group()` comment states both limits.
+- *Breaks if:* `gradeSeen` takes the first grade, or the limits are dropped from this file while the behaviour stays.
+- *Checked by:* I284 (the grouping and the presence of both limits in this file).
 
 **I19 — A finalized (or legacy-approved) meeting is immutable except through reopen, which requires a manager PIN, a reason, and leaves an audit trail.**
 - *Why:* a locked record is the church's official attendance; silent edits destroy its value.

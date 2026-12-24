@@ -4190,9 +4190,18 @@ export async function runUnit() {
           st.attendance.push({ id: 'A0', meetingId: 'M0', studentId: 'S1', status: 'present', markedAt: '2026-12-01T18:00:00Z' });
           const filled = M.recordAttendance(st, { id: 'A9', meetingId: 'M0', studentId: 'S1', status: 'excused', at: '2026-12-02T18:00:00Z' });
           const filledOk = filled.grade === 'تانية ثانوي';
+          /* شكل النص كمان (طلب المراجع): كل إسناد لـ ex.grade لازم يكون جوه حارس الفراغ،
+             وبياخد الصف نفسه مش قيمة ثابتة — فمتَيشن «يحط نص فاضي» يفشل. */
+          const hlines = read('meeting-service.js').split('\n');
+          const assigns = [];
+          hlines.forEach((l, i) => { if (/ex\.grade\s*=(?!=)/.test(l)) assigns.push({ i, l }); });
+          const guarded = assigns.filter(a => /if\s*\(\s*!ex\.grade\s*\)/.test(a.l) ||
+            /if\s*\(\s*!ex\.grade\s*\)/.test(hlines.slice(Math.max(0, a.i - 1), a.i).join('\n')));
+          const shapeOk = assigns.length > 0 && guarded.length === assigns.length &&
+            assigns.every(a => !/ex\.grade\s*=\s*['"]/.test(a.l));
           return {
-            ok: gradeAtWrite === 'أولى ثانوي' && keptOldGrade && filledOk,
-            detail: JSON.stringify({ gradeAtWrite, afterPromotion: again.grade, status: again.status, rows: st.attendance.length, legacyFilled: filled.grade }),
+            ok: gradeAtWrite === 'أولى ثانوي' && keptOldGrade && filledOk && shapeOk,
+            detail: JSON.stringify({ gradeAtWrite, afterPromotion: again.grade, status: again.status, rows: st.attendance.length, legacyFilled: filled.grade, gradeAssigns: assigns.length, guardedAssigns: guarded.length, shapeOk }),
           };
         });
 
@@ -4208,7 +4217,7 @@ export async function runUnit() {
           return { ok: offenders.length === 0 && oneWriter, detail: JSON.stringify({ offenders, oneWriter }) };
         });
 
-        r.check('I284', 'a member promoted mid-period stays under the grade he started the period in, so the by-grade summary adds up', () => {
+        r.check('I284', 'regularity groups by the last recorded grade in the period, and that limit is written down', () => {
           const { sb, st } = mk();
           st.students = [
             { id: 'S1', name: 'كيرلس', grade: 'تانية ثانوي', active: true },
@@ -4230,9 +4239,19 @@ export async function runUnit() {
           const reg = sb.KTMeeting.regularity(st, { mode: 'range', from: '2026-12-01', to: '2026-12-31' });
           const row = reg.rows.find(x => x.student.id === 'S1');
           const by = Object.fromEntries(reg.byGrade.map(g => [g.key, g]));
-          /* S1 وS2 الاتنين بدأوا أولى → صف واحد لأولى فيه ٢، ومفيش صف لتانية */
-          const ok = row.grade === 'أولى ثانوي' && by['أولى ثانوي'] && by['أولى ثانوي'].students === 2 && !by['تانية ثانوي'];
-          return { ok, detail: JSON.stringify({ rowGrade: row.grade, byGrade: reg.byGrade.map(g => [g.key, g.students, g.present, g.analyzed]) }) };
+          /* القاعدة المقبولة (٢٤ ديسمبر): التجميع بآخر صف مسجَّل، فاللي اترقّى في نص الفترة
+             بيتحسب على صفه الجديد بكل حضوره — والمجاميع الكلية لسه بتجمع صح. */
+          const totalPresents = reg.rows.reduce((a, r) => a + r.present, 0);
+          const sumPresents = reg.byGrade.reduce((a, g) => a + g.present, 0);
+          const groupsOk = row.grade === 'تانية ثانوي' && !!by['تانية ثانوي'] && by['تانية ثانوي'].present === 3 &&
+            !!by['أولى ثانوي'] && by['أولى ثانوي'].students === 1 && sumPresents === totalPresents;
+          /* والحدّ مكتوب جوه بند الثابت نفسه، مش مسكوت عنه ولا مذكور في مكان تاني */
+          const docs = read('docs/INVARIANTS.md');
+          const sliceOf = (from, to) => { const i = docs.indexOf(from); const j = to ? docs.indexOf(to, i + 1) : -1; return i < 0 ? '' : docs.slice(i, j > i ? j : i + 1600); };
+          const i18b = sliceOf('**I18b', '**I19');
+          const i18a = sliceOf('**I18a', '**I18b');
+          const stated = /last recorded meeting/.test(i18b) && /current grade/.test(i18b) && /fill-blank/.test(i18a);
+          return { ok: groupsOk && stated, detail: JSON.stringify({ rowGrade: row.grade, byGrade: reg.byGrade.map(g => [g.key, g.students, g.present, g.analyzed]), totalPresents, sumPresents, stated }) };
         });
       }
 
