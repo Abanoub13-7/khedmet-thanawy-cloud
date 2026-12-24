@@ -111,6 +111,43 @@
       segs.forEach(sg => { k.rect(page.fg, lx - 9, y - 8, 9, 9, sg.color); const t = `${sg.label}: ${sg.n}`; k.addText(page, t, { x: lx - 14, y: y, size: 9, color: C.text }); lx -= 14 + k.wrapText(t, 'reg', 9, 200)[0].length * 4.4 + 18; });
       y += 14;
     };
+    /* كتلة أسماء مضغوطة: أسماء بس، عدة أسماء في السطر، لون واحد لكل مجموعة.
+       بنقيس كل اسم بمحرك الخط نفسه (kit.measure) قبل ما نلفّ السطر، فالعرض مضمون على الورق.
+       المجموعة الطويلة بتتقسم على صفحتين من غير ما ترسم أسماء بره الصفحة. */
+    doc.nameGroups = groups => {
+      const FS = 9, LEAD = 15.5, PAD = 7, HEAD = 17, BAR = 3.2, SEP = '، ';
+      const innerW = CW - 2 * PAD - BAR - 6;
+      (groups || []).forEach(g => {
+        const names = (g.names || []).map(s => String(s == null ? '' : s).trim()).filter(Boolean);
+        const lines = []; let cur = '';
+        names.forEach(n => {
+          if (k.measure(n, 'reg', FS) > innerW) { if (cur) { lines.push(cur); cur = ''; } k.wrapText(n, 'reg', FS, innerW).forEach(l => { if (l) lines.push(l); }); return; }
+          const t = cur ? cur + SEP + n : n;
+          if (cur && k.measure(t, 'reg', FS) > innerW) { lines.push(cur); cur = n; } else cur = t;
+        });
+        if (cur) lines.push(cur);
+        const empty = !lines.length;
+        const head = `${g.label} (${g.count == null ? names.length : g.count})`;
+        let i = 0, withHead = true, guard = 0;
+        for (;;) {
+          if (++guard > 200) break;
+          const headH = withHead ? HEAD : 5;
+          const room = Math.floor((bottom - y - headH - PAD) / LEAD);
+          if (room < 1) { doc.ensure(bottom); withHead = false; continue; }
+          const chunk = lines.slice(i, i + room);
+          const h = headH + Math.max(chunk.length, 1) * LEAD + PAD;
+          k.rect(page.bg, L, y, CW, h, g.tint || C.tint);
+          k.rect(page.fg, R - BAR, y, BAR, h, g.color);
+          if (withHead) k.addText(page, head, { x: R - BAR - 8, y: y + 12, size: 10, font: 'bold', color: g.color });
+          let ly = y + headH;
+          if (empty) k.addText(page, 'لا يوجد', { x: R - BAR - 8, y: ly + FS * 1.15, size: FS, color: C.muted });
+          chunk.forEach(l => { k.addText(page, l, { x: R - BAR - 8, y: ly + FS * 1.15, size: FS, color: g.color }); ly += LEAD; });
+          y += h + 5;
+          i += chunk.length; withHead = false;
+          if (i >= lines.length) break;
+        }
+      });
+    };
     /* cols: [{key,title,w(نسبة),align:'right'|'center',color(row)=>hex,bold}] ؛ الأول = أقصى اليمين */
     doc.table = (cols, rows, o = {}) => {
       const FS = o.size || 10, LEAD = FS * 1.62, PAD = 5, HEAD_H = 24;
@@ -646,6 +683,22 @@
     return { r, rows, items: its, c, unreachable: its.filter(i => i.status === 'unreachable') };
   }
 
+  /* مجموعتا الأسماء اللي تحت التقرير: اللي اتفتقدوا (أخضر) واللي لسه (أحمر).
+     الحدود بينهم هي الحالة نفسها، وكل بند في الجولة ليه حالة واحدة، فاسم واحد مش بيتكرر
+     في المجموعتين. «تعذر» مش في ولا مجموعة: ليه جدوله فوق بالسبب والملاحظة.
+     العدد اللي جنب العنوان هو عدد الأسماء المعروضة فعلًا — مش رقم محسوب من حتة تانية. */
+  const GROUP_TINT = { visited: '#EDF5F0', pending: '#FBEDEA' };
+  function roundNameGroups(data) {
+    const sortAr = (a, b) => String(a).localeCompare(String(b), 'ar');
+    const pick = st => (data.items || []).filter(i => i.status === st)
+      .map(i => String(i.studentName == null ? '' : i.studentName).trim()).filter(Boolean).sort(sortAr);
+    const visited = pick('visited'), pending = pick('pending');
+    return [
+      { key: 'visited', label: 'تم الافتقاد', count: visited.length, names: visited, color: P().COLORS.green, tint: GROUP_TINT.visited },
+      { key: 'pending', label: 'لسه ما اتفتقدوش', count: pending.length, names: pending, color: P().COLORS.red, tint: GROUP_TINT.pending },
+    ];
+  }
+
   function roundReport(roundId, opts) {
     const data = (opts && opts.report) || roundReportData(roundId);
     const r = data.r, c = data.c, gen = (opts && opts.now) || new Date().toISOString();
@@ -678,20 +731,16 @@
       { key: 'why', title: 'السبب', w: 14, align: 'center', bold: true, color: () => P().COLORS.red },
       { key: 'note', title: 'ملاحظة', w: 20 },
     ], data.unreachable.map((i, n) => ({ n: n + 1, name: i.studentName, grade: i.grade || '', sv: i.servantName || '', why: RD_REASON[i.reason] || i.reason || '—', note: i.note || '—' })), { empty: 'مفيش حد تعذر الوصول ليه.' });
-    const pend = data.items.filter(i => i.status === 'pending');
-    if (pend.length) {
-      doc.heading(`لسه ما اتفتقدوش (${pend.length})`);
-      doc.table([
-        { key: 'n', title: 'م', w: 6, align: 'center' }, { key: 'name', title: 'المخدوم', w: 38, bold: true },
-        { key: 'grade', title: 'الصف', w: 26 }, { key: 'sv', title: 'الخادم', w: 30 },
-      ], pend.map((i, n) => ({ n: n + 1, name: i.studentName, grade: i.grade || '', sv: i.servantName || '' })));
-    }
+    /* أسماء المجموعتين في كتلة واحدة مضغوطة تحت جدول «تعذر الوصول»: نفس اللي كان في جدول
+       «لسه» بنفس الأسماء، بس أضفنا اللي اتفتقدوا بلون تاني، والاتنين بأسماء بس. */
+    doc.space(2);
+    doc.nameGroups(roundNameGroups(data));
     return finishBlob(doc.finish(gen), 'تقرير-جولة-افتقاد-' + cleanName(r.name) + (open ? '-مسودة' : '') + '.pdf');
   }
 
   const dmy2 = iso => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ''); return m ? `${m[3]}/${m[2]}` : iso || ''; };
 
-  root.KTReportsPDF = { meetingReport, regularityReport, birthdayReport, roundReport, meetingReportData, roundReportData, createDoc, fmtDateTime };
+  root.KTReportsPDF = { meetingReport, regularityReport, birthdayReport, roundReport, meetingReportData, roundReportData, roundNameGroups, createDoc, fmtDateTime };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 

@@ -3844,6 +3844,145 @@ export async function runUnit() {
         return { ok: any !== null && stale === null && fresh === null, detail: JSON.stringify({ any: !!any, stale: !!stale, fresh: !!fresh }) };
       });
 
+      /* ============================================================ تقرير جولة افتقاد: أسماء المجموعتين
+         المطلوب: أسماء اللي اتفتقدوا بلون أخضر واللي لسه بلون أحمر، في كتلة مضغوطة بأسماء بس.
+         الفحص بيقرا التخطيط اللي اتولد فعلًا بمحرك PDF (نصوص الصفحات وألوانها ومواضعها) —
+         مش مصدر الدالة، ومش صورة. */
+      {
+        const RP = () => {
+          if (globalThis.KTReportsPDF && globalThis.PlanPDF && globalThis.PlanPDF.kit && globalThis.PlanPDF.kit.A) return globalThis.KTReportsPDF;
+          const rd = f => readFileSync(ROOT + '/' + f, 'utf8');
+          const assets = new Function(rd('pdf-assets.js') + ';return PDF_ASSETS;')();
+          new Function(rd('pdf.js'))();
+          globalThis.PlanPDF.setAssets(assets);
+          new Function(rd('reports-pdf.js'))();
+          return globalThis.KTReportsPDF;
+        };
+        const GREEN = '#1E7B4F', RED = '#B03A2E';
+        const NAMES = {
+          visited: ['كيرلس مينا', 'مريم عادل', 'أحمد سمير', 'مارينا فؤاد', 'جرجس ماجد', 'ندى إبراهيم', 'فادي رمسيس', 'إيريني مجدي'],
+          pending: ['مينا رمزي', 'سارة جمال', 'ميشيل عاطف', 'هالة يوسف', 'بطرس ممدوح'],
+          unreachable: ['بيشوي نبيل'],
+        };
+        const mkState = spec => {
+          const servants = [], students = [], roundItems = [];
+          spec.forEach((g, gi) => {
+            const vid = 'V' + (gi + 1);
+            servants.push({ id: vid, name: g.servant, active: true });
+            g.names.forEach((n, i) => {
+              const sid = 'S' + gi + '_' + i;
+              students.push({ id: sid, name: n[0], grade: n[1] || 'أولى ثانوي', active: true });
+              roundItems.push({
+                id: 'RI' + gi + '_' + i, roundId: 'R-T', studentId: sid, studentName: n[0], grade: n[1] || 'أولى ثانوي',
+                servantId: vid, servantName: g.servant, status: n[2] || 'pending',
+                reason: n[2] === 'unreachable' ? 'noanswer' : '', note: n[2] === 'unreachable' ? 'مش بيرد' : '',
+                at: n[2] === 'pending' ? '' : '2026-12-20T18:30:00Z',
+              });
+            });
+          });
+          return { servants, students, rounds: [{ id: 'R-T', name: 'افتقاد ديسمبر', from: '2026-12-01', to: '2026-12-20', status: 'closed', closedAt: '2026-12-21T09:00:00Z' }], roundItems, meetings: [], attendance: [], outreach: [], settings: {} };
+        };
+        const spec = (o = {}) => {
+          const pick = st => NAMES[st].map(n => [n, 'أولى ثانوي', o[st] || st]);
+          return [
+            { servant: 'أبونا شنودة', names: pick('visited') },
+            { servant: 'مينا عادل', names: pick('pending') },
+            { servant: 'مينا عادل', names: pick('unreachable') },
+          ];
+        };
+        const build = (s) => {
+          const R = RP();
+          const data = R.roundReportData('R-T', mkState(s));
+          const rep = R.roundReport('R-T', { report: data, now: '2026-12-24T01:35:00Z' });
+          const texts = [];
+          rep.layout.pages.forEach((pg, pi) => pg.fg.forEach(t => {
+            if (t.t !== 'text' || !String(t.actual || '').trim()) return;
+            let x0 = Infinity, x1 = -Infinity;
+            (t.glyphs || []).forEach(g => { x0 = Math.min(x0, g.x); x1 = Math.max(x1, g.x + (g.adv || 0) * t.size / 1000); });
+            texts.push({ page: pi + 1, s: String(t.actual), color: t.color, y: t.y, x0, x1, size: t.size });
+          }));
+          /* الكتلة بتتعرف من ألواحها نفسها (تظليل أخضر/أحمر) — مش من اللون بس، لأن أرقام
+             الملخص وأسباب «تعذر» بيستخدموا نفس الأخضر والأحمر بره الكتلة. */
+          const panels = [];
+          rep.layout.pages.forEach((pg, pi) => pg.bg.forEach(t => {
+            if (t.t === 'rect' && (t.fill === '#EDF5F0' || t.fill === '#FBEDEA')) panels.push({ page: pi + 1, y: t.y, h: t.h, fill: t.fill });
+          }));
+          return { R, data, rep, texts, panels, groups: R.roundNameGroups(data), pages: rep.layout.pages.length };
+        };
+        const hits = (b, name, color) => b.texts.filter(t => !color || t.color === color).reduce((n, t) => n + t.s.split(name).length - 1, 0);
+        const inBlock = (b, t) => b.panels.some(p => p.page === t.page && t.y >= p.y && t.y <= p.y + p.h);
+        const blockLines = b => b.texts.filter(t => inBlock(b, t) && !/^(تم الافتقاد|لسه ما اتفتقدوش) \(/.test(t.s));
+        const FULL = spec();
+
+        r.check('I274', 'the report names both groups from the round itself: the counts are the summary counts, and no member sits in both', () => {
+          const b = build(FULL);
+          const vis = b.groups.find(g => g.key === 'visited'), pen = b.groups.find(g => g.key === 'pending');
+          const inter = vis.names.filter(n => pen.names.includes(n));
+          const both = new Set([...vis.names, ...pen.names]);
+          const missing = [...NAMES.visited, ...NAMES.pending].filter(n => !both.has(n));
+          const counts = vis.count === b.data.c.visited && pen.count === b.data.c.pending && vis.count === NAMES.visited.length && pen.count === NAMES.pending.length;
+          /* الحالة هي الحدود: بنقلب بند من «تم» لـ«لسه» والاسم لازم ينتقل معاه، مش يفضل في مكانه */
+          const flipped = FULL.map(g => ({ ...g, names: g.names.map(n => n[2] === 'visited' ? [n[0], n[1], 'pending'] : n) }));
+          const f = build(flipped);
+          const fv = f.groups.find(g => g.key === 'visited'), fp = f.groups.find(g => g.key === 'pending');
+          const moved = !fv.names.includes(NAMES.visited[0]) && fp.names.includes(NAMES.visited[0]) && fv.count === 0 && fp.count === NAMES.visited.length + NAMES.pending.length;
+          return {
+            ok: counts && !inter.length && !missing.length && !both.has(NAMES.unreachable[0]) && moved,
+            detail: JSON.stringify({ counts: [vis.count, b.data.c.visited, pen.count, b.data.c.pending], inter, missing, unreachableListed: both.has(NAMES.unreachable[0]), flippedTo: [fv.count, fp.count] }),
+          };
+        });
+
+        r.check('I275', 'both groups are drawn in their own colour, each name once, under a heading that carries its count, and the rest of the report is unchanged', () => {
+          const b = build(FULL);
+          const greenOk = NAMES.visited.every(n => hits(b, n, GREEN) === 1 && hits(b, n, RED) === 0 && hits(b, n, null) === 1);
+          const redOk = NAMES.pending.every(n => hits(b, n, RED) === 1 && hits(b, n, GREEN) === 0 && hits(b, n, null) === 1);
+          const headV = b.texts.some(t => t.s === 'تم الافتقاد (' + NAMES.visited.length + ')' && t.color === GREEN);
+          const headP = b.texts.some(t => t.s === 'لسه ما اتفتقدوش (' + NAMES.pending.length + ')' && t.color === RED);
+          const rest = ['ملخص الجولة', 'الخدام', 'تعذر الوصول (1)', 'نسبة الإنجاز'].every(h => b.texts.some(t => t.s === h));
+          const title = b.rep.layout.title === 'تقرير جولة افتقاد - افتقاد ديسمبر' && /^تقرير-جولة-افتقاد-/.test(b.rep.name);
+          /* الأسماء بس: مفيش جملة جوه الكتلة، ولا عمود جدول جديد */
+          const blockWords = blockLines(b).map(t => t.s);
+          const noProse = blockWords.every(s => s.startsWith('تم الافتقاد (') || s.startsWith('لسه ما اتفتقدوش (') || s.split('، ').every(x => NAMES.visited.concat(NAMES.pending).includes(x)));
+          return { ok: greenOk && redOk && headV && headP && rest && title && noProse, detail: JSON.stringify({ greenOk, redOk, headV, headP, rest, title, noProse, block: blockWords.slice(0, 4) }) };
+        });
+
+        r.check('I276', 'a round where everyone was visited, or nobody was, still renders cleanly: the empty group says «لا يوجد»', () => {
+          const av = build(spec({ pending: 'visited' }));
+          const nv = build(spec({ visited: 'pending' }));
+          const none = build([]);
+          /* كل الجولة اتفتقدت: كل الأسماء (بما فيها اللي كانت «لسه») أخضر، ومفيش اسم أحمر خالص */
+          const avOk = av.groups.find(g => g.key === 'pending').count === 0
+            && av.texts.some(t => t.s === 'لسه ما اتفتقدوش (0)' && t.color === RED)
+            && av.texts.some(t => t.s === 'لا يوجد')
+            && NAMES.visited.concat(NAMES.pending).every(n => hits(av, n, GREEN) === 1 && hits(av, n, RED) === 0)
+            && av.pages === 1;
+          const nvOk = nv.groups.find(g => g.key === 'visited').count === 0
+            && nv.texts.some(t => t.s === 'تم الافتقاد (0)' && t.color === GREEN)
+            && nv.texts.some(t => t.s === 'لا يوجد')
+            && NAMES.visited.concat(NAMES.pending).every(n => hits(nv, n, RED) === 1 && hits(nv, n, GREEN) === 0)
+            && nv.pages === 1;
+          const noneOk = none.pages === 1 && none.texts.filter(t => t.s === 'لا يوجد').length === 2
+            && none.texts.some(t => t.s === 'تم الافتقاد (0)') && none.texts.some(t => t.s === 'لسه ما اتفتقدوش (0)');
+          return { ok: avOk && nvOk && noneOk, detail: JSON.stringify({ av: { pages: av.pages, pending: av.groups.find(g => g.key === 'pending').count, empty: av.texts.filter(t => t.s === 'لا يوجد').length }, nv: { pages: nv.pages, visited: nv.groups.find(g => g.key === 'visited').count }, none: { pages: none.pages, empty: none.texts.filter(t => t.s === 'لا يوجد').length } }) };
+        });
+
+        r.check('I277', 'a 240-name round keeps every name once, inside the margins, and the block splits across pages instead of running off', () => {
+          const big = [];
+          for (let i = 0; i < 240; i++) big.push(['مخدوم رقم ' + (i + 1), 'أولى ثانوي', i % 3 === 0 ? 'pending' : 'visited']);
+          const b = build([{ servant: 'أبونا شنودة', names: big }]);
+          /* «مخدوم رقم 1» جزء من «مخدوم رقم 10»، فبنقسم السطر على الفاصل ونقارن الأسماء كاملة */
+          const exact = s => s.split(/، /).map(x => x.trim());
+          const drawn = new Set();
+          blockLines(b).forEach(t => exact(t.s).forEach(x => drawn.add(x)));
+          const missing = big.map(x => x[0]).filter(n => !drawn.has(n));
+          const stray = [...drawn].filter(n => !big.some(x => x[0] === n));
+          const body = b.texts.filter(t => t.y <= 800);
+          const outside = body.filter(t => t.x0 < 35.5 || t.x1 > 560 || t.y > 796).map(t => t.s.slice(0, 18));
+          const footers = b.rep.layout.pages.every((pg, i) => b.texts.some(t => t.page === i + 1 && t.s === `صفحة ${i + 1} من ${b.pages}`));
+          return { ok: !missing.length && !stray.length && !outside.length && b.pages > 1 && footers, detail: JSON.stringify({ pages: b.pages, names: drawn.size, missing: missing.slice(0, 3), stray: stray.slice(0, 3), outside: outside.slice(0, 3), footers }) };
+        });
+      }
+
       return r;
     })();
   }
