@@ -188,13 +188,19 @@ export async function runBrowser(opts = {}) {
       const mk = (id, name, grade, num) => ({ id, name, grade, active: true, gender: 'ولد', education: '', notes: '', address: '',
         phone: num, contactNumber: num, whatsappNumber: num, noWhatsapp: false, sameWhatsappContact: false,
         contactSchema: 1, legacyPhone: num, birthDate: id === 'S1' ? '2003-12-26' : '', createdAt: '2026-10-01', additionalPhones: [] });
-      st.servants = [{ id: 'V1', name: 'خادم أول', active: true }];
-      st.students = [mk('S1', 'أحمد', 'أولى ثانوي', '01280520061'), mk('S2', 'مريم', 'أولى ثانوي', '01280520062'), mk('S3', 'كيرلس', 'تانية ثانوي', '01280520063')];
-      st.meetings = [{ id: 'M-T1', name: 'اجتماع الجمعة', date: '2026-12-18', type: 'weekly', status: 'held', grade: 'أولى ثانوي' }];
+      st.servants = [{ id: 'V1', name: 'خادم أول', active: true }, { id: 'V2', name: 'خادمة أولى', active: true }];
+      st.students = [mk('S1', 'أحمد', 'أولى ثانوي', '01280520061'), mk('S2', 'مريم', 'أولى ثانوي', '01280520062'), mk('S3', 'كيرلس', 'تانية ثانوي', '01280520063'), Object.assign(mk('S4', 'مارينا', 'أولى ثانوي', '01280520064'), { gender: 'بنت' })];
+      st.meetings = [
+        { id: 'M-T1', name: 'اجتماع الجمعة', date: '2026-12-18', type: 'weekly', status: 'held', grade: 'أولى ثانوي' },
+        { id: 'M-T2', name: 'اجتماع تاني', date: '2026-12-19', type: 'weekly', status: 'held', grade: 'أولى ثانوي' },
+      ];
       st.attendance = [
         { id: 'A1', meetingId: 'M-T1', studentId: 'S1', status: 'absent' },
         { id: 'A2', meetingId: 'M-T1', studentId: 'S2', status: 'present' },
         { id: 'A3', meetingId: 'M-T1', studentId: 'S3', status: 'excused' },
+        { id: 'A4', meetingId: 'M-T1', studentId: 'S4', status: 'absent' },
+        { id: 'A5', meetingId: 'M-T2', studentId: 'S1', status: 'absent' },
+        { id: 'A6', meetingId: 'M-T2', studentId: 'S4', status: 'absent' },
       ];
       st.rounds = [{ id: 'R-T1', name: 'جولة الفحص', from: '2026-12-01', to: '2026-12-31', status: 'open', createdAt: '2026-12-01T10:00:00Z' }];
       st.roundItems = [{ id: 'RI-T1', roundId: 'R-T1', servantId: 'V1', studentId: 'S1', studentName: 'أحمد', grade: 'أولى ثانوي', status: 'pending', method: '', reason: '', note: '', at: '2026-12-05T10:00:00Z' }];
@@ -210,13 +216,35 @@ export async function runBrowser(opts = {}) {
       await p.evaluate(() => { window.go('attendance'); window.KTAttendance.setMeeting('M-T1'); window.KTAttendance.render(); });
       await p.waitForTimeout(500);
       const adminBtn = await p.evaluate(() => { const b = document.getElementById('attRoundBtn'); return b ? { exists: true, hidden: b.hidden } : { exists: false }; });
+      /* شبكة على النداءات: مفيش kt_round_notify قبل ما الأمين يبعت بنفسه */
+      await p.evaluate(() => {
+        window.__rpc = [];
+        const real = window.KTDB.rpc;
+        window.KTDB.rpc = function (n, a) { window.__rpc.push(n); return real.call(this, n, a); };
+      });
       await p.evaluate(() => { const b = document.getElementById('attRoundBtn'); if (b) b.click(); });
       await p.waitForTimeout(1500);
       const made = await p.evaluate(() => ({
         rounds: (window.KTData.state.rounds || []).map(r => r.id),
         students: (window.KTData.state.roundItems || []).filter(i => i.roundId !== 'R-T1').map(i => i.studentId),
         meetingId: (window.KTData.state.rounds || []).filter(r => r.id !== 'R-T1').map(r => r.meetingId),
+        /* كل وحدة على خادم: أحمد (ولد) ومارينا (بنت) لازم يكونوا على خادمين مختلفين */
+        byStudent: (window.KTData.state.roundItems || []).filter(i => i.roundId !== 'R-T1').map(i => i.studentId + ':' + i.servantId),
+        notify: (window.__rpc || []).filter(n => n === 'kt_round_notify'),
       }));
+      /* نفس الضغطة تاني: الجولة المفتوحة للاجتماع بتتفتح، مش بتتعمل تانية */
+      await p.evaluate(() => { const b = document.getElementById('attRoundBtn'); if (b) b.click(); });
+      await p.waitForTimeout(1200);
+      const again = await p.evaluate(() => (window.KTData.state.rounds || []).length);
+      /* ضغطتين ورا بعض على اجتماع تاني: جولة واحدة */
+      const doublePress = await p.evaluate(async () => {
+        window.KTAttendance.setMeeting('M-T2'); window.KTAttendance.render();
+        await new Promise(r => setTimeout(r, 300));
+        const b = document.getElementById('attRoundBtn');
+        if (b) { b.click(); b.click(); }
+        await new Promise(r => setTimeout(r, 1500));
+        return { rounds: (window.KTData.state.rounds || []).length, forM2: (window.KTData.state.rounds || []).filter(r => r.meetingId === 'M-T2').length };
+      });
       await p.evaluate(() => window.KTRole.set({ role: 'servant', servantId: 'V1', name: 'خادم أول', active: true }));
       await p.evaluate(() => { window.go('attendance'); window.KTAttendance.render(); });
       await p.waitForTimeout(400);
@@ -229,10 +257,12 @@ export async function runBrowser(opts = {}) {
         const dlg = body && body.closest('dialog');
         return { ret, profileOpen: !!(dlg && dlg.open) };
       });
+      const twoUnitsTwoServants = made.byStudent.length === 2 && made.byStudent[0].split(':')[1] !== made.byStudent[1].split(':')[1];
       const ok = adminBtn.exists && adminBtn.hidden === false && servantHidden === true
         && servantRefused.ret === false && servantRefused.profileOpen === false
-        && made.rounds.length === 2 && JSON.stringify(made.students) === JSON.stringify(['S1']) && made.meetingId[0] === 'M-T1';
-      return { ok, detail: JSON.stringify({ adminBtn, servantHidden, servantRefused, made }) };
+        && made.rounds.length === 2 && made.students.sort().join(',') === 'S1,S4' && made.meetingId[0] === 'M-T1'
+        && made.notify.length === 0 && twoUnitsTwoServants && again === 2 && doublePress.forM2 === 1;
+      return { ok, detail: JSON.stringify({ adminBtn, servantHidden, servantRefused, made, again, doublePress, twoUnitsTwoServants }) };
     });
 
     await step('I265', 'a round item opens the member page without stealing the mark, and closing comes back to the same round', async p => {

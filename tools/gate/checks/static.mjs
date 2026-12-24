@@ -495,7 +495,12 @@ export function runStatic({ updateManifest = false } = {}) {
     files.forEach(f => {
       const t = src[f];
       let m;
+      /* أسماء الكلمات المحجوزة مش دوال: `function` جوه نص أو تعليق كان بيطلّع def اسمه
+         «if»، ولما الجسم بتاعه يلمس return persist( الدالة المحجوزة دي تدخل المجموعة
+         القادرة على الحفظ وتقلب نتيجة الفحص كله. */
+      const RESERVED = new Set(['if', 'for', 'while', 'switch', 'return', 'function', 'catch', 'typeof', 'new', 'await', 'else', 'do', 'try']);
       const push = (name, at) => {
+        if (RESERVED.has(name)) return;
         const open = t.indexOf('{', at);
         if (open < 0) return;
         defs.push({ file: f, name, body: sliceBraces(t, open) });

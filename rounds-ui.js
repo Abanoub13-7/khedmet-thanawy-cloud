@@ -188,35 +188,67 @@
     return out;
   }
 
+  /* توزيع بالوحدة زي evenSplit: الوحدة = صف + نوع، وكل وحدة على خادم واحد، والخدادم بالدور.
+     الدالة صافية على (الطلبة، الخدادم) عشان تتفحص من غير متصفح. */
+  function planUnits(students, pool) {
+    const groups = new Map();
+    (students || []).forEach(s => {
+      const g = s.grade || '', gen = GEN_L[s.gender] ? s.gender : 'غير محدد';
+      const k = g + '|' + gen;
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(s);
+    });
+    const plan = [];
+    let turn = 0;
+    groups.forEach((list, key) => { plan.push({ key: key, students: list, servant: pool[turn % pool.length] }); turn++; });
+    return plan;
+  }
+
+  /* جولة من غائبي اجتماع. بتتعمل بس، والتوزيع بيتعرض على الأمين قبل أي إشعار:
+     الإرسال قراره هو، مش أثر جانبي لضغطة. */
+  let creating = false;
   async function fromMeeting(meetingId) {
     if (!meetingId) return null;
     if (!R().isAdmin || !R().isAdmin()) { toast('الجولة للأمين بس'); return null; }
+    if (creating) return null;   /* ضغطتين ورا بعض = جولة واحدة */
+    const st = S();
+    const existing = (st.rounds || []).find(r => r.meetingId === meetingId && isOpenRound(r));
+    if (existing) {
+      toast('فيه جولة مفتوحة للاجتماع ده — فتحتها');
+      if (root.KTLink && root.KTLink.openRound) await root.KTLink.openRound(existing.id);
+      sel = existing.id; tab = 'assign'; render();
+      return existing.id;
+    }
     const absent = absenteesOf(meetingId);
     if (!absent.length) { toast('مفيش غائبين في الاجتماع ده'); return null; }
     const pool = servants();
     if (!pool.length) { toast('مفيش خدام نشطين'); return null; }
-    const st = S(); st.rounds = st.rounds || []; st.roundItems = st.roundItems || [];
-    const m = (st.meetings || []).find(x => x.id === meetingId);
-    const from = todayStr(), to = addDays(from, 14);
-    const r = { id: (typeof uid === 'function' ? uid('R') : 'R-' + Date.now().toString(36)),
-      name: 'جولة غائبي ' + (m ? (m.name || fmtDate(m.date)) : 'الاجتماع'), from, to, status: 'open',
-      createdAt: new Date().toISOString(), createdBy: (me() && me().name) || '', meetingId };
-    const roundsBefore = st.rounds.length, itemsBefore = st.roundItems.length;
-    st.rounds.push(r);
-    let turn = 0, n = 0;
-    absent.forEach(s => { n += addItems(r.id, [s], pool[turn % pool.length]); turn++; });
-    const ok = await persist();
-    if (!ok) {
-      /* نفس دلالة التراجع في createRound: مفيش جولة نصّ-نص */
-      st.rounds.length = roundsBefore; st.roundItems.length = itemsBefore;
-      return null;
-    }
-    sel = r.id; tab = 'list';
-    await notifyStart(r.id);
-    toast('اتعملت جولة على ' + n + ' غائب — وزّعها أو سيبها زي ما هي');
-    render();
-    if (root.KTLink && root.KTLink.openRound) await root.KTLink.openRound(r.id);
-    return r.id;
+    creating = true;
+    try {
+      st.rounds = st.rounds || []; st.roundItems = st.roundItems || [];
+      const m = (st.meetings || []).find(x => x.id === meetingId);
+      const from = todayStr(), to = addDays(from, 14);
+      const r = { id: (typeof uid === 'function' ? uid('R') : 'R-' + Date.now().toString(36)),
+        name: 'جولة غائبي ' + (m ? (m.name || fmtDate(m.date)) : 'الاجتماع'), from, to, status: 'open',
+        createdAt: new Date().toISOString(), createdBy: (me() && me().name) || '', meetingId };
+      const roundsBefore = st.rounds.length, itemsBefore = st.roundItems.length;
+      st.rounds.push(r);
+      const plan = planUnits(absent, pool);
+      let n = 0;
+      plan.forEach(g => { n += addItems(r.id, g.students, g.servant); });
+      const ok = await persist();
+      if (!ok) {
+        /* نفس دلالة التراجع في createRound: مفيش جولة نصّ-نص */
+        st.rounds.length = roundsBefore; st.roundItems.length = itemsBefore;
+        return null;
+      }
+      sel = r.id; tab = 'assign'; render();
+      /* مفيش notifyStart هنا: الخادم ما يتنبّهش قبل ما الأمين يشوف التوزيع ويبعته بنفسه */
+      toast('اتعملت جولة على ' + n + ' غائب، موزّعين على ' + plan.length + ' وحدة — راجع التوزيع وابعت لما تكون جاهز');
+      if (root.KTLink && root.KTLink.openRound) await root.KTLink.openRound(r.id);
+      sel = r.id; tab = 'assign'; render();
+      return r.id;
+    } finally { creating = false; }
   }
 
   async function createRound() {
@@ -655,6 +687,6 @@
 
   function open(id) { if (id) { sel = id; tab = R().isAdmin && R().isAdmin() ? 'report' : 'list'; } render(); }
 
-  root.KTRoundsUI = { render, refresh: render, open, tick, reportData, counts, units, _mark: markItem, focus, focusRound, clearFocus, markFromOutreach, deleteRound, saveAssignments, fromMeeting, absenteesOf };
+  root.KTRoundsUI = { render, refresh: render, open, tick, reportData, counts, units, _mark: markItem, focus, focusRound, clearFocus, markFromOutreach, deleteRound, saveAssignments, fromMeeting, absenteesOf, planUnits };
   root.addEventListener('kt:ready', () => setTimeout(() => { wire(); render(); }, 400));
 })(window);

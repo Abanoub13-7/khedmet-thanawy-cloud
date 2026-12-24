@@ -154,14 +154,14 @@
     t.appendChild(tb); hist.appendChild(t); b.appendChild(hist);
     /* رابط ٤: من تفاصيل الانتظام لصفحة المخدوم نفسها. القايمة والتفاصيل زي ما هي،
        والصفحة بتتفتح جنبها مش بدلها. */
-    const acts = mk('div', null, 'btn-row');
-    const pb = mk('button', 'صفحة المخدوم', 'secondary-btn'); pb.type = 'button';
-    pb.addEventListener('click', () => {
-      if (!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin())) { toast('صفحة المخدوم للأمين بس في الخطوة دي'); return; }
-      dlg.close();
-      if (root.KTLink) root.KTLink.openStudent(r.student.id);
-    });
-    acts.appendChild(pb); b.appendChild(acts);
+    /* الزرار ما بيترسمش لغير الأمين أصلًا (الخطوة دي روابطها للأمين)، والبوابة في
+       KTLink.openStudent برضو. */
+    if (root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin()) {
+      const acts = mk('div', null, 'btn-row');
+      const pb = mk('button', 'صفحة المخدوم', 'secondary-btn'); pb.type = 'button';
+      pb.addEventListener('click', () => { dlg.close(); if (root.KTLink) root.KTLink.openStudent(r.student.id); });
+      acts.appendChild(pb); b.appendChild(acts);
+    }
     dlg.showModal();
   }
 
