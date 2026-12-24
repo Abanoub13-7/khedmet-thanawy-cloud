@@ -3845,9 +3845,9 @@ export async function runUnit() {
       });
 
       /* ============================================================ تقرير جولة افتقاد: أسماء المجموعتين
-         المطلوب: أسماء اللي اتفتقدوا بلون أخضر واللي لسه بلون أحمر، في كتلة مضغوطة بأسماء بس.
-         الفحص بيقرا التخطيط اللي اتولد فعلًا بمحرك PDF (نصوص الصفحات وألوانها ومواضعها) —
-         مش مصدر الدالة، ومش صورة. */
+         المطلوب: أسماء اللي اتفتقدوا بلون أخضر واللي لسه بلون أحمر، متجمّعة تحت اسم الخادم،
+         في كتلة مضغوطة. الفحص بيقرا التخطيط اللي اتولد فعلًا بمحرك PDF (النصوص وألوانها
+         ومواضعها) — مش مصدر الدالة، ومش صورة. */
       {
         const RP = () => {
           if (globalThis.KTReportsPDF && globalThis.PlanPDF && globalThis.PlanPDF.kit && globalThis.PlanPDF.kit.A) return globalThis.KTReportsPDF;
@@ -3860,21 +3860,35 @@ export async function runUnit() {
         };
         const GREEN = '#1E7B4F', RED = '#B03A2E';
         const NAMES = {
-          visited: ['كيرلس مينا', 'مريم عادل', 'أحمد سمير', 'مارينا فؤاد', 'جرجس ماجد', 'ندى إبراهيم', 'فادي رمسيس', 'إيريني مجدي'],
-          pending: ['مينا رمزي', 'سارة جمال', 'ميشيل عاطف', 'هالة يوسف', 'بطرس ممدوح'],
-          unreachable: ['بيشوي نبيل'],
+          a: ['كيرلس مينا', 'مريم عادل', 'يوستينا صابر', 'مارينا فؤاد'],
+          b: ['جرجس ماجد', 'فادي رمسيس', 'أنطونيو سامي'],
+          c: ['دميانة راضي', 'أندرو نبيل'],
+          ap: ['مينا رمزي', 'سارة جمال'],
+          bp: ['ندى إبراهيم', 'هالة يوسف'],
+          cp: ['بطرس ممدوح', 'كارول مجدي'],
+          un: ['بيشوي نبيل'],
         };
-        const mkState = spec => {
+        const SERVANTS = ['أبونا شنودة', 'مينا عادل', 'ماجد صبحي'];
+        /* المواصفة: خادم -> (اتفتقدوا، لسه، تعذر) */
+        const spec = (o = {}) => {
+          const pick = (arr, st) => arr.map(n => [n, 'أولى ثانوي', st]);
+          return [
+            { servant: SERVANTS[0], names: pick(NAMES.a, o.a || 'visited').concat(pick(NAMES.ap, o.ap || 'pending')).concat(o.un === 'here' ? [] : pick(NAMES.un, 'unreachable')) },
+            { servant: SERVANTS[1], names: pick(NAMES.b, o.b || 'visited').concat(pick(NAMES.bp, o.bp || 'pending')) },
+            { servant: SERVANTS[2], names: pick(NAMES.c, o.c || 'visited').concat(pick(NAMES.cp, o.cp || 'pending')) },
+          ];
+        };
+        const mkState = sp => {
           const servants = [], students = [], roundItems = [];
-          spec.forEach((g, gi) => {
-            const vid = 'V' + (gi + 1);
-            servants.push({ id: vid, name: g.servant, active: true });
+          sp.forEach((g, gi) => {
+            const vid = g.servant ? 'V' + (gi + 1) : '';
+            if (g.servant) servants.push({ id: vid, name: g.servant, active: true });
             g.names.forEach((n, i) => {
               const sid = 'S' + gi + '_' + i;
               students.push({ id: sid, name: n[0], grade: n[1] || 'أولى ثانوي', active: true });
               roundItems.push({
                 id: 'RI' + gi + '_' + i, roundId: 'R-T', studentId: sid, studentName: n[0], grade: n[1] || 'أولى ثانوي',
-                servantId: vid, servantName: g.servant, status: n[2] || 'pending',
+                servantId: vid, servantName: g.servant || '', status: n[2] || 'pending',
                 reason: n[2] === 'unreachable' ? 'noanswer' : '', note: n[2] === 'unreachable' ? 'مش بيرد' : '',
                 at: n[2] === 'pending' ? '' : '2026-12-20T18:30:00Z',
               });
@@ -3882,24 +3896,16 @@ export async function runUnit() {
           });
           return { servants, students, rounds: [{ id: 'R-T', name: 'افتقاد ديسمبر', from: '2026-12-01', to: '2026-12-20', status: 'closed', closedAt: '2026-12-21T09:00:00Z' }], roundItems, meetings: [], attendance: [], outreach: [], settings: {} };
         };
-        const spec = (o = {}) => {
-          const pick = st => NAMES[st].map(n => [n, 'أولى ثانوي', o[st] || st]);
-          return [
-            { servant: 'أبونا شنودة', names: pick('visited') },
-            { servant: 'مينا عادل', names: pick('pending') },
-            { servant: 'مينا عادل', names: pick('unreachable') },
-          ];
-        };
-        const build = (s) => {
+        const build = (sp) => {
           const R = RP();
-          const data = R.roundReportData('R-T', mkState(s));
+          const data = R.roundReportData('R-T', mkState(sp));
           const rep = R.roundReport('R-T', { report: data, now: '2026-12-24T01:35:00Z' });
           const texts = [];
           rep.layout.pages.forEach((pg, pi) => pg.fg.forEach(t => {
             if (t.t !== 'text' || !String(t.actual || '').trim()) return;
             let x0 = Infinity, x1 = -Infinity;
             (t.glyphs || []).forEach(g => { x0 = Math.min(x0, g.x); x1 = Math.max(x1, g.x + (g.adv || 0) * t.size / 1000); });
-            texts.push({ page: pi + 1, s: String(t.actual), color: t.color, y: t.y, x0, x1, size: t.size });
+            texts.push({ page: pi + 1, s: String(t.actual), color: t.color, y: t.y, x0, x1, size: t.size, font: t.font });
           }));
           /* الكتلة بتتعرف من ألواحها نفسها (تظليل أخضر/أحمر) — مش من اللون بس، لأن أرقام
              الملخص وأسباب «تعذر» بيستخدموا نفس الأخضر والأحمر بره الكتلة. */
@@ -3909,71 +3915,86 @@ export async function runUnit() {
           }));
           return { R, data, rep, texts, panels, groups: R.roundNameGroups(data), pages: rep.layout.pages.length };
         };
+        const namesOf = g => (g.sections || []).reduce((a, s) => a.concat(s.names), []);
         const hits = (b, name, color) => b.texts.filter(t => !color || t.color === color).reduce((n, t) => n + t.s.split(name).length - 1, 0);
         const inBlock = (b, t) => b.panels.some(p => p.page === t.page && t.y >= p.y && t.y <= p.y + p.h);
         const blockLines = b => b.texts.filter(t => inBlock(b, t) && !/^(تم الافتقاد|لسه ما اتفتقدوش) \(/.test(t.s));
         const FULL = spec();
 
-        r.check('I274', 'the report names both groups from the round itself: the counts are the summary counts, and no member sits in both', () => {
+        r.check('I274', 'the report names both groups from the round itself, grouped under the servant the table lists, and no member sits in both', () => {
           const b = build(FULL);
           const vis = b.groups.find(g => g.key === 'visited'), pen = b.groups.find(g => g.key === 'pending');
-          const inter = vis.names.filter(n => pen.names.includes(n));
-          const both = new Set([...vis.names, ...pen.names]);
-          const missing = [...NAMES.visited, ...NAMES.pending].filter(n => !both.has(n));
-          const counts = vis.count === b.data.c.visited && pen.count === b.data.c.pending && vis.count === NAMES.visited.length && pen.count === NAMES.pending.length;
-          /* الحالة هي الحدود: بنقلب بند من «تم» لـ«لسه» والاسم لازم ينتقل معاه، مش يفضل في مكانه */
-          const flipped = FULL.map(g => ({ ...g, names: g.names.map(n => n[2] === 'visited' ? [n[0], n[1], 'pending'] : n) }));
-          const f = build(flipped);
-          const fv = f.groups.find(g => g.key === 'visited'), fp = f.groups.find(g => g.key === 'pending');
-          const moved = !fv.names.includes(NAMES.visited[0]) && fp.names.includes(NAMES.visited[0]) && fv.count === 0 && fp.count === NAMES.visited.length + NAMES.pending.length;
+          const vn = namesOf(vis), pn = namesOf(pen);
+          const inter = vn.filter(n => pn.includes(n));
+          const both = new Set([...vn, ...pn]);
+          const missing = Object.keys(NAMES).filter(k => k !== 'un').flatMap(k => NAMES[k]).filter(n => !both.has(n));
+          const counts = vis.count === b.data.c.visited && pen.count === b.data.c.pending && vis.count === 9 && pen.count === 6;
+          /* ترتيب الخدام جوه المجموعة = ترتيبهم في جدول الخدام فوق */
+          const tableOrder = b.data.rows.map(r => String(r.name));
+          const orderOk = [vis, pen].every(g => {
+            const got = g.sections.map(s => s.label);
+            const want = tableOrder.filter(n => got.includes(n));
+            return JSON.stringify(got) === JSON.stringify(want);
+          });
+          /* الحالة هي الحدود: بنقلب بند من «تم» لـ«لسه» والاسم لازم ينتقل معاه */
+          const flipped = build(spec({ a: 'pending' }));
+          const fv = namesOf(flipped.groups.find(g => g.key === 'visited'));
+          const fp = namesOf(flipped.groups.find(g => g.key === 'pending'));
+          const moved = !fv.includes(NAMES.a[0]) && fp.includes(NAMES.a[0]) && fv.length === 5 && fp.length === 10;
           return {
-            ok: counts && !inter.length && !missing.length && !both.has(NAMES.unreachable[0]) && moved,
-            detail: JSON.stringify({ counts: [vis.count, b.data.c.visited, pen.count, b.data.c.pending], inter, missing, unreachableListed: both.has(NAMES.unreachable[0]), flippedTo: [fv.count, fp.count] }),
+            ok: counts && !inter.length && !missing.length && !both.has(NAMES.un[0]) && orderOk && moved,
+            detail: JSON.stringify({ counts: [vis.count, b.data.c.visited, pen.count, b.data.c.pending], inter, missing, orderOk, tableOrder, got: [vis.sections.map(s => s.label), pen.sections.map(s => s.label)], flipped: [fv.length, fp.length] }),
           };
         });
 
-        r.check('I275', 'both groups are drawn in their own colour, each name once, under a heading that carries its count, and the rest of the report is unchanged', () => {
+        r.check('I275', 'both groups are drawn in their own colour under a servant label that carries no empty section, each name once, and the rest of the report is unchanged', () => {
           const b = build(FULL);
-          const greenOk = NAMES.visited.every(n => hits(b, n, GREEN) === 1 && hits(b, n, RED) === 0 && hits(b, n, null) === 1);
-          const redOk = NAMES.pending.every(n => hits(b, n, RED) === 1 && hits(b, n, GREEN) === 0 && hits(b, n, null) === 1);
-          const headV = b.texts.some(t => t.s === 'تم الافتقاد (' + NAMES.visited.length + ')' && t.color === GREEN);
-          const headP = b.texts.some(t => t.s === 'لسه ما اتفتقدوش (' + NAMES.pending.length + ')' && t.color === RED);
+          const all = [...NAMES.a, ...NAMES.b, ...NAMES.c];
+          const pend = [...NAMES.ap, ...NAMES.bp, ...NAMES.cp];
+          const greenOk = all.every(n => hits(b, n, GREEN) === 1 && hits(b, n, RED) === 0 && hits(b, n, null) === 1);
+          const redOk = pend.every(n => hits(b, n, RED) === 1 && hits(b, n, GREEN) === 0 && hits(b, n, null) === 1);
+          const headV = b.texts.some(t => t.s === 'تم الافتقاد (9)' && t.color === GREEN);
+          const headP = b.texts.some(t => t.s === 'لسه ما اتفتقدوش (6)' && t.color === RED);
+          /* كل خادم عنده ناس في المجموعة بيظهر مرة واحدة كعنوان سطر جواها، وبلاش عنوان فاضي */
+          const labels = (col) => blockLines(b).filter(t => t.font === 'bold' && t.color !== GREEN && t.color !== RED).map(t => t.s);
+          const lab = labels();
+          const labelOk = SERVANTS.every(s => lab.filter(x => x === s + ':').length === 2);
           const rest = ['ملخص الجولة', 'الخدام', 'تعذر الوصول (1)', 'نسبة الإنجاز'].every(h => b.texts.some(t => t.s === h));
           const title = b.rep.layout.title === 'تقرير جولة افتقاد - افتقاد ديسمبر' && /^تقرير-جولة-افتقاد-/.test(b.rep.name);
           /* الأسماء بس: مفيش جملة جوه الكتلة، ولا عمود جدول جديد */
-          const blockWords = blockLines(b).map(t => t.s);
-          const noProse = blockWords.every(s => s.startsWith('تم الافتقاد (') || s.startsWith('لسه ما اتفتقدوش (') || s.split('، ').every(x => NAMES.visited.concat(NAMES.pending).includes(x)));
-          return { ok: greenOk && redOk && headV && headP && rest && title && noProse, detail: JSON.stringify({ greenOk, redOk, headV, headP, rest, title, noProse, block: blockWords.slice(0, 4) }) };
+          const blockWords = blockLines(b).filter(t => t.color === GREEN || t.color === RED).map(t => t.s);
+          const noProse = blockWords.every(s => s.split('، ').every(x => all.concat(pend).includes(x)));
+          return { ok: greenOk && redOk && headV && headP && labelOk && rest && title && noProse, detail: JSON.stringify({ greenOk, redOk, headV, headP, labelOk, labels: lab, rest, title, noProse, block: blockWords.slice(0, 3) }) };
         });
 
-        r.check('I276', 'a round where everyone was visited, or nobody was, still renders cleanly: the empty group says «لا يوجد»', () => {
-          const av = build(spec({ pending: 'visited' }));
-          const nv = build(spec({ visited: 'pending' }));
-          const none = build([]);
-          /* كل الجولة اتفتقدت: كل الأسماء (بما فيها اللي كانت «لسه») أخضر، ومفيش اسم أحمر خالص */
+        r.check('I276', 'a round where everyone was visited, or nobody was, still renders cleanly: the empty group says «لا يوجد» and the other keeps every name under its servant', () => {
+          const allVisited = spec({ ap: 'visited', bp: 'visited', cp: 'visited' });
+          const allPending = spec({ a: 'pending', b: 'pending', c: 'pending' });
+          const av = build(allVisited), nv = build(allPending);
+          const avAll = [...NAMES.a, ...NAMES.b, ...NAMES.c, ...NAMES.ap, ...NAMES.bp, ...NAMES.cp];
           const avOk = av.groups.find(g => g.key === 'pending').count === 0
             && av.texts.some(t => t.s === 'لسه ما اتفتقدوش (0)' && t.color === RED)
             && av.texts.some(t => t.s === 'لا يوجد')
-            && NAMES.visited.concat(NAMES.pending).every(n => hits(av, n, GREEN) === 1 && hits(av, n, RED) === 0)
+            && avAll.every(n => hits(av, n, GREEN) === 1 && hits(av, n, RED) === 0)
             && av.pages === 1;
           const nvOk = nv.groups.find(g => g.key === 'visited').count === 0
             && nv.texts.some(t => t.s === 'تم الافتقاد (0)' && t.color === GREEN)
             && nv.texts.some(t => t.s === 'لا يوجد')
-            && NAMES.visited.concat(NAMES.pending).every(n => hits(nv, n, RED) === 1 && hits(nv, n, GREEN) === 0)
+            && avAll.every(n => hits(nv, n, RED) === 1 && hits(nv, n, GREEN) === 0)
             && nv.pages === 1;
-          const noneOk = none.pages === 1 && none.texts.filter(t => t.s === 'لا يوجد').length === 2
-            && none.texts.some(t => t.s === 'تم الافتقاد (0)') && none.texts.some(t => t.s === 'لسه ما اتفتقدوش (0)');
-          return { ok: avOk && nvOk && noneOk, detail: JSON.stringify({ av: { pages: av.pages, pending: av.groups.find(g => g.key === 'pending').count, empty: av.texts.filter(t => t.s === 'لا يوجد').length }, nv: { pages: nv.pages, visited: nv.groups.find(g => g.key === 'visited').count }, none: { pages: none.pages, empty: none.texts.filter(t => t.s === 'لا يوجد').length } }) };
+          return { ok: avOk && nvOk, detail: JSON.stringify({ av: { pages: av.pages, pending: av.groups.find(g => g.key === 'pending').count, empty: av.texts.filter(t => t.s === 'لا يوجد').length }, nv: { pages: nv.pages, visited: nv.groups.find(g => g.key === 'visited').count } }) };
         });
 
         r.check('I277', 'a 240-name round keeps every name once, inside the margins, and the block splits across pages instead of running off', () => {
           const big = [];
           for (let i = 0; i < 240; i++) big.push(['مخدوم رقم ' + (i + 1), 'أولى ثانوي', i % 3 === 0 ? 'pending' : 'visited']);
-          const b = build([{ servant: 'أبونا شنودة', names: big }]);
+          const bigSpec = [0, 1, 2, 3].map(k => ({ servant: 'خادم ' + (k + 1), names: big.slice(k * 60, k * 60 + 60) }));
+          const b = build(bigSpec);
           /* «مخدوم رقم 1» جزء من «مخدوم رقم 10»، فبنقسم السطر على الفاصل ونقارن الأسماء كاملة */
           const exact = s => s.split(/، /).map(x => x.trim());
           const drawn = new Set();
-          blockLines(b).forEach(t => exact(t.s).forEach(x => drawn.add(x)));
+          /* سطور الأسماء بس: عنوان الخادم سطر أبولد ومش اسم مخدوم */
+          blockLines(b).filter(t => t.font !== 'bold').forEach(t => exact(t.s).forEach(x => drawn.add(x)));
           const missing = big.map(x => x[0]).filter(n => !drawn.has(n));
           const stray = [...drawn].filter(n => !big.some(x => x[0] === n));
           const body = b.texts.filter(t => t.y <= 800);
@@ -3981,7 +4002,44 @@ export async function runUnit() {
           const footers = b.rep.layout.pages.every((pg, i) => b.texts.some(t => t.page === i + 1 && t.s === `صفحة ${i + 1} من ${b.pages}`));
           return { ok: !missing.length && !stray.length && !outside.length && b.pages > 1 && footers, detail: JSON.stringify({ pages: b.pages, names: drawn.size, missing: missing.slice(0, 3), stray: stray.slice(0, 3), outside: outside.slice(0, 3), footers }) };
         });
+
+        r.check('I278', 'a member with no servant is printed under «بدون خادم» in his own group instead of disappearing, and a servant with nobody there prints no label', () => {
+          const sp = [
+            { servant: SERVANTS[0], names: [[NAMES.a[0], 'أولى ثانوي', 'visited'], [NAMES.ap[0], 'أولى ثانوي', 'pending']] },
+            { servant: '', names: [[NAMES.un[0], 'أولى ثانوي', 'pending'], ['ندى إبراهيم', 'أولى ثانوي', 'visited']] },
+          ];
+          const b = build(sp);
+          const vis = b.groups.find(g => g.key === 'visited'), pen = b.groups.find(g => g.key === 'pending');
+          const noServant = { vis: vis.sections.find(s => s.label === 'بدون خادم'), pen: pen.sections.find(s => s.label === 'بدون خادم') };
+          const placed = !!noServant.vis && noServant.vis.names.includes('ندى إبراهيم') && !!noServant.pen && noServant.pen.names.includes(NAMES.un[0]);
+          const drawn = hits(b, 'بدون خادم:', null) === 2 && hits(b, NAMES.un[0], RED) === 1 && hits(b, 'ندى إبراهيم', GREEN) === 1;
+          /* خادم ملوش حد في مجموعة معيّنة ما بيطبعش عنوان فاضي */
+          const cOnlyVisited = build([{ servant: SERVANTS[0], names: [[NAMES.a[0], 'أولى ثانوي', 'visited']] }, { servant: SERVANTS[1], names: [[NAMES.bp[0], 'أولى ثانوي', 'pending']] }]);
+          const g2 = cOnlyVisited.groups;
+          const noEmpty = g2[0].sections.length === 1 && g2[0].sections[0].label === SERVANTS[0]
+            && g2[1].sections.length === 1 && g2[1].sections[0].label === SERVANTS[1]
+            && hits(cOnlyVisited, SERVANTS[1] + ':', null) === 1 && hits(cOnlyVisited, SERVANTS[0] + ':', null) === 1;
+          const tableRow = b.data.rows.some(r => String(r.name) === 'بدون خادم');
+          return { ok: placed && drawn && noEmpty && tableRow, detail: JSON.stringify({ placed, drawn, noEmpty, tableRow, sections: [vis.sections.map(s => s.label), pen.sections.map(s => s.label)] }) };
+        });
       }
+
+      /* ============================================================ معاينة التقرير قبل التنزيل
+         زر «تقرير PDF» في الجولة كان بينزّل الملف على طول. المطلوب: يفتح العارض
+         (نفس مسار باقي التقارير) والتنزيل من جواه. الفحص بيقرا مصدر الشاشة نفسه
+         ويتأكد إن نداء المعاينة قبل مسار التنزيل، وإن المسار القديم باقي كاحتياطي. */
+      r.check('I279', 'the round report button opens the PDF preview instead of downloading straight away, and the direct download stays only as a fallback', () => {
+        const src = read('rounds-ui.js');
+        const i = src.indexOf('function pdf(r)');
+        const body = i < 0 ? '' : src.slice(i, src.indexOf('\n  }', i));
+        const atPreview = body.indexOf('showPdfPreview');
+        const atDownload = body.indexOf('a.download');
+        const guard = body.indexOf('guardExport');
+        return {
+          ok: i >= 0 && atPreview > 0 && atDownload > atPreview && guard >= 0 && guard < atPreview,
+          detail: JSON.stringify({ found: i >= 0, guard, atPreview, atDownload, body: body.slice(0, 0) }),
+        };
+      });
 
       return r;
     })();

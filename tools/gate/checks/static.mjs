@@ -1433,6 +1433,7 @@ export function runStatic({ updateManifest = false } = {}) {
       ['coptic-ui.js', 'windowOpen', 'window.open(u,', 'excepted', 1, 'WhatsApp greeting link the servant typed'],
       ['coptic-ui.js', 'clipboard', 'clipboard.writeText(text)', 'excepted', 1, 'greeting text the servant typed'],
       ['rounds-ui.js', 'aDownload', 'a.download = out.name', 'guarded', 1, 'round report PDF for the leader (guardExport, same as the other reports)'],
+      ['rounds-ui.js', 'showPdfPreview', "showPdfPreview('تقرير جولة افتقاد", 'guarded', 1, 'round report preview before export: same guardExport as the direct download it now falls back to (I53, I279)'],
     ];
     r.check('I53', 'every download/share/fetch/print sink is guarded or explicitly excepted (FIX-011)', () => {
       const problems = [];
