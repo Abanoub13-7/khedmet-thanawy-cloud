@@ -4791,6 +4791,25 @@ export async function runUnit() {
             detail: JSON.stringify({ scoped, flagExempt, undoClearsGrade, flagSetInUndo }) };
         });
 
+        r.check('I319', 'no gate check builds a date fixture from the UTC clock: the app decides «today» in the user timezone, and a fixture from toISOString disagrees with it for two hours every night', () => {
+          /* I241 كان بيبني «اليوم» من new Date().toISOString() — وده دايمًا UTC — والتطبيق
+             بيقارن بتوقيت القاهرة. بين ٢٢:٠٠ و٢٤:٠٠ UTC التاريخين بيختلفوا يوم، فالفحص كان
+             بيرسب ساعتين كل ليلة على أي رأس يتدفع في النافذة دي. */
+          const files = ['tools/gate/checks/browser.mjs', 'tools/gate/checks/unit.mjs', 'tools/gate/checks/static.mjs', 'tools/gate/checks/contract.mjs'];
+          const offenders = [];
+          files.forEach(f => {
+            let src = '';
+            try { src = read(f); } catch (_) { return; }
+            const re = /\.toISOString\(\)\.slice\(0, 10\)/g;
+            let m;
+            while ((m = re.exec(src))) {
+              const line = src.slice(0, m.index).split('\n').length;
+              offenders.push(f + ':' + line);
+            }
+          });
+          return { ok: offenders.length === 0, detail: JSON.stringify({ offenders }) };
+        });
+
         r.check('I317', 'registering a member token is the admin only and insert-only on the server: a servant cannot take over a card, and nothing can overwrite or re-enable an existing token', () => {
           /* ثغرة A3: kt_register_tokens كان بيقبل دور الخادم ومن غير فحص نطاق، فكان بيحط رمز
              يعرفه على أي مخدوم ويفكّ تعطيله. أُثبتت على صف مُختلَق داخل بلوك بيترجع.

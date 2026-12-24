@@ -649,7 +649,7 @@ export async function runBrowser(opts = {}) {
        «بنتحقق» لحد ما السيرفر يرد — مش علامة صح قبل التأكيد. */
     await step('I193', 'a card the server refuses is refused on the screen with the server\'s own words', async p => {
       const out = await p.evaluate(async () => {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = (() => { const d = new Date(); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })();
         const rec = {
           uid: 'u-scan', role: 'admin', me: { role: 'admin', name: 'أمين' }, at: new Date().toISOString(),
           appVersion: 'gate', dataVersion: 8, counts: { students: 2 },
@@ -753,7 +753,7 @@ export async function runBrowser(opts = {}) {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const keys = () => Object.keys(localStorage).filter(k => /draft/i.test(k));
         const fire = (el, ev) => { if (el) el.dispatchEvent(new Event(ev, { bubbles: true })); };
-        const today = new Date().toISOString().slice(0, 10);
+        const today = (() => { const d = new Date(); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })();
         try { window.KTRole.isAdmin = () => true; } catch (_) { }
         /* شاشة الامتحان ورا تسجيل الدخول في التطبيق: اختبار بلا حساب بيفتح شاشة مستحيلة.
            المسودة مربوطة بالحساب، فبندّي الاختبار حساب زي اللي الشاشة بتشتغل تحته. */
@@ -1870,7 +1870,7 @@ export async function runBrowser(opts = {}) {
         window.KTRole.set({ role: 'admin', name: 'أمين', canManageAccounts: true });
         const st = window.KTData.state;
         const keep = { students: st.students, meetings: st.meetings, attendance: st.attendance };
-        const y = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const y = (() => { const d = new Date(Date.now() - 86400000); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })();
         st.students = [
           { id: 'SA1', name: 'مخدوم حضور', grade: 'أولى ثانوي', active: true },
           { id: 'SA2', name: 'مخدوم تاني', grade: 'أولى ثانوي', active: true },
@@ -1953,7 +1953,7 @@ export async function runBrowser(opts = {}) {
         window.KTRole.set({ role: 'admin', name: 'أمين', canManageAccounts: true });
         const st = window.KTData.state;
         const keep = { students: st.students, meetings: st.meetings, attendance: st.attendance };
-        const y = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const y = (() => { const d = new Date(Date.now() - 86400000); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })();
         const mk = id => ({ id, date: y, slot: y, name: 'اجتماع ' + id, grade: 'أولى ثانوي', type: 'weekly', status: 'completed', lifecycle: 'preparing', startTime: '18:00', endTime: '20:00', notes: '', segments: [], classAssignments: [] });
         const results = {};
         const seed = async (mid) => {
@@ -2105,7 +2105,7 @@ export async function runBrowser(opts = {}) {
         window.KTRole.set({ role: 'admin', name: 'أمين', canManageAccounts: true });
         const st = window.KTData.state;
         const keep = { students: st.students, meetings: st.meetings, attendance: st.attendance };
-        const y = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+        const y = (() => { const d = new Date(Date.now() - 86400000); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })();
         const mk = id => ({ id, date: y, slot: y, name: 'اجتماع ' + id, grade: 'أولى ثانوي', type: 'weekly', status: 'completed', lifecycle: 'preparing', startTime: '18:00', endTime: '20:00', notes: '', segments: [], classAssignments: [] });
         st.students = [{ id: 'SR1', name: 'مخدوم تحميل', grade: 'أولى ثانوي', active: true }];
         st.meetings = [mk('MR1')];
@@ -2163,7 +2163,7 @@ export async function runBrowser(opts = {}) {
           window.KTData.setAccountScope('gate-account');
           window.KTDrafts.clearAll();
           window.KTRole.set({ role: 'admin', name: 'أمين', canManageAccounts: true });
-          const d = new Date().toISOString().slice(0, 10);
+          const d = (() => { const d = new Date(); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })();
           st.meetings = [{
             id: 'MD1', date: d, slot: d, name: 'اجتماع مسودة قديمة', grade: 'أولى ثانوي', type: 'weekly',
             status: 'upcoming', lifecycle: 'preparing', startTime: '18:00', endTime: '20:00', notes: '',
@@ -2325,7 +2325,9 @@ export async function runBrowser(opts = {}) {
         const st = window.KTData.state;
         const keep = { meetings: st.meetings, students: st.students, attendance: st.attendance, role: window.KTRole.get(), settings: st.settings };
         const res = {};
-        const iso = d => d.toISOString().slice(0, 10);
+        /* التاريخ بتوقيت المستخدم (القاهرة) مش UTC: toISOString بيرجّع تاريخ UTC دايمًا،
+           فبين ٢٢:٠٠ و٢٤:٠٠ UTC التاريخ بيبقى يوم ورا اللي التطبيق بيقصده. */
+        const iso = d => { const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
         const today = iso(new Date());
         const nextFri = iso(new Date(Date.now() + 7 * 86400000));
         const mk = (d, over) => Object.assign({ id: 'W-' + d, date: d, slot: d, name: 'اجتماع الخدمة', grade: '', type: 'weekly', status: 'upcoming', lifecycle: 'preparing', startTime: '', endTime: '', notes: '', segments: [], classAssignments: [] }, over || {});
