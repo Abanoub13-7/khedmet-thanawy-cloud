@@ -1437,6 +1437,35 @@ export async function runUnit() {
       return { ok: !!err && /تعذر حفظ نسخة الأمان/.test(String(err.message)), detail: err ? String(err.message).slice(0, 80) : 'silent failure passed' };
     });
 
+    /* FIX-060 التالي: نسخة الأمان اللي بتتعمل قبل الترقية لازم ترجّع الصفوف والحالات
+       بالظبط. النسخة اللي مش متجرب استعادتها مش شبكة أمان. */
+    await run('I283', 'the pre-promotion safety backup brings back the exact grades and states', async () => {
+      const env = backupEnv();
+      env.store.students = [
+        { id: 'S1', name: 'كيرلس', grade: 'أولى ثانوي', active: true },
+        { id: 'S2', name: 'مريم', grade: 'تالتة ثانوي', active: true },
+        { id: 'S3', name: 'مينا', grade: 'تانية ثانوي', active: false },
+      ];
+      const before = JSON.parse(JSON.stringify(env.store.students));
+      const rec = await env.B.createSafetyBackup('before-promotion');
+      /* ترقية جرت: أولى طلعت تانية، وتالتة اتخرج */
+      env.store.students = [
+        { id: 'S1', name: 'كيرلس', grade: 'تانية ثانوي', active: true },
+        { id: 'S2', name: 'مريم', grade: 'تالتة ثانوي', status: 'graduated', graduatedAt: '2026-12-24T12:00:00Z', promotionYear: '2027', active: false },
+        { id: 'S3', name: 'مينا', grade: 'تانية ثانوي', active: false },
+      ];
+      const parsed = env.B.parseText(JSON.stringify(rec.backup));
+      if (!parsed.ok) return { ok: false, detail: 'parse: ' + parsed.error };
+      let err = null, res = null;
+      try { res = await env.B.restore(parsed, { safety: rec }); } catch (e) { err = e; }
+      const pick = list => list.map(s => ({ id: s.id, grade: s.grade || '', active: s.active !== false, status: s.status || '' }));
+      const after = pick(env.store.students), want = pick(before);
+      return {
+        ok: !err && JSON.stringify(after) === JSON.stringify(want) && !!res && res.verified === true,
+        detail: JSON.stringify({ err: err ? String(err.message).slice(0, 60) : '', after, want, verified: res && res.verified }),
+      };
+    });
+
     await run('I45', 'the safety backup is read from where it is written, cloud only as a fallback', async () => {
       const env = backupEnv();
       const local = { createdAt: '2026-12-19T11:33:00Z', reason: 'before-restore', backup: { data: {} } };
