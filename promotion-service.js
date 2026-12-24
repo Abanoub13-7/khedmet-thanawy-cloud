@@ -57,9 +57,10 @@
   function attachRevs(moves, revs) {
     const map = revs || {};
     return moves.map(m => {
-      const r = map[m.id];
       const out = { id: m.id, from: m.from, to: m.to };
-      if (Number.isFinite(Number(r)) && Number(r) > 0) out.rev = Number(r);
+      /* نفس قاعدة revsComplete: صفر رقم إصدار حقيقي. الدالة مش على مسار التنفيذ
+         (المجمّد هو اللي بيتنادى)، بس ما ينفعش تفضل نسخة من القاعدة الغلط. */
+      if (Object.prototype.hasOwnProperty.call(map, m.id) && Number.isFinite(Number(map[m.id]))) out.rev = Number(map[m.id]);
       return out;
     });
   }

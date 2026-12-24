@@ -4466,7 +4466,7 @@ export async function runUnit() {
           const live = P.undoFor(pst({ settings: { 'promotionRun:2027': { year: '2027', at } } }), '2027', Date.parse(at) + 3600 * 1000);
           const none = P.undoFor(pst({ settings: {} }), '2027', Date.now());
           const ui = read('promotion-ui.js');
-          const noButton = /\(run && undo && undo\.allowed\)/.test(ui) && /undo\.undone/.test(ui);
+          const noButton = /\(rec && undo && undo\.allowed\)/.test(ui) && /undo\.undone/.test(ui);
           const ok = !!u && u.undone === true && u.allowed === false && /اترجعت/.test(u.reason)
             && !!live && live.allowed === true && none === null && noButton;
           return { ok, detail: JSON.stringify({ undone: u && u.undone, reason: u && u.reason, liveAllowed: live && live.allowed, none, noButton }) };
@@ -4486,6 +4486,18 @@ export async function runUnit() {
           const frozenRev = frozen.moves.find(m => m.id === p.moves[0].id).rev;
           const ok = fromFrozen && noReattach && frozenRev === 5;
           return { ok, detail: JSON.stringify({ fromFrozen, noReattach, frozenRev }) };
+        });
+
+        r.check('I304', 'the run button is wired to the run function itself, not to a local variable that shadows it', () => {
+          /* اتحصل فعلًا: كان فيه `const run = ...` جوه render، فالسطر `runBtn.onclick = run`
+             حطّ على الزر سجل الترقية (null) بدل الدالة — الزر كان ميّت من غير أي خطأ في الكونسول. */
+          const ui = read('promotion-ui.js');
+          const wired = /const runBtn = \$\('promoRunBtn'\);\s*\n\s*if \(runBtn\) runBtn\.onclick = run;/.test(ui);
+          /* الحارس على جسم render بس: `const run = await KTDB.rpc(...)` جوه run نفسها مش تضليل */
+          const renderBody = ui.slice(ui.indexOf('function render()'), ui.indexOf('function resultHtml('));
+          const shadow = /(const|let|var)\s+run\s*=/.test(renderBody);
+          const fn = /async function run\(\)/.test(ui);
+          return { ok: wired && !shadow && fn, detail: JSON.stringify({ wired, shadow, fn }) };
         });
 
         r.check('I290', 'the promotion screen is wired as an admin-only view, loads its two files, and is precached', () => {
