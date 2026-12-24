@@ -51,15 +51,21 @@
     return true;
   }
   /* تسجيل الرموز على السيرفر (جدول البحث بتاع صفحة المخدوم). idempotent: يتكرر بأمان. */
+  /* التسجيل بيحصل على فعل الطبع نفسه، لقايمة الأسماء اللي بتتطبع، وكل اللي مالهوش صف
+     رمز على السيرفر بيتسجّل — مش اللي اتولّد دلوقتي بس. السيرفر إدخال بس، فإعادة الطبع
+     ما بتكتبش فوق رمز شغّال ولا بتفكّ تعطيله، ومفيش حالة معلّقة في الذاكرة بتضيع بالـreload. */
   async function registerTokens(list) {
     const items = (list || []).filter(x => x && TOKEN_RE.test(String(x.examToken || ''))).map(x => ({ id: x.id, t: x.examToken }));
     if (!items.length) return true;
     if (!root.KTDB || typeof root.KTDB.registerTokens !== 'function') return false;
-    try { await root.KTDB.registerTokens(items); return true; }
+    try {
+      await root.KTDB.registerTokens(items);
+      return true;
+    }
     catch (e) {
-      /* الرسالة القديمة كانت بتقول للأمين يشغّل «باتش SQL 2.0.0» — تعليمات من نسخة قديمة، ومضللة
-         لما السبب الحقيقي اتصال أو جلسة. دلوقتي بتقول اللي بيحصل فعلًا، وإن التسجيل بيتكرر لوحده. */
-      if (root.toast) toast('الرموز محفوظة على الجهاز، بس تسجيلها على السيرفر فشل (غالبًا الاتصال أو الجلسة). هيتكرر تلقائيًا أول ما الاتصال يرجع — جرّب تحديث الصفحة، ولو فضلت، سجّل دخولك تاني.');
+      /* النص القديم كان بيوعد بحاجتين مش صحيحين بعد ما اتشال باتش الفتح: تحديث الصفحة، والتكرار
+         التلقائي. التسجيل بيحصل على فعل الطبع، فاللي بيرجّعه فعلًا هو إعادة طباعة الكارنيه. */
+      if (root.toast) toast('الرموز محفوظة على الجهاز، بس تسجيلها على السيرفر فشل (غالبًا الاتصال أو الجلسة). أول ما الاتصال يرجع اطبع الكارنيه تاني — الطبعة هي اللي بتسجّل الرموز. ولو فضلت المشكلة، سجّل دخولك تاني.');
       return false;
     }
   }
@@ -70,9 +76,8 @@
     if (!root.KTRole || !root.KTRole.isAdmin || !root.KTRole.isAdmin()) return;
     (async () => {
       try {
+        /* التسجيل بقى على فعل الطبع نفسه، مش على فتح التطبيق */
         if (!await ensureTokens(null, { quiet: true })) return false;
-        const st = D();
-        await registerTokens((st.students || []).filter(x => x.active !== false));
       } catch (e) { /* محاولة تانية عند الفتح الجاي */ autoEnsured = false; }
     })();
   }
@@ -635,6 +640,8 @@
     const nameless = list.filter(s => !String(s.name || '').trim()).length;
     if (nameless) { toast('في ' + nameless + ' مخدوم من غير اسم، مش هينفع يتعمل لهم كارنيه. اكتب اسمهم الأول أو شيلهم من الاختيار.'); return; }
     try { if (!await ensureTokens(list, { quiet: true })) toast('الرموز مش جاهزة — الكارنيهات هتطبع بالصيغة القديمة (رقم المخدوم). جرّب توليدها من جديد.'); } catch (e) { /* يطبع بالاحتياطي */ }
+    /* التسجيل على الطبع لقايمة اللي بيتطبعوا (السيرفر إدخال بس) */
+    try { await registerTokens(list); } catch (e) { }
     const t = `كارنيهات QR — ${list.length} مخدوم`;
     /* المعاينة من نفس التخطيط هنا، والملف اللي بيتنزّل بيتولد على السيرفر بنفس الكود
        (api/cards.js). لو السيرفر وقع، بنرجّع الملف المحلي — نفس الكود ونفس المقاس —

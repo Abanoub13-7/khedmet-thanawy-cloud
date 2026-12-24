@@ -698,7 +698,17 @@
     pushSave: async (endpoint, p256dh, auth) => { if (myRole === 'test_admin') return; return rpc('kt_push_save', { p_endpoint: endpoint, p_p256dh: p256dh, p_auth: auth, p_ua: (navigator.userAgent || '').slice(0, 280) }); },
     pushRemove: async (endpoint) => rpc('kt_push_remove', { p_endpoint: endpoint }),
     notifRead: async (ids) => rpc('kt_notif_read', { p_ids: ids && ids.length ? ids : null }),
-    registerTokens: async (items) => { if (myRole === 'test_admin') return 0; return rpc('kt_register_tokens', { p_items: items }); },
+    /* تسجيل رموز المخدومين لأمين الخدمة بس — نفس شرط السيرفر. حارس هنا كمان عشان
+       أي نداء من دور تاني يترفض قبل ما يروح للشبكة، مش بعدها. بيرمي مش بيرجّع صفر:
+       صفر رقم عمليات مسجّلة، وميناديش يقرا الرفض كإنه نجاح بعدّاد. */
+    /* test_admin: واجهته واجهة أمين كاملة (isAdmin/guardExport)، والسيرفر بيستبعد صفوف الاختبار
+       أصلًا — فنداء التسجيل مالوش لازم هناك، ورميه كان بيطلّع toast فشل في كل طبعة على staging.
+       باقي الأدوار بترمي بدل ما ترجّع صفر، عشان المتصل ما يقراش الرفض على إنه نجاح. */
+    registerTokens: async (items) => {
+      if (myRole === 'test_admin') return 0;
+      if (myRole !== 'admin') throw new Error('تسجيل رموز المخدومين لأمين الخدمة بس');
+      return rpc('kt_register_tokens', { p_items: items });
+    },
     examResults: async (examId) => rpc('kt_exam_results', { p_exam_id: examId }),
     examAnswers: async (attemptId) => rpc('kt_exam_answers', { p_attempt_id: attemptId }),
     examReset: async (attemptId) => rpc('kt_exam_reset', { p_attempt_id: attemptId }),

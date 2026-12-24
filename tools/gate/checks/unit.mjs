@@ -4791,6 +4791,73 @@ export async function runUnit() {
             detail: JSON.stringify({ scoped, flagExempt, undoClearsGrade, flagSetInUndo }) };
         });
 
+        r.check('I319', 'no gate check builds a date fixture from the UTC clock: the app decides «today» in the user timezone, and a fixture from toISOString disagrees with it for two hours every night', () => {
+          /* I241 كان بيبني «اليوم» من new Date().toISOString() — وده دايمًا UTC — والتطبيق
+             بيقارن بتوقيت القاهرة. بين ٢٢:٠٠ و٢٤:٠٠ UTC التاريخين بيختلفوا يوم، فالفحص كان
+             بيرسب ساعتين كل ليلة على أي رأس يتدفع في النافذة دي. */
+          const files = ['tools/gate/checks/browser.mjs', 'tools/gate/checks/unit.mjs', 'tools/gate/checks/static.mjs', 'tools/gate/checks/contract.mjs'];
+          const offenders = [];
+          files.forEach(f => {
+            let src = '';
+            try { src = read(f); } catch (_) { return; }
+            const re = /\.toISOString\(\)\.slice\(0, 10\)/g;
+            let m;
+            while ((m = re.exec(src))) {
+              const line = src.slice(0, m.index).split('\n').length;
+              offenders.push(f + ':' + line);
+            }
+          });
+          return { ok: offenders.length === 0, detail: JSON.stringify({ offenders }) };
+        });
+
+        r.check('I317', 'registering a member token is the admin only and insert-only on the server: a servant cannot take over a card, and nothing can overwrite or re-enable an existing token', () => {
+          /* ثغرة A3: kt_register_tokens كان بيقبل دور الخادم ومن غير فحص نطاق، فكان بيحط رمز
+             يعرفه على أي مخدوم ويفكّ تعطيله. أُثبتت على صف مُختلَق داخل بلوك بيترجع.
+             والإدخال-بس هو اللي بيخلّي التسجيل على الطبع آمن: ما بيكتبش فوق رمز شغّال. */
+          const sql = read('supabase/migrations/0025_token_register_admin_only.sql');
+          const adminOnly = /public\.kt__role\(\) <> 'admin' then raise exception 'تسجيل رموز المخدومين لأمين الخدمة بس'/.test(sql);
+          const noServant = !/in \('admin', 'servant'\)/.test(sql);
+          const insertOnly = /on conflict \(student_id\) do nothing;/.test(sql)
+            && !/do update set token = excluded\.token/.test(sql);
+          const revokes = /revoke truncate, references, trigger, maintain on public\.kt_students from anon;/.test(sql)
+            && /revoke truncate, references, trigger, maintain on public\.kt_students from authenticated;/.test(sql);
+          return { ok: adminOnly && noServant && insertOnly && revokes,
+            detail: JSON.stringify({ adminOnly, noServant, insertOnly, revokes }) };
+        });
+
+        r.check('I318', 'the client refuses the token RPC loudly for anyone but the admin, treats the staging test admin as a no-op, and registers the printed sheet at the print action so a member with a token but no row is fixed by printing his card', () => {
+          /* الفخ اللي كشفته المراجعة: الاعتماد على «اللي اتولّد دلوقتي» أو على ذاكرة الجلسة
+             بيضيّع مخدوم عنده رمز محفوظ ومفيش له صف على السيرفر — كارنيهه بيطبع وصفحته
+             بترجع bad_token. التسجيل بقى على فعل الطبع، لقايمة اللي بيتطبعوا.
+             وtest_admin: واجهته واجهة أمين كاملة (isAdmin/guardExport) والسيرفر بيستبعد صفوف
+             الاختبار أصلًا، فنداؤه مالوش لازم — رميه كان بيطلّع toast فشل في كل طبعة على staging. */
+          const db = read('db.js');
+          const testAdminNoop = /if \(myRole === 'test_admin'\) return 0;\s*\n\s*if \(myRole !== 'admin'\) throw new Error\('تسجيل رموز المخدومين لأمين الخدمة بس'\);/.test(db);
+          const loud = /if \(myRole !== 'admin'\) throw new Error\('تسجيل رموز المخدومين لأمين الخدمة بس'\);\s*\n\s*return rpc\('kt_register_tokens'/.test(db);
+          const notSilent = !/registerTokens: async \(items\) => \{ if \(myRole !== 'admin'\) return 0;/.test(db);
+          const qa = read('qr-attendance.js');
+          /* التسجيل جوه previewCards (فعل الطبع) لقايمة list نفسها */
+          const printBody = qa.slice(qa.indexOf('async function previewCards('), qa.indexOf('async function previewCards(') + 3000);
+          const atPrint = /try \{ await registerTokens\(list\); \}/.test(printBody);
+          /* ومفيش اعتماد على ذاكرة جلسة ولا قايمة كاملة على فتح التطبيق */
+          const noMemory = !/pendingReg/.test(qa);
+          const noReadyBatch = !/await registerTokens\(\(st\.students \|\| \[\]\)\.filter\(x => x\.active !== false\)\);/.test(qa);
+          return { ok: testAdminNoop && loud && notSilent && atPrint && noMemory && noReadyBatch,
+            detail: JSON.stringify({ testAdminNoop, loud, notSilent, atPrint, noMemory, noReadyBatch }) };
+        });
+
+        r.check('I320', 'the token registration failure message tells the admin what actually recovers it — printing the card again — and does not promise a page refresh or an automatic retry that no longer exists', () => {
+          /* بعد ما اتشال باتش الفتح، التحديث ما بيعيدش تسجيل رمز موجود بلا صف؛ اللي بيصلّح
+             هو إعادة طبع الكارنيه. النص القديم كان بيوعد بالاتنين. */
+          const qa = read('qr-attendance.js');
+          const body = qa.slice(qa.indexOf('async function registerTokens('), qa.indexOf('async function registerTokens(') + 1400);
+          const toastText = (body.match(/toast\('([^']*تسجيلها على السيرفر فشل[^']*)'\)/) || [])[1] || '';
+          const saysPrint = /اطبع الكارنيه/.test(toastText);
+          const noRefresh = !/تحديث الصفحة/.test(toastText);
+          const noAuto = !/هيتكرر تلقائيًا/.test(toastText);
+          return { ok: !!toastText && saysPrint && noRefresh && noAuto, detail: JSON.stringify({ saysPrint, noRefresh, noAuto, toastText }) };
+        });
+
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
           /* طلبه ٢٣:٤٥: نفس الكارت بيتقرأ تاني فالموبايل بيفضل يهتز. الحضور نفسه صح
              (بيتعدّ مرة واحدة) — اللي غلط إن الإحساس بيتكرر. الفحص بيشغّل feedback الحقيقية
