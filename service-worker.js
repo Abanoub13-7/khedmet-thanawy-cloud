@@ -12,7 +12,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.11.13-cloud';
+const VERSION = 'v1-2.11.19-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 6000;               // ميزانية الصفحة من الشبكة لما مفيش نسخة محفوظة (هيدرز + جسم)
@@ -24,6 +24,7 @@ const SHELL = [
   './db.js', './data-service.js', './drafts.js', './contacts.js', './contacts-ui.js', './people-service.js', './xlsx-export.js', './xlsx-import.js', './outreach-service.js', './outreach-ui.js', './outreach.css', './birthday-service.js', './birthday-ui.js', './birthday.css', './design-system.css', './shell.js', './backup-service.js',
   './app.js', './attendance.js', './jsqr.js', './qr-gen.js', './pico.js', './resume.js', './face-crop.js', './cards-render.js', './qr-attendance.js', './students-ui.js', './plan.js', './settings-ui.js', './pw-eye.js', './pw-eye.css', './data-hub.js', './data-hub.css', './save-state.js', './pdf-loader.js', './ui.js', './main.js',
   './dialogs.js', './manager-pin.js', './meeting-service.js', './meetings-ui.js', './regularity-ui.js', './reports-pdf.js',
+  './promotion-service.js', './promotion-ui.js',
   './pdf.js', './offline-ui.js', './manifest.webmanifest',
   /* ملفات نص السنكسار لكل شهر (synaxarium/synaxarium-mNN.js) مش في القايمة عن قصد: بتتحمّل أول مرة يتفتح فيها
      يوم من الشهر، وبعدها بتتخزّن في الكاش تلقائيًا (نفس سياسة الملفات التانية). كده تثبيت التطبيق ما بيستناش 1.7 ميجا. */

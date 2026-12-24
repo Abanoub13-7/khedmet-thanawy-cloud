@@ -58,6 +58,25 @@
      سجل قديم فعليًا محتاج ترقيع. */
   const gradeAt = (rec, s) => ((rec && rec.grade) ? rec.grade : ((s && s.grade) || ''));
 
+  /* كتابة سطر حضور — المكان الوحيد اللي بيكتب السطور، عشان القاعدة تتفحص سلوكيًا مش نصيًا.
+     سطر جديد بياخد صف المخدوم وقت التسجيل؛ وسطر موجود ما بيتكتبش فوقه صف محفوظ،
+     بيسدّ الفراغ بس لو الصف ناقص (سجل قبل 2.11.13). */
+  function recordAttendance(st, o) {
+    const list = st.attendance || (st.attendance = []);
+    const stu = (st.students || []).find(x => x.id === o.studentId) || {};
+    const grade = stu.grade || '';
+    const ex = list.find(a => a.meetingId === o.meetingId && a.studentId === o.studentId);
+    if (ex) {
+      ex.status = o.status;
+      ex.markedAt = o.at;
+      if (!ex.grade) ex.grade = grade;
+      return ex;
+    }
+    const rec = { id: o.id, meetingId: o.meetingId, studentId: o.studentId, status: o.status, markedAt: o.at, grade };
+    list.push(rec);
+    return rec;
+  }
+
   /* المخدومون المتوقَّع حضورهم في الاجتماع:
      - اجتماع مفتوح: المخدومون النشطون من صف الاجتماع (إن حُدِّد)، إضافة إلى كل من له سجل حضور.
      - اجتماع مُنهى/معتمد: القائمة «المجمَّدة» وقت الإنهاء (expectedIds) فلا يتغير السجل بإضافة مخدومين جدد لاحقًا.
@@ -418,13 +437,13 @@
     const rows = [];
     students.forEach(s => {
       const history = []; let present = 0, absent = 0, excused = 0, unrecorded = 0;
-      let gradeSeen = '';                                  /* آخر صف اتحفظ مع سجل له في الفترة */
+      let gradeSeen = '';                                  /* الصف اللي التجميع بيمشي عليه: آخر صف مسجَّل في الفترة */
       meetings.forEach(m => {
         const rec = recByMeeting.get(m.id);
         if (!expByMeeting.get(m.id).has(s.id)) return;     /* لم يكن ضمن المتوقَّعين في ذلك الاجتماع */
         const v = rec.get(s.id);
         const full = fullByMeeting.get(m.id).get(s.id);
-        if (full && full.grade) gradeSeen = full.grade;
+        if (full && full.grade) gradeSeen = full.grade;   /* آخر صف مسجَّل — الحدّ مكتوب في INVARIANTS I18b */
         if (v === 'present') present++; else if (v === 'absent') absent++; else if (v === 'excused') excused++; else unrecorded++;
         history.push({ meetingId: m.id, date: m.date, name: m.name, status: STATUSES.includes(v) ? v : 'unrecorded' });
       });
@@ -434,12 +453,15 @@
     });
     let filtered = o.category ? rows.filter(r => r.category === o.category) : rows;
     filtered.sort((a, b) => (a.pct == null ? 1e9 : a.pct) - (b.pct == null ? 1e9 : b.pct) || KTText.name(a.student).localeCompare(KTText.name(b.student), 'ar'));
+    /* التجميع بآخر صف مسجَّل للمخدوم في الفترة. ده حدّ مقبول ومكتوب (INVARIANTS I18b)، مش سهو:
+       اللي اترقّى في نص الفترة بيتحسب على صفه الجديد بكل حضوره، فمجاميع الفترة لكل صف مش
+       هتطابق مجموع تقارير الاجتماعات لوحدها، وفلتر الصف فوق لسه بيستخدم الصف الحالي. */
     const group = keyFn => { const g = new Map(); rows.forEach(r => { const k = keyFn(r) || '—'; if (!g.has(k)) g.set(k, { key: k, students: 0, present: 0, analyzed: 0, absent: 0, excused: 0, cats: { perfect: 0, regular: 0, follow: 0, irregular: 0, nodata: 0 } }); const x = g.get(k); x.students++; x.present += r.present; x.analyzed += r.analyzed; x.absent += r.absent; x.excused += r.excused; x.cats[r.category]++; }); return [...g.values()].map(x => Object.assign(x, { pct: pctOf(x.present, x.analyzed) })); };
     return { options: o, thresholds: th, meetings, rows: filtered, allRows: rows, byGrade: group(r => r.grade), byEducation: group(r => r.student.education || 'غير محدد'), legacyPending, countableTotal: all.length, needFollowUp: rows.filter(r => r.category === 'follow' || r.category === 'irregular') };
   }
 
   root.KTMeeting = {
-    LC, LC_LABEL, LC_VALUES, ACTOR_LOCAL, ACTOR_LOCAL_AR, ACTOR_MANAGER, EVENT_LABEL, CATEGORIES, DEFAULT_THRESHOLDS, SETTINGS_KEY, STATUSES, gradeAt,
+    LC, LC_LABEL, LC_VALUES, ACTOR_LOCAL, ACTOR_LOCAL_AR, ACTOR_MANAGER, EVENT_LABEL, CATEGORIES, DEFAULT_THRESHOLDS, SETTINGS_KEY, STATUSES, gradeAt, recordAttendance,
     startsAt, hasStarted, isLocked, isCountable, recordsOf, expectedStudents, attendanceStats, distHash, distributionInfo, distributionProblems, detailsProblems, detailsOf,
     audit, auditOf, coreOf, syncLifecycle, deriveLifecycle, ensureLifecycle, attendanceGate, editGate, deleteGate,
     cancelGate, cancelMeeting, uncancelGate, uncancelMeeting, weeklyMissingDays,

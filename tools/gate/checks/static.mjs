@@ -375,20 +375,26 @@ export function runStatic({ updateManifest = false } = {}) {
     if (!/decorate\(\{/.test(delBlock)) problems.push('delete is not decorated');
     if (!/function decorateOp\(/.test(ds)) problems.push('decorateOp is missing from data-service');
     if (!/baseRev/.test(ds)) problems.push('baseRev is not built anywhere');
-    /* كل تسجيل حضور: وقت الضغطة مع الصف */
+    /* كل تسجيل حضور: وقت الضغطة مع الصف. الكتابة بقت في مكان واحد (recordAttendance جوه
+       meeting-service) فبقيس هناك، وبعدها أتأكد إن كل نداء بيمرّر وقت الضغطة. */
     const sites = [];
-    for (const [name, src] of [['attendance.js', att], ['qr-attendance.js', qr]]) {
-      const re = /attendance\.push\(\{[\s\S]*?\}\)/g;
-      let m;
-      while ((m = re.exec(src))) sites.push({ name, text: m[0] });
+    const helper = read('meeting-service.js');
+    const hStart = helper.indexOf('function recordAttendance(');
+    const hEnd = helper.indexOf('return rec;', hStart);
+    const hBlock = hStart >= 0 ? helper.slice(hStart, hEnd > hStart ? hEnd + 10 : hStart + 1200) : '';
+    if (!hBlock) problems.push('the attendance write helper is missing');
+    else {
+      sites.push({ name: 'meeting-service.js', text: hBlock });
+      if (!/const rec = \{[^}]*markedAt/.test(hBlock)) problems.push('new attendance row without markedAt');
+      const sets = (hBlock.match(/ex\.status\s*=(?!=)/g) || []).length;
+      const marks = (hBlock.match(/ex\.markedAt\s*=/g) || []).length;
+      if (sets !== 1 || marks !== 1) problems.push('helper updates status ' + sets + ' times and the mark time ' + marks + ' times');
     }
-    if (!sites.length) problems.push('no attendance creation site found');
-    sites.forEach(x => { if (!/markedAt/.test(x.text)) problems.push(x.name + ': push without markedAt'); });
-    /* تعديل صف موجود لازم يحدّث وقت الضغطة كمان، مش الحالة بس */
     for (const [name, src] of [['attendance.js', att], ['qr-attendance.js', qr]]) {
-      const sets = (src.match(/ex\.status\s*=(?!=)/g) || []).length;
-      const marks = (src.match(/ex\.markedAt\s*=/g) || []).length;
-      if (sets > marks) problems.push(name + ': ' + sets + ' status updates but ' + marks + ' mark times');
+      const calls = src.split('\n').filter(l => /recordAttendance\(/.test(l));
+      if (!calls.length) problems.push(name + ': no attendance write call');
+      calls.forEach(c => { if (!/\bat\s*:/.test(c)) problems.push(name + ': write call without the tap time'); });
+      if (/attendance\.push\(/.test(src)) problems.push(name + ': writes the row itself instead of the helper');
     }
     return { ok: problems.length === 0, detail: problems.join(' | ') || ('sites ' + sites.length) };
   });

@@ -312,11 +312,9 @@
         if (!st) { if (ex) { toRemove.add(ex); del++; } return; }
         /* وقت الضغطة: بيتحفظ مع الصف ويتبعت مع العملية، فالرفع بعد ساعات ما بيغيّرش وقت التسجيل */
         const markedAt = new Date().toISOString();
-        /* 2.11.13: الصف بيتحفظ مع السجل وقت التسجيل. سجل موجود ما بنغيّرش صفه لو محفوظ
-           (تعديل علامة قديمة ما بيرجّعش الصف الجديد على اجتماع قديم)، وبنسدّ الفراغ لو ناقص. */
-        const sGrade = ((db().students.find(x => x.id === sid) || {}).grade || '');
-        if (ex) { ex.status = st; ex.markedAt = markedAt; if (!ex.grade) ex.grade = sGrade; }
-        else db().attendance.push({ id: uid('A'), meetingId: m.id, studentId: sid, status: st, markedAt, grade: sGrade });
+        /* الكتابة في مكان واحد (KTMeeting.recordAttendance): الصف بيتحفظ مع السجل وقت
+           التسجيل، وسجل موجود ما بيتكتبش فوقه صف محفوظ. */
+        root.KTMeeting.recordAttendance(db(), { id: uid('A'), meetingId: m.id, studentId: sid, status: st, at: markedAt });
         up++;
       });
       if (toRemove.size) db().attendance = db().attendance.filter(a => !toRemove.has(a));
