@@ -200,6 +200,18 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Breaks if:* an empty status is written as `absent`, or a report treats "no row" as absent.
 - *Checked by:* unit test on `attendanceStats` + `finalizeChecks`.
 
+**I18a — The grade on an attendance row is the member's grade at the moment the row is written, and nothing rewrites it later.**
+- *Why:* promotion changes `student.grade`. The record of which class he was in when he attended has to survive it, or a promoted member's whole history silently moves into his new class and every per-grade report shifts under the reader.
+- *Enforced by:* `KTMeeting.recordAttendance` in `meeting-service.js` is the only attendance write path (`attendance.js:317`, `qr-attendance.js:171`, `377`). It copies `student.grade` onto a new row, keeps the stored grade on an existing row, and fills it only when it is blank.
+- *Breaks if:* a screen writes an attendance row itself, or any save rewrites `grade` on an existing row.
+- *Checked by:* I282 (behavioural, against the helper), I282b (no other write site), I284.
+
+**I18b — Regularity groups a member by the grade he was in at the start of the period.**
+- *Why:* a member promoted mid-period must not appear twice in the per-grade summary, nor be credited to the class he moved to for meetings held before he moved. (Decision, 24 Dec 2026: the grade at the first recorded meeting in the period; a member with no row in the period falls back to his current grade.)
+- *Enforced by:* `gradeSeen` in `regularity()` (`meeting-service.js`) takes the first recorded grade in the period, and the `group()` comment states the rule.
+- *Breaks if:* `gradeSeen` takes the last grade, or `byGrade` keys off `student.grade`.
+- *Checked by:* I284.
+
 **I19 — A finalized (or legacy-approved) meeting is immutable except through reopen, which requires a manager PIN, a reason, and leaves an audit trail.**
 - *Why:* a locked record is the church's official attendance; silent edits destroy its value.
 - *Enforced by:* `attendanceGate`/`editGate`/`deleteGate` in `meeting-service.js`, `kt__locked` + `kt__servant_check` on the server, `reopen()` requiring `managerVerified` and reason ≥ 3 chars, and `audit()` on every state change.

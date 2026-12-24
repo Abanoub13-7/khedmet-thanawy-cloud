@@ -4162,28 +4162,79 @@ export async function runUnit() {
       }
 
       /* ============================================================ كل كتابة حضور بتحمل الصف
-         الفحص بيقرا مواقع الكتابة نفسها: أي سجل حضور جديد لازم ياخد grade، وأي تعديل على سجل
-         موجود ما يكتبش فوق صف محفوظ (بيسدّ الفراغ بس). */
-      r.check('I282', 'every attendance write site stores the member\'s grade, and an existing record keeps the grade it was saved with', () => {
-        const problems = [];
-        const sites = [];
-        ['attendance.js', 'qr-attendance.js'].forEach(f => {
-          const src = read(f);
-          const re = /(?:attendance\.push\(\{)[^}]*\}/g;
-          let m;
-          while ((m = re.exec(src))) {
-            const line = src.slice(0, m.index).split('\n').length;
-            sites.push({ f, line, text: m[0] });
-            if (!/\bgrade:/.test(m[0])) problems.push(f + ':' + line + ' writes an attendance row with no grade');
-          }
-        });
-        const guarded = (read('attendance.js') + read('qr-attendance.js')).match(/if \(!ex\.grade\)/g) || [];
-        const sets = sites.filter(x => /attendance\.push\(\{/.test(x.text)).length;
-        return {
-          ok: !problems.length && sites.length >= 3 && guarded.length >= 3,
-          detail: JSON.stringify({ sites: sites.length, problems, guardedUpdates: guarded.length }),
+         القاعدة بقت في مكان واحد (KTMeeting.recordAttendance)، فالفحص بيجرّبها سلوكيًا:
+         سطر جديد، تعديل سطر موجود، وسجل قديم بلا صف. مش بيقرا شكل السطور. */
+      {
+        const mk = () => {
+          const st = {
+            version: 7,
+            servants: [{ id: 'V1', name: 'خادم أول', active: true }],
+            students: [{ id: 'S1', name: 'كيرلس', grade: 'أولى ثانوي', active: true }],
+            meetings: [], attendance: [], auditLog: [], outreach: [], rounds: [], roundItems: [], settings: {},
+          };
+          const sb = makeSandbox({ KTData: { state: st } });
+          load(sb, 'meeting-service.js');
+          return { sb, st };
         };
-      });
+
+        r.check('I282', 'a new attendance row takes the member\'s grade, and editing it later never overwrites that stored grade', () => {
+          const { sb, st } = mk();
+          const M = sb.KTMeeting;
+          const first = M.recordAttendance(st, { id: 'A1', meetingId: 'M1', studentId: 'S1', status: 'present', at: '2026-12-18T18:00:00Z' });
+          const gradeAtWrite = first.grade;
+          /* المخدوم اترقّى، وحد عدّل العلامة القديمة */
+          st.students[0].grade = 'تانية ثانوي';
+          const again = M.recordAttendance(st, { id: 'A2', meetingId: 'M1', studentId: 'S1', status: 'absent', at: '2026-12-19T18:00:00Z' });
+          const keptOldGrade = again.grade === 'أولى ثانوي' && again.status === 'absent' && st.attendance.length === 1;
+          /* سجل قديم بلا صف: بيسدّ الفراغ من الصف الحالي */
+          st.attendance.push({ id: 'A0', meetingId: 'M0', studentId: 'S1', status: 'present', markedAt: '2026-12-01T18:00:00Z' });
+          const filled = M.recordAttendance(st, { id: 'A9', meetingId: 'M0', studentId: 'S1', status: 'excused', at: '2026-12-02T18:00:00Z' });
+          const filledOk = filled.grade === 'تانية ثانوي';
+          return {
+            ok: gradeAtWrite === 'أولى ثانوي' && keptOldGrade && filledOk,
+            detail: JSON.stringify({ gradeAtWrite, afterPromotion: again.grade, status: again.status, rows: st.attendance.length, legacyFilled: filled.grade }),
+          };
+        });
+
+        r.check('I282b', 'no attendance row is written anywhere but that one helper', () => {
+          const offenders = [];
+          ['attendance.js', 'qr-attendance.js', 'app.js'].forEach(f => {
+            read(f).split('\n').forEach((l, i) => {
+              if (/attendance\.push\(/.test(l)) offenders.push(f + ':' + (i + 1));
+            });
+          });
+          const helper = read('meeting-service.js');
+          const oneWriter = (helper.match(/list\.push\(rec\)/g) || []).length === 1;
+          return { ok: offenders.length === 0 && oneWriter, detail: JSON.stringify({ offenders, oneWriter }) };
+        });
+
+        r.check('I284', 'a member promoted mid-period stays under the grade he started the period in, so the by-grade summary adds up', () => {
+          const { sb, st } = mk();
+          st.students = [
+            { id: 'S1', name: 'كيرلس', grade: 'تانية ثانوي', active: true },
+            { id: 'S2', name: 'مريم', grade: 'أولى ثانوي', active: true },
+          ];
+          st.meetings = [
+            { id: 'M1', date: '2026-12-04', name: '١', grade: '', status: 'completed', lifecycle: 'completed', segments: [], classAssignments: [], finalSummary: { expectedIds: ['S1', 'S2'] } },
+            { id: 'M2', date: '2026-12-11', name: '٢', grade: '', status: 'completed', lifecycle: 'completed', segments: [], classAssignments: [], finalSummary: { expectedIds: ['S1', 'S2'] } },
+            { id: 'M3', date: '2026-12-18', name: '٣', grade: '', status: 'completed', lifecycle: 'completed', segments: [], classAssignments: [], finalSummary: { expectedIds: ['S1', 'S2'] } },
+          ];
+          /* S1 كان أولى في أول اجتماعين واترقّى لتانية في التالت */
+          st.attendance = [
+            { id: 'A1', meetingId: 'M1', studentId: 'S1', status: 'present', markedAt: '2026-12-04T18:00:00Z', grade: 'أولى ثانوي' },
+            { id: 'A2', meetingId: 'M2', studentId: 'S1', status: 'present', markedAt: '2026-12-11T18:00:00Z', grade: 'أولى ثانوي' },
+            { id: 'A3', meetingId: 'M3', studentId: 'S1', status: 'present', markedAt: '2026-12-18T18:00:00Z', grade: 'تانية ثانوي' },
+            { id: 'A4', meetingId: 'M1', studentId: 'S2', status: 'absent', markedAt: '2026-12-04T18:00:00Z', grade: 'أولى ثانوي' },
+            { id: 'A5', meetingId: 'M2', studentId: 'S2', status: 'present', markedAt: '2026-12-11T18:00:00Z', grade: 'أولى ثانوي' },
+          ];
+          const reg = sb.KTMeeting.regularity(st, { mode: 'range', from: '2026-12-01', to: '2026-12-31' });
+          const row = reg.rows.find(x => x.student.id === 'S1');
+          const by = Object.fromEntries(reg.byGrade.map(g => [g.key, g]));
+          /* S1 وS2 الاتنين بدأوا أولى → صف واحد لأولى فيه ٢، ومفيش صف لتانية */
+          const ok = row.grade === 'أولى ثانوي' && by['أولى ثانوي'] && by['أولى ثانوي'].students === 2 && !by['تانية ثانوي'];
+          return { ok, detail: JSON.stringify({ rowGrade: row.grade, byGrade: reg.byGrade.map(g => [g.key, g.students, g.present, g.analyzed]) }) };
+        });
+      }
 
       /* ============================================================ معاينة التقرير قبل التنزيل
          زر «تقرير PDF» في الجولة كان بينزّل الملف على طول. المطلوب: يفتح العارض
