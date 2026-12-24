@@ -4699,6 +4699,45 @@ export async function runUnit() {
             detail: JSON.stringify({ rowRule, mobileRule, boxSize, nameFlexes, chipStays, labelled, inputInside, precached }) };
         });
 
+        r.check('I311', 'the Excel import refuses an unknown grade and names the member and the value, instead of letting him turn up under «المستثنيين» later', () => {
+          /* الملف كان بياخد عمود الصف زي ما هو: «رابعة ثانوي» بتدخل، وبعدها المخدوم
+             يظهر في الترقية كصف غير معروف ومش بيتحرك — يعني بيختفي بصمت. */
+          const sb = makeSandbox({ KTData: { state: { students: [] } } });
+          load(sb, 'xlsx-import.js');
+          const rows = (grade) => [
+            [{ v: 'كود المخدوم' }, { v: 'اسم المخدوم' }, { v: 'الصف الدراسي' }],
+            [{ v: 'S1' }, { v: 'كيرلس فؤاد' }, { v: grade }],
+          ];
+          let msg = '';
+          try { sb.KTXlsxImport.rowsToStudents(rows('رابعة ثانوي'), []); } catch (e) { msg = String(e && e.message || e); }
+          const names = msg.indexOf('كيرلس فؤاد') >= 0 && msg.indexOf('رابعة ثانوي') >= 0;
+          const refuses = msg.indexOf('الصف الدراسي لازم يكون واحد من') >= 0 && msg.indexOf('مفيش استيراد ناقص') >= 0;
+          let emptyMsg = '';
+          try { sb.KTXlsxImport.rowsToStudents(rows(''), []); } catch (e) { emptyMsg = String(e && e.message || e); }
+          const emptyRefused = emptyMsg.indexOf('كيرلس فؤاد') >= 0 && emptyMsg.indexOf('(فاضي)') >= 0;
+          const good = sb.KTXlsxImport.rowsToStudents(rows('تانية ثانوي'), []);
+          const passes = good.length === 1 && good[0].grade === 'تانية ثانوي';
+          /* الحارس في النموذج (select) ما بيقدرش ينتج رابع — الملف كان الباب الوحيد */
+          const formLimited = /<select id="studentGrade" required><option>أولى ثانوي<\/option><option>تانية ثانوي<\/option><option>تالتة ثانوي<\/option><\/select>/.test(read('index.html'));
+          return { ok: names && refuses && emptyRefused && passes && formLimited,
+            detail: JSON.stringify({ names, refuses, emptyRefused, passes, formLimited, msg: msg.slice(0, 160) }) };
+        });
+
+        r.check('I312', 'the server refuses a grade outside the three on the write path itself, naming the member and the value — so no client can store one', () => {
+          const sql = read('supabase/migrations/0024_grade_guard.sql');
+          const guard = sql.slice(sql.indexOf('حارس الصف'), sql.indexOf("if public.kt__role() = 'admin'"));
+          const checks = /new\.data->>'grade', ''\) not in \('أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'\)/.test(guard);
+          const namesBoth = /new\.data->>'name'/.test(guard) && /nullif\(new\.data->>'grade', ''\), '\(فاضي\)'/.test(guard);
+          const beforeRoles = sql.indexOf('حارس الصف') < sql.indexOf("if public.kt__role() = 'admin'");
+          const internalBypass = sql.indexOf('if auth.uid() is null then return new; end if;') < sql.indexOf("coalesce(new.data->>'grade', '')");
+          /* الأحمر: النسخة اللي قبلها (0023) مفيهاش الحارس ده خالص */
+          const oldHasNone = !/حارس الصف/.test(read('supabase/migrations/0023_promotion_guards.sql'));
+          /* والترقية نفسها ما بتكتبش صف: بتغيّر الحالة والتخرج بس، فالحارس ما بيعطّلهاش */
+          const promoteWritesGrade = /cur_data := jsonb_set\([^)]*'grade'/.test(read('supabase/migrations/0021_promotion_rpc.sql'));
+          return { ok: checks && namesBoth && beforeRoles && internalBypass && oldHasNone && !promoteWritesGrade,
+            detail: JSON.stringify({ checks, namesBoth, beforeRoles, internalBypass, oldHasNone, promoteWritesGrade }) };
+        });
+
         r.check('I290', 'the promotion screen is wired as an admin-only view, loads its two files, and is precached', () => {
           const app = read('app.js');
           const html = read('index.html');
