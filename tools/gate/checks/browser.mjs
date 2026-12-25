@@ -2883,9 +2883,10 @@ export async function runBrowser(opts = {}) {
         /* بيانات المتصفح في البوابة ملهاش حضور مسجّل، والبطاقة في الحالة الفاضية — فبنزرع
            صف حضور واحد على أول اجتماع موجود، في الذاكرة وبس، ونعيد رسم اللوحة. ده إعداد للفحص
            مش بيانات مستخدم: الحالة دي بتتمسح مع سياق المتصفح. */
-        await p.evaluate(() => {
+        const seedInfo = await p.evaluate(() => {
           const D = window.KTData;
-          if (!D || !D.state) return null;
+          if (!D || !D.state) return { why: 'no KTData.state' };
+          const out = { meetings: (D.state.meetings || []).length, students: (D.state.students || []).length };
           const m = (D.state.meetings || []).find(x => x && x.id && x.date);
           const stu = (D.state.students || [])[0];
           if (!m || !stu) return null;
@@ -2893,7 +2894,9 @@ export async function runBrowser(opts = {}) {
           if (!D.state.attendance.some(a => a.id === 'A-CHK-1')) {
             D.state.attendance.push({ id: 'A-CHK-1', meetingId: m.id, studentId: stu.id, status: 'present', markedAt: new Date().toISOString() });
           }
-          return m.id;
+          out.meetingId = m.id;
+          out.attendance = (D.state.attendance || []).length;
+          return out;
         });
         await p.evaluate(() => { try { window.go('dashboard'); } catch (_) { } });
         /* البطاقة بتترسم بعد ما البيانات توصل: بنستنى اللافتة الحقيقية بدل ما نقيس العنصر الفاضي. */
@@ -2922,7 +2925,7 @@ export async function runBrowser(opts = {}) {
       } catch (e) { opened = { threw: String(e && e.message || e).slice(0, 90) }; }
       const sameId = !!card.id && card.id === opened.id;
       const names = !!card.text && !!opened.name && card.text.indexOf(opened.name) !== -1;
-      return { ok: card.hasBtn && sameId && names, detail: JSON.stringify({ card, opened, sameId, names }) };
+      return { ok: card.hasBtn && sameId && names, detail: JSON.stringify({ seedInfo, card, opened, sameId, names }) };
     });
 
     /* I176e: المسح الكامل لكل الشاشات على كل العروض — مع قياس، مش مع تقليل.
@@ -2974,7 +2977,7 @@ export async function runBrowser(opts = {}) {
     await step('I176d', 'tapping the truncated offline pill shows the full line, recomputed at tap time', async p => {
       await gotoApp(p);
       const c = p.context();
-      let before = {}, after = {}, clicked = false, expectCount = '';
+      let before = {}, after = {}, clicked = false, expectCount = '', clickErr = '', onTop = '';
       try {
         await p.setViewportSize({ width: 360, height: 760 });
         /* الشارة في البوابة ملهاش عدد ولا وقت مزامنة، فبتطلع «بدون إنترنت» بس ومش بتتقصّ أصلًا.
@@ -3009,7 +3012,14 @@ export async function runBrowser(opts = {}) {
           D.pendingInfo = () => Object.assign({}, base(), { count: 7, snapshot: { at: new Date().toISOString() } });
           return '7';
         });
-        try { await p.click('#offlineBadge', { timeout: 4000 }); clicked = true; } catch (_) { clicked = false; }
+        try { await p.click('#offlineBadge', { timeout: 4000 }); clicked = true; } catch (e) { clicked = false; clickErr = String(e && e.message || e).split('\n')[0].slice(0, 120); }
+        const onTop = await p.evaluate(() => {
+          const b = document.getElementById('offlineBadge');
+          if (!b) return 'no badge';
+          const r = b.getBoundingClientRect();
+          const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return el ? (el.id || el.className || el.tagName) + '' : 'none';
+        });
         await p.waitForTimeout(300);
         after = await p.evaluate(() => {
           const t = document.getElementById('toast');
@@ -3024,7 +3034,7 @@ export async function runBrowser(opts = {}) {
       const fresh = !!expectCount && after.text.indexOf(expectCount + ' معلّق') !== -1;
       const ok = before.visible && before.truncated && before.countBeforeTime && clicked
         && after.shown && fresh && /بدون إنترنت/.test(after.text) && after.text.length >= (before.title || '').length;
-      return { ok, detail: JSON.stringify({ before, clicked, after, expectCount, fresh }) };
+      return { ok, detail: JSON.stringify({ before, clicked, clickErr, onTop, after, expectCount, fresh }) };
     });
 
     /* I176f: البطاقة اللي بتسمّي اجتماع لازم تفتح نفس الاجتماع.
