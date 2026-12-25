@@ -279,7 +279,9 @@ function renderDashboard(){
      - البطاقة بتسمّي اجتماع مش موجود → رسالة، وما نتحركش، والبطاقة تتحدّث
      - البطاقة مش بتسمّي حاجة (مفيش حضور مسجّل لسه) → الشاشة تفتح بافتراضيها، وده صح:
        مفيش خطر إنها تفتح «اجتماع تاني» لأن مفيش اجتماع مسمّى أصلًا. */
-  const wireLastBtn=(lb)=>{
+  /* إعلان دالة مش const: الاتنين اللي تحت بينادوا عليه، والحالة الفاضية قبل تعريفه.
+     const كان بيوقع في TDZ (Cannot access before initialization) على الحالة دي بالظبط. */
+  function wireLastBtn(lb){
     if(!lb||lb.dataset.wired)return;
     lb.dataset.wired='1';
     lb.addEventListener('click',ev=>{
@@ -291,7 +293,7 @@ function renderDashboard(){
       try{KTAttendance.setMeeting(id);}catch(_){try{toast('مش قادر أفتح الاجتماع ده — جرّب تاني.');}catch(__){}return;}
       go('attendance');
     });
-  };
+  }
   {const lb=lastBtn();if(lb){lb.dataset.meeting=last.id;wireLastBtn(lb);}}
   $('lastMeetingSummary').className='';$('lastMeetingSummary').innerHTML=`<div class="stats-grid" style="margin:0"><article class="stat-card"><span class="stat-label">حاضر</span><strong>${present}</strong></article><article class="stat-card"><span class="stat-label">غائب</span><strong>${absent}</strong></article></div>${excused?`<p class="muted" style="margin:10px 0 0;font-size:12px">معتذر: ${excused}</p>`:''}`;
 }

@@ -2927,6 +2927,45 @@ export async function runBrowser(opts = {}) {
       return { ok: card.hasBtn && sameId && names, detail: JSON.stringify({ seedInfo, card, clickMode, clickErr, onTop, opened, sameId, names }) };
     });
 
+    /* I176h: الحالة اللي مفيش فيها حضور مسجّل — الزرار لازم ينقل، وما ينفعش يرمي.
+       إزالة data-go سابت الزرار من غير مستمع في الحالة دي (زرار حيّ مش بيعمل حاجة)، وأول
+       محاولة لإصلاحها نادت دالة معرّفة بـconst بعد الفرع، فالحالة دي بقت ترمي TDZ جوه
+       renderDashboard. الفحص بيعمل الحالة دي بالظبط: اجتماعات موجودة، مفيش حضور، ضغطة. */
+    await step('I176h', 'with meetings but no recorded attendance the card still navigates, and nothing throws', async p => {
+      let seen = {}, clickMode = 'none';
+      try {
+        await linkPage(p);
+        await seedLinks(p, 'admin');
+        await p.evaluate(() => {
+          window.KTData.state.attendance = [];
+          window.__errs = [];
+          window.addEventListener('error', e => { try { window.__errs.push(String((e && e.message) || '')); } catch (_) { } });
+          try { window.go('dashboard'); } catch (_) { }
+        });
+        await p.waitForFunction(() => {
+          const d = document.getElementById('lastMeetingDate');
+          return !!d && (d.textContent || '').indexOf('لا توجد اجتماعات') !== -1;
+        }, null, { timeout: 6000 }).catch(() => null);
+        const hadBtn = await p.evaluate(() => {
+          const b = document.getElementById('lastMeetingBtn');
+          if (b) delete b.dataset.meeting;
+          return !!b;
+        });
+        await p.evaluate(() => { try { document.getElementById('lastMeetingBtn').scrollIntoView({ block: 'center' }); } catch (_) { } });
+        await p.waitForTimeout(120);
+        try { await p.click('#lastMeetingBtn', { timeout: 8000 }); clickMode = 'pointer'; }
+        catch (_) { clickMode = await p.evaluate(() => { const b = document.getElementById('lastMeetingBtn'); if (!b) return 'none'; b.click(); return 'synthetic'; }); }
+        await p.waitForTimeout(500);
+        seen = await p.evaluate(() => ({
+          view: document.querySelector('.view.active') ? document.querySelector('.view.active').id : '',
+          errs: (window.__errs || []).slice(0, 3),
+        }));
+        seen.hadBtn = hadBtn;
+      } catch (e) { seen = { threw: String(e && e.message || e).slice(0, 90) }; }
+      const ok = seen.hadBtn && seen.view === 'attendanceView' && (seen.errs || []).length === 0;
+      return { ok, detail: JSON.stringify({ clickMode, seen }) };
+    });
+
     /* I176g: بطاقة بتسمّي اجتماع اتشال لازم ما تفتحش شاشة الحضور على اجتماع تاني.
        renderMeetingSelect بيبدّل أي معرّف مش معروف بالاجتماع الافتراضي، فالتنقّل بمعرّف ميت
        بيفتح اجتماع تاني وبيبان طبيعي — نفس عيب البطاقة الأصلي بس بصمت. الفحص بيحط معرّف
