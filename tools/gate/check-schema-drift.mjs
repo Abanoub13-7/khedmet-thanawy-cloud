@@ -252,17 +252,27 @@ export function parseSchema(sql) {
   const polRe = /create policy "?([a-z0-9_ -]+)"? on public\.([a-z0-9_]+)/gi;
   while ((m = polRe.exec(sql))) policies[`${m[1]} on ${m[2]}`] = true;
   const grants = {};
+  const grantPrivs = {};
   const gAdd = (tbl, role) => { (grants[tbl] = grants[tbl] || new Set()).add(role); };
   const gDel = (tbl, role) => { (grants[tbl] = grants[tbl] || new Set()).delete(role); };
-  const gRe = /(grant|revoke)\s+[^;]*?\s+on\s+(?:table\s+)?public\.([a-z0-9_]+)\s+(?:to|from)\s+([^;]+);/gi;
+  const gRe = /(grant|revoke)\s+([a-z0-9_,\s]+?)\s+on\s+(?:table\s+)?public\.([a-z0-9_]+)\s+(?:to|from)\s+([^;]+);/gi;
   while ((m = gRe.exec(sql))) {
-    const verb = m[1].toLowerCase(), tbl = m[2];
-    m[3].split(',').map(x => x.trim().toLowerCase().replace(/^group\s+/, '')).filter(Boolean)
-      .forEach(role => (verb === 'grant' ? gAdd : gDel)(tbl, role));
+    const verb = m[1].toLowerCase(), tbl = m[3];
+    const privs = m[2].split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+    m[4].split(',').map(x => x.trim().toLowerCase().replace(/^group\s+/, '')).filter(Boolean)
+      .forEach(role => {
+        (verb === 'grant' ? gAdd : gDel)(tbl, role);
+        /* Per privilege, so a table that keeps SELECT but gains TRUNCATE back is drift. */
+        const key = tbl + '|' + role;
+        const set = (grantPrivs[key] = grantPrivs[key] || new Set());
+        privs.forEach(pr => (verb === 'grant' ? set.add(pr) : set.delete(pr)));
+      });
   }
   const grantMap = {};
   for (const [tbl, set] of Object.entries(grants)) grantMap[tbl] = [...set].sort();
-  return { functions, triggers, rls, policies, grants: grantMap };
+  const privMap = {};
+  for (const [key, set] of Object.entries(grantPrivs)) if (set.size) privMap[key] = [...set].sort();
+  return { functions, triggers, rls, policies, grants: grantMap, grantPrivs: privMap };
 }
 
 function compare(kind, repoObj, prodObj, keyFn = k => k) {
@@ -301,6 +311,28 @@ function compareRls(repo, prod) {
   }
   /* الاتجاهين: صلاحية في الريبو ومش في الإنتاج، وصلاحية في الإنتاج ومش في الريبو.
      من غير الاتجاه التاني، منح زايد في الإنتاج (زي anon على جدول) بيعدّي بصمت. */
+  /* MAINTAIN: production must hand it to nobody in the app roles, on any public table.
+     Read separately because information_schema never reports it. */
+  const maintain = prod.maintain || [];
+  if (maintain.length) {
+    console.log('DRIFT maintain: production grants MAINTAIN to an app role on ' + maintain.join(', '));
+    failures++;
+  }
+  /* Privilege by privilege: the role list above says "anon has something here",
+     which stays true after a revoke of four privileges. This says which. */
+  const prodGD = prod.grants_detail || {};
+  /* MAINTAIN is compared by the dedicated section above: information_schema never
+     reports it, so leaving it in this set would compare a recorded privilege against
+     an absent one and report drift that is not there. */
+  const noMaintain = xs => xs.filter(x => String(x).toUpperCase() !== 'MAINTAIN');
+  for (const [key, privs] of Object.entries(repo.grantPrivs || {})) {
+    const want = noMaintain(privs).map(x => String(x).toUpperCase()).sort().join(',');
+    const got = noMaintain(prodGD[key] || []).map(x => String(x).toUpperCase()).sort().join(',');
+    if (want !== got) {
+      console.log('DRIFT grant privileges: ' + key + ' repo=' + want + ' prod=' + got);
+      failures++;
+    }
+  }
   const repoOnly = new Set(['anon', 'authenticated', 'service_role']);
   for (const [tbl, roles] of Object.entries(repo.grants)) {
     const prodRoles = (prodGrants[tbl] || []).map(r => String(r).toLowerCase());
@@ -328,7 +360,7 @@ function main() {
   failures += compare('triggers', repo.triggers, prod.triggers || {});
   /* A stale export must never pass: without these sections the gate cannot say
      a restore would bring RLS, policies and grants back. */
-  const stale = ['rls', 'policies', 'grants'].filter(k => !(k in prod));
+  const stale = ['rls', 'policies', 'grants', 'grants_detail', 'maintain'].filter(k => !(k in prod));
   if (stale.length) {
     console.log('DRIFT export is stale: no ' + stale.join('/') + ' section — re-run tools/gate/schema-export.sql');
     failures++;

@@ -261,8 +261,8 @@ create policy "kt_read_admin" on public.kt_students for select to authenticated
 alter table public.kt_admin_rate enable row level security;
 revoke all on public.kt_admin_rate from public, anon, authenticated;
 grant delete, insert, references, select, trigger, truncate, update on public.kt_admin_rate to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to authenticated;
+grant insert, select, update, delete on public.kt_attendance to anon;
+grant insert, select, update, delete on public.kt_attendance to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_attendance to service_role;
 /* السجل يتقرأ بس من أدوار التطبيق: الإضافة بتحصل جوّه kt_apply (SECURITY DEFINER) اللي
    بيختم السطر بالفاعل من الجلسة. مفيش كتابة مباشرة ولا تعديل ولا مسح ولا truncate. */
@@ -270,52 +270,52 @@ grant insert, select, update, delete, truncate, references, trigger, maintain on
    ومطبَّق في الإنتاج، والقراءة بس هي المسموحة هنا. */
 grant select on public.kt_auditlog to anon, authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_auditlog to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_exam_attempts to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_exam_attempts to authenticated;
+grant insert, select, update, delete on public.kt_exam_attempts to anon;
+grant insert, select, update, delete on public.kt_exam_attempts to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_exam_attempts to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_meetings to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_meetings to authenticated;
+grant insert, select, update, delete on public.kt_meetings to anon;
+grant insert, select, update, delete on public.kt_meetings to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_meetings to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_metadata to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_metadata to authenticated;
+grant insert, select, update, delete on public.kt_metadata to anon;
+grant insert, select, update, delete on public.kt_metadata to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_metadata to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_notifications to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_notifications to authenticated;
+grant insert, select, update, delete on public.kt_notifications to anon;
+grant insert, select, update, delete on public.kt_notifications to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_notifications to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_outreach to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_outreach to authenticated;
+grant insert, select, update, delete on public.kt_outreach to anon;
+grant insert, select, update, delete on public.kt_outreach to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_outreach to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_profiles to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_profiles to authenticated;
+grant insert, select, update, delete on public.kt_profiles to anon;
+grant insert, select, update, delete on public.kt_profiles to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_profiles to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_pulse to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_pulse to authenticated;
+grant insert, select, update, delete on public.kt_pulse to anon;
+grant insert, select, update, delete on public.kt_pulse to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_pulse to service_role;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_push_cfg to service_role;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_push_subs to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_round_items to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_round_items to authenticated;
+grant insert, select, update, delete on public.kt_round_items to anon;
+grant insert, select, update, delete on public.kt_round_items to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_round_items to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_rounds to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_rounds to authenticated;
+grant insert, select, update, delete on public.kt_rounds to anon;
+grant insert, select, update, delete on public.kt_rounds to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_rounds to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_servants to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_servants to authenticated;
+grant insert, select, update, delete on public.kt_servants to anon;
+grant insert, select, update, delete on public.kt_servants to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_servants to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_settings to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_settings to authenticated;
+grant insert, select, update, delete on public.kt_settings to anon;
+grant insert, select, update, delete on public.kt_settings to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_settings to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_staging to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_staging to authenticated;
+grant insert, select, update, delete on public.kt_staging to anon;
+grant insert, select, update, delete on public.kt_staging to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_staging to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_student_tokens to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_student_tokens to authenticated;
+grant insert, select, update, delete on public.kt_student_tokens to anon;
+grant insert, select, update, delete on public.kt_student_tokens to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_student_tokens to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_students to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_students to authenticated;
+grant insert, select, update, delete on public.kt_students to anon;
+grant insert, select, update, delete on public.kt_students to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_students to service_role;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_token_failures to anon;
-grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_token_failures to authenticated;
+grant insert, select, update, delete on public.kt_token_failures to anon;
+grant insert, select, update, delete on public.kt_token_failures to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_token_failures to service_role;
 
 -- ============================== Functions ==============================
@@ -994,6 +994,8 @@ AS $function$
        and not public.kt__is_test(r.id, r.data))
 $function$;
 revoke execute on function public.kt__round_has(text, text) from public;
+revoke execute on function public.kt__round_has(text, text) from anon;
+revoke execute on function public.kt__round_has(text, text) from authenticated;
 grant execute on function public.kt__round_has(text, text) to service_role;
 
 -- kt__scope(m jsonb, sid text)
