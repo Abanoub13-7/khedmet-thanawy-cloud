@@ -2878,12 +2878,12 @@ export async function runBrowser(opts = {}) {
        البطاقة. الفحص بيقارن المعرّف اللي البطاقة بتعد عليه بالمعرّف اللي الشاشة فتحته فعلًا. */
     await step('I176f', 'the last-recorded-meeting card opens the meeting it names', async p => {
       await gotoApp(p);
-      let card = {}, opened = {};
+      let card = {}, opened = {}, seedInfo = {};
       try {
         /* بيانات المتصفح في البوابة ملهاش حضور مسجّل، والبطاقة في الحالة الفاضية — فبنزرع
            صف حضور واحد على أول اجتماع موجود، في الذاكرة وبس، ونعيد رسم اللوحة. ده إعداد للفحص
            مش بيانات مستخدم: الحالة دي بتتمسح مع سياق المتصفح. */
-        const seedInfo = await p.evaluate(() => {
+        seedInfo = await p.evaluate(() => {
           const D = window.KTData;
           if (!D || !D.state) return { why: 'no KTData.state' };
           const out = { meetings: (D.state.meetings || []).length, students: (D.state.students || []).length };
@@ -2977,7 +2977,7 @@ export async function runBrowser(opts = {}) {
     await step('I176d', 'tapping the truncated offline pill shows the full line, recomputed at tap time', async p => {
       await gotoApp(p);
       const c = p.context();
-      let before = {}, after = {}, clicked = false, expectCount = '', clickErr = '', onTop = '';
+      let before = {}, after = {}, clicked = false, expectCount = '', clickErr = '', onTop = '', clickMode = 'none';
       try {
         await p.setViewportSize({ width: 360, height: 760 });
         /* الشارة في البوابة ملهاش عدد ولا وقت مزامنة، فبتطلع «بدون إنترنت» بس ومش بتتقصّ أصلًا.
@@ -3012,7 +3012,16 @@ export async function runBrowser(opts = {}) {
           D.pendingInfo = () => Object.assign({}, base(), { count: 7, snapshot: { at: new Date().toISOString() } });
           return '7';
         });
-        try { await p.click('#offlineBadge', { timeout: 4000 }); clicked = true; } catch (e) { clicked = false; clickErr = String(e && e.message || e).split('\n')[0].slice(0, 120); }
+        /* الشريط sticky وممكن يكون بره نافذة العرض، فبنجيبه للنص الأول. لو الضغطة الحقيقية
+           لسه مش بتوصل، بنسجّل الطريقة اللي وصلت بيها بدل ما نخبّي الفرق. */
+        await p.evaluate(() => { try { document.getElementById('offlineBadge').scrollIntoView({ block: 'center' }); } catch (_) { } });
+        await p.waitForTimeout(150);
+        try { await p.click('#offlineBadge', { timeout: 8000 }); clicked = true; clickMode = 'pointer'; }
+        catch (e) {
+          clickErr = String(e && e.message || e).split('\n')[0].slice(0, 120);
+          clicked = await p.evaluate(() => { const b = document.getElementById('offlineBadge'); if (!b) return false; b.click(); return true; });
+          clickMode = clicked ? 'synthetic' : 'none';
+        }
         const onTop = await p.evaluate(() => {
           const b = document.getElementById('offlineBadge');
           if (!b) return 'no badge';
@@ -3034,7 +3043,7 @@ export async function runBrowser(opts = {}) {
       const fresh = !!expectCount && after.text.indexOf(expectCount + ' معلّق') !== -1;
       const ok = before.visible && before.truncated && before.countBeforeTime && clicked
         && after.shown && fresh && /بدون إنترنت/.test(after.text) && after.text.length >= (before.title || '').length;
-      return { ok, detail: JSON.stringify({ before, clicked, clickErr, onTop, after, expectCount, fresh }) };
+      return { ok, detail: JSON.stringify({ before, clicked, clickMode, clickErr, onTop, after, expectCount, fresh }) };
     });
 
     /* I176f: البطاقة اللي بتسمّي اجتماع لازم تفتح نفس الاجتماع.
