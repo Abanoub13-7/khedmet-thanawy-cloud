@@ -708,7 +708,10 @@ export async function runBrowser(opts = {}) {
         /* الشاشة تبدأ نضيفة: مفيش سجل حضور للمخدوم ده من الفحص اللي قبله */
         window.KTData.state.attendance = (window.KTData.state.attendance || []).filter(a => !a || a.studentId !== 'SC1');
         const realCommit = window.KTData.commitQueued;
-        window.KTData.commitQueued = async () => { await new Promise(r => setTimeout(r, 600)); if (window.KTData.dropPending) window.KTData.dropPending(); return { ok: true, written: 1, pending: 0, conflicts: 0 }; };
+        const realPendingHas = window.KTData.pendingHas, realPendingInfo = window.KTData.pendingInfo;
+        /* إرسال ناجح في التزييف: بعد المهلة الطابور فاضي — نفس اللي بيحصل لما السيرفر يقبل.
+           dropPending لوحده مش كفاية: الكتابة اللي في persistChain بترجّع السجل بعد المسح. */
+        window.KTData.commitQueued = async () => { await new Promise(r => setTimeout(r, 600)); window.KTData.pendingHas = () => false; window.KTData.pendingInfo = () => ({ count: 0 }); return { ok: true, written: 1, pending: 0, conflicts: 0 }; };
         window.KTAttendance.setMeeting('MS1');
         window.KTQR._state.last = { text: '', at: 0 };
         window.KTQR.openScanner({ noCamera: true });
@@ -720,6 +723,8 @@ export async function runBrowser(opts = {}) {
         await new Promise(r => setTimeout(r, 900));
         const after = (document.getElementById('qsResult') || {}).textContent || '';
         window.KTData.commitQueued = realCommit;
+        if (realPendingHas) window.KTData.pendingHas = realPendingHas;
+        if (realPendingInfo) window.KTData.pendingInfo = realPendingInfo;
         window.KTQR.closeScanner();
         /* تشخيص للحالة اللي فشلت: عدّاد الطابور وقت الحكم، وهل العملية لسه فيه */
         const pend = window.KTData.pendingInfo ? window.KTData.pendingInfo() : null;
