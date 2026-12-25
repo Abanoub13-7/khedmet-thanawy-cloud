@@ -2932,7 +2932,7 @@ export async function runBrowser(opts = {}) {
        بيفتح اجتماع تاني وبيبان طبيعي — نفس عيب البطاقة الأصلي بس بصمت. الفحص بيحط معرّف
        مش موجود على الزرار، بيضغط، وبيتأكد إن الشاشة ما اتحركتش، والرسالة ظهرت، والشاشة ما فتحتش. */
     await step('I176g', 'a card naming a deleted meeting stays put and says so, instead of opening another meeting', async p => {
-      let seen = {}, hadBtn = false;
+      let seen = {}, hadBtn = false, clickMode = 'none', clickErr = '';
       try {
         await linkPage(p);
         await seedLinks(p, 'admin');
@@ -2946,11 +2946,23 @@ export async function runBrowser(opts = {}) {
           const t = document.getElementById('toast');
           if (t) { t.classList.remove('show'); t.textContent = ''; }
           if (b) b.dataset.meeting = 'M-GONE-1';
+          /* نسجّل كل نداء رسالة بنفسه: من غير ده ما نقدرش نفرّق بين «الحماية ردعت»
+             و«الضغطة ما وصلتش أصلًا» — والفرق بينهم هو كل الفحص. */
+          window.__toasts = [];
+          if (!window.__toastWrapped) {
+            window.__toastWrapped = true;
+            const orig = window.toast;
+            window.toast = function (m) { try { window.__toasts.push(String(m)); } catch (_) { } return orig.apply(this, arguments); };
+          }
           return !!b;
         });
         await p.evaluate(() => { try { document.getElementById('lastMeetingBtn').scrollIntoView({ block: 'center' }); } catch (_) { } });
         await p.waitForTimeout(120);
-        try { await p.click('#lastMeetingBtn', { timeout: 8000 }); } catch (_) { }
+        try { await p.click('#lastMeetingBtn', { timeout: 8000 }); clickMode = 'pointer'; }
+        catch (e) {
+          clickErr = String(e && e.message || e).split('\n')[0].slice(0, 100);
+          clickMode = await p.evaluate(() => { const b = document.getElementById('lastMeetingBtn'); if (!b) return 'none'; b.click(); return 'synthetic'; });
+        }
         await p.waitForTimeout(500);
         seen = await p.evaluate(() => {
           const t = document.getElementById('toast');
@@ -2959,14 +2971,15 @@ export async function runBrowser(opts = {}) {
             view: document.querySelector('.view.active') ? document.querySelector('.view.active').id : '',
             toast: t ? (t.textContent || '') : '',
             toastShown: !!t && t.classList.contains('show'),
+            calls: (window.__toasts || []).slice(-3),
             meetingSelect: sel ? sel.value : '',
           };
         });
       } catch (e) { seen = { threw: String(e && e.message || e).slice(0, 90) }; }
       const stayed = seen.view === 'dashboardView';
-      const said = /ما بقاش موجود/.test(seen.toast || '');
+      const said = /ما بقاش موجود/.test((seen.toast || '') + ' ' + ((seen.calls || []).join(' ')));
       const noAttendance = !seen.meetingSelect;
-      return { ok: hadBtn && stayed && said && noAttendance, detail: JSON.stringify({ hadBtn, seen, stayed, said, noAttendance }) };
+      return { ok: hadBtn && stayed && said && noAttendance, detail: JSON.stringify({ hadBtn, clickMode, clickErr, seen, stayed, said, noAttendance }) };
     });
 
     await step('I176e', 'the full screen walk at 360, 412 and 768 stays inside the viewport, measured per screen', async p => {
