@@ -187,39 +187,16 @@
       try { refreshAll(); } catch (e) { /* العرض فقط */ }
       return { kind: 'noProof' };
     }
-    const startedAt = Date.now();
-    const ok = await trySave();
-    /* الحكم على العملية دي بعينها: عدّاد المرفوض العام كان بيخلّي عملية قديمة مرفوضة في نفس
-       الدفعة تقول إن الكارنيه ده اترفض، وترجّع الصف المسحوب. */
-    const rej = (typeof data.rejectionFor === 'function') ? data.rejectionFor(aid, startedAt) : null;
-    if (rej) {
-      /* السيرفر رفض المسحة: الصف يرجع زي ما كان، وسبب السيرفر نفسه يظهر على الشاشة */
-      if (prev) { const i = st.attendance.findIndex(a => a && a.id === prev.id); if (i >= 0) st.attendance[i] = prev; }
-      else { const i = st.attendance.findIndex(a => a && a.id === aid); if (i >= 0) st.attendance.splice(i, 1); }
-      if (st.auditLog) st.auditLog.length = Math.min(st.auditLog.length, auditLen);
-      if (typeof data.dropScanHash === 'function') data.dropScanHash(aid);
-      try { refreshAll(); } catch (e) { /* العرض فقط */ }
-      return { kind: 'refused', student: s, reason: (rej && rej.reason) || '' };
-    }
-    if (!ok) {
-      /* الرد false ممكن يكون لعملية تانية في نفس الدفعة (رفض أو تعارض على صف تاني). الحكم على
-         المسحة نفسها: لسه في الطابور؟ يبقى مستنية. مش في الطابور ومفيش رفض ليها؟ يبقى اتقبلت
-         ودفعة تانية هي اللي فشلت. البصمة مش دليل هنا: بتتشال أول ما العملية تخرج من الطابور. */
-      const stillQueued = (typeof data.pendingHas === 'function') ? data.pendingHas('attendance', aid) : false;
-      const pend = (typeof data.pendingInfo === 'function') ? data.pendingInfo() : null;
-      /* إجابة ناقصة مش نجاح: من غير pendingInfo ما نعرفش إذا كانت المسحة اتحفظت، فالحكم saveFail */
-      if (!pend) return { kind: 'saveFail', student: s, from };
-      if (stillQueued) return { kind: 'queued', student: s, from, pending: pend.count || 0 };
-      /* مخزن الجهاز فشل: العملية ما دخلتش الطابور أصلاً، فمفيش «اتقبلت». نفس حكم serverResolve. */
-      if (pend && pend.notStored) return { kind: 'saveFail', student: s, from };
-      return { kind: 'ok', student: s, from };
-    }
+    /* المسح ما يستناش الشبكة — ولا خمس ثواني ولا ميلي ثانية.
+       كل مسحة كانت بتستنى إرسال الدفعة، وعلى جهاز في قاعة مفيش فيها شبكة ده ٥ ثواني لكل طالب:
+       فصل من عشرين طالب بيقف عند الباب دقيقة ونص. العلامة بتتكتب في الطابور على الجهاز (ده
+       اللي بيحفظها)، والمحاولة بتجري ورا. لو السيرفر رفض، الصف بيرجع بنفسه من مسار الرفض
+       والرفض بيتعلن من شريط الحالة — الشاشة مش مكانها توقف الطابور. */
+    void Promise.resolve(trySave()).catch(() => { });
     try { refreshAll(); } catch (e) { /* العرض فقط */ }
-    /* الحفظ اللي لسه على الجهاز مش حفظ على السيرفر. عند الباب الخادم لازم يفرّق بينهم:
-       «اتسجل على الجهاز» حقيقة، و«تم تسجيل الحضور» مش حقيقة قبل ما يوصل. */
-    const info2 = (typeof data.pendingInfo === 'function') ? data.pendingInfo() : null;
-    if (info2 && info2.count > 0) return { kind: 'queued', student: s, from, pending: info2.count };
-    return { kind: 'ok', student: s, from };
+    const infoQ = (typeof data.pendingInfo === 'function') ? data.pendingInfo() : null;
+    if (!infoQ || infoQ.notStored) return { kind: 'saveFail', student: s, from };
+    return { kind: 'queued', student: s, from, pending: infoQ.count || 0 };
   }
 
   /* مسحة على كارنيه قديم: العملية بتتحط في الطابور بالبصمة وبلا studentId، والشاشة تقول

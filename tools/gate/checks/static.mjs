@@ -1733,6 +1733,23 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });
 
+  /* ---- I340: the scan never waits for the network ---- */
+  r.check('I340', 'a scan queues the mark and returns — it never waits for the network, not even the short offline budget', () => {
+    /* كل مسحة كانت بتستنى إرسال الدفعة: ٥ ثواني لكل طالب على جهاز مقطوع = دقيقة ونص لفصل
+       من عشرين. العلامة بتتكتب في الطابور، والمحاولة بتجري ورا. */
+    const q = exists('qr-attendance.js') ? read('qr-attendance.js') : '';
+    const i = q.indexOf('async function doScan');
+    const j = q.indexOf('async function serverResolve');
+    const body = (i >= 0 && j > i) ? q.slice(i, j) : '';
+    const parts = [
+      truthy(body.length > 0, 'doScan is gone or serverResolve moved above it'),
+      truthy(!/await trySave\(\)/.test(body), 'the scan still waits for the save (await trySave)'),
+      truthy(/void Promise\.resolve\(trySave\(\)\)\.catch/.test(body), 'the scan never starts the save in the background'),
+      truthy(/return \{ kind: 'queued', student: s, from, pending: infoQ\.count \|\| 0 \};/.test(body), 'the scan does not return the queued result straight away'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+
   /* ---- I336: the Settings screen has no «التواصل» section ---- */
   r.check('I336', 'the Settings screen carries no «التواصل» section — not the heading, not an empty panel under it', () => {
     const html = exists('index.html') ? read('index.html') : '';
