@@ -4923,13 +4923,16 @@ export async function runUnit() {
           const perSource = /f\.src = v_src/.test(body) && !/f\.src = src\b/.test(body);
           const fingerprint = /src := left\(md5\(coalesce\(/.test(body);
           const lastHop = /regexp_replace\(hdr, '\^\.\*,', ''\)/.test(body);
-          const globalCeiling = /if total > 300 then raise exception 'busy'/.test(body);
+          const globalCeiling = /if total > 600 then raise exception 'busy'/.test(body);
           const stamped = /insert into public\.kt_token_failures \(at, src\)/.test(body);
           const column = /create table public\.kt_token_failures \([\s\S]{0,200}?src text/.test(sql);
-          const checkedBeforeInsert = body.indexOf('if fails > 40') > -1
-            && body.indexOf('if fails > 40') < body.indexOf("if p_token is null");
-          return { ok: perSource && fingerprint && lastHop && globalCeiling && stamped && column && checkedBeforeInsert,
-            detail: JSON.stringify({ perSource, fingerprint, lastHop, globalCeiling, stamped, column, checkedBeforeInsert }) };
+          /* الحدّ بيتحسب على مسار الفشل بس: بحث الرمز الأول، والعدّ بعده — عشان مخدوم
+             معاه رمز صحيح ما ياخدش «busy» أبدًا. */
+          const lookupFirst = body.indexOf('select t.student_id into sid from public.kt_student_tokens') > -1
+            && body.indexOf('select t.student_id into sid from public.kt_student_tokens') < body.indexOf('if fails > 40');
+          const ceiling600 = /if total > 600 then raise exception 'busy'/.test(body);
+          return { ok: perSource && fingerprint && lastHop && globalCeiling && stamped && column && lookupFirst && ceiling600,
+            detail: JSON.stringify({ perSource, fingerprint, lastHop, globalCeiling, stamped, column, lookupFirst, ceiling600 }) };
         });
 
         r.check('I324', 'a round reminder can only be fired by the admin or a servant who has items in that round', () => {
@@ -4956,6 +4959,71 @@ export async function runUnit() {
           const recorded = /0027/.test(inv);
           return { ok: column && fns && markerFilters && recorded,
             detail: JSON.stringify({ column, fns, markerFilters, recorded }) };
+        });
+
+        r.check('I326', 'no function declares a variable that shadows a column of a table it queries, so a plpgsql body cannot compile and then fail at call time', () => {
+          /* الحادثة اللي الفحص ده اتولد منها: 0027 استخدم متغير اسمه src وعمود اسمه src
+             في نفس الاستعلام، فالدالة اتعملت بنجاح ورمت «column reference "src" is
+             ambiguous» عند أول نداء — أربع دقايق صفحة المخدوم واقفة. الفحص بيمسك الفئة
+             نفسها في أي دالة، مش السطر ده. */
+          const sql = read('supabase/schema.sql');
+          const TYPES = new Set(['text','int','integer','boolean','jsonb','timestamptz','uuid','bigint','record','numeric','date','time','interval','varchar','json','smallint','real','double','character']);
+          const tables = {};
+          const tre = /create table public\.([a-z_0-9]+) \(([\s\S]*?)\n\);/g;
+          let tm;
+          while ((tm = tre.exec(sql))) {
+            const cols = new Set();
+            tm[2].split('\n').forEach(line => {
+              line = line.trim();
+              if (!line || line.startsWith('--') || line.startsWith('constraint')) return;
+              cols.add(line.split(/\s+/)[0].replace(/,$/, ''));
+            });
+            tables[tm[1]] = cols;
+          }
+          const offenders = [];
+          const fre = /CREATE OR REPLACE FUNCTION public\.([a-z_0-9]+)\(([^)]*)\)([\s\S]*?)\$function\$;/g;
+          let fm;
+          while ((fm = fre.exec(sql))) {
+            const name = fm[1], body = fm[3];
+            const declPart = body.includes('declare') ? body.slice(body.indexOf('declare') + 7, body.indexOf('begin')) : '';
+            const vars = new Set();
+            declPart.split('\n').forEach(line => {
+              line = line.replace(/\/\*[\s\S]*?\*\//g, '').trim().replace(/;$/,'');
+              if (!line) return;
+              line = line.replace(/\s*:=\s*.*$/, '');
+              line.split(/\s+/).forEach(tok => {
+                if (/^[a-z_][a-z_0-9]*$/.test(tok) && !TYPES.has(tok)) vars.add(tok);
+              });
+            });
+            const used = new Set((body.match(/\b(?:from|join|update|into)\s+(?:public\.)?(kt_[a-z_0-9]+)/gi) || [])
+              .map(x => x.replace(/^[a-z]+\s+(?:public\.)?/i, '').toLowerCase()));
+            vars.forEach(v => {
+              used.forEach(t => {
+                if (!(tables[t] || new Set()).has(v)) return;
+                const bare = new RegExp('(?<![.\\w])' + v + '(?![\\w.])', 'g');
+                let bm;
+                while ((bm = bare.exec(body))) {
+                  const ls = body.lastIndexOf('\n', bm.index) + 1;
+                  const line = body.slice(ls, body.indexOf('\n', bm.index) === -1 ? body.length : body.indexOf('\n', bm.index));
+                  if (/\b(select|where|filter|update|insert|values|set)\b/i.test(line) && line.includes(t)) {
+                    offenders.push(name + ': variable «' + v + '» collides with a column of ' + t);
+                    break;
+                  }
+                }
+              });
+            });
+          }
+          return { ok: offenders.length === 0, detail: JSON.stringify({ offenders: [...new Set(offenders)] }) };
+        });
+
+        r.check('I327', 'the member page tells a server fault apart from a network drop instead of blaming the member’s connection', () => {
+          /* FWD-5: خطأ «column reference src is ambiguous» طلع للمخدوم كـ«مفيش اتصال»،
+             فدوّر على نتّه بدل ما يشوف إن العطل عندنا. */
+          const s = read('student.js');
+          const hasServerBranch = /السيرفر مش قادر يرد دلوقتي/.test(s);
+          const hasNetBranch = /مفيش اتصال/.test(s) && /navigator\.onLine === false/.test(s);
+          const split = s.indexOf('const netDown') > -1 && s.indexOf('const netDown') < s.indexOf('السيرفر مش قادر يرد دلوقتي');
+          return { ok: hasServerBranch && hasNetBranch && split, detail: JSON.stringify({ hasServerBranch, hasNetBranch, split }) };
         });
 
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
