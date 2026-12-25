@@ -307,6 +307,9 @@
     } catch (_) { }
   }
   let lastSaveError = null;
+  /* سبب آخر فشل إرسال: 'auth' جلسة، 'transient' نت/سيرفر، 'permanent' رفض. الشريط
+     بيقول السبب الحقيقي بدل ما يقول «مستني النت» على كل حاجة. */
+  let lastFailKind = null;
   let opSeq = 0;
   let corruptInfo = null, corruptNotified = false;
 
@@ -854,7 +857,7 @@
     const rj = readRejected();
     const last = rj.length ? rj[rj.length - 1] : null;
     return {
-      count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, notStored: pendingStoreFailed,
+      count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, reason: lastFailKind, notStored: pendingStoreFailed,
       rejected: rj.length, rejectedDropped: readDropped(),
       lastRejected: last ? { label: last.label || opLabel(last.op), reason: last.reason, at: last.at } : null,
       corrupt: corruptInfo, corruptKeys: corruptKeys(), blocked: corruptBlocked, legacy: legacyPending(),
@@ -1405,7 +1408,7 @@
       const r = await commit();
       /* الحساب ممكن يتبدّل أثناء الإرسال: ما نمسحش ولا نكتب في طابور الحساب الجديد بعمليات A */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: (r && r.written) || 0, pending: (readPending() || { ops: [] }).ops.length };
-      lastSaveError = null;
+      lastSaveError = null; lastFailKind = null;
       /* أرقام النسخ بتتسجل، وأي تعارض في التقرير بيتحول لصف في قائمة المرفوض قبل ما نمسح الطابور */
       const rec = reconcileReports((r && r.sent) || []);
       const left = clearSentOps((r && r.sent) || []);
@@ -1416,6 +1419,7 @@
     } catch (e) {
       lastSaveError = e;
       const kind = classifySaveError(e);
+      lastFailKind = kind;
       /* الرفض الدائم مش «مستني النت»: بنعزل العملية المرفوضة فورًا بنفس مسار flushPending،
          فالشغل السليم بيفضل ماشي والمرفوض بيتعرض بسببه بدل ما الطابور يتزنق للأبد. */
       if (kind === 'permanent') {
@@ -1462,12 +1466,12 @@
       const r = await commit();
       /* الإرسال ممكن يطول، والحساب ممكن يتبدّل في النص: الطابور اللي هنمسح منه مش طابور A */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: (r && r.written) || 0, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
-      lastSaveError = null;
+      lastSaveError = null; lastFailKind = null;
       const rec = reconcileReports((r && r.sent) || []);
       const left = clearSentOps((r && r.sent) || []);
       return withStorage({ ok: left === 0 && (rec.conflicts || 0) === 0, kind: (rec.conflicts || 0) ? 'conflict' : '', written: (r && r.written) || 0, pending: left, rejected: rec.conflicts });
     } catch (e) {
-      lastSaveError = e;
+      lastSaveError = e; lastFailKind = classifySaveError(e);
       const kind = classifySaveError(e);
       /* جلسة منتهية: وقوف وطلب دخول، وما بنرميش أي شغل */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: 0, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
@@ -1520,16 +1524,16 @@
           /* split.good اتبعتت واحدة واحدة بالفعل — تتحسب مرسلة، وإلا تفضل في الطابور للأبد */
           clearSentOps([...((r2 && r2.sent) || []), ...split.good]);
           const left = readPending();
-          lastSaveError = null;
+          lastSaveError = null; lastFailKind = null;
           return withStorage({ ok: refused === 0 && !(left && left.ops.length), written: ((r2 && r2.written) || 0) + split.good.length, pending: left ? left.ops.length : 0, rejected: refused, kind: refused ? 'permanent' : '', reason: why });
         } catch (e2) {
-          lastSaveError = e2;
+          lastSaveError = e2; lastFailKind = classifySaveError(e2);
           const again = mergeOps(withCurrentQueue(merged, diffToOps(computeDiff())), []);
           writePending(again.length ? { at: p.at, ops: again, error: String(e2 && e2.message || e2), tries: (p.tries || 0) + 1 } : null);
           return withStorage({ ok: false, written: split.good.length, pending: again.length, rejected: refused, kind: classifySaveError(e2), error: e2 });
         }
       }
-      lastSaveError = null;
+      lastSaveError = null; lastFailKind = null;
       return withStorage({ ok: refused === 0, written: split.good.length, pending: 0, rejected: refused, kind: refused ? 'permanent' : '', reason: why });
     }
   }

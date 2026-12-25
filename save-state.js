@@ -38,8 +38,18 @@
       if (o) o.onclick = () => { try { root.go && root.go('settings'); } catch (_) { } };
       return;
     }
+    /* السبب الحقيقي، مش «مستني النت» على كل حاجة: جلسة منتهية مش انقطاع نت، واللي
+       بيقول للخادم «اتأكد من نتك» وهو محتاج يسجّل دخول بيوجّهه للمكان الغلط. */
+    const reason = info && info.reason;
+    const waiting = notStored
+      ? 'مش محفوظ على الجهاز — ' + n + ' تعديل في الذاكرة بس'
+      : reason === 'auth'
+        ? 'انتهت الجلسة — ' + n + ' تعديل محفوظ على الجهاز، سجّل دخولك تاني'
+        : reason === 'permanent'
+          ? 'السيرفر رفض ' + n + ' تعديل — السبب في الإعدادات'
+          : 'مستني النت — ' + n + ' تعديل محفوظ على الجهاز';
     box.innerHTML = '<span class="ss-dot" aria-hidden="true"></span>' +
-      '<span class="ss-txt">' + (notStored ? 'مش محفوظ على الجهاز — ' + n + ' تعديل في الذاكرة بس' : 'مستني النت — ' + n + ' تعديل محفوظ على الجهاز') + '</span>' +
+      '<span class="ss-txt">' + waiting + '</span>' +
       '<button type="button" class="ss-retry" id="ssRetry">حاول الآن</button>';
     const b = $('ssRetry');
     if (b) b.onclick = retry;

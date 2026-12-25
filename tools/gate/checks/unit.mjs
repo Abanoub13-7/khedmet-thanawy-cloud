@@ -5041,6 +5041,18 @@ export async function runUnit() {
             detail: JSON.stringify({ collectsPending, namesCount, moves, createsWhenNoTarget, singleCommit }) };
         });
 
+        r.check('I329', 'the pending-save strip names the real reason — an expired session is not shown as waiting for the network', () => {
+          /* الشريط كان بيقول «مستني النت» لأي تعديل معلّق، حتى لما السبب جلسة منتهية،
+             فالخادم كان بيتوجّه لنتّه بدل ما يسجّل دخول. */
+          const ds = read('data-service.js');
+          const exposes = /reason: lastFailKind/.test(ds);
+          const sets = /lastFailKind = kind;/.test(ds) && /lastFailKind = classifySaveError\(/.test(ds);
+          const ss = read('save-state.js');
+          const authText = /reason === 'auth'/.test(ss) && /انتهت الجلسة — ' \+ n \+ ' تعديل محفوظ على الجهاز، سجّل دخولك تاني/.test(ss);
+          const netOnlyDefault = /: 'مستني النت — ' \+ n \+ ' تعديل محفوظ على الجهاز'/.test(ss);
+          return { ok: exposes && sets && authText && netOnlyDefault, detail: JSON.stringify({ exposes, sets, authText, netOnlyDefault }) };
+        });
+
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
           /* طلبه ٢٣:٤٥: نفس الكارت بيتقرأ تاني فالموبايل بيفضل يهتز. الحضور نفسه صح
              (بيتعدّ مرة واحدة) — اللي غلط إن الإحساس بيتكرر. الفحص بيشغّل feedback الحقيقية
