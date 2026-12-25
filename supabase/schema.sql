@@ -165,7 +165,8 @@ create table public.kt_students (
 );
 
 create table public.kt_token_failures (
-  at timestamp with time zone default now() not null
+  at timestamp with time zone default now() not null,
+  src text default ''::text not null
 );
 
 -- ============================ Constraints ============================
@@ -204,6 +205,7 @@ CREATE INDEX kt_round_items_servant ON public.kt_round_items USING btree (((data
 CREATE INDEX kt_notif_user_idx ON public.kt_notifications USING btree (user_id, created_at DESC);
 CREATE UNIQUE INDEX kt_profiles_servant_uni ON public.kt_profiles USING btree (servant_id) WHERE (servant_id IS NOT NULL);
 CREATE INDEX kt_push_subs_user ON public.kt_push_subs USING btree (user_id);
+CREATE INDEX kt_token_failures_src_at ON public.kt_token_failures USING btree (src, at);
 
 -- ========================= Row Level Security =========================
 alter table public.kt_attendance enable row level security;
@@ -884,6 +886,38 @@ declare
 begin
   -- العمليات الداخلية بلا جلسة بلا قيود
   if auth.uid() is null then return new; end if;
+  /* حارس الصف: الصفوف المعروفة بس (أولى/تانية/تالتة ثانوي). أي قيمة تانية بترفض
+     بالاسم والقيمة — كانت بتدخل من ملف Excel وتظهر بعدها كصف غير معروف، والمخدوم
+     يختفي من الترقية من غير ما حد يعرف. الصف الفاضي مرفوض كمان: مخدوم بلا صف
+     ما ينفعش يتحرك ولا يتخرّج.
+     الحارس بيشتغل على الكتابة اللي بتغيّر الصف (أو بتضيف صف جديد) بس، وبيستثني
+     كتابة الترقية والتراجع بالعلم: استرجاع مخدوم كان صفه فاضي أصلًا (التراجع
+     بيشيل المفتاح) كان هيترفض من غير الاستثناء ده، وده كان هيقفل التراجع نفسه. */
+  if coalesce(current_setting('kt.promotion_write', true), '') <> '1'
+     and (tg_op = 'INSERT' or coalesce(new.data->>'grade', '') is distinct from coalesce(old.data->>'grade', ''))
+     and coalesce(new.data->>'grade', '') not in ('أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي') then
+    raise exception '«%»: الصف «%» مش من صفوف الخدمة (أولى ثانوي، تانية ثانوي، تالتة ثانوي) — صحّحه قبل الحفظ',
+      coalesce(new.data->>'name', new.id),
+      coalesce(nullif(new.data->>'grade', ''), '(فاضي)');
+  end if;
+  /* حارس الترقية — في الاتجاهين. علامة الترقية (promotionYear) هي اللي بتفرّق بين
+     حالة «قبل» وحالة «بعد»: جهاز شايل الحالة بعد الترقية بيحط العلامة على صف مفيهوش
+     (اتجاه ١)، وجهاز شايل الحالة قبل الترقية بيشيل العلامة من صف فيها (اتجاه ٢) —
+     والاتنين إعادة كتابة لحالة قديمة فوق الحالة الحالية، فالاتنين بيترفضوا. الدالتين
+     بس هما اللي بيحطّوا العلم، فبيحطوا العلامة أو بيشيلوها في نفس المعاملة.
+     الحد الباقي (مذكور في §5): أمين بيعدّل صف بيسيب العلامة زي ما هي — ده تعديل
+     مقصود من الشاشة، مش إعادة كتابة حالة قديمة. */
+  if tg_op = 'UPDATE'
+     and coalesce(current_setting('kt.promotion_write', true), '') <> '1' then
+    if (new.data ? 'promotionYear') and not (old.data ? 'promotionYear') then
+      raise exception '«%»: بيانات الترقية بتتكتب من زرار الترقية بس — حدّث الصفحة وجرّب تاني',
+        coalesce(new.data->>'name', new.id);
+    end if;
+    if (old.data ? 'promotionYear') and not (new.data ? 'promotionYear') then
+      raise exception '«%»: بيانات الترقية بتتشال من زرار التراجع بس — حدّث الصفحة وجرّب تاني',
+        coalesce(new.data->>'name', new.id);
+    end if;
+  end if;
   -- أمين الخدمة: غير المعلّم بس، ممنوع يلمس طالب اختبار
   if public.kt__role() = 'admin' then
     if public.kt__is_test(new.id, new.data)
@@ -1251,14 +1285,26 @@ CREATE OR REPLACE FUNCTION public.kt__student_by_token(p_token text)
  SET search_path TO 'public'
 AS $function$
 declare
-  sid text; fails int;
+  sid text; fails int; src text;
 begin
+  /* المصدر: أول عنوان في x-forwarded-for اللي بيحطه الـgateway، ومتخزّن كبصمة مش كنص
+     خام. لو الهيدر مش موجود (نداء داخلي أو بيئة تانية) كلهم بيتحسبوا تحت 'unknown'. */
+  begin
+    src := left(md5(coalesce(
+      nullif(current_setting('request.headers', true), '')::jsonb->>'x-forwarded-for',
+      'unknown')), 12);
+  exception when others then
+    src := 'unknown';
+  end;
+  /* العدّ لكل مصدر، وقبل أي إدخال: محاولات مصدر واحد ما تقفلش صفحة كل المخدومين،
+     ومحاولة واحدة مش بتتعدّى الحد ده ما بتحسبش على غيرها. */
+  select count(*) into fails from public.kt_token_failures f
+   where f.src = src and f.at > now() - interval '1 minute';
+  if fails > 40 then raise exception 'busy'; end if;
   if p_token is null or p_token !~ '^[A-Za-z0-9_\-]{16,80}$' then
-    insert into public.kt_token_failures (at) values (now());
+    insert into public.kt_token_failures (at, src) values (now(), src);
     return null;
   end if;
-  select count(*) into fails from public.kt_token_failures f where f.at > now() - interval '1 minute';
-  if fails > 40 then raise exception 'busy'; end if;
   select t.student_id into sid from public.kt_student_tokens t where t.token = p_token and not t.disabled;
   -- طالب الاختبار مالوش صفحة مخدوم ولا امتحان: التوكن يتعامل كأنه غلط
   if sid is not null and (public.kt__is_test(sid, null)
@@ -1267,7 +1313,7 @@ begin
     sid := null;
   end if;
   if sid is null then
-    insert into public.kt_token_failures (at) values (now());
+    insert into public.kt_token_failures (at, src) values (now(), src);
     delete from public.kt_token_failures where at < now() - interval '1 day';
     perform pg_sleep(0.4);
     return null;
@@ -2167,12 +2213,14 @@ AS $function$
 declare
   it jsonb; n int := 0;
 begin
-  if auth.uid() is null or public.kt__role() is null or public.kt__role() not in ('admin', 'servant') then raise exception 'مش مسموح'; end if;
+  if auth.uid() is null or public.kt__role() is null or public.kt__role() <> 'admin' then raise exception 'تسجيل رموز المخدومين لأمين الخدمة بس'; end if;
   for it in select * from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) loop
     if (it->>'id') is null or (it->>'t') is null or (it->>'t') !~ '^[A-Za-z0-9_\-]{16,80}$' then continue; end if;
     if not exists (select 1 from public.kt_students s where s.id = it->>'id' and not public.kt__is_test(s.id, s.data)) then continue; end if;
+    /* إدخال بس: الصف الموجود ما بيتغيّرش أبدًا. الطبع بيسجّل اللي مالهوش صف، ومستحيل
+       يكتب فوق رمز شغّال أو يفكّ تعطيله. */
     insert into public.kt_student_tokens (student_id, token) values (it->>'id', it->>'t')
-      on conflict (student_id) do update set token = excluded.token, disabled = false;
+      on conflict (student_id) do nothing;
     n := n + 1;
   end loop;
   return n;
@@ -2189,7 +2237,7 @@ CREATE OR REPLACE FUNCTION public.kt_round_notify(p_round_id text, p_mode text D
  SET search_path TO 'public'
 AS $function$
 declare
-  r jsonb; me text; rec record; n integer := 0; kind text; ttl text; bdy text;
+  r jsonb; me text; rec record; n integer := 0; v_kind text; ttl text; bdy text;
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
   me := public.kt__role();
@@ -2200,11 +2248,21 @@ begin
   if p_mode = 'start' and me not in ('admin', 'test_admin') then
     raise exception 'إشعار بدء الجولة لأمين الخدمة بس';
   end if;
+  /* التذكير: أمين الخدمة، أو خادم له بنود في الجولة دي. قبل كده كان أي حساب شغّال
+     يقدر يبعت تذكير جولة مش بتاعته لكل الخدامين. */
+  if p_mode = 'remind' and me not in ('admin', 'test_admin') then
+    if not exists (select 1 from public.kt_round_items i
+                    where i.data->>'roundId' = p_round_id
+                      and i.data->>'servantId' = public.kt__sid()
+                      and not public.kt__is_test(i.id, i.data)) then
+      raise exception 'التذكير ده لجولة مش بتاعتك';
+    end if;
+  end if;
   select data into r from public.kt_rounds where id = p_round_id;
   if r is null then raise exception 'الجولة غير موجودة'; end if;
   if public.kt__is_test(p_round_id, r) then raise exception 'بيانات الاختبار مش متاحة'; end if;
   if coalesce(r->>'status', '') <> 'open' then return 0; end if;
-  kind := 'round_' || p_mode;
+  v_kind := 'round_' || p_mode;
   ttl := case when p_mode = 'remind' then 'جولة الافتقاد بتخلص قريب' else 'اتوزّعت عليك جولة افتقاد' end;
   for rec in
     select p.user_id as uid,
@@ -2220,7 +2278,7 @@ begin
     if p_mode = 'remind' and rec.pending = 0 then continue; end if;
     /* إشعار واحد لكل جولة لكل خادم: لو اتبعت قبل كده (مقروء أو لأ) ما نكررش */
     if exists (select 1 from public.kt_notifications n2
-                where n2.user_id = rec.uid and n2.kind = kind and n2.round_id = p_round_id) then
+                where n2.user_id = rec.uid and n2.kind = v_kind and n2.round_id = p_round_id) then
       continue;
     end if;
     bdy := case when p_mode = 'remind'
@@ -2229,7 +2287,7 @@ begin
            || E'\n' || coalesce(nullif(r->>'name', ''), 'جولة افتقاد')
            || coalesce(' · تنتهي ' || nullif(r->>'to', ''), '');
     insert into public.kt_notifications (user_id, kind, title, body, round_id)
-      values (rec.uid, kind, ttl, bdy, p_round_id);
+      values (rec.uid, v_kind, ttl, bdy, p_round_id);
     n := n + 1;
   end loop;
   return n;
@@ -2377,6 +2435,352 @@ revoke execute on function public.kt_student_home(p_token text) from public;
 grant execute on function public.kt_student_home(p_token text) to anon;
 grant execute on function public.kt_student_home(p_token text) to authenticated;
 grant execute on function public.kt_student_home(p_token text) to service_role;
+
+
+-- ---- الدوال دي كانت في الإنتاج ومش في المرآة — اتضافت في 0027 مع إعادة
+-- ---- توليد المرآة من تصدير حي (F9)، عشان فحص الانحراف يبقى دقيق. ----
+
+CREATE OR REPLACE FUNCTION public.kt_promote(p_year text, p_moves jsonb, p_excluded jsonb DEFAULT '[]'::jsonb, p_reason text DEFAULT ''::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  me text := public.kt__role();
+  actor text;
+  m jsonb;
+  cur_rev bigint;
+  cur_data jsonb;
+  cur_grade text;
+  cur_status text;
+  nm text;
+  n_moved int := 0;
+  n_grad int := 0;
+  moved_names jsonb := '[]'::jsonb;
+  grad_names jsonb := '[]'::jsonb;
+  run_key text;
+  already jsonb;
+  run jsonb;
+  before jsonb := '[]'::jsonb;
+  after_snap jsonb := '[]'::jsonb;      /* قيم كل مخدوم قبل الترقية — دي اللي التراجع بيرجّعها */
+  after_revs jsonb := '[]'::jsonb;  /* رقم إصدار كل صف بعد الترقية — دي اللي التراجع بیتحقق بيها */
+begin
+  if me is distinct from 'admin' then
+    raise exception 'ترقية السنة لأمين الخدمة بس';
+  end if;
+  if coalesce(p_year, '') !~ '^[0-9]{4}$' then
+    raise exception 'سنة الترقية لازم تكون سنة زي 2027';
+  end if;
+  if p_moves is null or jsonb_typeof(p_moves) <> 'array' or jsonb_array_length(p_moves) = 0 then
+    raise exception 'مفيش أسماء في قايمة الترقية';
+  end if;
+  if p_excluded is not null and jsonb_typeof(p_excluded) <> 'array' then
+    raise exception 'قايمة المستثنيين لازم تكون قايمة';
+  end if;
+
+  /* قفل على السنة: ترقيتين في نفس اللحظة ما يعدّوش حارس السنة سوا. القفل بيطلع لوحده
+     آخر الترانزاكشن — نجاح أو رفض. */
+  /* العلم ده بيسمح لحارس kt__protect_student_fields بكتابة بيانات الترقية من الدالة بس */
+  perform set_config('kt.promotion_write', '1', true);
+  perform pg_advisory_xact_lock(hashtext('kt_promotion:' || p_year));
+
+  run_key := 'promotionRun:' || p_year;
+  select s.value into already from public.kt_settings s where s.key = run_key;
+  /* الترقية مرة واحدة في السنة، إلا لو اللي مسجّل اترجع — ساعتها السنة مفتوحة تاني */
+  if already is not null and coalesce(already->>'undoneAt', '') = '' then
+    raise exception 'ترقية % اتعملت قبل كده — مش هتتنفذ مرتين', p_year;
+  end if;
+
+  /* الأقفال بتتاخد بترتيب ثابت (كود المخدوم) قبل أي شغل على الصفوف: قايمة العميل بترتيبها
+     هي، واثنين بينفّذوا في نفس الوقت بأتربة مختلفة كانوا يقدروا يعملوا deadlock ويطلع
+     خطأ Postgres خام بدل رفض مسمّى. */
+  perform s.id from public.kt_students s
+   where s.id in (select e.value->>'id' from jsonb_array_elements(p_moves) e)
+   order by s.id
+   for update;
+
+  for m in select e.value from jsonb_array_elements(p_moves) e order by e.value->>'id' loop
+    if coalesce(m->>'id', '') = '' then
+      raise exception 'بند في قايمة الترقية من غير كود مخدوم';
+    end if;
+    select s.rev, s.data into cur_rev, cur_data
+      from public.kt_students s where s.id = m->>'id' for update;
+    if cur_rev is null then
+      raise exception 'المخدوم % مش موجود', m->>'id';
+    end if;
+    nm := coalesce(cur_data->>'name', m->>'id');
+    if public.kt__is_test(cur_data->>'id', cur_data) then
+      raise exception '«%» طالب اختبار — مش بيدخل الترقية', nm;
+    end if;
+    /* حارس الطابور القديم — إلزامي: بند من غير رقم إصدار بيترفض، مش بيعدّي بهدوء.
+       (كان اختياري، ونداء واحد فاشل لـkt_student_revs كان بيعطّل الحماية كلها من غير ما حد يعرف.) */
+    if m->'rev' is null or jsonb_typeof(m->'rev') = 'null' or coalesce(m->>'rev', '') !~ '^[0-9]+$' then
+      raise exception '«%» وصل من غير رقم إصدار — الترقية محتاجة مراجعة كاملة قبل التنفيذ', nm;
+    end if;
+    if (m->>'rev')::bigint <> cur_rev then
+      raise exception '«%» اتعدّل بعد المعاينة — راجع الأسماء تاني قبل التنفيذ', nm;
+    end if;
+    cur_grade := cur_data->>'grade';
+    cur_status := coalesce(cur_data->>'status', '');
+
+    /* نسخة «قبل» بتتكتب قبل أي تغيير — هي المرجع اللي التراجع بيرجّع منه */
+    before := before || jsonb_build_array(jsonb_build_object(
+      'id', m->>'id',
+      'grade', coalesce(cur_data->>'grade', ''),
+      'status', coalesce(cur_data->>'status', ''),
+      'active', coalesce((cur_data->>'active')::boolean, true),
+      'graduatedAt', coalesce(cur_data->>'graduatedAt', ''),
+      'graduatedFrom', coalesce(cur_data->>'graduatedFrom', ''),
+      'promotionYear', coalesce(cur_data->>'promotionYear', '')
+    ));
+    if cur_grade is distinct from (m->>'from') then
+      raise exception 'صف «%» اتغيّر بعد المعاينة (كان % وبقى %) — راجع الأسماء تاني', nm, coalesce(m->>'from', '—'), coalesce(cur_grade, '—');
+    end if;
+    if cur_status = 'graduated' then
+      raise exception '«%» متخرج بالفعل — مش هيتنقل ولا هيتفعّل تلقائيًا', nm;
+    end if;
+    if coalesce((cur_data->>'active')::boolean, true) is false then
+      raise exception '«%» غير نشط — مش هيتنقل ولا هيتفعّل تلقائيًا', nm;
+    end if;
+
+    /* خريطة الانتقال مقفولة على السيرفر، مش على ثقة العميل:
+       أولى ← تانية، تانية ← تالتة، تالتة ← تخرّج. أي انتقال تاني بيترفض بالاسم. */
+    if (m->>'to') = 'graduated' then
+      if cur_grade is distinct from 'تالتة ثانوي' then
+        raise exception '«%» في % — التخرّج من تالتة ثانوي بس', nm, coalesce(cur_grade, '—');
+      end if;
+    elsif not ((cur_grade = 'أولى ثانوي' and (m->>'to') = 'تانية ثانوي')
+            or (cur_grade = 'تانية ثانوي' and (m->>'to') = 'تالتة ثانوي')) then
+      raise exception '«%» انتقال غير مسموح: % ← % — المسموح أولى←تانية، تانية←تالتة، تالتة←تخرّج',
+        nm, coalesce(cur_grade, '—'), coalesce(m->>'to', '—');
+    end if;
+
+    if (m->>'to') = 'graduated' then
+      cur_data := jsonb_set(cur_data, '{status}', '"graduated"'::jsonb, true);
+      cur_data := jsonb_set(cur_data, '{graduatedAt}', to_jsonb(now()), true);
+      cur_data := jsonb_set(cur_data, '{graduatedFrom}', to_jsonb(cur_grade), true);
+      cur_data := jsonb_set(cur_data, '{promotionYear}', to_jsonb(p_year), true);
+      cur_data := jsonb_set(cur_data, '{active}', 'false'::jsonb, true);
+      grad_names := grad_names || jsonb_build_array(nm);
+      n_grad := n_grad + 1;
+    else
+      if coalesce(m->>'to', '') = '' then
+        raise exception '«%» من غير صف جديد', nm;
+      end if;
+      cur_data := jsonb_set(cur_data, '{grade}', to_jsonb(m->>'to'), true);
+      moved_names := moved_names || jsonb_build_array(nm);
+      n_moved := n_moved + 1;
+    end if;
+
+    /* rev بيتحرك من trigger kt_students_rev، فمش بنكتبه هنا */
+    update public.kt_students set data = cur_data, updated_at = now() where id = m->>'id';
+
+    after_snap := after_snap || jsonb_build_array(jsonb_build_object(
+      'id', m->>'id',
+      'grade', coalesce(cur_data->>'grade', ''),
+      'status', coalesce(cur_data->>'status', ''),
+      'active', coalesce((cur_data->>'active')::boolean, true),
+      'graduatedAt', coalesce(cur_data->>'graduatedAt', ''),
+      'graduatedFrom', coalesce(cur_data->>'graduatedFrom', ''),
+      'promotionYear', coalesce(cur_data->>'promotionYear', '')
+    ));
+
+    select s.rev into cur_rev from public.kt_students s where s.id = m->>'id';
+    after_revs := after_revs || jsonb_build_array(jsonb_build_object('id', m->>'id', 'rev', cur_rev));
+  end loop;
+
+  actor := public.kt__actor_name();
+  run := jsonb_build_object(
+    'year', p_year,
+    'at', now(),
+    'actor', coalesce(actor, ''),
+    'reason', coalesce(p_reason, ''),
+    'moved', n_moved,
+    'graduated', n_grad,
+    'movedNames', moved_names,
+    'graduatedNames', grad_names,
+    'excluded', coalesce(p_excluded, '[]'::jsonb),
+    'before', before,
+    'after', after_snap,
+    'afterRevs', after_revs
+  );
+  insert into public.kt_settings(key, value, updated_at) values (run_key, run, now())
+    on conflict (key) do update set value = excluded.value, updated_at = now();
+
+  insert into public.kt_pulse(id, at) values (1, now())
+    on conflict (id) do update set at = now();
+
+  return run;
+end $function$;
+
+grant execute on function public.kt_promote(p_year text, p_moves jsonb, p_excluded jsonb, p_reason text) to authenticated;
+grant execute on function public.kt_promote(p_year text, p_moves jsonb, p_excluded jsonb, p_reason text) to service_role;
+
+CREATE OR REPLACE FUNCTION public.kt_student_revs()
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  me text := public.kt__role();
+begin
+  if me is distinct from 'admin' then
+    raise exception 'أرقام الإصدارات لأمين الخدمة بس';
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('id', s.id, 'rev', s.rev) order by s.id)
+    from public.kt_students s
+   where not public.kt__is_test(s.id, s.data)
+  ), '[]'::jsonb);
+end $function$;
+
+grant execute on function public.kt_student_revs() to authenticated;
+grant execute on function public.kt_student_revs() to service_role;
+
+CREATE OR REPLACE FUNCTION public.kt_unpromote(p_year text, p_reason text DEFAULT ''::text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  me text := public.kt__role();
+  actor text;
+  run_key text;
+  run jsonb;
+  at timestamptz;
+  b jsonb;
+  cur_rev bigint;
+  cur_data jsonb;
+  nm text;
+  names jsonb := '[]'::jsonb;
+  bad jsonb := '[]'::jsonb;
+  n int := 0;
+  blk text;
+begin
+  if me is distinct from 'admin' then
+    raise exception 'ترقية السنة لأمين الخدمة بس';
+  end if;
+  if coalesce(p_year, '') !~ '^[0-9]{4}$' then
+    raise exception 'سنة الترقية لازم تكون سنة زي 2027';
+  end if;
+
+  /* قفل على السنة نفسها: ترقية وتراجع (أو اتنين منهم) في نفس اللحظة ما يعدّوش
+     الفحص سوا. القفل بيطلع لوحده آخر الترانزاكشن. */
+  perform set_config('kt.promotion_write', '1', true);
+  perform pg_advisory_xact_lock(hashtext('kt_promotion:' || p_year));
+
+  run_key := 'promotionRun:' || p_year;
+  select s.value into run from public.kt_settings s where s.key = run_key;
+  if run is null then
+    raise exception 'مفيش ترقية مسجّلة لسنة % — مفيش حاجة تترجع', p_year;
+  end if;
+  if coalesce(run->>'undoneAt', '') <> '' then
+    raise exception 'ترقية % اترجعت قبل كده (% )', p_year, coalesce(run->>'undoneAt', '');
+  end if;
+  at := (run->>'at')::timestamptz;
+  if at is null then
+    raise exception 'سجل ترقية % من غير وقت — مش هينفع التراجع', p_year;
+  end if;
+  if now() > at + interval '14 days' then
+    raise exception 'عدّت 14 يوم على ترقية % (%) — التراجع مابعدش متاح', p_year, to_char(at, 'YYYY-MM-DD');
+  end if;
+
+  /* اجتماع بدأ بعد الترقية */
+  select m.data->>'name' into blk
+    from public.kt_meetings m
+   where not public.kt__is_test(m.id, m.data)
+     and (
+     coalesce(nullif(m.data->>'startedAt', ''), nullif(m.data->>'attendanceStartedAt', ''))::timestamptz > at
+     or (coalesce(m.data->>'lifecycle', '') in ('in_progress', 'completed', 'legacy_approved')
+         and nullif(m.data->>'date', '')::date > (at at time zone 'Africa/Cairo')::date)
+   )
+   limit 1;
+  if blk is not null then
+    raise exception 'بدأ اجتماع بعد الترقية: % — التراجع مابعدش متاح', blk;
+  end if;
+
+  /* جولة افتقاد بدأت بعد الترقية */
+  select r.data->>'name' into blk
+    from public.kt_rounds r
+   /* بالوقت اللي بدأت فيه، مش بحالتها دلوقتي: جولة بدأت بعد الترقية واتقفلت بعدها
+      لسه بتعرقل التراجع، لأن بنودها اشتغلت على الصفوف الجديدة. */
+   where not public.kt__is_test(r.id, r.data)
+     and coalesce(nullif(r.data->>'startedAt', ''), nullif(r.data->>'createdAt', ''))::timestamptz > at
+   limit 1;
+  if blk is not null then
+    raise exception 'بدأت جولة بعد الترقية: % — التراجع مابعدش متاح', blk;
+  end if;
+
+  /* سجل قديم (مكتوب قبل 0023) مفيهوش لقطة «بعد»: مفيش مقارنة ممكنة، ومفيش استرجاع
+     آمن — تاريخ التخرج (graduatedAt) ما ينفعش يُستنتج من السجل القديم، فالرفض بيقول
+     السبب صريح بدل ما يعدّي من غير أي فحص. */
+  if not (run ? 'after') then
+    raise exception 'ترقية % اتسجلت قبل حارس المقارنة — مفيش لقطة «بعد» تتقارن بيها، فالتراجع من التطبيق مش آمن. رجّع بيانات المخدومين من نسخة احتياطية بدل كده',
+      coalesce(run->>'year', p_year);
+  end if;
+
+  /* اللي اتغيّر بعد الترقية بيتسمّى، والتراجع كله بيترفض. المقارنة على بيانات المخدوم
+     نفسها (الصف والحالة والنشاط وتواريخ التخرج) مش على رقم الإصدار: الرقم بيتحرك مع
+     أي كتابة من التطبيق نفسه، فما بيفرقش بين تعديل حقيقي ومزامنة عادية. */
+  for b in select * from jsonb_array_elements(coalesce(run->'after', '[]'::jsonb)) loop
+    select s.data into cur_data from public.kt_students s where s.id = b->>'id' for update;
+    if cur_data is null then
+      bad := bad || jsonb_build_array(b->>'id');
+      continue;
+    end if;
+    nm := coalesce(cur_data->>'name', b->>'id');
+    if coalesce(cur_data->>'grade', '') is distinct from coalesce(b->>'grade', '')
+       or coalesce(cur_data->>'status', '') is distinct from coalesce(b->>'status', '')
+       or coalesce((cur_data->>'active')::boolean, true) is distinct from coalesce((b->>'active')::boolean, true)
+       or coalesce(cur_data->>'graduatedAt', '') is distinct from coalesce(b->>'graduatedAt', '')
+       or coalesce(cur_data->>'graduatedFrom', '') is distinct from coalesce(b->>'graduatedFrom', '')
+       or coalesce(cur_data->>'promotionYear', '') is distinct from coalesce(b->>'promotionYear', '') then
+      bad := bad || jsonb_build_array(nm);
+    end if;
+  end loop;
+  if jsonb_array_length(bad) > 0 then
+    raise exception 'حد عدّل بعد الترقية: % — راجع الأسماء قبل التراجع',
+      (select string_agg(x, '، ') from jsonb_array_elements_text(bad) x);
+  end if;
+
+  /* الاسترجاع: القيم اللي الترقية سجّلتها قبل ما تغيّر */
+  for b in select * from jsonb_array_elements(coalesce(run->'before', '[]'::jsonb)) loop
+    select s.data into cur_data from public.kt_students s where s.id = b->>'id' for update;
+    if cur_data is null then continue; end if;
+    if coalesce(b->>'grade', '') = '' then cur_data := cur_data - 'grade';
+    else cur_data := jsonb_set(cur_data, '{grade}', to_jsonb(b->>'grade'), true); end if;
+    cur_data := jsonb_set(cur_data, '{active}', to_jsonb(coalesce((b->>'active')::boolean, true)), true);
+    if coalesce(b->>'status', '') = '' then cur_data := cur_data - 'status';
+    else cur_data := jsonb_set(cur_data, '{status}', to_jsonb(b->>'status'), true); end if;
+    if coalesce(b->>'graduatedAt', '') = '' then cur_data := cur_data - 'graduatedAt';
+    else cur_data := jsonb_set(cur_data, '{graduatedAt}', to_jsonb(b->>'graduatedAt'), true); end if;
+    if coalesce(b->>'graduatedFrom', '') = '' then cur_data := cur_data - 'graduatedFrom';
+    else cur_data := jsonb_set(cur_data, '{graduatedFrom}', to_jsonb(b->>'graduatedFrom'), true); end if;
+    if coalesce(b->>'promotionYear', '') = '' then cur_data := cur_data - 'promotionYear';
+    else cur_data := jsonb_set(cur_data, '{promotionYear}', to_jsonb(b->>'promotionYear'), true); end if;
+    update public.kt_students set data = cur_data, updated_at = now() where id = b->>'id';
+    names := names || jsonb_build_array(coalesce(cur_data->>'name', b->>'id'));
+    n := n + 1;
+  end loop;
+
+  actor := public.kt__actor_name();
+  run := jsonb_set(run, '{undoneAt}', to_jsonb(now()), true);
+  run := jsonb_set(run, '{undoneBy}', to_jsonb(coalesce(actor, '')), true);
+  run := jsonb_set(run, '{undoReason}', to_jsonb(coalesce(p_reason, '')), true);
+  run := jsonb_set(run, '{restored}', to_jsonb(n), true);
+  run := jsonb_set(run, '{restoredNames}', names, true);
+  update public.kt_settings set value = run, updated_at = now() where key = run_key;
+
+  insert into public.kt_pulse(id, at) values (1, now()) on conflict (id) do update set at = now();
+
+  return run;
+end $function$;
+
+grant execute on function public.kt_unpromote(p_year text, p_reason text) to authenticated;
+grant execute on function public.kt_unpromote(p_year text, p_reason text) to service_role;
 
 -- ============================== Triggers ==============================
 
