@@ -5026,6 +5026,21 @@ export async function runUnit() {
           return { ok: hasServerBranch && hasNetBranch && split, detail: JSON.stringify({ hasServerBranch, hasNetBranch, split }) };
         });
 
+        r.check('I328', 'closing a round carries its still-pending items into the next round and names how many will carry before the admin confirms', () => {
+          /* F5: الإقفال كان بيرمي البنود اللي لسه ما اتزارتش — لا بتتنقل ولا حد بيشوف
+             مين ما اتزارش. الدايلوج بقى بيقول العدد والوجهة قبل التأكيد، والبنود بتتنقل
+             في نفس الحفظة. */
+          const src = read('rounds-ui.js');
+          const body = src.slice(src.indexOf('async function closeRound('), src.indexOf('async function closeRound(') + 2600);
+          const collectsPending = /const pending = \(S\(\)\.roundItems \|\| \[\]\)\.filter\(/.test(body);
+          const namesCount = /'هينتقل: ' \+ pending\.length \+ ' بند/.test(body);
+          const moves = /pending\.forEach\(i => \{ i\.roundId = dest\.id; moved\+\+; \}\)/.test(body);
+          const createsWhenNoTarget = /created = newCarryRound\(/.test(body) && /function newCarryRound\(/.test(src);
+          const singleCommit = (body.match(/await persist\(\)/g) || []).length === 1;
+          return { ok: collectsPending && namesCount && moves && createsWhenNoTarget && singleCommit,
+            detail: JSON.stringify({ collectsPending, namesCount, moves, createsWhenNoTarget, singleCommit }) };
+        });
+
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
           /* طلبه ٢٣:٤٥: نفس الكارت بيتقرأ تاني فالموبايل بيفضل يهتز. الحضور نفسه صح
              (بيتعدّ مرة واحدة) — اللي غلط إن الإحساس بيتكرر. الفحص بيشغّل feedback الحقيقية
