@@ -15,7 +15,9 @@
     try { const info = root.KTData && root.KTData.pendingInfo ? root.KTData.pendingInfo() : null; n = (info && info.count) || 0; at = (info && info.snapshot && info.snapshot.at) || ''; } catch (_) { }
     let when = '';
     if (at) { try { when = new Date(at).toLocaleString('ar-EG', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (_) { when = String(at).slice(0, 16); } }
-    return 'بدون إنترنت' + (when ? ' · آخر مزامنة ' + when : '') + (n ? ' · ' + n + ' معلّق' : '');
+    /* العدد قبل الوقت: في RTL القصّ بياكل الآخر، والعدد هو اللي بيهم اللي بيسجّل —
+       فوقت آخر مزامنة هو اللي يتقصّ، مش عدد اللي مستني. */
+    return 'بدون إنترنت' + (n ? ' · ' + n + ' معلّق' : '') + (when ? ' · آخر مزامنة ' + when : '');
   }
   function paint(first) {
     const on = navigator.onLine !== false;
@@ -30,7 +32,18 @@
         const full = badgeText();
         if (t) t.textContent = full;
         b.title = full;
-        if (!b.dataset.wired) { b.dataset.wired = '1'; b.addEventListener('click', () => say(b.title || badgeText())); }
+        /* اللمسة بتحسب النص من جديد وقتها. الرسم بيحصل على أحداث الاتصال وبس، فالخادم اللي
+           النت عنده قاطع بيسجّل طول الاجتماع كان بيشوف عدد معلّق متجمّد عند لحظة الانقطاع —
+           واللمسة بتوعد إن السطر الكامل موجود، فلازم تكون فريشة مش نسخة من الرسم. */
+        if (!b.dataset.wired) {
+          b.dataset.wired = '1';
+          b.addEventListener('click', () => {
+            const fresh = badgeText();
+            b.title = fresh;
+            if (t) t.textContent = fresh;
+            say(fresh);
+          });
+        }
       }
     }
     if (!first && on !== wasOnline) say(on ? 'رجع الإنترنت.' : 'مفيش إنترنت. البيانات مش هتظهر لحد ما الاتصال يرجع.');

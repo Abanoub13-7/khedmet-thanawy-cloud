@@ -2863,6 +2863,163 @@ export async function runBrowser(opts = {}) {
       return { ok: bad.length === 0, detail: JSON.stringify(bad.slice(0, 8)) };
     });
 
+    /* I176f: البطاقة اللي بتسمّي اجتماع لازم تفتح نفس الاجتماع.
+       «آخر اجتماع مسجل» كانت بتعرض «تجريبي · 25/12/2026» والزرار بتاعها يودّي لشاشة الحضور،
+       والشاشة بتفتح افتراضي لوحدها (اجتماع اليوم/القادم) — فالمستخدم يشوف اجتماع ويفتح اجتماع
+       تاني وياخد رسالة «لا يمكن تسجيل الحضور قبل موعد بداية الاجتماع». مُنتقيين مختلفين لنفس
+       البطاقة. الفحص بيقارن المعرّف اللي البطاقة بتعد عليه بالمعرّف اللي الشاشة فتحته فعلًا. */
+    await step('I176f', 'the last-recorded-meeting card opens the meeting it names', async p => {
+      let card = {}, opened = {};
+      try {
+        await p.evaluate(() => { try { window.go('dashboard'); } catch (_) { } });
+        await p.waitForTimeout(200);
+        card = await p.evaluate(() => {
+          const btn = document.getElementById('lastMeetingBtn');
+          const date = document.getElementById('lastMeetingDate');
+          return {
+            hasBtn: !!btn,
+            id: btn ? (btn.dataset.meeting || '') : '',
+            text: date ? (date.textContent || '').trim() : '',
+          };
+        });
+        try { await p.click('#lastMeetingBtn', { timeout: 4000 }); } catch (_) { }
+        await p.waitForTimeout(400);
+        opened = await p.evaluate(() => {
+          const sel = document.getElementById('meetingSelect');
+          const id = sel ? sel.value : '';
+          const m = (window.KTData && KTData.state && KTData.state.meetings || []).find(x => x.id === id);
+          return { id, name: m ? m.name : '', view: document.querySelector('.view.active') ? document.querySelector('.view.active').id : '' };
+        });
+      } catch (e) { opened = { threw: String(e && e.message || e).slice(0, 90) }; }
+      const sameId = !!card.id && card.id === opened.id;
+      const names = !!card.text && !!opened.name && card.text.indexOf(opened.name) !== -1;
+      return { ok: card.hasBtn && sameId && names, detail: JSON.stringify({ card, opened, sameId, names }) };
+    });
+
+    /* I176e: المسح الكامل لكل الشاشات على كل العروض — مع قياس، مش مع تقليل.
+       أول نسخة من ده قتلت الطبقة: العملية خرجت بكود 1 من غير فحص فاشل ومن غير ملخص،
+       وده توقيع عملية ماتت مش فحص رسب. فبدل ما نقلل التغطية، بنقيس بين كل شاشة والتانية
+       الذاكرة وعدد الصفحات المفتوحة، ونطبعهم في اللوج — فلو مات تاني، آخر سطر بيقول
+       على أنهي شاشة وبأي ذاكرة. لو السبب في التطبيق (مستمع بيتسرّب مع كل تنقّل) مش في
+       الهارنس، ده هيبان في نفس السطور. */
+    await step('I176e', 'the full screen walk at 360, 412 and 768 stays inside the viewport, measured per screen', async p => {
+      const views = ['dashboard', 'students', 'attendance', 'plans', 'outreach', 'rounds', 'contests', 'regularity', 'reports', 'settings', 'servants'];
+      const bad = [];
+      let steps = 0;
+      const mark = tag => {
+        const rss = Math.round(process.memoryUsage().rss / 1048576);
+        let pages = -1; try { pages = p.context().pages().length; } catch (_) { }
+        console.log('[I176e] ' + tag + ' rss=' + rss + 'MB pages=' + pages);
+        return { rss, pages };
+      };
+      try {
+        mark('start');
+        for (const w of pillWidths) {
+          await p.setViewportSize({ width: w, height: 900 });
+          for (const v of views) {
+            steps++;
+            try {
+              await p.evaluate(vv => { try { window.go(vv); } catch (_) { } }, v);
+              await p.waitForTimeout(80);
+              const m = await forcePill(p);
+              const mem = mark('w=' + w + ' v=' + v);
+              if (m.sw > w + 1) bad.push({ w, v, sw: m.sw, inner: m.inner, rss: mem.rss });
+            } catch (e) {
+              bad.push({ w, v, threw: String(e && e.message || e).slice(0, 90) });
+              mark('w=' + w + ' v=' + v + ' THREW');
+            }
+          }
+        }
+        mark('end');
+      } catch (e) { bad.push({ threw: String(e && e.message || e).slice(0, 120) }); }
+      finally { try { await p.setViewportSize({ width: 390, height: 844 }); } catch (_) { } }
+      return { ok: bad.length === 0 && steps === pillWidths.length * views.length, detail: JSON.stringify({ steps, bad: bad.slice(0, 8) }) };
+    });
+
+    /* I176d: النص الكامل للشارة لازم يبقى متاح بلمسة فعلية، ومحسوب وقت اللمسة.
+       القص بـellipsis حل مشكلة العرض، لكنه بيدفن وقت آخر مزامنة وعدد المعلّق ورا نص مقصوص.
+       واللمسة لازم تكون فريشة: الرسم بيحصل على أحداث الاتصال بس، فاللي بيسجّل طول الاجتماع
+       والنت قاطع كان هيشوف عدد متجمّد عند لحظة الانقطاع. الفحص بيغيّر العدد بعد الرسم،
+       وبعدين يضغط، وبيتأكد إن الرسالة فيها العدد الجديد — مش إنها بس طويلة كفاية. */
+    await step('I176d', 'tapping the truncated offline pill shows the full line, recomputed at tap time', async p => {
+      const c = p.context();
+      let before = {}, after = {}, clicked = false, expectCount = '';
+      try {
+        await p.setViewportSize({ width: 360, height: 760 });
+        await c.setOffline(true);
+        await p.evaluate(() => { try { window.dispatchEvent(new Event('offline')); } catch (_) { } });
+        await p.waitForTimeout(400);
+        before = await p.evaluate(() => {
+          const b = document.getElementById('offlineBadge');
+          const s = b && b.querySelector('span');
+          return {
+            visible: !!b && !b.hidden,
+            text: b ? (b.innerText || '').replace(/\s+/g, ' ').trim() : '',
+            title: b ? (b.title || '') : '',
+            truncated: !!(s && s.scrollWidth > s.clientWidth + 1),
+            countBeforeTime: !!b && (b.innerText || '').indexOf('معلّق') > -1 && (b.innerText || '').indexOf('معلّق') < (b.innerText || '').indexOf('آخر مزامنة'),
+          };
+        });
+        /* عدد جديد بعد الرسم: ده اللي بيحصل فعليًا لما الخادم يسجّل والنت قاطع. */
+        expectCount = await p.evaluate(() => {
+          const D = window.KTData;
+          if (!D || typeof D.pendingInfo !== 'function') return '';
+          if (!window.__ktOrigPending) window.__ktOrigPending = D.pendingInfo;
+          const base = window.__ktOrigPending;
+          D.pendingInfo = () => Object.assign({}, base(), { count: 7 });
+          return '7';
+        });
+        try { await p.click('#offlineBadge', { timeout: 4000 }); clicked = true; } catch (_) { clicked = false; }
+        await p.waitForTimeout(300);
+        after = await p.evaluate(() => {
+          const t = document.getElementById('toast');
+          return { shown: !!t && t.classList.contains('show'), text: t ? (t.textContent || '') : '' };
+        });
+      } catch (e) { after = { shown: false, text: 'threw: ' + String(e && e.message || e).slice(0, 80) }; }
+      finally {
+        try { await p.evaluate(() => { if (window.__ktOrigPending && window.KTData) window.KTData.pendingInfo = window.__ktOrigPending; }); } catch (_) { }
+        try { await c.setOffline(false); } catch (_) { }
+        try { await p.setViewportSize({ width: 390, height: 844 }); } catch (_) { }
+      }
+      const fresh = !!expectCount && after.text.indexOf(expectCount + ' معلّق') !== -1;
+      const ok = before.visible && before.truncated && before.countBeforeTime && clicked
+        && after.shown && fresh && /بدون إنترنت/.test(after.text) && after.text.length >= (before.title || '').length;
+      return { ok, detail: JSON.stringify({ before, clicked, after, expectCount, fresh }) };
+    });
+
+    /* I176f: البطاقة اللي بتسمّي اجتماع لازم تفتح نفس الاجتماع.
+       «آخر اجتماع مسجل» كانت بتعرض «تجريبي · 25/12/2026» والزرار بتاعها يودّي لشاشة الحضور،
+       والشاشة بتفتح افتراضي لوحدها (اجتماع اليوم/القادم) — فالمستخدم يشوف اجتماع ويفتح اجتماع
+       تاني وياخد رسالة «لا يمكن تسجيل الحضور قبل موعد بداية الاجتماع». مُنتقيين مختلفين لنفس
+       البطاقة. الفحص بيقارن المعرّف اللي البطاقة بتعد عليه بالمعرّف اللي الشاشة فتحته فعلًا. */
+    await step('I176f', 'the last-recorded-meeting card opens the meeting it names', async p => {
+      let card = {}, opened = {};
+      try {
+        await p.evaluate(() => { try { window.go('dashboard'); } catch (_) { } });
+        await p.waitForTimeout(200);
+        card = await p.evaluate(() => {
+          const btn = document.getElementById('lastMeetingBtn');
+          const date = document.getElementById('lastMeetingDate');
+          return {
+            hasBtn: !!btn,
+            id: btn ? (btn.dataset.meeting || '') : '',
+            text: date ? (date.textContent || '').trim() : '',
+          };
+        });
+        try { await p.click('#lastMeetingBtn', { timeout: 4000 }); } catch (_) { }
+        await p.waitForTimeout(400);
+        opened = await p.evaluate(() => {
+          const sel = document.getElementById('meetingSelect');
+          const id = sel ? sel.value : '';
+          const m = (window.KTData && KTData.state && KTData.state.meetings || []).find(x => x.id === id);
+          return { id, name: m ? m.name : '', view: document.querySelector('.view.active') ? document.querySelector('.view.active').id : '' };
+        });
+      } catch (e) { opened = { threw: String(e && e.message || e).slice(0, 90) }; }
+      const sameId = !!card.id && card.id === opened.id;
+      const names = !!card.text && !!opened.name && card.text.indexOf(opened.name) !== -1;
+      return { ok: card.hasBtn && sameId && names, detail: JSON.stringify({ card, opened, sameId, names }) };
+    });
+
     /* I176e: المسح الكامل لكل الشاشات على كل العروض — مع قياس، مش مع تقليل.
        أول نسخة من ده قتلت الطبقة: العملية خرجت بكود 1 من غير فحص فاشل ومن غير ملخص،
        وده توقيع عملية ماتت مش فحص رسب. فبدل ما نقلل التغطية، بنقيس بين كل شاشة والتانية
