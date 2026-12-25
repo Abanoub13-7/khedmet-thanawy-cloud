@@ -2877,33 +2877,17 @@ export async function runBrowser(opts = {}) {
        تاني وياخد رسالة «لا يمكن تسجيل الحضور قبل موعد بداية الاجتماع». مُنتقيين مختلفين لنفس
        البطاقة. الفحص بيقارن المعرّف اللي البطاقة بتعد عليه بالمعرّف اللي الشاشة فتحته فعلًا. */
     await step('I176f', 'the last-recorded-meeting card opens the meeting it names', async p => {
-      await gotoApp(p);
       let card = {}, opened = {}, seedInfo = {};
       try {
-        /* بيانات المتصفح في البوابة ملهاش حضور مسجّل، والبطاقة في الحالة الفاضية — فبنزرع
-           صف حضور واحد على أول اجتماع موجود، في الذاكرة وبس، ونعيد رسم اللوحة. ده إعداد للفحص
-           مش بيانات مستخدم: الحالة دي بتتمسح مع سياق المتصفح. */
-        seedInfo = await p.evaluate(() => {
-          const D = window.KTData;
-          if (!D || !D.state) return { why: 'no KTData.state' };
-          const out = { meetings: (D.state.meetings || []).length, students: (D.state.students || []).length };
-          const m = (D.state.meetings || []).find(x => x && x.id && x.date);
-          const stu = (D.state.students || [])[0];
-          if (!m || !stu) return null;
-          D.state.attendance = D.state.attendance || [];
-          if (!D.state.attendance.some(a => a.id === 'A-CHK-1')) {
-            D.state.attendance.push({ id: 'A-CHK-1', meetingId: m.id, studentId: stu.id, status: 'present', markedAt: new Date().toISOString() });
-          }
-          out.meetingId = m.id;
-          out.attendance = (D.state.attendance || []).length;
-          return out;
-        });
+        /* البوابة ليها مساعد جاهز للحالة المسجّلة: linkPage + seedLinks بيعبّوا اجتماعات
+           وحضور ودور. البطاقة محتاجة حضور مسجّل عشان تخرج من الحالة الفاضية، فبنستخدمه. */
+        await linkPage(p);
+        seedInfo = await seedLinks(p, 'admin');
         await p.evaluate(() => { try { window.go('dashboard'); } catch (_) { } });
-        /* البطاقة بتترسم بعد ما البيانات توصل: بنستنى اللافتة الحقيقية بدل ما نقيس العنصر الفاضي. */
         await p.waitForFunction(() => {
           const d = document.getElementById('lastMeetingDate');
           return !!d && !!d.textContent && d.textContent.indexOf('لا توجد اجتماعات') === -1;
-        }, null, { timeout: 5000 }).catch(() => null);
+        }, null, { timeout: 6000 }).catch(() => null);
         await p.waitForTimeout(150);
         card = await p.evaluate(() => {
           const btn = document.getElementById('lastMeetingBtn');
@@ -2914,7 +2898,7 @@ export async function runBrowser(opts = {}) {
             text: date ? (date.textContent || '').trim() : '',
           };
         });
-        try { await p.click('#lastMeetingBtn', { timeout: 4000 }); } catch (_) { }
+        try { await p.click('#lastMeetingBtn', { timeout: 6000 }); } catch (_) { }
         await p.waitForTimeout(400);
         opened = await p.evaluate(() => {
           const sel = document.getElementById('meetingSelect');
@@ -2928,12 +2912,6 @@ export async function runBrowser(opts = {}) {
       return { ok: card.hasBtn && sameId && names, detail: JSON.stringify({ seedInfo, card, opened, sameId, names }) };
     });
 
-    /* I176e: المسح الكامل لكل الشاشات على كل العروض — مع قياس، مش مع تقليل.
-       أول نسخة من ده قتلت الطبقة: العملية خرجت بكود 1 من غير فحص فاشل ومن غير ملخص،
-       وده توقيع عملية ماتت مش فحص رسب. فبدل ما نقلل التغطية، بنقيس بين كل شاشة والتانية
-       الذاكرة وعدد الصفحات المفتوحة، ونطبعهم في اللوج — فلو مات تاني، آخر سطر بيقول
-       على أنهي شاشة وبأي ذاكرة. لو السبب في التطبيق (مستمع بيتسرّب مع كل تنقّل) مش في
-       الهارنس، ده هيبان في نفس السطور. */
     await step('I176e', 'the full screen walk at 360, 412 and 768 stays inside the viewport, measured per screen', async p => {
       const views = ['dashboard', 'students', 'attendance', 'plans', 'outreach', 'rounds', 'contests', 'regularity', 'reports', 'settings', 'servants'];
       await gotoApp(p);
