@@ -152,9 +152,14 @@ export async function runBrowser(opts = {}) {
 
     const step = async (id, label, fn) => {
       if (only && !only.has(id)) return true;
+      /* نبضة قبل وبعد كل فحص: الطبقة دي ماتت مرتين من غير فحص فاشل ومن غير ملخص، والملخص
+         بيتطبع في الآخر فبيضيع مع الموت. السطرين دول بيخلّوا آخر سطر في اللوج اسم الفحص
+         اللي العملية ماتت جواه، بدل ما نخمّن أو نقلل التغطية. */
+      console.log('[L4] start ' + id);
       let ok = false, detail = '';
       try { const res = await fn(page); if (res && typeof res === 'object' && 'ok' in res) { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
       catch (e) { ok = false; detail = 'threw: ' + (e && e.message ? e.message.split('\n')[0] : String(e)); }
+      console.log('[L4] done ' + id + ' ok=' + ok);
       r.results.push({ id, label, ok, detail });
       return ok;
     };
