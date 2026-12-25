@@ -69,7 +69,7 @@
     seenRejected = rj;
   }
 
-  async function retry() {
+  async function retry(quiet) {
     const box = ensure();
     if (box) box.classList.add('is-busy');
     try {
@@ -80,9 +80,11 @@
         : (r && r.kind === 'permanent') ? ('السيرفر رفض ' + ((r && r.rejected) || 1) + ' تعديل — السبب في الإعدادات')
         : left ? 'لسه مفيش نت — الشغل محفوظ على الجهاز'
         : 'اترفع كل اللي كان مستني';
-      try { root.toast && root.toast(msg); } catch (_) { }
+      /* محاولة تلقائية لسه مفيش نت: ما نزعّجش برسالة كل مرة يرجع للتطبيق — الشريط نفسه بيقول الحالة */
+      const stillOffline = left > 0 && !(r && r.notStored) && (!(r && r.kind) || r.kind === 'transient');
+      if (!(quiet && stillOffline)) { try { root.toast && root.toast(msg); } catch (_) { } }
     } catch (e) {
-      try { root.toast && root.toast('تعذر الإرسال — الشغل لسه محفوظ على الجهاز'); } catch (_) { }
+      if (!quiet) { try { root.toast && root.toast('تعذر الإرسال — الشغل لسه محفوظ على الجهاز'); } catch (_) { } }
     }
     if (box) box.classList.remove('is-busy');
     paint(root.KTData.pendingInfo());
@@ -95,7 +97,16 @@
     paint(first);
     root.addEventListener('kt:pending', e => { announce(e.detail); paint(e.detail); });
     root.addEventListener('online', () => { retry(); });
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) paint(root.KTData.pendingInfo()); });
+    /* رجوع التطبيق للمقدمة: الشريط كان بيتعاد رسمه وبس. التطبيق في الخلفية بيضيّع حدث
+       online وتيمرات إعادة المحاولة مش بتشتغل — فالخادم يرجع البيت والنت شغّال والشريط
+       بيفضل يقول «مستني النت» لحد ما يدوس بنفسه. دلوقتي الرجوع نفسه بيحاول يرفع. */
+    const onReturn = () => {
+      const info = root.KTData.pendingInfo();
+      paint(info);
+      if (((info && info.count) || 0) > 0) retry(true);
+    };
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) onReturn(); });
+    root.addEventListener('pageshow', e => { if (e && e.persisted) onReturn(); });
   }
 
   root.KTState = { paint, retry, init };

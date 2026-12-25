@@ -5124,6 +5124,31 @@ export async function runUnit() {
           return { ok: nameOf(none) === 'مفيش خادم مربوط' && nameOf(gone) === 'الخادم المربوط مش موجود في القائمة' && !emailAsName, detail: JSON.stringify({ none: nameOf(none), gone: nameOf(gone), emailAsName }) };
         });
 
+        /* I337: التطبيق في الخلفية بيضيّع حدث online، وتيمر إعادة المحاولة مش بيشتغل وهو
+           متجمّد — فالشريط كان بيرجع يرسم «مستني النت» والنت شغّال. الرجوع للمقدمة لازم يحاول. */
+        r.check('I337', 'coming back to the app with edits waiting tries to send them instead of only repainting «مستني النت»', () => {
+          const run = rel => {
+            const handlers = { doc: {}, win: {} };
+            const doc = {
+              hidden: true, readyState: 'complete',
+              getElementById: () => null,
+              addEventListener: (t, f) => { (handlers.doc[t] = handlers.doc[t] || []).push(f); },
+            };
+            let flushed = 0;
+            const sb = makeSandbox({
+              document: doc,
+              KTData: { pendingInfo: () => ({ count: 3, reason: 'transient' }), flushPending: async () => { flushed++; return { ok: true, pending: 0 }; } },
+            });
+            sb.addEventListener = (t, f) => { (handlers.win[t] = handlers.win[t] || []).push(f); };
+            load(sb, rel);
+            doc.hidden = false;
+            (handlers.doc.visibilitychange || []).forEach(f => f());
+            return flushed;
+          };
+          const now = run('save-state.js');
+          return { ok: now >= 1, detail: JSON.stringify({ flushesOnReturn: now }) };
+        });
+
         r.check('I335', 'the status reads as a state and the destructive action is no longer drawn at the same weight as it', () => {
           const sb = load(makeSandbox(), 'team-ui.js');
           const row = sb.KTTeamUI.accountRow({ userId: 'u1', role: 'servant', name: 'خادم', email: 's@x', servantId: 's1', active: true }, 'u-me');
