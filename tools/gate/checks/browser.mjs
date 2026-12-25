@@ -2880,6 +2880,21 @@ export async function runBrowser(opts = {}) {
       await gotoApp(p);
       let card = {}, opened = {};
       try {
+        /* بيانات المتصفح في البوابة ملهاش حضور مسجّل، والبطاقة في الحالة الفاضية — فبنزرع
+           صف حضور واحد على أول اجتماع موجود، في الذاكرة وبس، ونعيد رسم اللوحة. ده إعداد للفحص
+           مش بيانات مستخدم: الحالة دي بتتمسح مع سياق المتصفح. */
+        await p.evaluate(() => {
+          const D = window.KTData;
+          if (!D || !D.state) return null;
+          const m = (D.state.meetings || []).find(x => x && x.id && x.date);
+          const stu = (D.state.students || [])[0];
+          if (!m || !stu) return null;
+          D.state.attendance = D.state.attendance || [];
+          if (!D.state.attendance.some(a => a.id === 'A-CHK-1')) {
+            D.state.attendance.push({ id: 'A-CHK-1', meetingId: m.id, studentId: stu.id, status: 'present', markedAt: new Date().toISOString() });
+          }
+          return m.id;
+        });
         await p.evaluate(() => { try { window.go('dashboard'); } catch (_) { } });
         /* البطاقة بتترسم بعد ما البيانات توصل: بنستنى اللافتة الحقيقية بدل ما نقيس العنصر الفاضي. */
         await p.waitForFunction(() => {
@@ -2962,6 +2977,16 @@ export async function runBrowser(opts = {}) {
       let before = {}, after = {}, clicked = false, expectCount = '';
       try {
         await p.setViewportSize({ width: 360, height: 760 });
+        /* الشارة في البوابة ملهاش عدد ولا وقت مزامنة، فبتطلع «بدون إنترنت» بس ومش بتتقصّ أصلًا.
+           بنحقن مصدر العدد قبل الرسم: ثلاثة معلّق ووقت مزامنة، زي اللي بيحصل في اجتماع حقيقي. */
+        await p.evaluate(() => {
+          const D = window.KTData;
+          if (!D || typeof D.pendingInfo !== 'function') return;
+          if (!window.__ktOrigPending) window.__ktOrigPending = D.pendingInfo;
+          const base = window.__ktOrigPending;
+          window.__ktBasePending = base;
+          D.pendingInfo = () => Object.assign({}, base(), { count: 3, snapshot: { at: new Date().toISOString() } });
+        });
         await c.setOffline(true);
         await p.evaluate(() => { try { window.dispatchEvent(new Event('offline')); } catch (_) { } });
         await p.waitForTimeout(400);
@@ -2979,10 +3004,9 @@ export async function runBrowser(opts = {}) {
         /* عدد جديد بعد الرسم: ده اللي بيحصل فعليًا لما الخادم يسجّل والنت قاطع. */
         expectCount = await p.evaluate(() => {
           const D = window.KTData;
-          if (!D || typeof D.pendingInfo !== 'function') return '';
-          if (!window.__ktOrigPending) window.__ktOrigPending = D.pendingInfo;
-          const base = window.__ktOrigPending;
-          D.pendingInfo = () => Object.assign({}, base(), { count: 7 });
+          if (!D || typeof D.pendingInfo !== 'function' || !window.__ktBasePending) return '';
+          const base = window.__ktBasePending;
+          D.pendingInfo = () => Object.assign({}, base(), { count: 7, snapshot: { at: new Date().toISOString() } });
           return '7';
         });
         try { await p.click('#offlineBadge', { timeout: 4000 }); clicked = true; } catch (_) { clicked = false; }
