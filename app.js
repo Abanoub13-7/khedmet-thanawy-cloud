@@ -274,7 +274,10 @@ function renderDashboard(){
   /* نفس الاجتماع بالظبط: المعرّف بيتحط من نفس المتغيّر اللي البطاقة بتعرضه، والزرار بيودّي عليه. */
   {const lb=lastBtn();if(lb){lb.dataset.meeting=last.id;if(!lb.dataset.wired){lb.dataset.wired='1';lb.addEventListener('click',ev=>{const id=lb.dataset.meeting;if(!id)return;ev.preventDefault();ev.stopPropagation();/* الاختيار الأول وبعده التنقّل: لو الاختيار فشل ما نروحش لشاشة الحضور، لأنها بتفتح
      اجتماعها الافتراضي — وده نفس العيب اللي الزرار ده اتصلح عشانه. بنقول له بصراحة بدل ما
-     الزرار يبقى ميت أو يفتح اجتماع تاني. */try{KTAttendance.setMeeting(id);}catch(_){try{toast('مش قادر أفتح الاجتماع ده — جرّب تاني.');}catch(__){}return;}go('attendance');});}}}
+     الزرار يبقى ميت أو يفتح اجتماع تاني. *//* الاجتماع اللي البطاقة بتسمّيه لازم يكون موجود قبل التنقّل: renderMeetingSelect بيبدّل
+     أي معرّف مش معروف بالاجتماع الافتراضي، فالتنقّل بمعرّف ميت بيفتح اجتماع تاني بصمت.
+     ولو مش موجود، البطاقة نفسها تتحدّث — بطاقة بتعرض اجتماع اتشال بتعلّم المستخدم ما يثقش فيها. */try{const known=(KTData.state.meetings||[]).some(x=>x&&x.id===id);if(!known){toast('الاجتماع ده ما بقاش موجود — البطاقة هتتحدث');try{renderDashboard();}catch(__){}return;}}catch(__){}
+  try{KTAttendance.setMeeting(id);}catch(_){try{toast('مش قادر أفتح الاجتماع ده — جرّب تاني.');}catch(__){}return;}go('attendance');});}}}
   $('lastMeetingSummary').className='';$('lastMeetingSummary').innerHTML=`<div class="stats-grid" style="margin:0"><article class="stat-card"><span class="stat-label">حاضر</span><strong>${present}</strong></article><article class="stat-card"><span class="stat-label">غائب</span><strong>${absent}</strong></article></div>${excused?`<p class="muted" style="margin:10px 0 0;font-size:12px">معتذر: ${excused}</p>`:''}`;
 }
 

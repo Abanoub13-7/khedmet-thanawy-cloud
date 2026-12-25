@@ -2927,6 +2927,48 @@ export async function runBrowser(opts = {}) {
       return { ok: card.hasBtn && sameId && names, detail: JSON.stringify({ seedInfo, card, clickMode, clickErr, onTop, opened, sameId, names }) };
     });
 
+    /* I176g: بطاقة بتسمّي اجتماع اتشال لازم ما تفتحش شاشة الحضور على اجتماع تاني.
+       renderMeetingSelect بيبدّل أي معرّف مش معروف بالاجتماع الافتراضي، فالتنقّل بمعرّف ميت
+       بيفتح اجتماع تاني وبيبان طبيعي — نفس عيب البطاقة الأصلي بس بصمت. الفحص بيحط معرّف
+       مش موجود على الزرار، بيضغط، وبيتأكد إن الشاشة ما اتحركتش، والرسالة ظهرت، والشاشة ما فتحتش. */
+    await step('I176g', 'a card naming a deleted meeting stays put and says so, instead of opening another meeting', async p => {
+      let seen = {}, hadBtn = false;
+      try {
+        await linkPage(p);
+        await seedLinks(p, 'admin');
+        await p.evaluate(() => { try { window.go('dashboard'); } catch (_) { } });
+        await p.waitForFunction(() => {
+          const d = document.getElementById('lastMeetingDate');
+          return !!d && !!d.textContent && d.textContent.indexOf('لا توجد اجتماعات') === -1;
+        }, null, { timeout: 6000 }).catch(() => null);
+        hadBtn = await p.evaluate(() => {
+          const b = document.getElementById('lastMeetingBtn');
+          const t = document.getElementById('toast');
+          if (t) { t.classList.remove('show'); t.textContent = ''; }
+          if (b) b.dataset.meeting = 'M-GONE-1';
+          return !!b;
+        });
+        await p.evaluate(() => { try { document.getElementById('lastMeetingBtn').scrollIntoView({ block: 'center' }); } catch (_) { } });
+        await p.waitForTimeout(120);
+        try { await p.click('#lastMeetingBtn', { timeout: 8000 }); } catch (_) { }
+        await p.waitForTimeout(500);
+        seen = await p.evaluate(() => {
+          const t = document.getElementById('toast');
+          const sel = document.getElementById('meetingSelect');
+          return {
+            view: document.querySelector('.view.active') ? document.querySelector('.view.active').id : '',
+            toast: t ? (t.textContent || '') : '',
+            toastShown: !!t && t.classList.contains('show'),
+            meetingSelect: sel ? sel.value : '',
+          };
+        });
+      } catch (e) { seen = { threw: String(e && e.message || e).slice(0, 90) }; }
+      const stayed = seen.view === 'dashboardView';
+      const said = /ما بقاش موجود/.test(seen.toast || '');
+      const noAttendance = !seen.meetingSelect;
+      return { ok: hadBtn && stayed && said && noAttendance, detail: JSON.stringify({ hadBtn, seen, stayed, said, noAttendance }) };
+    });
+
     await step('I176e', 'the full screen walk at 360, 412 and 768 stays inside the viewport, measured per screen', async p => {
       const views = ['dashboard', 'students', 'attendance', 'plans', 'outreach', 'rounds', 'contests', 'regularity', 'reports', 'settings', 'servants'];
       await gotoApp(p);
