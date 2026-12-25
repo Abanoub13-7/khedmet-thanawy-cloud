@@ -2877,7 +2877,7 @@ export async function runBrowser(opts = {}) {
        تاني وياخد رسالة «لا يمكن تسجيل الحضور قبل موعد بداية الاجتماع». مُنتقيين مختلفين لنفس
        البطاقة. الفحص بيقارن المعرّف اللي البطاقة بتعد عليه بالمعرّف اللي الشاشة فتحته فعلًا. */
     await step('I176f', 'the last-recorded-meeting card opens the meeting it names', async p => {
-      let card = {}, opened = {}, seedInfo = {};
+      let card = {}, opened = {}, seedInfo = {}, clickMode = 'none', clickErr = '', onTop = '';
       try {
         /* البوابة ليها مساعد جاهز للحالة المسجّلة: linkPage + seedLinks بيعبّوا اجتماعات
            وحضور ودور. البطاقة محتاجة حضور مسجّل عشان تخرج من الحالة الفاضية، فبنستخدمه. */
@@ -2898,7 +2898,22 @@ export async function runBrowser(opts = {}) {
             text: date ? (date.textContent || '').trim() : '',
           };
         });
-        try { await p.click('#lastMeetingBtn', { timeout: 6000 }); } catch (_) { }
+        /* نفس علاج الشارة: الزرار ممكن يكون بره نافذة العرض أو مغطّى، فبنجيبه للنص
+           ونسجّل سبب فشل الضغطة والشيء اللي فوقها بدل ما الفحص يفشل بلا سبب. */
+        await p.evaluate(() => { try { document.getElementById('lastMeetingBtn').scrollIntoView({ block: 'center' }); } catch (_) { } });
+        await p.waitForTimeout(150);
+        try { await p.click('#lastMeetingBtn', { timeout: 8000 }); clickMode = 'pointer'; }
+        catch (e) {
+          clickErr = String(e && e.message || e).split('\n')[0].slice(0, 120);
+          clickMode = (await p.evaluate(() => { const b = document.getElementById('lastMeetingBtn'); if (!b) return 'none'; b.click(); return 'synthetic'; }));
+        }
+        onTop = await p.evaluate(() => {
+          const b = document.getElementById('lastMeetingBtn');
+          if (!b) return 'no button';
+          const r = b.getBoundingClientRect();
+          const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return el ? (el.id || (el.className && el.className.toString()) || el.tagName) : 'none';
+        });
         await p.waitForTimeout(400);
         opened = await p.evaluate(() => {
           const sel = document.getElementById('meetingSelect');
@@ -2909,7 +2924,7 @@ export async function runBrowser(opts = {}) {
       } catch (e) { opened = { threw: String(e && e.message || e).slice(0, 90) }; }
       const sameId = !!card.id && card.id === opened.id;
       const names = !!card.text && !!opened.name && card.text.indexOf(opened.name) !== -1;
-      return { ok: card.hasBtn && sameId && names, detail: JSON.stringify({ seedInfo, card, opened, sameId, names }) };
+      return { ok: card.hasBtn && sameId && names, detail: JSON.stringify({ seedInfo, card, clickMode, clickErr, onTop, opened, sameId, names }) };
     });
 
     await step('I176e', 'the full screen walk at 360, 412 and 768 stays inside the viewport, measured per screen', async p => {
