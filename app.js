@@ -268,18 +268,33 @@ function renderDashboard(){
      والزرار مبقاش عليه data-go: كان عليه مستمع تاني بينقل لشاشة الحضور، فحماية «الاجتماع مش
      موجود» كانت بتردع ثم المستمع التاني ينقل برضه — والزرار ليه مالك واحد للتنقّل. */
   const lastBtn=()=>$('lastMeetingBtn');
-  if(!last){$('presentStat').textContent='—';$('absentStat').textContent='—';$('lastMeetingDate').textContent='لا توجد اجتماعات مسجلة حضورها حتى الآن';$('lastMeetingSummary').className='empty-state compact';$('lastMeetingSummary').textContent='ابدأ بتسجيل حضور أول اجتماع للخدمة.';const lb0=lastBtn();if(lb0)delete lb0.dataset.meeting;return;}
+  if(!last){$('presentStat').textContent='—';$('absentStat').textContent='—';$('lastMeetingDate').textContent='لا توجد اجتماعات مسجلة حضورها حتى الآن';$('lastMeetingSummary').className='empty-state compact';$('lastMeetingSummary').textContent='ابدأ بتسجيل حضور أول اجتماع للخدمة.';const lb0=lastBtn();if(lb0){delete lb0.dataset.meeting;wireLastBtn(lb0);}return;}
   const entries=entriesOf(last.id);
   const present=entries.filter(a=>a.status==='present').length, absent=entries.filter(a=>a.status==='absent').length, excused=entries.filter(a=>a.status==='excused').length;
   $('presentStat').textContent=present;$('absentStat').textContent=absent;
   $('lastMeetingDate').textContent=`${last.name} · ${fmtDate(last.date)}`;
   /* نفس الاجتماع بالظبط: المعرّف بيتحط من نفس المتغيّر اللي البطاقة بتعرضه، والزرار بيودّي عليه. */
-  {const lb=lastBtn();if(lb){lb.dataset.meeting=last.id;if(!lb.dataset.wired){lb.dataset.wired='1';lb.addEventListener('click',ev=>{const id=lb.dataset.meeting;if(!id)return;ev.preventDefault();ev.stopPropagation();/* الاختيار الأول وبعده التنقّل: لو الاختيار فشل ما نروحش لشاشة الحضور، لأنها بتفتح
-     اجتماعها الافتراضي — وده نفس العيب اللي الزرار ده اتصلح عشانه. بنقول له بصراحة بدل ما
-     الزرار يبقى ميت أو يفتح اجتماع تاني. *//* الاجتماع اللي البطاقة بتسمّيه لازم يكون موجود قبل التنقّل: renderMeetingSelect بيبدّل
-     أي معرّف مش معروف بالاجتماع الافتراضي، فالتنقّل بمعرّف ميت بيفتح اجتماع تاني بصمت.
-     ولو مش موجود، البطاقة نفسها تتحدّث — بطاقة بتعرض اجتماع اتشال بتعلّم المستخدم ما يثقش فيها. */try{const known=(KTData.state.meetings||[]).some(x=>x&&x.id===id);if(!known){toast('الاجتماع ده ما بقاش موجود — البطاقة هتتحدث');try{renderDashboard();}catch(__){}return;}}catch(__){}
-  try{KTAttendance.setMeeting(id);}catch(_){try{toast('مش قادر أفتح الاجتماع ده — جرّب تاني.');}catch(__){}return;}go('attendance');});}}}
+  /* الزرار ليه مالك واحد للتنقّل، والسلوك بيتقرر وقت الضغط:
+     - البطاقة بتسمّي اجتماع وموجود  → الشاشة تفتح عليه
+     - البطاقة بتسمّي اجتماع مش موجود → رسالة، وما نتحركش، والبطاقة تتحدّث
+     - البطاقة مش بتسمّي حاجة (مفيش حضور مسجّل لسه) → الشاشة تفتح بافتراضيها، وده صح:
+       مفيش خطر إنها تفتح «اجتماع تاني» لأن مفيش اجتماع مسمّى أصلًا. */
+  /* إعلان دالة مش const: الاتنين اللي تحت بينادوا عليه، والحالة الفاضية قبل تعريفه.
+     const كان بيوقع في TDZ (Cannot access before initialization) على الحالة دي بالظبط. */
+  function wireLastBtn(lb){
+    if(!lb||lb.dataset.wired)return;
+    lb.dataset.wired='1';
+    lb.addEventListener('click',ev=>{
+      const id=lb.dataset.meeting||'';
+      ev.preventDefault();ev.stopPropagation();
+      if(!id){go('attendance');return;}
+      try{const known=(KTData.state.meetings||[]).some(x=>x&&x.id===id);
+        if(!known){toast('الاجتماع ده ما بقاش موجود — البطاقة هتتحدث');try{renderDashboard();}catch(__){}return;}}catch(__){}
+      try{KTAttendance.setMeeting(id);}catch(_){try{toast('مش قادر أفتح الاجتماع ده — جرّب تاني.');}catch(__){}return;}
+      go('attendance');
+    });
+  }
+  {const lb=lastBtn();if(lb){lb.dataset.meeting=last.id;wireLastBtn(lb);}}
   $('lastMeetingSummary').className='';$('lastMeetingSummary').innerHTML=`<div class="stats-grid" style="margin:0"><article class="stat-card"><span class="stat-label">حاضر</span><strong>${present}</strong></article><article class="stat-card"><span class="stat-label">غائب</span><strong>${absent}</strong></article></div>${excused?`<p class="muted" style="margin:10px 0 0;font-size:12px">معتذر: ${excused}</p>`:''}`;
 }
 
