@@ -1744,8 +1744,11 @@ export function runStatic({ updateManifest = false } = {}) {
     const parts = [
       truthy(body.length > 0, 'doScan is gone or serverResolve moved above it'),
       truthy(!/await trySave\(\)/.test(body), 'the scan still waits for the save (await trySave)'),
-      truthy(/void Promise\.resolve\(trySave\(\)\)\.catch/.test(body), 'the scan never starts the save in the background'),
-      truthy(/return \{ kind: 'queued', student: s, from, pending: infoQ\.count \|\| 0 \};/.test(body), 'the scan does not return the queued result straight away'),
+      truthy(/Promise\.resolve\(trySave\(\)\)\.catch/.test(body), 'the scan never starts the save in the background'),
+      truthy(/await data\.queueNow\(\)/.test(body), 'the scan does not wait for the device write before it says it is saved'),
+      truthy(/return \{ kind: 'checking', student: s, from \};/.test(body), 'the scan does not return before the send'),
+      truthy(/settleScan\(saveP, \{/.test(body), 'nothing paints the verdict when the send settles'),
+      truthy(/kind: 'refused'/.test(q.slice(j, j + 3000)), 'a refusal no longer reaches the scan screen'),
     ];
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });

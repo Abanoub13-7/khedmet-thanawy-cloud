@@ -190,13 +190,55 @@
     /* المسح ما يستناش الشبكة — ولا خمس ثواني ولا ميلي ثانية.
        كل مسحة كانت بتستنى إرسال الدفعة، وعلى جهاز في قاعة مفيش فيها شبكة ده ٥ ثواني لكل طالب:
        فصل من عشرين طالب بيقف عند الباب دقيقة ونص. العلامة بتتكتب في الطابور على الجهاز (ده
-       اللي بيحفظها)، والمحاولة بتجري ورا. لو السيرفر رفض، الصف بيرجع بنفسه من مسار الرفض
-       والرفض بيتعلن من شريط الحالة — الشاشة مش مكانها توقف الطابور. */
-    void Promise.resolve(trySave()).catch(() => { });
+       اللي بيحفظها)، والحكم النهائي بيوصل على الشاشة بعد كده: مقبول، مستني على الجهاز،
+       أو مرفوض بكلام السيرفر. تلات حالات، مش اتنين. */
+    const seq = (S.seq = (S.seq || 0) + 1);
+    const startedAt = Date.now();
+    /* العلامة بتتكتب على الجهاز الأول (queueNow بترجع بعد ما الكتابة تتأكد)، والبعد بعدها
+       في الخلفية. «اتسجل على الجهاز» مش وعد — لو الكتابة ما تمتش، المسحة بتقول saveFail. */
+    let q = null;
+    try { q = (typeof data.queueNow === 'function') ? await data.queueNow() : null; } catch (e) { q = null; }
+    if (!q || q.notStored) { try { refreshAll(); } catch (e) { } return { kind: 'saveFail', student: s, from }; }
+    const saveP = Promise.resolve(trySave()).catch(() => null);
+    settleScan(saveP, { aid, s, from, prev, auditLen, startedAt, data, st, seq });
     try { refreshAll(); } catch (e) { /* العرض فقط */ }
-    const infoQ = (typeof data.pendingInfo === 'function') ? data.pendingInfo() : null;
-    if (!infoQ || infoQ.notStored) return { kind: 'saveFail', student: s, from };
-    return { kind: 'queued', student: s, from, pending: infoQ.count || 0 };
+    return { kind: 'checking', student: s, from };
+  }
+
+  /* الحكم النهائي للمسحة بيوصل بعد ما الشاشة تكون اتحركت، فبيرسم نفسه عليها لما يوصل:
+     رفض السيرفر بكلامه، أو مستني على الجهاز، أو اتسجل. ولو مسحة أحدث بقت على الشاشة،
+     الحكم القديم ما بيكتبش فوقها. */
+  function settleScan(saveP, ctx) {
+    const { aid, s, from, prev, auditLen, startedAt, data, st, seq } = ctx;
+    saveP.then(ok => {
+      if (S.seq !== seq) return;
+      const rej = (typeof data.rejectionFor === 'function') ? data.rejectionFor(aid, startedAt) : null;
+      if (rej) {
+        if (prev) { const i = st.attendance.findIndex(a => a && a.id === prev.id); if (i >= 0) st.attendance[i] = prev; }
+        else { const i = st.attendance.findIndex(a => a && a.id === aid); if (i >= 0) st.attendance.splice(i, 1); }
+        if (st.auditLog) st.auditLog.length = Math.min(st.auditLog.length, auditLen);
+        if (typeof data.dropScanHash === 'function') data.dropScanHash(aid);
+        try { refreshAll(); } catch (e) { }
+        const out = { kind: 'refused', student: s, reason: (rej && rej.reason) || '' };
+        try { showResult(out); feedback('err'); } catch (e) { }
+        return;
+      }
+      const stillQueued = (typeof data.pendingHas === 'function') ? data.pendingHas('attendance', aid) : false;
+      const pend = (typeof data.pendingInfo === 'function') ? data.pendingInfo() : null;
+      let out;
+      if (!pend || pend.notStored) out = { kind: 'saveFail', student: s, from };
+      else if (stillQueued) out = { kind: 'queued', student: s, from, pending: pend.count || 0 };
+      else out = { kind: 'ok', student: s, from };
+      try { showResult(out); feedback(out.kind === 'ok' ? 'ok' : 'dup'); } catch (e) { }
+      try {
+        if (out.kind === 'ok' || out.kind === 'queued') {
+          S.recent = S.recent.filter(r => r.id !== s.id);
+          S.recent.unshift({ id: s.id, name: s.name });
+          S.recent = S.recent.slice(0, 6); renderRecent();
+        }
+        updateCounter();
+      } catch (e) { }
+    }).catch(() => { });
   }
 
   /* مسحة على كارنيه قديم: العملية بتتحط في الطابور بالبصمة وبلا studentId، والشاشة تقول
@@ -455,7 +497,10 @@
   async function handleScan(text) {
     /* الكارنيه بيتقرأ قبل أي كتابة: الشاشة بتقول «بنتحقق» لحد ما السيرفر يرد */
     if (parse(text)) showPending();
-    const res = await process(text); showResult(res); feedback(res.kind === 'ok' || res.kind === 'queued' || res.kind === 'pending' || res.kind === 'tok' ? 'ok' : res.kind === 'dup' || res.kind === 'tdup' ? 'dup' : 'err');
+    const res = await process(text);
+    /* 'checking': الحكم لسه ما وصلش — الشاشة سايبة «بنتحقق»، والحكم بيرسم نفسه لما يوصل */
+    if (res.kind !== 'checking') showResult(res);
+    if (res.kind !== 'checking') feedback(res.kind === 'ok' || res.kind === 'queued' || res.kind === 'pending' || res.kind === 'tok' ? 'ok' : res.kind === 'dup' || res.kind === 'tdup' ? 'dup' : 'err');
     if (res.student && (res.kind === 'ok' || res.kind === 'queued' || res.kind === 'dup' || res.kind === 'tok' || res.kind === 'tdup')) {
       S.recent = S.recent.filter(r => r.id !== res.student.id); S.recent.unshift({ id: res.student.id, name: res.student.name, dup: res.kind === 'dup' || res.kind === 'tdup' }); S.recent = S.recent.slice(0, 6); renderRecent();
     }

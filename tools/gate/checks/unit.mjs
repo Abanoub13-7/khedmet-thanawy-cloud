@@ -565,6 +565,21 @@ export async function runUnit() {
         return { ok: res.ok === true && sent > 0 && pending === 0, detail: JSON.stringify({ ok: res.ok, sent, pending }) };
       });
 
+      /* I341: «اتسجل على الجهاز» مش وعد. الكتابة لازم تكون على الجهاز قبل ما المسحة تقول كده،
+         وإلا علامة في الذاكرة بس + بصمة كارنيه بلا عملية. الإرسال الشغّال مش بيحبس الكتابة. */
+      await run('I341', 'a scan writes the mark to the device before it reports it saved, and a concurrent write does not lose it', async () => {
+        D.dropPending();
+        fake.state.failWrites = false; fake.state.rejectWhen = null; fake.state.rejectError = null;
+        D.state.attendance.push({ id: 'A-Q1', meetingId: 'W-SCAN', studentId: 'S1', status: 'present', markedAt: '2026-12-21T16:00:00.000Z' });
+        const q1 = await D.queueNow();
+        const afterFirst = (D.pendingInfo() || {}).count || 0;
+        D.state.attendance.push({ id: 'A-Q2', meetingId: 'W-SCAN', studentId: 'S2', status: 'present', markedAt: '2026-12-21T16:00:01.000Z' });
+        const [a, b] = await Promise.all([D.queueNow(), D.queueNow()]);
+        const afterBoth = (D.pendingInfo() || {}).count || 0;
+        D.dropPending();
+        return { ok: q1.ok === true && afterFirst >= 1 && afterBoth >= 2 && a && b, detail: JSON.stringify({ q1: q1.ok, afterFirst, afterBoth }) };
+      });
+
       /* I339: رفض سيرفر بكود مش في القائمة كان بيتصنّف «مؤقت» فيحبس الطابور كله.
          دلوقتي بيتعزل: العملية الوحيدة المرفوضة تروح للمرفوض، والباقي يعدي. */
       await run('I339', 'a server rejection the classifier does not know isolates that operation instead of parking the queue behind it', async () => {
