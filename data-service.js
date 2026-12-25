@@ -881,6 +881,9 @@
     /* PGRST301/PGRST302 = توكن منتهي أو توقيع غلط: جلسة، مش رفض ولا «مستني النت».
        الشكل ده اتأكد على السيرفر الحقيقي (21 ديسمبر، FIX-016): توكن منتهي بيرجع PGRST301. */
     if (code === 'auth' || pg === '401' || pg === '403' || pg === 'PGRST301' || pg === 'PGRST302') return 'auth';
+    /* مفيش جلسة على الجهاز أصلًا: مش «انتهت» ومش «مستني النت». ليها رسالتها، والتصنيف بيمنع
+       إعادة المحاولة اللي مش هتنجح غير بعد ما يسجّل دخول. */
+    if (code === 'no-session') return 'no-session';
     if (Number(cause && cause.status) === 401 || Number(cause && cause.status) === 403) return 'auth';
     if (code === 'network' || code === 'tx' || code === 'tx_failed') return 'transient';
     if (pg === 'P0001' || pg === '42501' || pg === '23505' || pg === '23514' || pg === '23503') return 'permanent';
@@ -1356,7 +1359,7 @@
       if (!readPending()) { retryTries = 0; return; }
       let r = null;
       try { r = await flushPending(); } catch (_) { r = null; }
-      if (r && r.kind === 'auth') { retryTries = 0; return; }      /* مستني دخول: التكرار ما بيفيدش */
+      if (r && (r.kind === 'auth' || r.kind === 'no-session')) { retryTries = 0; return; }   /* مستني دخول: التكرار ما بيفيدش */
       if (readPending()) { retryTries++; scheduleRetry(); } else { retryTries = 0; }
     }, wait);
     if (retryTimer && typeof retryTimer.unref === 'function') retryTimer.unref();   /* ما يمسكش العملية مفتوحة */
@@ -1435,7 +1438,7 @@
       const p = readPending();
       notifyPending();
       if (pendingStoreFailed) return { ok: false, notStored: true, kind: 'storage', written: 0, pending: p ? p.ops.length : 0, error: e };
-      if (kind !== 'auth' && p && p.ops.length) scheduleRetry();     /* فيه معلّق: نعيد المحاولة لوحده */
+      if (kind !== 'auth' && kind !== 'no-session' && p && p.ops.length) scheduleRetry();     /* فيه معلّق: نعيد المحاولة لوحده */
       return { ok: false, written: 0, pending: p ? p.ops.length : 0, kind, error: e, reason: serverReason(e) };
     }
   }
@@ -1475,7 +1478,7 @@
       const kind = classifySaveError(e);
       /* جلسة منتهية: وقوف وطلب دخول، وما بنرميش أي شغل */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: 0, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
-      if (kind === 'auth') {
+      if (kind === 'auth' || kind === 'no-session') {
         const merged = mergeOps(withCurrentQueue(p.ops, diffToOps(computeDiff())), []);
         if (merged.length) writePending({ at: p.at, ops: merged, error: String(e && e.message || e), tries: (p.tries || 0) + 1 });
         else writePending(null);
@@ -1487,7 +1490,7 @@
         if (merged.length) writePending({ at: p.at, ops: merged, error: String(e && e.message || e), tries: (p.tries || 0) + 1 });
         else writePending(null);
         /* فشل الإرسال عند الفتح كمان بيعيد المحاولة لوحده، مش بس فشل الحفظ */
-        if (kind !== 'auth' && merged.length) scheduleRetry();
+        if (kind !== 'auth' && kind !== 'no-session' && merged.length) scheduleRetry();
         return withStorage({ ok: false, written: 0, pending: merged.length, rejected: 0, kind, error: e });
       }
       /* دائم: نعزل العملية المرفوضة، ننقلها للطابور المرفوض، ونكمّل الباقي */

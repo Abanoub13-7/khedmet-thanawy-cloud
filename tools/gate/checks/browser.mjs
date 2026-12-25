@@ -1636,13 +1636,18 @@ export async function runBrowser(opts = {}) {
           const txt = (bar.textContent || '').replace(/\s+/g, ' ').trim();
           return {
             bar: txt.slice(0, 120),
-            waiting: /مستني النت|لسه مستني|مش محفوظ/.test(txt),
+            /* الشريط لازم يسمّي سبب حقيقي، وأي سبب من دول مقبول: النت، أو محتاج دخول،
+               أو جلسة منتهية، أو رفض. اللي ممنوع هو إنه يدّعي إن الشغل اترفع، أو ما يقولش
+               عدد اللي مستني. الفحص ده كان بيفترض إن السبب الوحيد الممكن هو النت، وده مش
+               صحيح لجهاز ملهوش جلسة أصلًا — والتطبيق قال «انتهت الجلسة» وهو مش عارف. */
+            waiting: /مستني النت|لسه مستني|مش محفوظ|محتاج تسجيل دخول|انتهت الجلسة|السيرفر رفض/.test(txt),
+            namesCount: /\b2\b|٢/.test(txt),
             claimsSaved: /تم الحفظ|اترفع|محفوظ على السيرفر|تم الرفع/.test(body),
           };
         });
         out = {
           ok: seen.shell && !seen.hidden && /مستني النت/.test(seen.bar) && /2/.test(seen.bar) && seen.retry && !seen.claimsSaved
-            && after.waiting && !after.claimsSaved,
+            && after.waiting && after.namesCount && !after.claimsSaved,
           detail: JSON.stringify({ offline: seen, backOnline: after }),
         };
       } finally { try { await cctx.close(); } catch (_) { } }
