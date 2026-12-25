@@ -267,19 +267,57 @@
     render();
   }
 
+  /* الجولة اللي بنود الجولة الحالية هتنتقل لها: أول جولة مفتوحة غير اللي بتتقفل،
+     ولو مفيش، بنعمل واحدة جديدة بنفس الاسم والتواريخ الافتراضية. */
+  function nextRoundFor(excludeId) {
+    const open = rounds().filter(r => isOpenRound(r) && r.id !== excludeId)
+      .sort((a, b) => String(a.from || '').localeCompare(String(b.from || '')));
+    return open[0] || null;
+  }
+  function newCarryRound(from) {
+    const st = S();
+    st.rounds = st.rounds || [];
+    const start = addDays(from || todayStr(), 1);
+    const r = { id: (typeof uid === 'function' ? uid('R') : 'R-' + Date.now().toString(36)),
+      name: 'متابعة افتقاد ' + fmtDate(start), from: start, to: addDays(start, 14),
+      status: 'open', createdAt: new Date().toISOString(), createdBy: me().name || '' };
+    st.rounds.push(r);
+    return r;
+  }
+
   async function closeRound(id) {
     const r = roundOf(id); if (!r) return;
     const c = counts(id);
+    /* F5: البنود اللي لسه ما اتزارتش كانت بتضيع مع الإقفال. بقت تنتقل للجولة الجاية،
+       والدايلوج بيقول الكام بند رايح فين قبل ما يتأكد. */
+    const pending = (S().roundItems || []).filter(i => i && i.roundId === id && (i.status || 'pending') === 'pending');
+    const target = pending.length ? nextRoundFor(id) : null;
+    const carryLine = pending.length
+      ? (target ? 'هينتقل: ' + pending.length + ' بند لـ«' + (target.name || 'جولة مفتوحة') + '»'
+                : 'هينتقل: ' + pending.length + ' بند لجولة متابعة جديدة')
+      : 'مفيش بنود لسه — مفيش حاجة تنتقل';
     const ask = root.askDialog ? await root.askDialog({
       title: 'إقفال الجولة', message: 'بعد الإقفال مفيش خادم يقدر يعلّم حاجة في الجولة دي.',
-      items: ['مكلّف: ' + c.total, 'تم: ' + c.visited + ' · تعذر: ' + c.unreachable + ' · لسه: ' + c.pending], okText: 'أقفل الجولة', cancelText: 'رجوع', danger: true
+      items: ['مكلّف: ' + c.total, 'تم: ' + c.visited + ' · تعذر: ' + c.unreachable + ' · لسه: ' + c.pending, carryLine],
+      okText: 'أقفل الجولة', cancelText: 'رجوع', danger: true
     }) : true;
     if (!ask) return;
     const before = Object.assign({}, r);
+    let created = null, moved = 0;
+    if (pending.length) {
+      const dest = target || (created = newCarryRound(r.to || r.from));
+      pending.forEach(i => { i.roundId = dest.id; moved++; });
+    }
     r.status = 'closed'; r.closedAt = new Date().toISOString(); r.closedBy = me().name || '';
     const ok = await persist();
-    if (!ok) { Object.assign(r, before); return; }
-    toast('اتقفلت الجولة — التقرير جاهز');
+    if (!ok) {
+      Object.assign(r, before);
+      if (created) { const i = S().rounds.indexOf(created); if (i >= 0) S().rounds.splice(i, 1); }
+      return;
+    }
+    toast(moved
+      ? 'اتقفلت الجولة — ' + moved + ' بند انتقل لـ' + ((target || created || {}).name || 'جولة جديدة')
+      : 'اتقفلت الجولة — التقرير جاهز');
     tab = 'report';
     render();
   }

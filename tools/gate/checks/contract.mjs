@@ -5,7 +5,7 @@
  */
 import { createRun, makeSandbox, load, eq, truthy, falsy, contains } from '../lib/harness.mjs';
 
-function fakeSupabase({ session = { user: { id: 'u-1', email: 'a@b.c' } }, rpcImpl } = {}) {
+function fakeSupabase({ session = { user: { id: 'u-1', email: 'a@b.c' } }, rpcImpl, sessionError = null } = {}) {
   const calls = { rpc: [], from: [], channels: [] };
   const pullPayload = {
     servants: [], students: [], meetings: [], attendance: [], auditLog: [], outreach: [],
@@ -13,7 +13,8 @@ function fakeSupabase({ session = { user: { id: 'u-1', email: 'a@b.c' } }, rpcIm
   };
   const client = {
     auth: {
-      getSession: async () => ({ data: { session } }),
+      /* sessionError بيحاكي قراءة جلسة بترجع خطأ (توكن بايظ/منتهي) — مش نفس «مفيش جلسة». */
+      getSession: async () => { if (sessionError) throw sessionError; return { data: { session } }; },
       signInWithPassword: async () => ({ data: { session } }),
       signOut: async () => ({}),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
@@ -153,8 +154,18 @@ export async function runContract() {
         catch (e) { return { ok: e.code === 'constraint', detail: e.code + ': ' + e.message }; }
       });
 
+      /* الفحص بيسأل سؤالين: إن الرفض حصل، وإنه حصل قبل أي طلب. الكود نفسه بقى ليه شكلين
+         مقصودين: 'auth' لما قراءة الجلسة بترجع خطأ (جلسة بايظة)، و'no-session' لما مفيش جلسة
+         على الجهاز أصلًا. الاتنين رفض، واللي ممنوع إن حاجة تخرج للسيرفر قبل كده. */
       await run('I23', 'open without a session refuses before any request', async () => {
         const { KTDB, calls } = makeKTDB({ session: null });
+        try { await KTDB.open(); return { ok: false, detail: 'did not throw' }; }
+        catch (e) { return { ok: (e.code === 'auth' || e.code === 'no-session') && calls.rpc.length === 0, detail: e.code + ' rpc=' + calls.rpc.length }; }
+      });
+      /* الضد: جلسة قراءتها بترجع خطأ مش «مفيش جلسة»، لأن الرسالة اللي بتقول للخادم
+         «سجّل دخول» لازم تكون على دليل، مش على غياب الدليل. */
+      await run('I23b', 'a session read that errors is an ended session, not a missing one', async () => {
+        const { KTDB, calls } = makeKTDB({ session: null, sessionError: new Error('JWT expired') });
         try { await KTDB.open(); return { ok: false, detail: 'did not throw' }; }
         catch (e) { return { ok: e.code === 'auth' && calls.rpc.length === 0, detail: e.code + ' rpc=' + calls.rpc.length }; }
       });

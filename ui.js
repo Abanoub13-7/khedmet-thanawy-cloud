@@ -35,6 +35,16 @@
   /* ---------- حماية التغييرات غير المحفوظة في الحضور (الحالة داخل attendance.js) ---------- */
   const CONFIRM_MSG = 'لديك تغييرات غير محفوظة في كشف الحضور. هل تريد تجاهلها؟';
 
+  /* إعادة التحميل مش «المستخدم سايب الشاشة»: أي تنقّل بيحصل قبل أول لمسة منه (بداية التطبيق
+     بعد ريلود، أو استرجاع آخر شاشة) ما ينفعش يفتح نافذة «تغييرات غير محفوظة» — مفيش حد بيغادر.
+     النافذة بتحمي قرار المستخدم إنه يسيب الشاشة، فبتحتاج دليل إنه هو اللي بيتحرك. اللمسة بتوصل
+     قبل الـclick، فتنقّل المستخدم الحقيقي بيفضل محمي. (الخادم شاف النافذة تفتح لوحده بعد ريلود
+     والشبكة قاطعة، والعدد كان بيتغيّر بين الشريط والنافذة.) */
+  let userActed = false;
+  ['pointerdown', 'keydown', 'touchstart'].forEach(ev => {
+    document.addEventListener(ev, () => { userActed = true; }, { capture: true, once: true });
+  });
+
   /* ---------- التنقل: عنوان الصفحة + الحماية ---------- */
   const origGo = window.go;
   const proceedGo = function (args, view) {
@@ -45,7 +55,7 @@
   /* الانتقال بعيدًا عن الحضور مع تغييرات غير محفوظة يمر عبر نافذة askDialog الموحّدة (لا confirm() أصلي).
      عند الإلغاء لا يحدث انتقال. بدون تغييرات معلّقة يبقى الانتقال متزامنًا كما كان. */
   window.go = function (view) {
-    if (KTAttendance.hasPending() && activeView === 'attendance' && view !== 'attendance') {
+    if (userActed && KTAttendance.hasPending() && activeView === 'attendance' && view !== 'attendance') {
       const args = arguments;
       return askDialog({
         title: 'تغييرات غير محفوظة', message: CONFIRM_MSG,

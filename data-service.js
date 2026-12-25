@@ -307,6 +307,9 @@
     } catch (_) { }
   }
   let lastSaveError = null;
+  /* سبب آخر فشل إرسال: 'auth' جلسة، 'transient' نت/سيرفر، 'permanent' رفض. الشريط
+     بيقول السبب الحقيقي بدل ما يقول «مستني النت» على كل حاجة. */
+  let lastFailKind = null;
   let opSeq = 0;
   let corruptInfo = null, corruptNotified = false;
 
@@ -854,7 +857,7 @@
     const rj = readRejected();
     const last = rj.length ? rj[rj.length - 1] : null;
     return {
-      count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, notStored: pendingStoreFailed,
+      count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, reason: lastFailKind, notStored: pendingStoreFailed,
       rejected: rj.length, rejectedDropped: readDropped(),
       lastRejected: last ? { label: last.label || opLabel(last.op), reason: last.reason, at: last.at } : null,
       corrupt: corruptInfo, corruptKeys: corruptKeys(), blocked: corruptBlocked, legacy: legacyPending(),
@@ -878,6 +881,9 @@
     /* PGRST301/PGRST302 = توكن منتهي أو توقيع غلط: جلسة، مش رفض ولا «مستني النت».
        الشكل ده اتأكد على السيرفر الحقيقي (21 ديسمبر، FIX-016): توكن منتهي بيرجع PGRST301. */
     if (code === 'auth' || pg === '401' || pg === '403' || pg === 'PGRST301' || pg === 'PGRST302') return 'auth';
+    /* مفيش جلسة على الجهاز أصلًا: مش «انتهت» ومش «مستني النت». ليها رسالتها، والتصنيف بيمنع
+       إعادة المحاولة اللي مش هتنجح غير بعد ما يسجّل دخول. */
+    if (code === 'no-session') return 'no-session';
     if (Number(cause && cause.status) === 401 || Number(cause && cause.status) === 403) return 'auth';
     if (code === 'network' || code === 'tx' || code === 'tx_failed') return 'transient';
     if (pg === 'P0001' || pg === '42501' || pg === '23505' || pg === '23514' || pg === '23503') return 'permanent';
@@ -1353,7 +1359,7 @@
       if (!readPending()) { retryTries = 0; return; }
       let r = null;
       try { r = await flushPending(); } catch (_) { r = null; }
-      if (r && r.kind === 'auth') { retryTries = 0; return; }      /* مستني دخول: التكرار ما بيفيدش */
+      if (r && (r.kind === 'auth' || r.kind === 'no-session')) { retryTries = 0; return; }   /* مستني دخول: التكرار ما بيفيدش */
       if (readPending()) { retryTries++; scheduleRetry(); } else { retryTries = 0; }
     }, wait);
     if (retryTimer && typeof retryTimer.unref === 'function') retryTimer.unref();   /* ما يمسكش العملية مفتوحة */
@@ -1405,7 +1411,7 @@
       const r = await commit();
       /* الحساب ممكن يتبدّل أثناء الإرسال: ما نمسحش ولا نكتب في طابور الحساب الجديد بعمليات A */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: (r && r.written) || 0, pending: (readPending() || { ops: [] }).ops.length };
-      lastSaveError = null;
+      lastSaveError = null; lastFailKind = null;
       /* أرقام النسخ بتتسجل، وأي تعارض في التقرير بيتحول لصف في قائمة المرفوض قبل ما نمسح الطابور */
       const rec = reconcileReports((r && r.sent) || []);
       const left = clearSentOps((r && r.sent) || []);
@@ -1416,6 +1422,7 @@
     } catch (e) {
       lastSaveError = e;
       const kind = classifySaveError(e);
+      lastFailKind = kind;
       /* الرفض الدائم مش «مستني النت»: بنعزل العملية المرفوضة فورًا بنفس مسار flushPending،
          فالشغل السليم بيفضل ماشي والمرفوض بيتعرض بسببه بدل ما الطابور يتزنق للأبد. */
       if (kind === 'permanent') {
@@ -1431,7 +1438,7 @@
       const p = readPending();
       notifyPending();
       if (pendingStoreFailed) return { ok: false, notStored: true, kind: 'storage', written: 0, pending: p ? p.ops.length : 0, error: e };
-      if (kind !== 'auth' && p && p.ops.length) scheduleRetry();     /* فيه معلّق: نعيد المحاولة لوحده */
+      if (kind !== 'auth' && kind !== 'no-session' && p && p.ops.length) scheduleRetry();     /* فيه معلّق: نعيد المحاولة لوحده */
       return { ok: false, written: 0, pending: p ? p.ops.length : 0, kind, error: e, reason: serverReason(e) };
     }
   }
@@ -1462,16 +1469,16 @@
       const r = await commit();
       /* الإرسال ممكن يطول، والحساب ممكن يتبدّل في النص: الطابور اللي هنمسح منه مش طابور A */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: (r && r.written) || 0, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
-      lastSaveError = null;
+      lastSaveError = null; lastFailKind = null;
       const rec = reconcileReports((r && r.sent) || []);
       const left = clearSentOps((r && r.sent) || []);
       return withStorage({ ok: left === 0 && (rec.conflicts || 0) === 0, kind: (rec.conflicts || 0) ? 'conflict' : '', written: (r && r.written) || 0, pending: left, rejected: rec.conflicts });
     } catch (e) {
-      lastSaveError = e;
+      lastSaveError = e; lastFailKind = classifySaveError(e);
       const kind = classifySaveError(e);
       /* جلسة منتهية: وقوف وطلب دخول، وما بنرميش أي شغل */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: 0, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
-      if (kind === 'auth') {
+      if (kind === 'auth' || kind === 'no-session') {
         const merged = mergeOps(withCurrentQueue(p.ops, diffToOps(computeDiff())), []);
         if (merged.length) writePending({ at: p.at, ops: merged, error: String(e && e.message || e), tries: (p.tries || 0) + 1 });
         else writePending(null);
@@ -1483,7 +1490,7 @@
         if (merged.length) writePending({ at: p.at, ops: merged, error: String(e && e.message || e), tries: (p.tries || 0) + 1 });
         else writePending(null);
         /* فشل الإرسال عند الفتح كمان بيعيد المحاولة لوحده، مش بس فشل الحفظ */
-        if (kind !== 'auth' && merged.length) scheduleRetry();
+        if (kind !== 'auth' && kind !== 'no-session' && merged.length) scheduleRetry();
         return withStorage({ ok: false, written: 0, pending: merged.length, rejected: 0, kind, error: e });
       }
       /* دائم: نعزل العملية المرفوضة، ننقلها للطابور المرفوض، ونكمّل الباقي */
@@ -1520,16 +1527,16 @@
           /* split.good اتبعتت واحدة واحدة بالفعل — تتحسب مرسلة، وإلا تفضل في الطابور للأبد */
           clearSentOps([...((r2 && r2.sent) || []), ...split.good]);
           const left = readPending();
-          lastSaveError = null;
+          lastSaveError = null; lastFailKind = null;
           return withStorage({ ok: refused === 0 && !(left && left.ops.length), written: ((r2 && r2.written) || 0) + split.good.length, pending: left ? left.ops.length : 0, rejected: refused, kind: refused ? 'permanent' : '', reason: why });
         } catch (e2) {
-          lastSaveError = e2;
+          lastSaveError = e2; lastFailKind = classifySaveError(e2);
           const again = mergeOps(withCurrentQueue(merged, diffToOps(computeDiff())), []);
           writePending(again.length ? { at: p.at, ops: again, error: String(e2 && e2.message || e2), tries: (p.tries || 0) + 1 } : null);
           return withStorage({ ok: false, written: split.good.length, pending: again.length, rejected: refused, kind: classifySaveError(e2), error: e2 });
         }
       }
-      lastSaveError = null;
+      lastSaveError = null; lastFailKind = null;
       return withStorage({ ok: refused === 0, written: split.good.length, pending: 0, rejected: refused, kind: refused ? 'permanent' : '', reason: why });
     }
   }

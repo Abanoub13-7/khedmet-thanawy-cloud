@@ -1297,20 +1297,12 @@ begin
     hdr := '';
   end;
   v_src := left(md5(coalesce(nullif(trim(regexp_replace(hdr, '^.*,', '')), ''), 'unknown')), 12);
-  /* العدّ لكل مصدر، وقبل أي إدخال: مصدر واحد ما يصرفش رصيد غيره. */
-  select count(*) filter (where f.src = v_src), count(*) into fails, total
-    from public.kt_token_failures f
-   where f.at > now() - interval '1 minute';
-  /* وسقف عام أعلى بكتير: لو حد بيلفّ المصادر عشان يعدّي الحد الفردي، الخدمة كلها بتقفل
-     دقيقة بدل ما تفضل مفتوحة بلا أي حد. الصفوف القديمة (src = '') بتتحسب في السقف
-     العام بس، ومش بتقع في bucket حد. */
-  if total > 300 then raise exception 'busy'; end if;
-  if fails > 40 then raise exception 'busy'; end if;
-  if p_token is null or p_token !~ '^[A-Za-z0-9_\-]{16,80}$' then
-    insert into public.kt_token_failures (at, src) values (now(), v_src);
-    return null;
+  /* البحث الأول، والعدّ على مسار الفشل بس: الحدّ بيمنع التخمين، وما بيمنعش مخدوم
+     معاه رمز صحيح إنه يفتح صفحته. قبل كده كان العدّ قبل البحث، فلمّا يعدّي الإجمالي
+     السقف كان المخدوم الصح بياخد «busy» برضه. */
+  if p_token is not null and p_token ~ '^[A-Za-z0-9_\-]{16,80}$' then
+    select t.student_id into sid from public.kt_student_tokens t where t.token = p_token and not t.disabled;
   end if;
-  select t.student_id into sid from public.kt_student_tokens t where t.token = p_token and not t.disabled;
   -- طالب الاختبار مالوش صفحة مخدوم ولا امتحان: التوكن يتعامل كأنه غلط
   if sid is not null and (public.kt__is_test(sid, null)
        or exists (select 1 from public.kt_students s where s.id = sid
@@ -1318,6 +1310,13 @@ begin
     sid := null;
   end if;
   if sid is null then
+    /* هنا بس بيتحسب الفشل: لكل مصدر، وسقف عام أعلى بكتير (600 في الدقيقة) بيمسك اللي
+       بيلفّ المصادر. السقف ده كمان على الفشل بس، فمخدوم معاه رمز صحيح بيدخل في أي وقت. */
+    select count(*) filter (where f.src = v_src), count(*) into fails, total
+      from public.kt_token_failures f
+     where f.at > now() - interval '1 minute';
+    if total > 600 then raise exception 'busy'; end if;
+    if fails > 40 then raise exception 'busy'; end if;
     insert into public.kt_token_failures (at, src) values (now(), v_src);
     delete from public.kt_token_failures where at < now() - interval '1 day';
     perform pg_sleep(0.4);
@@ -2731,6 +2730,10 @@ begin
      نفسها (الصف والحالة والنشاط وتواريخ التخرج) مش على رقم الإصدار: الرقم بيتحرك مع
      أي كتابة من التطبيق نفسه، فما بيفرقش بين تعديل حقيقي ومزامنة عادية. */
   for b in select * from jsonb_array_elements(coalesce(run->'after', '[]'::jsonb)) loop
+    /* القراءة دي من غير فلتر علامة الاختبار بقصد: بتلف على أكواد مسجّلة في لقطة الترقية
+       نفسها، وkt_promote بيرفض أي طالب اختبار قبل ما يسجّل أي حاجة، فمفيش لقطة ممكن
+       تحتوي كود اختبار. الفلتر هنا مش ناقص — لو حد «صلّحه» بعدين، هيكسر التراجع لصف
+       حقيقي بدل ما يحمي حاجة. */
     select s.data into cur_data from public.kt_students s where s.id = b->>'id' for update;
     if cur_data is null then
       bad := bad || jsonb_build_array(b->>'id');
@@ -2753,6 +2756,10 @@ begin
 
   /* الاسترجاع: القيم اللي الترقية سجّلتها قبل ما تغيّر */
   for b in select * from jsonb_array_elements(coalesce(run->'before', '[]'::jsonb)) loop
+    /* القراءة دي من غير فلتر علامة الاختبار بقصد: بتلف على أكواد مسجّلة في لقطة الترقية
+       نفسها، وkt_promote بيرفض أي طالب اختبار قبل ما يسجّل أي حاجة، فمفيش لقطة ممكن
+       تحتوي كود اختبار. الفلتر هنا مش ناقص — لو حد «صلّحه» بعدين، هيكسر التراجع لصف
+       حقيقي بدل ما يحمي حاجة. */
     select s.data into cur_data from public.kt_students s where s.id = b->>'id' for update;
     if cur_data is null then continue; end if;
     if coalesce(b->>'grade', '') = '' then cur_data := cur_data - 'grade';

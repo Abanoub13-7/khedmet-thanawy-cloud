@@ -153,7 +153,7 @@
     const btn = k => `<button type="button" class="st-btn ${k}" data-st="${k}" aria-pressed="${st === k}"${lockedAtt ? ' disabled' : ''}>${LABEL[k]}</button>`;
     return `<div class="roster-row att-row ${st} ${isPending ? 'is-pending' : ''}" data-sid="${esc(s.id)}">
       <label class="att-check"><input type="checkbox" data-sel ${selected.has(s.id) ? 'checked' : ''} aria-label="تحديد ${esc(s.name)}"></label>
-      <div class="roster-name">${esc(s.name)}<span class="roster-sub">${esc(s.grade)}${s.education ? ' · ' + esc(s.education) : ''}${s.active === false ? ' · غير نشط' : ''}${isPending ? ' · <b class="pend-dot">● غير محفوظ</b>' : ''}${!isPending && st && lastRecs.get(s.id) && lastRecs.get(s.id).recordedBy ? ' · <span class="rec-by">سجّله: ' + esc(lastRecs.get(s.id).recordedBy) + '</span>' : ''}</span></div>
+      <div class="roster-name">${esc(s.name)}<span class="roster-sub">${esc(s.grade)}${s.education ? ' · ' + esc(s.education) : ''}${s.active === false ? ' · غير نشط' : ''}${isPending ? ' · <b class="pend-dot">● على الجهاز، لسه ما اترفعش</b>' : ''}${!isPending && st && lastRecs.get(s.id) && lastRecs.get(s.id).recordedBy ? ' · <span class="rec-by">سجّله: ' + esc(lastRecs.get(s.id).recordedBy) + '</span>' : ''}</span></div>
       <div class="seg-status" role="group" aria-label="حالة ${esc(s.name)}">${btn('present')}${btn('absent')}${btn('excused')}</div>
     </div>`;
   }
@@ -164,10 +164,24 @@
     if (!root.KTDrafts || !mid) return;
     const d = root.KTDrafts.value('attendance', mid);
     if (!d || !d.marks) return;
-    let n = 0;
-    Object.keys(d.marks).forEach(sid => { const st = d.marks[sid]; if (st !== (saved.get(sid) || '')) { pending.set(sid, st); n++; } });
+    /* المسودة بتتحط جنب اللي مستني، مش فوقه: اللي في الذاكرة (أو في الطابور) أحدث من المسودة
+       دايمًا، لأن المسودة اتكتبت قبل الريفريش. والعدّاد بيعدّ اللي اتضاف فعلًا، مش اللي في المسودة —
+       الشكل القديم كان بيقول «رجّعت 5» وأربعة منهم كانوا مستنيين أصلًا، فالشاشة كانت بتضيّع الحساب
+       اللي الخادم شافه في الشريط. */
+    let added = 0, kept = 0;
+    Object.keys(d.marks).forEach(sid => {
+      const st = d.marks[sid];
+      if (st === (saved.get(sid) || '')) return;
+      if (pending.has(sid)) { kept++; return; }      /* في الذاكرة أحدث: ما يتكتبش فوقه */
+      pending.set(sid, st); added++;
+    });
     draftBase = (d.base && d.base.hash) || null;
-    if (n) draftNote = 'رجّعت ' + n + ' علامة كنت مسجلها ولسه ما اتحفظتش (من مسودة على الجهاز). راجعها واضغط «حفظ الحضور».';
+    if (added || kept) {
+      const parts = [];
+      if (added) parts.push('رجّعت ' + added + ' علامة كنت مسجلها ولسه ما اتحفظتش (من مسودة على الجهاز)');
+      if (kept) parts.push(kept + ' علامة كانت مستنية عندك بالفعل، مش من المسودة');
+      draftNote = parts.join('، ') + '. راجعها واضغط «حفظ الحضور».';
+    }
   }
   function renderDraftNote() {
     const el = $('attDraftNote'); if (!el) return;

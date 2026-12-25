@@ -4923,13 +4923,16 @@ export async function runUnit() {
           const perSource = /f\.src = v_src/.test(body) && !/f\.src = src\b/.test(body);
           const fingerprint = /src := left\(md5\(coalesce\(/.test(body);
           const lastHop = /regexp_replace\(hdr, '\^\.\*,', ''\)/.test(body);
-          const globalCeiling = /if total > 300 then raise exception 'busy'/.test(body);
+          const globalCeiling = /if total > 600 then raise exception 'busy'/.test(body);
           const stamped = /insert into public\.kt_token_failures \(at, src\)/.test(body);
           const column = /create table public\.kt_token_failures \([\s\S]{0,200}?src text/.test(sql);
-          const checkedBeforeInsert = body.indexOf('if fails > 40') > -1
-            && body.indexOf('if fails > 40') < body.indexOf("if p_token is null");
-          return { ok: perSource && fingerprint && lastHop && globalCeiling && stamped && column && checkedBeforeInsert,
-            detail: JSON.stringify({ perSource, fingerprint, lastHop, globalCeiling, stamped, column, checkedBeforeInsert }) };
+          /* الحدّ بيتحسب على مسار الفشل بس: بحث الرمز الأول، والعدّ بعده — عشان مخدوم
+             معاه رمز صحيح ما ياخدش «busy» أبدًا. */
+          const lookupFirst = body.indexOf('select t.student_id into sid from public.kt_student_tokens') > -1
+            && body.indexOf('select t.student_id into sid from public.kt_student_tokens') < body.indexOf('if fails > 40');
+          const ceiling600 = /if total > 600 then raise exception 'busy'/.test(body);
+          return { ok: perSource && fingerprint && lastHop && globalCeiling && stamped && column && lookupFirst && ceiling600,
+            detail: JSON.stringify({ perSource, fingerprint, lastHop, globalCeiling, stamped, column, lookupFirst, ceiling600 }) };
         });
 
         r.check('I324', 'a round reminder can only be fired by the admin or a servant who has items in that round', () => {
@@ -4956,6 +4959,144 @@ export async function runUnit() {
           const recorded = /0027/.test(inv);
           return { ok: column && fns && markerFilters && recorded,
             detail: JSON.stringify({ column, fns, markerFilters, recorded }) };
+        });
+
+        r.check('I326', 'no function declares a variable that shadows a column of a table it queries, so a plpgsql body cannot compile and then fail at call time', () => {
+          /* الحادثة اللي الفحص ده اتولد منها: 0027 استخدم متغير اسمه src وعمود اسمه src
+             في نفس الاستعلام، فالدالة اتعملت بنجاح ورمت «column reference "src" is
+             ambiguous» عند أول نداء — أربع دقايق صفحة المخدوم واقفة. الفحص بيمسك الفئة
+             نفسها في أي دالة، مش السطر ده. */
+          const sql = read('supabase/schema.sql');
+          const TYPES = new Set(['text','int','integer','boolean','jsonb','timestamptz','uuid','bigint','record','numeric','date','time','interval','varchar','json','smallint','real','double','character']);
+          const tables = {};
+          const tre = /create table public\.([a-z_0-9]+) \(([\s\S]*?)\n\);/g;
+          let tm;
+          while ((tm = tre.exec(sql))) {
+            const cols = new Set();
+            tm[2].split('\n').forEach(line => {
+              line = line.trim();
+              if (!line || line.startsWith('--') || line.startsWith('constraint')) return;
+              cols.add(line.split(/\s+/)[0].replace(/,$/, ''));
+            });
+            tables[tm[1]] = cols;
+          }
+          const offenders = [];
+          const fre = /CREATE OR REPLACE FUNCTION public\.([a-z_0-9]+)\(([^)]*)\)([\s\S]*?)\$function\$;/g;
+          let fm;
+          while ((fm = fre.exec(sql))) {
+            const name = fm[1], body = fm[3];
+            const declPart = body.includes('declare') ? body.slice(body.indexOf('declare') + 7, body.indexOf('begin')) : '';
+            const vars = new Set();
+            declPart.split('\n').forEach(line => {
+              line = line.replace(/\/\*[\s\S]*?\*\//g, '').trim().replace(/;$/,'');
+              if (!line) return;
+              line = line.replace(/\s*:=\s*.*$/, '');
+              line.split(/\s+/).forEach(tok => {
+                if (/^[a-z_][a-z_0-9]*$/.test(tok) && !TYPES.has(tok)) vars.add(tok);
+              });
+            });
+            const used = new Set((body.match(/\b(?:from|join|update|into)\s+(?:public\.)?(kt_[a-z_0-9]+)/gi) || [])
+              .map(x => x.replace(/^[a-z]+\s+(?:public\.)?/i, '').toLowerCase()));
+            vars.forEach(v => {
+              used.forEach(t => {
+                if (!(tables[t] || new Set()).has(v)) return;
+                const bare = new RegExp('(?<![.\\w])' + v + '(?![\\w.])', 'g');
+                let bm;
+                while ((bm = bare.exec(body))) {
+                  const ls = body.lastIndexOf('\n', bm.index) + 1;
+                  const line = body.slice(ls, body.indexOf('\n', bm.index) === -1 ? body.length : body.indexOf('\n', bm.index));
+                  if (/\b(select|where|filter|update|insert|values|set)\b/i.test(line) && line.includes(t)) {
+                    offenders.push(name + ': variable «' + v + '» collides with a column of ' + t);
+                    break;
+                  }
+                }
+              });
+            });
+          }
+          return { ok: offenders.length === 0, detail: JSON.stringify({ offenders: [...new Set(offenders)] }) };
+        });
+
+        r.check('I327', 'the member page tells a server fault apart from a network drop instead of blaming the member’s connection', () => {
+          /* FWD-5: خطأ «column reference src is ambiguous» طلع للمخدوم كـ«مفيش اتصال»،
+             فدوّر على نتّه بدل ما يشوف إن العطل عندنا. */
+          const s = read('student.js');
+          const hasServerBranch = /السيرفر مش قادر يرد دلوقتي/.test(s);
+          const hasNetBranch = /مفيش اتصال/.test(s) && /navigator\.onLine === false/.test(s);
+          const split = s.indexOf('const netDown') > -1 && s.indexOf('const netDown') < s.indexOf('السيرفر مش قادر يرد دلوقتي');
+          return { ok: hasServerBranch && hasNetBranch && split, detail: JSON.stringify({ hasServerBranch, hasNetBranch, split }) };
+        });
+
+        r.check('I328', 'closing a round carries its still-pending items into the next round and names how many will carry before the admin confirms', () => {
+          /* F5: الإقفال كان بيرمي البنود اللي لسه ما اتزارتش — لا بتتنقل ولا حد بيشوف
+             مين ما اتزارش. الدايلوج بقى بيقول العدد والوجهة قبل التأكيد، والبنود بتتنقل
+             في نفس الحفظة. */
+          const src = read('rounds-ui.js');
+          const body = src.slice(src.indexOf('async function closeRound('), src.indexOf('async function closeRound(') + 2600);
+          const collectsPending = /const pending = \(S\(\)\.roundItems \|\| \[\]\)\.filter\(/.test(body);
+          const namesCount = /'هينتقل: ' \+ pending\.length \+ ' بند/.test(body);
+          const moves = /pending\.forEach\(i => \{ i\.roundId = dest\.id; moved\+\+; \}\)/.test(body);
+          const createsWhenNoTarget = /created = newCarryRound\(/.test(body) && /function newCarryRound\(/.test(src);
+          const singleCommit = (body.match(/await persist\(\)/g) || []).length === 1;
+          return { ok: collectsPending && namesCount && moves && createsWhenNoTarget && singleCommit,
+            detail: JSON.stringify({ collectsPending, namesCount, moves, createsWhenNoTarget, singleCommit }) };
+        });
+
+        r.check('I329', 'the pending-save strip maps each reason to its own words — an expired session, a missing session, a refusal and a dead network never share a sentence', () => {
+          /* الشريط كان بيقول «مستني النت» لأي تعديل معلّق، حتى لما السبب جلسة منتهية.
+             والفحص القديم كان بيقبل أي جملة من قايمة، وده بيمرّر «السيرفر رفض» على شبكة قاطعة.
+             دلوقتي كل سبب لازم يكون ملزوق بجملته هو: القاعدة ← الجملة، مش القاعدة ← مجموعة. */
+          const ds = read('data-service.js');
+          const exposes = /reason: lastFailKind/.test(ds);
+          const sets = /lastFailKind = kind;/.test(ds) && /lastFailKind = classifySaveError\(/.test(ds);
+          const classifiesNoSession = /if \(code === 'no-session'\) return 'no-session';/.test(ds);
+          const ss = read('save-state.js');
+          const map = {
+            auth: /reason === 'auth'\s*\?\s*'انتهت الجلسة — '/.test(ss),
+            noSession: /reason === 'no-session'\s*\?\s*'محتاج تسجيل دخول — '/.test(ss),
+            permanent: /reason === 'permanent'\s*\?\s*'السيرفر رفض ' \+ n/.test(ss),
+            network: /: 'مستني النت — ' \+ n \+ ' تعديل محفوظ على الجهاز';/.test(ss),
+            notStored: /'مش محفوظ على الجهاز — ' \+ n \+ ' تعديل في الذاكرة بس'/.test(ss),
+          };
+          /* ومفيش سبب بيتكتب بجملة سبب تاني: كل جملة بتيجي مرة واحدة في سلسلة الشريط */
+          const strip = ss.slice(ss.indexOf('const waiting ='), ss.indexOf('box.innerHTML', ss.indexOf('const waiting =')));
+          const once = ['انتهت الجلسة — ', 'محتاج تسجيل دخول — ', 'السيرفر رفض ', 'مستني النت — ', 'مش محفوظ على الجهاز — ']
+            .every(t => (strip.split(t).length - 1) === 1);
+          const ok = exposes && sets && classifiesNoSession && Object.values(map).every(Boolean) && once;
+          return { ok, detail: JSON.stringify({ exposes, sets, classifiesNoSession, map, once }) };
+        });
+
+        r.check('I330', 'a reload cannot raise the leave-confirmation, but a navigation the user made still can', () => {
+          /* الخادم شاف النافذة تفتح لوحده بعد ريلود والشبكة قاطعة: التطبيق بيعيد بناء الشاشة
+             ويستدعي go() وهو بيرجّع المسودة، والنافذة بتقراها «المستخدم سايب الشاشة». هي مش كده.
+             الحماية بقت مشروطة بدليل إن المستخدم هو اللي بيتحرك، واللمسة بتوصل قبل الـclick. */
+          const ui = read('ui.js');
+          const gated = /if \(userActed && KTAttendance\.hasPending\(\) && activeView === 'attendance'/.test(ui);
+          const flag = /let userActed = false;/.test(ui);
+          const gestures = /\['pointerdown', 'keydown', 'touchstart'\]\.forEach/.test(ui) && /capture: true, once: true/.test(ui);
+          const stillPrompts = /okText: 'تجاهل والانتقال'/.test(ui) && /KTAttendance\.discardPending\(\)/.test(ui);
+          return { ok: gated && flag && gestures && stillPrompts, detail: JSON.stringify({ gated, flag, gestures, stillPrompts }) };
+        });
+
+        r.check('I331', 'the draft restore adds what is missing instead of overwriting what is already pending, and says only the delta', () => {
+          /* أربعة في الشريط وخمسة في النافذة: الاسترجاع كان بيكتب المسودة فوق اللي في الذاكرة
+             ويكتب في الرسالة عدد المسودة مش عدد اللي اتضاف. */
+          const a = read('attendance.js');
+          const start = a.indexOf('function restoreDraft(');
+          const body = a.slice(start, a.indexOf('function renderDraftNote', start));
+          const skipsQueued = /if \(pending\.has\(sid\)\) \{ kept\+\+; return; \}/.test(body);
+          const countsAdded = /pending\.set\(sid, st\); added\+\+;/.test(body);
+          const noteIsDelta = /if \(added\) parts\.push\('رجّعت ' \+ added/.test(body);
+          const saysKept = /parts\.push\(kept \+ ' علامة كانت مستنية عندك بالفعل/.test(body);
+          const noBlindSet = !/Object\.keys\(d\.marks\)\.forEach\(sid => \{ const st = d\.marks\[sid\]; if \(st !== \(saved\.get\(sid\) \|\| ''\)\) \{ pending\.set/.test(body);
+          return { ok: skipsQueued && countsAdded && noteIsDelta && saysKept && noBlindSet, detail: JSON.stringify({ skipsQueued, countsAdded, noteIsDelta, saysKept, noBlindSet }) };
+        });
+
+        r.check('I332', 'a mark waiting on the device says it is on the device, not that it is unsaved', () => {
+          /* «غير محفوظ» كانت بتتقري «هيضيع»، والمسودة على الجهاز فعلًا. */
+          const a = read('attendance.js');
+          const onDevice = /<b class="pend-dot">● على الجهاز، لسه ما اترفعش<\/b>/.test(a);
+          const noOld = !/<b class="pend-dot">● غير محفوظ<\/b>/.test(a);
+          return { ok: onDevice && noOld, detail: JSON.stringify({ onDevice, noOld }) };
         });
 
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {

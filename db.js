@@ -144,11 +144,21 @@
     return client;
   }
 
+  /* مفيش جلسة ≠ الجلسة انتهت. الاتنين محتاجين دخول، لكن واحدة منهم بس معناها إن حاجة بايظة.
+     الفرق من رد قراءة الجلسة نفسها: خطأ من الـSDK = جلسة منتهية أو مرفوضة، ومفيش خطأ = مفيش جلسة
+     على الجهاز أصلًا. ده ما بيعملش أي طلب شبكة: «مفيش جلسة» ما ينفعش يتقرر من السيرفر وهو مش موجود. */
   async function open() {
     const c = await ensureClient();
-    let sess = null;
-    try { const r = await c.auth.getSession(); sess = r && r.data && r.data.session ? r.data.session : null; } catch (_) { sess = null; }
-    if (!sess) throw new KTDBError('محتاج تسجيل دخول الأول.', null, 'auth');
+    let sess = null, sessErr = null;
+    try {
+      const r = await c.auth.getSession();
+      sess = r && r.data && r.data.session ? r.data.session : null;
+      sessErr = (r && r.error) || null;
+    } catch (e) { sess = null; sessErr = e; }
+    if (!sess) {
+      if (sessErr) throw new KTDBError('انتهت الجلسة أو مفيش صلاحية. سجّل دخولك من جديد.', sessErr, 'auth');
+      throw new KTDBError('محتاج تسجيل دخول الأول.', null, 'no-session');
+    }
     return c;
   }
 
