@@ -168,13 +168,19 @@
   /* أي طلب للشيرفر له سقف زمني. من غير السقف ده، اتصال بيتعلّق (الراديو بينام والسوكيت مفتوح)
      بيسيب الـ await للأبد: لا رد ولا خطأ، فالشاشة تفضل واقفة على شاشة الافتتاح من غير أي رسالة. */
   const NET_TIMEOUT = 15000;
+  /* المتصفح لما بيقول «مفيش نت» إحنا بنحاول برضه (طلب فاشل أرخص من شغل ما بيروحش)،
+     بس بمهلة قصيرة: جهاز مش متصل فعلًا ما يستناش 15 ثانية على كل علامة. */
+  const OFFLINE_NET_TIMEOUT = 5000;
+  let netTimeoutMs = NET_TIMEOUT;
+  function setNetTimeout(ms) { netTimeoutMs = (ms && ms > 0) ? Math.min(NET_TIMEOUT, Math.max(1000, ms)) : NET_TIMEOUT; }
   function withNetTimeout(p, what) {
+    const budget = netTimeoutMs;
     return new Promise((res, rej) => {
       const t = setTimeout(() => {
-        const e = new Error((what || 'request') + ': timeout after ' + NET_TIMEOUT + 'ms');
+        const e = new Error((what || 'request') + ': timeout after ' + budget + 'ms');
         e.ktTimeout = true;
         rej(e);
-      }, NET_TIMEOUT);
+      }, budget);
       Promise.resolve(p).then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); });
     });
   }
@@ -646,6 +652,7 @@
     getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta, getMetaAnywhere, startWarmPull,
     /* تنفيذ دفعة عمليات جاهزة (بنستخدمها لعزل عملية مرفوضة عن الطابور) */
     applyOps: (buffer) => flush(buffer),
+    setNetTimeout, OFFLINE_NET_TIMEOUT,
     takeApplyReports,
     isOpen: () => !!client,
     onVersionChange: fn => { versionChangeHandler = fn; },

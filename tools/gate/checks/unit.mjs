@@ -550,6 +550,39 @@ export async function runUnit() {
 
 
 
+      /* I338: المتصفح بيقول «مفيش نت» والنت شغال. الكود القديم كان بيرجع قبل ما يجرّب،
+         فالشريط يقول «مستني النت» والزر ما بيعملش حاجة. */
+      await run('I338', 'a browser that calls itself offline is a hint, not a veto: the send still happens and the queue drains', async () => {
+        D.dropPending();
+        fake.state.failWrites = false; fake.state.rejectWhen = null; fake.state.rejectError = null;
+        D.state.attendance.push({ id: 'A-OFF', meetingId: 'W-SCAN', studentId: 'S1', status: 'present', markedAt: '2026-12-21T14:00:00.000Z' });
+        fake.state.rpcCalls.length = 0;
+        sb.navigator.onLine = false;
+        const res = await D.commitQueued();
+        const sent = fake.state.sentBatches.length;
+        const pending = (D.pendingInfo() || {}).count || 0;
+        sb.navigator.onLine = true;
+        return { ok: res.ok === true && sent > 0 && pending === 0, detail: JSON.stringify({ ok: res.ok, sent, pending }) };
+      });
+
+      /* I339: رفض سيرفر بكود مش في القائمة كان بيتصنّف «مؤقت» فيحبس الطابور كله.
+         دلوقتي بيتعزل: العملية الوحيدة المرفوضة تروح للمرفوض، والباقي يعدي. */
+      await run('I339', 'a server rejection the classifier does not know isolates that operation instead of parking the queue behind it', async () => {
+        D.dropPending();
+        fake.state.failWrites = false;
+        D.state.attendance.push({ id: 'A-GOOD', meetingId: 'W-SCAN', studentId: 'S1', status: 'present', markedAt: '2026-12-21T15:00:00.000Z' });
+        D.state.attendance.push({ id: 'A-BAD', meetingId: 'W-SCAN', studentId: 'S2', status: 'present', markedAt: '2026-12-21T15:00:01.000Z' });
+        fake.state.rejectWhen = ops => (ops || []).some(o => o && o.id === 'A-BAD');
+        fake.state.rejectError = Object.assign(new Error('refused'), { cause: { status: 400, message: 'something we have never seen' } });
+        let res = null;
+        try { res = await D.commitQueued(); } catch (e) { res = { threw: String(e && e.message) }; }
+        const info = D.pendingInfo() || {};
+        fake.state.rejectWhen = null; fake.state.rejectError = null;
+        const left = info.count || 0;
+        const rejected = info.rejected || 0;
+        return { ok: left === 0 && rejected >= 1, detail: JSON.stringify({ ok: res && res.ok, kind: res && res.kind, left, rejected }) };
+      });
+
       /* I196: التعارض مش نجاح — كان بيرجع ok:true وكل مستدعي يعلن «تم» */
       await run('I196', 'a conflict is not a successful save', async () => {
         fake.DB.takeApplyReports = () => [{ at: Date.now(), ops: 1, report: { revs: [], conflicts: [{ store: 'attendance', id: 'A-CF', rev: 4, by: 'خادم تاني', server: { id: 'A-CF', meetingId: 'W-SCAN', studentId: 'S1', status: 'absent' } }] } }];
@@ -567,10 +600,12 @@ export async function runUnit() {
         return { ok: !!mine && other === null && (D.pendingInfo() || {}).rejected >= 1, detail: JSON.stringify({ mine: !!mine, other: !!other, rejected: (D.pendingInfo() || {}).rejected }) };
       });
 
-      await run('I183', 'a save made while the device reports offline schedules its own retry', async () => {
-        /* المسار السريع بيرجع قبل الـcatch، فلو ما سلّحناش المؤقت مفيش حاجة هتعيد المحاولة غير
-           حدث online — وده مش بييجي لو المتصفح غلط في onLine أو الشبكة اتنقلت. */
+      await run('I183', 'a save that fails while the device reports offline schedules its own retry', async () => {
+        /* الشبكة ميتة فعلًا (مش بس المتصفح بيقول كده): المحاولة بترجع بخطأ، والمؤقت لازم يتسلّح
+           — وإلا مفيش حاجة هتعيد المحاولة غير حدث online، وده مش بييجي لو المتصفح غلط في onLine. */
         sb.navigator.onLine = false;
+        fake.state.rejectWhen = () => true;
+        fake.state.rejectError = Object.assign(new Error('Failed to fetch'), { cause: { status: 0, message: 'Failed to fetch' } });
         D.clearRetry();
         D.state.students.push({ id: 'S-OFF2', name: 'كيرلس', grade: 'أولى ثانوي', active: true });
         await D.commitQueued();
@@ -580,11 +615,12 @@ export async function runUnit() {
         const flushed = await D.flushPending();
         const scheduledFlush = D.retryState().scheduled;
         sb.navigator.onLine = true;
+        fake.state.rejectWhen = null; fake.state.rejectError = null;
         D.clearRetry();
         await D.flushPending();
         return {
-          ok: scheduledCommit === true && scheduledFlush === true && flushed.offline === true,
-          detail: JSON.stringify({ scheduledCommit, scheduledFlush, offline: flushed.offline }),
+          ok: scheduledCommit === true && scheduledFlush === true,
+          detail: JSON.stringify({ scheduledCommit, scheduledFlush, kind: flushed.kind }),
         };
       });
 
@@ -595,11 +631,14 @@ export async function runUnit() {
         sb.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
         D.state.students.push({ id: 'S-QTA', name: 'مينا', grade: 'أولى ثانوي', active: true });
         const first = await D.commitQueued();
-        /* نرجّع الذاكرة لحالة اللقطة: الطابور فيه شغل، بس مفيش تغيير جديد — ده المسار السريع */
-        D.state.students = D.state.students.filter(x => x.id !== 'S-QTA');
+        /* تعديل تاني والشبكة ميتة: السؤال نفسه — الحفظ ما يقولش إن الشغل على الجهاز وهو مش عليه. */
+        D.state.students.push({ id: 'S-QTB', name: 'مريم', grade: 'أولى ثانوي', active: true });
         sb.navigator.onLine = false;
+        fake.state.rejectWhen = () => true;
+        fake.state.rejectError = Object.assign(new Error('Failed to fetch'), { cause: { status: 0, message: 'Failed to fetch' } });
         const second = await D.commitQueued();
         sb.navigator.onLine = true;
+        fake.state.rejectWhen = null; fake.state.rejectError = null;
         sb.localStorage.setItem = realSet;
         D.clearRetry();
         D.dropPending();
@@ -610,10 +649,12 @@ export async function runUnit() {
         };
       });
 
-      await run('I180', 'a save with the device offline returns at once, sends nothing, and keeps the work on the device', async () => {
-        /* المسح بيعمل حفظ لكل مسحة. لو الجهاز بيقول إنه مش متصل، ما ينفعش نستنى مهلة الشبكة
-           (15 ثانية) لكل مسحة — الشغل يتكتب على الجهاز ويرجع فورًا. */
+      await run('I180', 'a save with the device offline still tries, keeps the work on the device, and returns at once', async () => {
+        /* المسح بيعمل حفظ لكل مسحة. المتصفح بيقول «مفيش نت»: بنجرّب برضه (محاولة فاشلة أرخص من
+           شغل ما بيروحش)، بس ما نستناش مهلة الشبكة 15 ثانية لكل مسحة — الشغل على الجهاز والرجوع فوري. */
         sb.navigator.onLine = false;
+        fake.state.rejectWhen = () => true;
+        fake.state.rejectError = Object.assign(new Error('Failed to fetch'), { cause: { status: 0, message: 'Failed to fetch' } });
         const rpcBefore = fake.state.rpcCalls.length;
         D.state.students.push({ id: 'S-OFF', name: 'مارينا', grade: 'تانية ثانوي', active: true });
         const t0 = Date.now();
@@ -623,10 +664,11 @@ export async function runUnit() {
         const flushed = await D.flushPending();
         const rpcAfter = fake.state.rpcCalls.length;
         sb.navigator.onLine = true;
+        fake.state.rejectWhen = null; fake.state.rejectError = null;
+        D.clearRetry();
         return {
-          ok: res.ok === true && res.offline === true && pending > 0 && ms < 100 && rpcAfter === rpcBefore
-            && flushed.offline === true && flushed.pending > 0,
-          detail: JSON.stringify({ ms, pending, rpc: rpcAfter - rpcBefore, res, flushed }),
+          ok: res.ok === false && pending > 0 && ms < 500 && flushed.pending > 0,
+          detail: JSON.stringify({ ms, pending, kind: res.kind, flushedPending: flushed.pending, rpc: rpcAfter - rpcBefore }),
         };
       });
 

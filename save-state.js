@@ -49,6 +49,10 @@
           ? 'محتاج تسجيل دخول — ' + n + ' تعديل محفوظ على الجهاز، هيترفع بعد الدخول'
           : reason === 'permanent'
           ? 'السيرفر رفض ' + n + ' تعديل — السبب في الإعدادات'
+          /* «مستني النت» على سيرفر رد 500 بتوجّه الخادم يبص على نتّه وهو مشكلة سيرفر.
+             الرقم نفسه بيخلّي التقرير sentence مش صورة. */
+          : reason === 'transient' && info && info.lastErrorStatus
+          ? 'السيرفر رد ' + info.lastErrorStatus + ' — ' + n + ' تعديل محفوظ على الجهاز'
           : 'مستني النت — ' + n + ' تعديل محفوظ على الجهاز';
     box.innerHTML = '<span class="ss-dot" aria-hidden="true"></span>' +
       '<span class="ss-txt">' + waiting + '</span>' +

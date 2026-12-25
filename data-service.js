@@ -858,6 +858,8 @@
     const last = rj.length ? rj[rj.length - 1] : null;
     return {
       count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, reason: lastFailKind, notStored: pendingStoreFailed,
+      lastErrorStatus: (() => { const c = lastSaveError && lastSaveError.cause; return Number((c && (c.status || c.code)) || 0) || 0; })(),
+      lastErrorText: String(((lastSaveError && lastSaveError.cause && lastSaveError.cause.message) || (lastSaveError && lastSaveError.message) || '')).slice(0, 120),
       rejected: rj.length, rejectedDropped: readDropped(),
       lastRejected: last ? { label: last.label || opLabel(last.op), reason: last.reason, at: last.at } : null,
       corrupt: corruptInfo, corruptKeys: corruptKeys(), blocked: corruptBlocked, legacy: legacyPending(),
@@ -889,7 +891,11 @@
     if (pg === 'P0001' || pg === '42501' || pg === '23505' || pg === '23514' || pg === '23503') return 'permanent';
     if (code === 'constraint') return 'permanent';
     if (code === 'server' && /مش مسموح|مُنهى|منهى|غير موجود|غير صالح|مفيش صلاحية|مرفوض|مش متربط|لازم يكون/.test(text)) return 'permanent';
-    return 'transient';
+    /* السيرفر رد برد فعل مش معروفة: نعزلها بدل ما نحبس الطابور كله عليها (نفس شكل قفل
+       الاجتماع). الانقطاع والشبكة والـ5xx بيفضلوا مؤقت — دول مش ذنب العملية. */
+    const status = Number(cause && cause.status) || 0;
+    const transport = /fetch|network|timeout|abort|offline|failed to/i.test(text) || status === 0 || status >= 500 || status === 408 || status === 429;
+    return transport ? 'transient' : 'permanent';
   }
   /* سبب الرفض بكلام السيرفر نفسه لو عربي، وإلا جملة واضحة من غير أي كود */
   function serverReason(e) {
@@ -1351,6 +1357,18 @@
   function retryState() { return { scheduled: !!retryTimer, tries: retryTries }; }
   function clearRetry() { if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; } retryTries = 0; }
   /* إعادة المحاولة بتبدأ من حدث online، لكن ما تقفش عليه: مؤقت بيكمل لوحده ما دام فيه معلّق */
+  /* المتصفح بيقول «مفيش نت»؟ ده مؤشر، مش حكم. محاولة فاشلة بتكلّف ثانية، ورفض المحاولة
+     بيكلّف الخادم ليلته. فبنجرّب دايمًا — بمهلة أقصر لو المتصفح شايف نفسه أوفلاين، عشان ما
+     نعلّقش المسح ١٥ ثانية على كل علامة على جهاز مش متصل فعلًا. */
+  async function attemptSend(fn) {
+    const hinted = typeof navigator !== 'undefined' && navigator && navigator.onLine === false;
+    const db = root.KTDB;
+    const canTune = hinted && db && typeof db.setNetTimeout === 'function';
+    if (canTune) db.setNetTimeout(db.OFFLINE_NET_TIMEOUT || 5000);
+    try { return await fn(); }
+    finally { if (canTune) db.setNetTimeout(0); }
+  }
+
   function scheduleRetry() {
     if (retryTimer) return;
     const wait = BACKOFF_MS[Math.min(retryTries, BACKOFF_MS.length - 1)];
@@ -1397,18 +1415,9 @@
       if (pendingStoreFailed) { const q = readPending(); return { ok: false, notStored: true, kind: 'storage', written: 0, pending: q ? q.ops.length : 0 }; }
     }
     /* ٢) نحاول نرفع كل حاجة؛ لو نجح، بنمسح اللي اتبعت بس — مش الطابور كله.
-       والجهاز اللي بيقول إنه مش متصل ما بنستناش مهلة الشبكة عليه: الشغل اتكتب على الجهاز
-       فوق، وهيروح مع أول محاولة تنجح. ده اللي بيخلّي المسح السريع ما يستناش 15 ثانية. */
-    if (typeof navigator !== 'undefined' && navigator && navigator.onLine === false) {
-      /* مهم: نسلّح المؤقت هنا. المسار ده بيرجع قبل الـcatch، فلو ما سلّحناهوش مفيش حاجة هتعيد
-         المحاولة غير حدث online — وده مش بييجي لو المتصفح غلط في onLine أو الشبكة اتنقلت. */
-      if ((readPending() || { ops: [] }).ops.length) scheduleRetry();
-      /* withStorage هنا مش تزيين: لو المخزن على الجهاز فشل، الشغل في الذاكرة بس، والرد لازم
-         يقول كده — مش «مستني النت» على شغل مش محفوظ. */
-      return withStorage({ ok: true, written: 0, pending: (readPending() || { ops: [] }).ops.length, conflicts: 0, offline: true });
-    }
+       الشغل اتكتب على الجهاز فوق، فمحاولة فاشلة مش بتضيّع حاجة. */
     try {
-      const r = await commit();
+      const r = await attemptSend(commit);
       /* الحساب ممكن يتبدّل أثناء الإرسال: ما نمسحش ولا نكتب في طابور الحساب الجديد بعمليات A */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: (r && r.written) || 0, pending: (readPending() || { ops: [] }).ops.length };
       lastSaveError = null; lastFailKind = null;
@@ -1460,13 +1469,8 @@
     const p = readPending();
     if (!p) return withStorage({ ok: true, written: 0, pending: 0, rejected: 0 });
     opsToState(p.ops);                        // بس للصفوف اللي ملهاش تعديل محلي أحدث
-    /* نفس السبب: جهاز مش متصل ما يستناش مهلة الشبكة، والطابور يفضل زي ما هو */
-    if (typeof navigator !== 'undefined' && navigator && navigator.onLine === false) {
-      if (p.ops.length) scheduleRetry();
-      return withStorage({ ok: true, written: 0, pending: p.ops.length, rejected: 0, offline: true });
-    }
     try {
-      const r = await commit();
+      const r = await attemptSend(commit);
       /* الإرسال ممكن يطول، والحساب ممكن يتبدّل في النص: الطابور اللي هنمسح منه مش طابور A */
       if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, written: (r && r.written) || 0, pending: (readPending() || { ops: [] }).ops.length, rejected: 0 };
       lastSaveError = null; lastFailKind = null;
