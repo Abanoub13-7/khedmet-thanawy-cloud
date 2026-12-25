@@ -5,6 +5,8 @@
 --   1) revoke truncate, references, trigger, maintain on all tables in schema public
 --      from anon and from authenticated — the default Supabase ACL hands all four to
 --      both roles on every table a migration creates; 0025 cleaned kt_students only.
+--      (Corrected after the bridge review's catalogue read: of the 16 tables that still
+--      carried them, 15 had all four and kt_auditlog had three, never TRUNCATE.)
 --   2) revoke execute on kt__round_has(text,text) from public, anon and authenticated
 --      — it is SECURITY DEFINER and answers a yes/no question about a member.
 -- Depends on: 0025 (which cleaned kt_students).
@@ -24,9 +26,9 @@
 --     functions owned by postgres or supabase_functions_admin, created by migrations.
 --   - MAINTAIN: PG17 maintenance rights. No function body contains VACUUM, ANALYZE,
 --     REINDEX, CLUSTER or LOCK TABLE; maintenance runs as postgres.
---   - kt__round_has: three call sites, all inside SECURITY DEFINER functions owned by
---     postgres (kt__servant_check, kt_pull twice). No policy expression references it,
---     public holds no views, and the client never calls it.
+--   - kt__round_has: four call sites in two functions (kt_pull twice, kt__servant_check
+--     twice), all inside SECURITY DEFINER functions owned by postgres. No policy
+--     expression references it, public holds no views, and the client never calls it.
 -- Deliberately NOT touched: SELECT/INSERT/UPDATE/DELETE for the two roles (the app's
 --   DML surface), the same four for service_role, and kt__student_by_token's grant to
 --   authenticated (rate-limited, 128-bit tokens — recorded in the audit as looked at).
