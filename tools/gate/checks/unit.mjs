@@ -5041,16 +5041,28 @@ export async function runUnit() {
             detail: JSON.stringify({ collectsPending, namesCount, moves, createsWhenNoTarget, singleCommit }) };
         });
 
-        r.check('I329', 'the pending-save strip names the real reason — an expired session is not shown as waiting for the network', () => {
-          /* الشريط كان بيقول «مستني النت» لأي تعديل معلّق، حتى لما السبب جلسة منتهية،
-             فالخادم كان بيتوجّه لنتّه بدل ما يسجّل دخول. */
+        r.check('I329', 'the pending-save strip maps each reason to its own words — an expired session, a missing session, a refusal and a dead network never share a sentence', () => {
+          /* الشريط كان بيقول «مستني النت» لأي تعديل معلّق، حتى لما السبب جلسة منتهية.
+             والفحص القديم كان بيقبل أي جملة من قايمة، وده بيمرّر «السيرفر رفض» على شبكة قاطعة.
+             دلوقتي كل سبب لازم يكون ملزوق بجملته هو: القاعدة ← الجملة، مش القاعدة ← مجموعة. */
           const ds = read('data-service.js');
           const exposes = /reason: lastFailKind/.test(ds);
           const sets = /lastFailKind = kind;/.test(ds) && /lastFailKind = classifySaveError\(/.test(ds);
+          const classifiesNoSession = /if \(code === 'no-session'\) return 'no-session';/.test(ds);
           const ss = read('save-state.js');
-          const authText = /reason === 'auth'/.test(ss) && /انتهت الجلسة — ' \+ n \+ ' تعديل محفوظ على الجهاز، سجّل دخولك تاني/.test(ss);
-          const netOnlyDefault = /: 'مستني النت — ' \+ n \+ ' تعديل محفوظ على الجهاز'/.test(ss);
-          return { ok: exposes && sets && authText && netOnlyDefault, detail: JSON.stringify({ exposes, sets, authText, netOnlyDefault }) };
+          const map = {
+            auth: /reason === 'auth'\s*\?\s*'انتهت الجلسة — '/.test(ss),
+            noSession: /reason === 'no-session'\s*\?\s*'محتاج تسجيل دخول — '/.test(ss),
+            permanent: /reason === 'permanent'\s*\?\s*'السيرفر رفض ' \+ n/.test(ss),
+            network: /: 'مستني النت — ' \+ n \+ ' تعديل محفوظ على الجهاز';/.test(ss),
+            notStored: /'مش محفوظ على الجهاز — ' \+ n \+ ' تعديل في الذاكرة بس'/.test(ss),
+          };
+          /* ومفيش سبب بيتكتب بجملة سبب تاني: كل جملة بتيجي مرة واحدة في سلسلة الشريط */
+          const strip = ss.slice(ss.indexOf('const waiting ='), ss.indexOf('box.innerHTML', ss.indexOf('const waiting =')));
+          const once = ['انتهت الجلسة — ', 'محتاج تسجيل دخول — ', 'السيرفر رفض ', 'مستني النت — ', 'مش محفوظ على الجهاز — ']
+            .every(t => (strip.split(t).length - 1) === 1);
+          const ok = exposes && sets && classifiesNoSession && Object.values(map).every(Boolean) && once;
+          return { ok, detail: JSON.stringify({ exposes, sets, classifiesNoSession, map, once }) };
         });
 
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
