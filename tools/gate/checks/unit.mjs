@@ -4911,6 +4911,53 @@ export async function runUnit() {
             detail: JSON.stringify({ offenders: offenders.slice(0, 40), offenderCount: offenders.length, fnBad }) };
         });
 
+        r.check('I323', 'the token failure counter is kept per source with a global ceiling above it, so one stranger cannot close the student page for every member and a rotating one still cannot run without limit', () => {
+          /* F1: العدّاد كان واحد للكل، فـ41 رمز غلط في دقيقة من شخص واحد كان بيقفل
+             صفحة المخدوم وبدء الامتحان على 62 مخدوم. الحدّ بقى لكل مصدر، وبيتفحص قبل
+             أي إدخال عشان مصدر ما يصرفش رصيد غيره. */
+          const sql = read('supabase/schema.sql');
+          const i = sql.indexOf('CREATE OR REPLACE FUNCTION public.kt__student_by_token(');
+          const body = i < 0 ? '' : sql.slice(i, sql.indexOf('$function$;', i));
+          /* المتغير لازم يكون v_src: الاسم src بيتعارض مع عمود الجدول، والاستعلام بيرمي
+             «column reference "src" is ambiguous» وقت النداء — حصل فعلًا في 0027. */
+          const perSource = /f\.src = v_src/.test(body) && !/f\.src = src\b/.test(body);
+          const fingerprint = /src := left\(md5\(coalesce\(/.test(body);
+          const lastHop = /regexp_replace\(hdr, '\^\.\*,', ''\)/.test(body);
+          const globalCeiling = /if total > 300 then raise exception 'busy'/.test(body);
+          const stamped = /insert into public\.kt_token_failures \(at, src\)/.test(body);
+          const column = /create table public\.kt_token_failures \([\s\S]{0,200}?src text/.test(sql);
+          const checkedBeforeInsert = body.indexOf('if fails > 40') > -1
+            && body.indexOf('if fails > 40') < body.indexOf("if p_token is null");
+          return { ok: perSource && fingerprint && lastHop && globalCeiling && stamped && column && checkedBeforeInsert,
+            detail: JSON.stringify({ perSource, fingerprint, lastHop, globalCeiling, stamped, column, checkedBeforeInsert }) };
+        });
+
+        r.check('I324', 'a round reminder can only be fired by the admin or a servant who has items in that round', () => {
+          /* F3: أي حساب شغّال كان يقدر يبعت تذكير جولة مش بتاعته لكل الخدامين. */
+          const sql = read('supabase/schema.sql');
+          const i = sql.indexOf('CREATE OR REPLACE FUNCTION public.kt_round_notify(');
+          const body = i < 0 ? '' : sql.slice(i, sql.indexOf('$function$;', i));
+          const guarded = /if p_mode = 'remind' and me not in \('admin', 'test_admin'\)/.test(body);
+          const ownsRound = /i\.data->>'roundId' = p_round_id[\s\S]{0,200}?i\.data->>'servantId' = public\.kt__sid\(\)/.test(body);
+          const refuses = /التذكير ده لجولة مش بتاعتك/.test(body);
+          return { ok: guarded && ownsRound && refuses, detail: JSON.stringify({ guarded, ownsRound, refuses }) };
+        });
+
+        r.check('I325', 'migration 0027 exists with the four replacements and the column, and §5 records it before applying', () => {
+          let mig = '';
+          try { mig = read('supabase/migrations/0027_token_limit_per_source_and_marker_filters.sql'); } catch (_) { mig = ''; }
+          const column = /alter table public\.kt_token_failures add column if not exists src text/.test(mig);
+          const fns = ['kt__student_by_token', 'kt_round_notify', 'kt_unpromote', 'kt_student_revs']
+            .every(n => mig.includes('CREATE OR REPLACE FUNCTION public.' + n + '('));
+          const markerFilters = /not public\.kt__is_test\(m\.id, m\.data\)/.test(mig)
+            && /not public\.kt__is_test\(r\.id, r\.data\)/.test(mig)
+            && /where not public\.kt__is_test\(s\.id, s\.data\)/.test(mig);
+          const inv = read('docs/INVARIANTS.md');
+          const recorded = /0027/.test(inv);
+          return { ok: column && fns && markerFilters && recorded,
+            detail: JSON.stringify({ column, fns, markerFilters, recorded }) };
+        });
+
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
           /* طلبه ٢٣:٤٥: نفس الكارت بيتقرأ تاني فالموبايل بيفضل يهتز. الحضور نفسه صح
              (بيتعدّ مرة واحدة) — اللي غلط إن الإحساس بيتكرر. الفحص بيشغّل feedback الحقيقية
