@@ -4911,21 +4911,25 @@ export async function runUnit() {
             detail: JSON.stringify({ offenders: offenders.slice(0, 40), offenderCount: offenders.length, fnBad }) };
         });
 
-        r.check('I323', 'the token failure counter is kept per source, so one stranger cannot close the student page for every member', () => {
+        r.check('I323', 'the token failure counter is kept per source with a global ceiling above it, so one stranger cannot close the student page for every member and a rotating one still cannot run without limit', () => {
           /* F1: العدّاد كان واحد للكل، فـ41 رمز غلط في دقيقة من شخص واحد كان بيقفل
              صفحة المخدوم وبدء الامتحان على 62 مخدوم. الحدّ بقى لكل مصدر، وبيتفحص قبل
              أي إدخال عشان مصدر ما يصرفش رصيد غيره. */
           const sql = read('supabase/schema.sql');
           const i = sql.indexOf('CREATE OR REPLACE FUNCTION public.kt__student_by_token(');
           const body = i < 0 ? '' : sql.slice(i, sql.indexOf('$function$;', i));
-          const perSource = /f\.src = src and f\.at > now\(\) - interval '1 minute'/.test(body);
+          /* المتغير لازم يكون v_src: الاسم src بيتعارض مع عمود الجدول، والاستعلام بيرمي
+             «column reference "src" is ambiguous» وقت النداء — حصل فعلًا في 0027. */
+          const perSource = /f\.src = v_src/.test(body) && !/f\.src = src\b/.test(body);
           const fingerprint = /src := left\(md5\(coalesce\(/.test(body);
+          const lastHop = /regexp_replace\(hdr, '\^\.\*,', ''\)/.test(body);
+          const globalCeiling = /if total > 300 then raise exception 'busy'/.test(body);
           const stamped = /insert into public\.kt_token_failures \(at, src\)/.test(body);
           const column = /create table public\.kt_token_failures \([\s\S]{0,200}?src text/.test(sql);
           const checkedBeforeInsert = body.indexOf('if fails > 40') > -1
             && body.indexOf('if fails > 40') < body.indexOf("if p_token is null");
-          return { ok: perSource && fingerprint && stamped && column && checkedBeforeInsert,
-            detail: JSON.stringify({ perSource, fingerprint, stamped, column, checkedBeforeInsert }) };
+          return { ok: perSource && fingerprint && lastHop && globalCeiling && stamped && column && checkedBeforeInsert,
+            detail: JSON.stringify({ perSource, fingerprint, lastHop, globalCeiling, stamped, column, checkedBeforeInsert }) };
         });
 
         r.check('I324', 'a round reminder can only be fired by the admin or a servant who has items in that round', () => {

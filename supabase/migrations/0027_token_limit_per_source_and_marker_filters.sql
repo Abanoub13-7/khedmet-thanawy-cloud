@@ -3,29 +3,35 @@
 --   علامة الاختبار في kt_unpromote وkt_student_revs
 -- Date: 2026-12-25 (recorded in INVARIANTS §5 BEFORE applying)
 -- Statement: one column plus one index, and four functions replaced. No data change.
---   1) kt_token_failures gains `src` (a 12-hex fingerprint of the caller's first
---      x-forwarded-for hop) and an index on (src, at). F1: the counter was global, so a
---      stranger with 41 bad tokens in a minute closed the student page and exam start for
---      all 62 members for that minute. The count is now per source, and it is checked
---      before any insert, so one source cannot spend another's budget.
+--   1) kt_token_failures gains `src` (a 12-hex fingerprint of the LAST x-forwarded-for
+--      hop) and an index on (src, at). F1: the counter was global, so a stranger with 41
+--      bad tokens in a minute closed the student page and exam start for all 62 members
+--      for that minute. The count is now per source and is checked before any insert, so
+--      one source cannot spend another's budget. A second, much higher ceiling (300
+--      failures a minute across every source) keeps a rotating attacker from turning the
+--      per-source limit into no limit at all.
 --   2) kt_round_notify: 'remind' now requires the admin, or a servant who has items in
 --      that round. F3: before, any active account could fire the service-wide reminder
 --      for a round that was not his.
---   3) kt_unpromote: the "a meeting started after the promotion" and "a round started
---      after the promotion" scans now skip test rows. F10: a test-lab meeting could block
---      a real promotion undo.
+--   3) kt_unpromote: the meeting and round scans that decide whether a promotion can be
+--      undone now skip test rows. F10: a test-lab meeting could block a real undo.
 --   4) kt_student_revs: skips test rows, matching what kt_pull already hides from the
 --      admin. F10.
 -- Depends on: 0025, 0026.
--- Verification: per-source behaviour proved in a rolled-back block (41 failures from one
---   fingerprint raise busy for that fingerprint while another still resolves a good
---   token); a servant's reminder for a foreign round refused and for his own accepted;
---   kt_unpromote refusing on a real meeting and not on a test one; kt_student_revs
---   returning no test id; then the live export diffed against the mirror with zero
---   differences, I52 green, and counts unchanged.
+-- Verification: a rolled-back block proving the per-source limit, the global ceiling,
+--   the reminder ownership, the marker filters, and unchanged counts; then a live export
+--   diffed against the regenerated mirror. Zero drift proves the mirror is consistent
+--   with the database, not that it is correct — correctness rests on this file and on
+--   I323-I325.
 -- Revert: drop the column and index, and re-create the four functions from the 0026
 --   definitions in supabase/schema.sql at main 389c7f6.
 -- ============================================================================
+-- Which x-forwarded-for hop is trusted is a property of the gateway, and it was NOT
+-- measured: the edge is Supabase's own, and a probe needs a function that echoes the
+-- header, which is a schema change I would not make outside a migration. The LAST hop
+-- is used because it holds either way: if the edge overwrites the header, the last value
+-- is the client it saw; if the edge appends, the value it adds is last and anything the
+-- client sent stays to the left without splitting the bucket.
 
 alter table public.kt_token_failures add column if not exists src text not null default '';
 create index if not exists kt_token_failures_src_at on public.kt_token_failures (src, at);
@@ -37,21 +43,26 @@ CREATE OR REPLACE FUNCTION public.kt__student_by_token(p_token text)
  SET search_path TO 'public'
 AS $function$
 declare
-  sid text; fails int; src text;
+  sid text; fails int; total int; hdr text; src text;
 begin
-  /* المصدر: أول عنوان في x-forwarded-for اللي بيحطه الـgateway، ومتخزّن كبصمة مش كنص
-     خام. لو الهيدر مش موجود (نداء داخلي أو بيئة تانية) كلهم بيتحسبوا تحت 'unknown'. */
+  /* المصدر: آخر عنوان في سلسلة x-forwarded-for، متخزّن كبصمة (12 hex) مش كنص خام.
+     آخر عنوان مش أوله بقصد: لو الـgateway بيستبدل القيمة دي هي اللي شافها هو، ولو
+     بيضيف عليها فالقيمة اللي بيحطها هو بتبقى في الآخر وأي قيمة يبعتها العميل بتفضل
+     على الشمال فمش بتأثر على التقسيم. لو الهيدر مش موجود كله بيتحسب تحت 'unknown'. */
   begin
-    src := left(md5(coalesce(
-      nullif(current_setting('request.headers', true), '')::jsonb->>'x-forwarded-for',
-      'unknown')), 12);
+    hdr := coalesce(nullif(current_setting('request.headers', true), '')::jsonb->>'x-forwarded-for', '');
   exception when others then
-    src := 'unknown';
+    hdr := '';
   end;
-  /* العدّ لكل مصدر، وقبل أي إدخال: محاولات مصدر واحد ما تقفلش صفحة كل المخدومين،
-     ومحاولة واحدة مش بتتعدّى الحد ده ما بتحسبش على غيرها. */
-  select count(*) into fails from public.kt_token_failures f
-   where f.src = src and f.at > now() - interval '1 minute';
+  src := left(md5(coalesce(nullif(trim(regexp_replace(hdr, '^.*,', '')), ''), 'unknown')), 12);
+  /* العدّ لكل مصدر، وقبل أي إدخال: مصدر واحد ما يصرفش رصيد غيره. */
+  select count(*) filter (where f.src = src), count(*) into fails, total
+    from public.kt_token_failures f
+   where f.at > now() - interval '1 minute';
+  /* وسقف عام أعلى بكتير: لو حد بيلفّ المصادر عشان يعدّي الحد الفردي، الخدمة كلها بتقفل
+     دقيقة بدل ما تفضل مفتوحة بلا أي حد. الصفوف القديمة (src = '') بتتحسب في السقف
+     العام بس، ومش بتقع في bucket حد. */
+  if total > 300 then raise exception 'busy'; end if;
   if fails > 40 then raise exception 'busy'; end if;
   if p_token is null or p_token !~ '^[A-Za-z0-9_\-]{16,80}$' then
     insert into public.kt_token_failures (at, src) values (now(), src);
@@ -72,7 +83,7 @@ begin
   end if;
   update public.kt_student_tokens t set last_used_at = now() where t.student_id = sid;
   return sid;
-end $function$
+end $function$;
 
 CREATE OR REPLACE FUNCTION public.kt_round_notify(p_round_id text, p_mode text DEFAULT 'start'::text)
  RETURNS integer
@@ -135,7 +146,7 @@ begin
     n := n + 1;
   end loop;
   return n;
-end $function$
+end $function$;
 
 CREATE OR REPLACE FUNCTION public.kt_unpromote(p_year text, p_reason text DEFAULT ''::text)
  RETURNS jsonb
@@ -275,7 +286,7 @@ begin
   insert into public.kt_pulse(id, at) values (1, now()) on conflict (id) do update set at = now();
 
   return run;
-end $function$
+end $function$;
 
 CREATE OR REPLACE FUNCTION public.kt_student_revs()
  RETURNS jsonb
@@ -294,5 +305,5 @@ begin
     from public.kt_students s
    where not public.kt__is_test(s.id, s.data)
   ), '[]'::jsonb);
-end $function$
+end $function$;
 

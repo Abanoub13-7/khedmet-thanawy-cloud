@@ -1285,24 +1285,29 @@ CREATE OR REPLACE FUNCTION public.kt__student_by_token(p_token text)
  SET search_path TO 'public'
 AS $function$
 declare
-  sid text; fails int; src text;
+  sid text; fails int; total int; hdr text; v_src text;
 begin
-  /* المصدر: أول عنوان في x-forwarded-for اللي بيحطه الـgateway، ومتخزّن كبصمة مش كنص
-     خام. لو الهيدر مش موجود (نداء داخلي أو بيئة تانية) كلهم بيتحسبوا تحت 'unknown'. */
+  /* المصدر: آخر عنوان في سلسلة x-forwarded-for، متخزّن كبصمة (12 hex) مش كنص خام.
+     آخر عنوان مش أوله بقصد: لو الـgateway بيستبدل القيمة دي هي اللي شافها هو، ولو
+     بيضيف عليها فالقيمة اللي بيحطها هو بتبقى في الآخر وأي قيمة يبعتها العميل بتفضل
+     على الشمال فمش بتأثر على التقسيم. لو الهيدر مش موجود كله بيتحسب تحت 'unknown'. */
   begin
-    src := left(md5(coalesce(
-      nullif(current_setting('request.headers', true), '')::jsonb->>'x-forwarded-for',
-      'unknown')), 12);
+    hdr := coalesce(nullif(current_setting('request.headers', true), '')::jsonb->>'x-forwarded-for', '');
   exception when others then
-    src := 'unknown';
+    hdr := '';
   end;
-  /* العدّ لكل مصدر، وقبل أي إدخال: محاولات مصدر واحد ما تقفلش صفحة كل المخدومين،
-     ومحاولة واحدة مش بتتعدّى الحد ده ما بتحسبش على غيرها. */
-  select count(*) into fails from public.kt_token_failures f
-   where f.src = src and f.at > now() - interval '1 minute';
+  v_src := left(md5(coalesce(nullif(trim(regexp_replace(hdr, '^.*,', '')), ''), 'unknown')), 12);
+  /* العدّ لكل مصدر، وقبل أي إدخال: مصدر واحد ما يصرفش رصيد غيره. */
+  select count(*) filter (where f.src = v_src), count(*) into fails, total
+    from public.kt_token_failures f
+   where f.at > now() - interval '1 minute';
+  /* وسقف عام أعلى بكتير: لو حد بيلفّ المصادر عشان يعدّي الحد الفردي، الخدمة كلها بتقفل
+     دقيقة بدل ما تفضل مفتوحة بلا أي حد. الصفوف القديمة (src = '') بتتحسب في السقف
+     العام بس، ومش بتقع في bucket حد. */
+  if total > 300 then raise exception 'busy'; end if;
   if fails > 40 then raise exception 'busy'; end if;
   if p_token is null or p_token !~ '^[A-Za-z0-9_\-]{16,80}$' then
-    insert into public.kt_token_failures (at, src) values (now(), src);
+    insert into public.kt_token_failures (at, src) values (now(), v_src);
     return null;
   end if;
   select t.student_id into sid from public.kt_student_tokens t where t.token = p_token and not t.disabled;
@@ -1313,7 +1318,7 @@ begin
     sid := null;
   end if;
   if sid is null then
-    insert into public.kt_token_failures (at, src) values (now(), src);
+    insert into public.kt_token_failures (at, src) values (now(), v_src);
     delete from public.kt_token_failures where at < now() - interval '1 day';
     perform pg_sleep(0.4);
     return null;
