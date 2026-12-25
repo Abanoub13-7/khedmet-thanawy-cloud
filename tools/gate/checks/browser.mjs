@@ -2822,6 +2822,41 @@ export async function runBrowser(opts = {}) {
       return { ok: bad.length === 0, detail: JSON.stringify(seen) };
     });
 
+    /* I176c: الشارة «بدون إنترنت» ما توسّعش الصفحة.
+       المقيس على الموقع الحقيقي: على شاشة 412 كان عرض الصفحة 547، والشارة لوحدها 311 لأن
+       white-space:nowrap من غير min-width:0 ولا overflow. النتيجة إن كل شاشة بتتبهدل أول ما
+       النت يقطع، والشارة اللي المفروض تقول آخر مزامنة بتبقى سبب إن المستخدم ما يشوفش حاجة.
+       الفحص بيدوّر كل الشاشات بثلاث عروض وبأطول نص واقعي، وبيقارن بعرض الشاشة نفسه — مش
+       بـclientWidth، لأن المتصفح بيوسّع الـlayout viewport ويفضل scrollWidth = clientWidth
+       وهو باين سليم. */
+    await step('I176c', 'the offline pill cannot widen the page: every screen fits 360, 412 and 768 with the longest text', async p => {
+      const views = ['dashboard', 'students', 'attendance', 'plans', 'outreach', 'rounds', 'contests', 'regularity', 'reports', 'settings', 'servants'];
+      const widths = [360, 412, 768];
+      const bad = [];
+      try {
+        for (const w of widths) {
+          await p.setViewportSize({ width: w, height: 900 });
+          for (const v of views) {
+            await p.evaluate(vv => { try { window.go(vv); } catch (_) { } }, v);
+            await p.waitForTimeout(80);
+            const m = await p.evaluate(() => {
+              const LONG = 'بدون إنترنت · آخر مزامنة ٢٥/١٢/٢٠٢٦، ١١:٥٩ م · ١٢ معلّق';
+              const b = document.getElementById('offlineBadge');
+              if (b) { b.hidden = false; const s = b.querySelector('span'); if (s) s.textContent = LONG; }
+              return {
+                inner: window.innerWidth,
+                sw: document.documentElement.scrollWidth,
+                cw: document.documentElement.clientWidth,
+                badge: b ? Math.round(b.getBoundingClientRect().width) : 0,
+              };
+            });
+            if (m.sw > w + 1) bad.push({ w, v, sw: m.sw, inner: m.inner, badge: m.badge });
+          }
+        }
+      } finally { await p.setViewportSize({ width: 390, height: 844 }); }
+      return { ok: bad.length === 0, detail: JSON.stringify(bad.slice(0, 8)) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

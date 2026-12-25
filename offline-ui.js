@@ -20,7 +20,19 @@
   function paint(first) {
     const on = navigator.onLine !== false;
     document.body.classList.toggle('is-offline', !on);
-    const b = $('offlineBadge'); if (b) { b.hidden = on; const t = b.querySelector('span'); if (t && !on) t.textContent = badgeText(); }
+    const b = $('offlineBadge');
+    if (b) {
+      b.hidden = on;
+      const t = b.querySelector('span');
+      /* النص بيتقص على الشاشات الضيقة عشان ما يوسّعش الصفحة، فالنص الكامل لازم يفضل متاح:
+         في title للمتصفح، وبلمسة الشارة بتظهر في رسالة. آخر مزامنة هو سبب وجودها. */
+      if (!on) {
+        const full = badgeText();
+        if (t) t.textContent = full;
+        b.title = full;
+        if (!b.dataset.wired) { b.dataset.wired = '1'; b.addEventListener('click', () => say(b.title || badgeText())); }
+      }
+    }
     if (!first && on !== wasOnline) say(on ? 'رجع الإنترنت.' : 'مفيش إنترنت. البيانات مش هتظهر لحد ما الاتصال يرجع.');
     wasOnline = on;
   }
