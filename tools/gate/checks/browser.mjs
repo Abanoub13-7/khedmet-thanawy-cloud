@@ -2858,6 +2858,46 @@ export async function runBrowser(opts = {}) {
       return { ok: bad.length === 0, detail: JSON.stringify(bad.slice(0, 8)) };
     });
 
+    /* I176e: المسح الكامل لكل الشاشات على كل العروض — مع قياس، مش مع تقليل.
+       أول نسخة من ده قتلت الطبقة: العملية خرجت بكود 1 من غير فحص فاشل ومن غير ملخص،
+       وده توقيع عملية ماتت مش فحص رسب. فبدل ما نقلل التغطية، بنقيس بين كل شاشة والتانية
+       الذاكرة وعدد الصفحات المفتوحة، ونطبعهم في اللوج — فلو مات تاني، آخر سطر بيقول
+       على أنهي شاشة وبأي ذاكرة. لو السبب في التطبيق (مستمع بيتسرّب مع كل تنقّل) مش في
+       الهارنس، ده هيبان في نفس السطور. */
+    await step('I176e', 'the full screen walk at 360, 412 and 768 stays inside the viewport, measured per screen', async p => {
+      const views = ['dashboard', 'students', 'attendance', 'plans', 'outreach', 'rounds', 'contests', 'regularity', 'reports', 'settings', 'servants'];
+      const bad = [];
+      let steps = 0;
+      const mark = tag => {
+        const rss = Math.round(process.memoryUsage().rss / 1048576);
+        let pages = -1; try { pages = p.context().pages().length; } catch (_) { }
+        console.log('[I176e] ' + tag + ' rss=' + rss + 'MB pages=' + pages);
+        return { rss, pages };
+      };
+      try {
+        mark('start');
+        for (const w of pillWidths) {
+          await p.setViewportSize({ width: w, height: 900 });
+          for (const v of views) {
+            steps++;
+            try {
+              await p.evaluate(vv => { try { window.go(vv); } catch (_) { } }, v);
+              await p.waitForTimeout(80);
+              const m = await forcePill(p);
+              const mem = mark('w=' + w + ' v=' + v);
+              if (m.sw > w + 1) bad.push({ w, v, sw: m.sw, inner: m.inner, rss: mem.rss });
+            } catch (e) {
+              bad.push({ w, v, threw: String(e && e.message || e).slice(0, 90) });
+              mark('w=' + w + ' v=' + v + ' THREW');
+            }
+          }
+        }
+        mark('end');
+      } catch (e) { bad.push({ threw: String(e && e.message || e).slice(0, 120) }); }
+      finally { try { await p.setViewportSize({ width: 390, height: 844 }); } catch (_) { } }
+      return { ok: bad.length === 0 && steps === pillWidths.length * views.length, detail: JSON.stringify({ steps, bad: bad.slice(0, 8) }) };
+    });
+
     /* I176d: النص الكامل للشارة لازم يبقى متاح بلمسة فعلية.
        القص بـellipsis حل مشكلة العرض، لكنه بيدفن وقت آخر مزامنة ورا نص مقصوص — ووقت آخر
        مزامنة هو سبب وجود الشارة. فالبوابة بتضغط عليها زي المستخدم (click حقيقي، مش قراءة كود)
