@@ -2857,6 +2857,41 @@ export async function runBrowser(opts = {}) {
       return { ok: bad.length === 0, detail: JSON.stringify(bad.slice(0, 8)) };
     });
 
+    /* I176d: النص الكامل للشارة لازم يبقى متاح بلمسة فعلية.
+       القص بـellipsis حل مشكلة العرض، لكنه بيدفن وقت آخر مزامنة ورا نص مقصوص — ووقت آخر
+       مزامنة هو سبب وجود الشارة. فالبوابة بتضغط عليها زي المستخدم (click حقيقي، مش قراءة كود)
+       وبتتأكد إن الرسالة طلعت بالنص الكامل مش بالمقصوص. */
+    await step('I176d', 'tapping the truncated offline pill shows the full sync line, and the tap is not swallowed', async p => {
+      const c = p.context();
+      await p.setViewportSize({ width: 360, height: 760 });
+      await c.setOffline(true);
+      await p.evaluate(() => { try { window.dispatchEvent(new Event('offline')); } catch (_) { } });
+      await p.waitForTimeout(400);
+      const before = await p.evaluate(() => {
+        const b = document.getElementById('offlineBadge');
+        const s = b && b.querySelector('span');
+        return {
+          visible: !!b && !b.hidden,
+          text: b ? (b.innerText || '').replace(/\s+/g, ' ').trim() : '',
+          title: b ? (b.title || '') : '',
+          truncated: !!(s && s.scrollWidth > s.clientWidth + 1),
+          sw: document.documentElement.scrollWidth,
+          inner: window.innerWidth,
+        };
+      });
+      let clicked = true;
+      try { await p.click('#offlineBadge', { timeout: 4000 }); } catch (e) { clicked = false; }
+      await p.waitForTimeout(300);
+      const after = await p.evaluate(() => {
+        const t = document.getElementById('toast');
+        return { shown: !!t && t.classList.contains('show'), text: t ? (t.textContent || '') : '' };
+      });
+      await c.setOffline(false);
+      const ok = before.visible && before.truncated && before.title.length > 10 && clicked
+        && after.shown && /بدون إنترنت|آخر مزامنة/.test(after.text) && after.text.length >= before.title.length;
+      return { ok, detail: JSON.stringify({ before, clicked, after }) };
+    });
+
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
