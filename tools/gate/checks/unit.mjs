@@ -5099,6 +5099,44 @@ export async function runUnit() {
           return { ok: onDevice && noOld, detail: JSON.stringify({ onDevice, noOld }) };
         });
 
+        /* I333–I335: كارت حسابات الخدام. الصف كان بيعرض الإيميل مكان الاسم،
+           وخمس أزرار بنفس الوزن فيهم «حذف». الفحص بيشغّل accountRow نفسها. */
+        r.check('I333', 'an account row names the servant it is bound to, and the email shows once — as an address, never as the identity line', () => {
+          /* الصف القديم كان بيحط الإيميل في سطر الاسم لما مفيش اسم، فيتكتب مرتين:
+             مرة كاسم ومرة تحت. الفحص بيقيس الحالتين. */
+          const sb = load(makeSandbox(), 'team-ui.js');
+          const nameOf = row => (row.match(/<strong class="acct-name[^"]*">([^<]*)</) || [])[1] || '';
+          const mailOf = row => (row.match(/<span class="acct-mail">([^<]*)</) || [])[1] || '';
+          const mailAsName = row => /<strong class="acct-name[^"]*">[^<]*@/.test(row);
+          const bound = sb.KTTeamUI.accountRow({ userId: 'u1', role: 'servant', name: 'ت.شيرين جاد', email: 'v001@thanawy.local', servantId: 's3', active: true }, 'u-me');
+          const nameless = sb.KTTeamUI.accountRow({ userId: 'u2', role: 'servant', name: null, email: 'temp.account@thanawy.local', servantId: null, active: true }, 'u-me');
+          const ok = nameOf(bound) === 'ت.شيرين جاد' && mailOf(bound) === 'v001@thanawy.local'
+            && mailOf(nameless) === 'temp.account@thanawy.local' && !mailAsName(bound) && !mailAsName(nameless);
+          return { ok, detail: JSON.stringify({ bound: nameOf(bound), boundMail: mailOf(bound), nameless: nameOf(nameless), namelessMail: mailOf(nameless), mailAsName: mailAsName(bound) || mailAsName(nameless) }) };
+        });
+
+        r.check('I334', 'an account with no servant says so plainly — no invented name, and the email never stands in as one', () => {
+          const sb = load(makeSandbox(), 'team-ui.js');
+          const nameOf = row => (row.match(/<strong class="acct-name[^"]*">([^<]*)</) || [])[1] || '';
+          const none = sb.KTTeamUI.accountRow({ userId: 'u2', role: 'servant', name: null, email: 'temp.account@thanawy.local', servantId: null, active: true }, 'u-me');
+          const gone = sb.KTTeamUI.accountRow({ userId: 'u3', role: 'servant', name: null, email: 'old.account@thanawy.local', servantId: 's-gone', active: true }, 'u-me');
+          const emailAsName = /<strong class="acct-name[^"]*">[^<]*@/.test(none) || /<strong class="acct-name[^"]*">[^<]*@/.test(gone);
+          return { ok: nameOf(none) === 'مفيش خادم مربوط' && nameOf(gone) === 'الخادم المربوط مش موجود في القائمة' && !emailAsName, detail: JSON.stringify({ none: nameOf(none), gone: nameOf(gone), emailAsName }) };
+        });
+
+        r.check('I335', 'the status reads as a state and the destructive action is no longer drawn at the same weight as it', () => {
+          const sb = load(makeSandbox(), 'team-ui.js');
+          const row = sb.KTTeamUI.accountRow({ userId: 'u1', role: 'servant', name: 'خادم', email: 's@x', servantId: 's1', active: true }, 'u-me');
+          const buttons = (row.match(/<button/g) || []).length;
+          const mini = (row.match(/class="mini-btn/g) || []).length;
+          const delBtn = (row.match(/<button[^>]*data-del="[^"]*"[^>]*>/) || [''])[0];
+          const delIsLink = /class="acct-link danger"/.test(delBtn) && !/mini-btn/.test(delBtn);
+          const statusIsChip = /<span class="chip acct-state/.test(row) && !/<button[^>]*>نشط</.test(row);
+          const off = sb.KTTeamUI.accountRow({ userId: 'u4', role: 'servant', name: 'خادم', email: 's@x', servantId: 's4', active: false }, 'u-me');
+          const offIsState = /acct-state is-off/.test(off) && /data-enable/.test(off) && !/data-disable/.test(off);
+          return { ok: mini === 1 && buttons === 4 && delIsLink && statusIsChip && offIsState, detail: JSON.stringify({ mini, buttons, delIsLink, statusIsChip, offIsState }) };
+        });
+
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
           /* طلبه ٢٣:٤٥: نفس الكارت بيتقرأ تاني فالموبايل بيفضل يهتز. الحضور نفسه صح
              (بيتعدّ مرة واحدة) — اللي غلط إن الإحساس بيتكرر. الفحص بيشغّل feedback الحقيقية

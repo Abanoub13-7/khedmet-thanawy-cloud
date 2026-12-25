@@ -302,16 +302,30 @@ body.booting{overflow:hidden}
 .att-row.excused{border-inline-start-color:var(--warn)}
 
 /* ===== حسابات الخدام: كارت مضغوط (صف لكل خادم) ===== */
-.acct-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
-.acct-head h3{margin:0;font-size:15px}
-.acct-head .primary-btn{padding:8px 12px;font-size:12px}
+.acct-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.acct-head h3{margin:0;font-size:15px;flex:1 1 auto;min-width:0}
+.acct-head-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-inline-start:auto}
+.acct-head .primary-btn,.acct-head .secondary-btn{padding:8px 11px;font-size:12px;min-height:40px}
 .acct-list{display:grid;gap:7px}
-.acct-row{border:1px solid var(--line);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
-.acct-top{display:flex;align-items:center;gap:7px;min-width:0}
-.acct-top strong{font-size:13px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.acct-mail{font-size:11px;color:var(--muted);direction:ltr;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.acct-actions{display:flex;gap:5px;flex-shrink:0}
-.acct-actions .mini-btn{padding:5px 8px;font-size:11px}
+/* صف الحساب: الاسم والإيميل هوية، والحالة شيب، والأفعال مجموعة تحت بعضها */
+.acct-row{display:flex;flex-wrap:wrap;align-items:center;gap:3px 10px;border:1px solid var(--line);border-radius:12px;padding:8px 11px;background:#fff;min-width:0;overflow:hidden}
+.acct-row.is-off{background:#FCFAF6}
+.acct-who{flex:1 1 150px;min-width:0;display:flex;flex-direction:column}
+.acct-name{font-size:13.5px;line-height:1.4;font-weight:800;color:var(--navy);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-name.is-unbound{font-weight:700;color:var(--muted)}
+.acct-mail{font-size:11px;color:var(--muted);direction:ltr;text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acct-side{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.acct-state{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:#EFF2F7;color:#55657B}
+.acct-state i{width:6px;height:6px;border-radius:50%;background:currentColor;display:block;flex:0 0 auto}
+.acct-state.is-on{background:#e4f3e9;color:#2d6a4f}
+.acct-state.is-off{background:#fff1dc;color:#9b681c}
+.acct-acts{display:flex;align-items:center;gap:6px;flex:1 1 100%;flex-wrap:wrap;min-width:0}
+.acct-acts .mini-btn{flex:0 0 auto}
+.acct-links{display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding-inline-start:6px;border-inline-start:1px solid var(--line)}
+.acct-link{border:0;background:none;font:inherit;font-size:12px;font-weight:700;color:var(--navy);padding:6px 6px;border-radius:8px;min-height:40px}
+.acct-link.danger{color:#a43838}
+.acct-link:hover{background:#F6F1E7}
+@media(min-width:640px){.acct-acts{flex:0 0 auto;flex-wrap:nowrap}}
 .acct-form{margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
 .acct-form[hidden]{display:none}
 .acct-foot{margin-top:8px;text-align:left}
