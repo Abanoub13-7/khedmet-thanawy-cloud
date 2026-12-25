@@ -262,11 +262,24 @@ function renderDashboard(){
     $('openNextMeeting').addEventListener('click',()=>{if(!todayM&&typeof openPlan==='function'){go('plans');openPlan(next.id);}else{KTAttendance.setMeeting(next.id);go('attendance');}});
     $('openNextPlan').addEventListener('click',()=>{if(typeof openPlan==='function'){go('plans');openPlan(next.id);}});
   } else $('nextMeetingCard').innerHTML='';
-  if(!last){$('presentStat').textContent='—';$('absentStat').textContent='—';$('lastMeetingDate').textContent='لا توجد اجتماعات مسجلة حضورها حتى الآن';$('lastMeetingSummary').className='empty-state compact';$('lastMeetingSummary').textContent='ابدأ بتسجيل حضور أول اجتماع للخدمة.';return;}
+  /* زرار «تسجيل حضور» بياخد الاجتماع اللي البطاقة بتسمّيه، مش الافتراضي بتاع شاشة الحضور.
+     كان فيه مُنتقيين مختلفين: البطاقة بتقرا آخر اجتماع مسجّل، والزرار بيروح لشاشة الحضور
+     اللي بتفتح اجتماع اليوم/القادم — فاللي يشوف «تجريبي 25/12» بيفتح «الخدمة 01/01».
+     والزرار مبقاش عليه data-go: كان عليه مستمع تاني بينقل لشاشة الحضور، فحماية «الاجتماع مش
+     موجود» كانت بتردع ثم المستمع التاني ينقل برضه — والزرار ليه مالك واحد للتنقّل. */
+  const lastBtn=()=>$('lastMeetingBtn');
+  if(!last){$('presentStat').textContent='—';$('absentStat').textContent='—';$('lastMeetingDate').textContent='لا توجد اجتماعات مسجلة حضورها حتى الآن';$('lastMeetingSummary').className='empty-state compact';$('lastMeetingSummary').textContent='ابدأ بتسجيل حضور أول اجتماع للخدمة.';const lb0=lastBtn();if(lb0)delete lb0.dataset.meeting;return;}
   const entries=entriesOf(last.id);
   const present=entries.filter(a=>a.status==='present').length, absent=entries.filter(a=>a.status==='absent').length, excused=entries.filter(a=>a.status==='excused').length;
   $('presentStat').textContent=present;$('absentStat').textContent=absent;
   $('lastMeetingDate').textContent=`${last.name} · ${fmtDate(last.date)}`;
+  /* نفس الاجتماع بالظبط: المعرّف بيتحط من نفس المتغيّر اللي البطاقة بتعرضه، والزرار بيودّي عليه. */
+  {const lb=lastBtn();if(lb){lb.dataset.meeting=last.id;if(!lb.dataset.wired){lb.dataset.wired='1';lb.addEventListener('click',ev=>{const id=lb.dataset.meeting;if(!id)return;ev.preventDefault();ev.stopPropagation();/* الاختيار الأول وبعده التنقّل: لو الاختيار فشل ما نروحش لشاشة الحضور، لأنها بتفتح
+     اجتماعها الافتراضي — وده نفس العيب اللي الزرار ده اتصلح عشانه. بنقول له بصراحة بدل ما
+     الزرار يبقى ميت أو يفتح اجتماع تاني. *//* الاجتماع اللي البطاقة بتسمّيه لازم يكون موجود قبل التنقّل: renderMeetingSelect بيبدّل
+     أي معرّف مش معروف بالاجتماع الافتراضي، فالتنقّل بمعرّف ميت بيفتح اجتماع تاني بصمت.
+     ولو مش موجود، البطاقة نفسها تتحدّث — بطاقة بتعرض اجتماع اتشال بتعلّم المستخدم ما يثقش فيها. */try{const known=(KTData.state.meetings||[]).some(x=>x&&x.id===id);if(!known){toast('الاجتماع ده ما بقاش موجود — البطاقة هتتحدث');try{renderDashboard();}catch(__){}return;}}catch(__){}
+  try{KTAttendance.setMeeting(id);}catch(_){try{toast('مش قادر أفتح الاجتماع ده — جرّب تاني.');}catch(__){}return;}go('attendance');});}}}
   $('lastMeetingSummary').className='';$('lastMeetingSummary').innerHTML=`<div class="stats-grid" style="margin:0"><article class="stat-card"><span class="stat-label">حاضر</span><strong>${present}</strong></article><article class="stat-card"><span class="stat-label">غائب</span><strong>${absent}</strong></article></div>${excused?`<p class="muted" style="margin:10px 0 0;font-size:12px">معتذر: ${excused}</p>`:''}`;
 }
 

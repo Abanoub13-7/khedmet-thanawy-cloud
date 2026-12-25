@@ -152,9 +152,14 @@ export async function runBrowser(opts = {}) {
 
     const step = async (id, label, fn) => {
       if (only && !only.has(id)) return true;
+      /* نبضة قبل وبعد كل فحص: الطبقة دي ماتت مرتين من غير فحص فاشل ومن غير ملخص، والملخص
+         بيتطبع في الآخر فبيضيع مع الموت. السطرين دول بيخلّوا آخر سطر في اللوج اسم الفحص
+         اللي العملية ماتت جواه، بدل ما نخمّن أو نقلل التغطية. */
+      console.log('[L4] start ' + id);
       let ok = false, detail = '';
       try { const res = await fn(page); if (res && typeof res === 'object' && 'ok' in res) { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
       catch (e) { ok = false; detail = 'threw: ' + (e && e.message ? e.message.split('\n')[0] : String(e)); }
+      console.log('[L4] done ' + id + ' ok=' + ok);
       r.results.push({ id, label, ok, detail });
       return ok;
     };
@@ -2822,6 +2827,278 @@ export async function runBrowser(opts = {}) {
       return { ok: bad.length === 0, detail: JSON.stringify(seen) };
     });
 
+    /* I176c: الشارة «بدون إنترنت» ما توسّعش الصفحة.
+       المقيس على الموقع الحقيقي: على شاشة 412 كان عرض الصفحة 547، والشارة لوحدها 311 لأن
+       white-space:nowrap من غير min-width:0 ولا overflow. النتيجة إن كل شاشة بتتبهدل أول ما
+       النت يقطع، والشارة اللي المفروض تقول آخر مزامنة بتبقى سبب إن المستخدم ما يشوفش حاجة.
+       المقارنة بعرض الشاشة نفسه — مش بـclientWidth — لأن المتصفح بيوسّع الـlayout viewport
+       ويفضل scrollWidth = clientWidth وهو باين سليم، وده اللي خلّى العيب يعدي على طبقة
+       متصفح شغالة أصلًا. */
+    /* الفحوص دي بتشتغل في آخر الملف، وبعد فحوص تانية بتفتح صفحات fixtures — فمينفعش تفترض
+       إن الصفحة الحالية هي التطبيق. كل واحد فيهم بيفتح التطبيق بنفسه الأول. */
+    const gotoApp = async p => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 }).catch(() => null);
+      await p.waitForTimeout(300);
+    };
+    const pillWidths = [360, 412, 768];
+    const pillViews = ['dashboard', 'students', 'attendance'];
+    const LONG_PILL = 'بدون إنترنت · آخر مزامنة ٢٥/١٢/٢٠٢٦، ١١:٥٩ م · ١٢ معلّق';
+    const forcePill = async p => p.evaluate(LONG => {
+      const b = document.getElementById('offlineBadge');
+      if (b) { b.hidden = false; const s = b.querySelector('span'); if (s) s.textContent = LONG; }
+      window.scrollTo(0, 0);
+      return { sw: document.documentElement.scrollWidth, inner: window.innerWidth };
+    }, LONG_PILL);
+
+    await step('I176c', 'the offline pill cannot widen the page: every screen fits 360, 412 and 768 with the longest text', async p => {
+      await gotoApp(p);
+      const bad = [];
+      try {
+        for (const w of pillWidths) {
+          await p.setViewportSize({ width: w, height: 900 });
+          for (const v of pillViews) {
+            try {
+              await p.evaluate(vv => { try { window.go(vv); } catch (_) { } }, v);
+              await p.waitForTimeout(80);
+              const m = await forcePill(p);
+              if (m.sw > w + 1) bad.push({ w, v, sw: m.sw, inner: m.inner });
+            } catch (e) { bad.push({ w, v, threw: String(e && e.message || e).slice(0, 80) }); }
+          }
+        }
+      } catch (e) { bad.push({ threw: String(e && e.message || e).slice(0, 120) }); }
+      finally { try { await p.setViewportSize({ width: 390, height: 844 }); } catch (_) { } }
+      return { ok: bad.length === 0, detail: JSON.stringify(bad.slice(0, 8)) };
+    });
+
+    /* I176f: البطاقة اللي بتسمّي اجتماع لازم تفتح نفس الاجتماع.
+       «آخر اجتماع مسجل» كانت بتعرض «تجريبي · 25/12/2026» والزرار بتاعها يودّي لشاشة الحضور،
+       والشاشة بتفتح افتراضي لوحدها (اجتماع اليوم/القادم) — فالمستخدم يشوف اجتماع ويفتح اجتماع
+       تاني وياخد رسالة «لا يمكن تسجيل الحضور قبل موعد بداية الاجتماع». مُنتقيين مختلفين لنفس
+       البطاقة. الفحص بيقارن المعرّف اللي البطاقة بتعد عليه بالمعرّف اللي الشاشة فتحته فعلًا. */
+    await step('I176f', 'the last-recorded-meeting card opens the meeting it names', async p => {
+      let card = {}, opened = {}, seedInfo = {}, clickMode = 'none', clickErr = '', onTop = '';
+      try {
+        /* البوابة ليها مساعد جاهز للحالة المسجّلة: linkPage + seedLinks بيعبّوا اجتماعات
+           وحضور ودور. البطاقة محتاجة حضور مسجّل عشان تخرج من الحالة الفاضية، فبنستخدمه. */
+        await linkPage(p);
+        seedInfo = await seedLinks(p, 'admin');
+        await p.evaluate(() => { try { window.go('dashboard'); } catch (_) { } });
+        await p.waitForFunction(() => {
+          const d = document.getElementById('lastMeetingDate');
+          return !!d && !!d.textContent && d.textContent.indexOf('لا توجد اجتماعات') === -1;
+        }, null, { timeout: 6000 }).catch(() => null);
+        await p.waitForTimeout(150);
+        card = await p.evaluate(() => {
+          const btn = document.getElementById('lastMeetingBtn');
+          const date = document.getElementById('lastMeetingDate');
+          return {
+            hasBtn: !!btn,
+            id: btn ? (btn.dataset.meeting || '') : '',
+            text: date ? (date.textContent || '').trim() : '',
+          };
+        });
+        /* نفس علاج الشارة: الزرار ممكن يكون بره نافذة العرض أو مغطّى، فبنجيبه للنص
+           ونسجّل سبب فشل الضغطة والشيء اللي فوقها بدل ما الفحص يفشل بلا سبب. */
+        await p.evaluate(() => { try { document.getElementById('lastMeetingBtn').scrollIntoView({ block: 'center' }); } catch (_) { } });
+        await p.waitForTimeout(150);
+        try { await p.click('#lastMeetingBtn', { timeout: 8000 }); clickMode = 'pointer'; }
+        catch (e) {
+          clickErr = String(e && e.message || e).split('\n')[0].slice(0, 120);
+          clickMode = (await p.evaluate(() => { const b = document.getElementById('lastMeetingBtn'); if (!b) return 'none'; b.click(); return 'synthetic'; }));
+        }
+        onTop = await p.evaluate(() => {
+          const b = document.getElementById('lastMeetingBtn');
+          if (!b) return 'no button';
+          const r = b.getBoundingClientRect();
+          const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return el ? (el.id || (el.className && el.className.toString()) || el.tagName) : 'none';
+        });
+        await p.waitForTimeout(400);
+        opened = await p.evaluate(() => {
+          const sel = document.getElementById('meetingSelect');
+          const id = sel ? sel.value : '';
+          const m = (window.KTData && KTData.state && KTData.state.meetings || []).find(x => x.id === id);
+          return { id, name: m ? m.name : '', view: document.querySelector('.view.active') ? document.querySelector('.view.active').id : '' };
+        });
+      } catch (e) { opened = { threw: String(e && e.message || e).slice(0, 90) }; }
+      const sameId = !!card.id && card.id === opened.id;
+      const names = !!card.text && !!opened.name && card.text.indexOf(opened.name) !== -1;
+      return { ok: card.hasBtn && sameId && names, detail: JSON.stringify({ seedInfo, card, clickMode, clickErr, onTop, opened, sameId, names }) };
+    });
+
+    /* I176g: بطاقة بتسمّي اجتماع اتشال لازم ما تفتحش شاشة الحضور على اجتماع تاني.
+       renderMeetingSelect بيبدّل أي معرّف مش معروف بالاجتماع الافتراضي، فالتنقّل بمعرّف ميت
+       بيفتح اجتماع تاني وبيبان طبيعي — نفس عيب البطاقة الأصلي بس بصمت. الفحص بيحط معرّف
+       مش موجود على الزرار، بيضغط، وبيتأكد إن الشاشة ما اتحركتش، والرسالة ظهرت، والشاشة ما فتحتش. */
+    await step('I176g', 'a card naming a deleted meeting stays put and says so, instead of opening another meeting', async p => {
+      let seen = {}, hadBtn = false, clickMode = 'none', clickErr = '';
+      try {
+        await linkPage(p);
+        await seedLinks(p, 'admin');
+        await p.evaluate(() => { try { window.go('dashboard'); } catch (_) { } });
+        await p.waitForFunction(() => {
+          const d = document.getElementById('lastMeetingDate');
+          return !!d && !!d.textContent && d.textContent.indexOf('لا توجد اجتماعات') === -1;
+        }, null, { timeout: 6000 }).catch(() => null);
+        hadBtn = await p.evaluate(() => {
+          const b = document.getElementById('lastMeetingBtn');
+          const t = document.getElementById('toast');
+          if (t) { t.classList.remove('show'); t.textContent = ''; }
+          if (b) b.dataset.meeting = 'M-GONE-1';
+          /* نسجّل كل نداء رسالة بنفسه: من غير ده ما نقدرش نفرّق بين «الحماية ردعت»
+             و«الضغطة ما وصلتش أصلًا» — والفرق بينهم هو كل الفحص. */
+          window.__toasts = [];
+          if (!window.__toastWrapped) {
+            window.__toastWrapped = true;
+            const orig = window.toast;
+            window.toast = function (m) { try { window.__toasts.push(String(m)); } catch (_) { } return orig.apply(this, arguments); };
+          }
+          return !!b;
+        });
+        await p.evaluate(() => { try { document.getElementById('lastMeetingBtn').scrollIntoView({ block: 'center' }); } catch (_) { } });
+        await p.waitForTimeout(120);
+        try { await p.click('#lastMeetingBtn', { timeout: 8000 }); clickMode = 'pointer'; }
+        catch (e) {
+          clickErr = String(e && e.message || e).split('\n')[0].slice(0, 100);
+          clickMode = await p.evaluate(() => { const b = document.getElementById('lastMeetingBtn'); if (!b) return 'none'; b.click(); return 'synthetic'; });
+        }
+        await p.waitForTimeout(500);
+        seen = await p.evaluate(() => {
+          const t = document.getElementById('toast');
+          const sel = document.getElementById('meetingSelect');
+          return {
+            view: document.querySelector('.view.active') ? document.querySelector('.view.active').id : '',
+            toast: t ? (t.textContent || '') : '',
+            toastShown: !!t && t.classList.contains('show'),
+            calls: (window.__toasts || []).slice(-3),
+            meetingSelect: sel ? sel.value : '',
+          };
+        });
+      } catch (e) { seen = { threw: String(e && e.message || e).slice(0, 90) }; }
+      const stayed = seen.view === 'dashboardView';
+      const said = /ما بقاش موجود/.test((seen.toast || '') + ' ' + ((seen.calls || []).join(' ')));
+      const noAttendance = !seen.meetingSelect;
+      return { ok: hadBtn && stayed && said && noAttendance, detail: JSON.stringify({ hadBtn, clickMode, clickErr, seen, stayed, said, noAttendance }) };
+    });
+
+    await step('I176e', 'the full screen walk at 360, 412 and 768 stays inside the viewport, measured per screen', async p => {
+      const views = ['dashboard', 'students', 'attendance', 'plans', 'outreach', 'rounds', 'contests', 'regularity', 'reports', 'settings', 'servants'];
+      await gotoApp(p);
+      const bad = [];
+      let steps = 0;
+      const mark = tag => {
+        const rss = Math.round(process.memoryUsage().rss / 1048576);
+        let pages = -1; try { pages = p.context().pages().length; } catch (_) { }
+        console.log('[I176e] ' + tag + ' rss=' + rss + 'MB pages=' + pages);
+        return { rss, pages };
+      };
+      try {
+        mark('start');
+        for (const w of pillWidths) {
+          await p.setViewportSize({ width: w, height: 900 });
+          for (const v of views) {
+            steps++;
+            try {
+              await p.evaluate(vv => { try { window.go(vv); } catch (_) { } }, v);
+              await p.waitForTimeout(80);
+              const m = await forcePill(p);
+              const mem = mark('w=' + w + ' v=' + v);
+              if (m.sw > w + 1) bad.push({ w, v, sw: m.sw, inner: m.inner, rss: mem.rss });
+            } catch (e) {
+              bad.push({ w, v, threw: String(e && e.message || e).slice(0, 90) });
+              mark('w=' + w + ' v=' + v + ' THREW');
+            }
+          }
+        }
+        mark('end');
+      } catch (e) { bad.push({ threw: String(e && e.message || e).slice(0, 120) }); }
+      finally { try { await p.setViewportSize({ width: 390, height: 844 }); } catch (_) { } }
+      return { ok: bad.length === 0 && steps === pillWidths.length * views.length, detail: JSON.stringify({ steps, bad: bad.slice(0, 8) }) };
+    });
+
+    /* I176d: النص الكامل للشارة لازم يبقى متاح بلمسة فعلية، ومحسوب وقت اللمسة.
+       القص بـellipsis حل مشكلة العرض، لكنه بيدفن وقت آخر مزامنة وعدد المعلّق ورا نص مقصوص.
+       واللمسة لازم تكون فريشة: الرسم بيحصل على أحداث الاتصال بس، فاللي بيسجّل طول الاجتماع
+       والنت قاطع كان هيشوف عدد متجمّد عند لحظة الانقطاع. الفحص بيغيّر العدد بعد الرسم،
+       وبعدين يضغط، وبيتأكد إن الرسالة فيها العدد الجديد — مش إنها بس طويلة كفاية. */
+    await step('I176d', 'tapping the truncated offline pill shows the full line, recomputed at tap time', async p => {
+      await gotoApp(p);
+      const c = p.context();
+      let before = {}, after = {}, clicked = false, expectCount = '', clickErr = '', onTop = '', clickMode = 'none';
+      try {
+        await p.setViewportSize({ width: 360, height: 760 });
+        /* الشارة في البوابة ملهاش عدد ولا وقت مزامنة، فبتطلع «بدون إنترنت» بس ومش بتتقصّ أصلًا.
+           بنحقن مصدر العدد قبل الرسم: ثلاثة معلّق ووقت مزامنة، زي اللي بيحصل في اجتماع حقيقي. */
+        await p.evaluate(() => {
+          const D = window.KTData;
+          if (!D || typeof D.pendingInfo !== 'function') return;
+          if (!window.__ktOrigPending) window.__ktOrigPending = D.pendingInfo;
+          const base = window.__ktOrigPending;
+          window.__ktBasePending = base;
+          D.pendingInfo = () => Object.assign({}, base(), { count: 3, snapshot: { at: new Date().toISOString() } });
+        });
+        await c.setOffline(true);
+        await p.evaluate(() => { try { window.dispatchEvent(new Event('offline')); } catch (_) { } });
+        await p.waitForTimeout(400);
+        before = await p.evaluate(() => {
+          const b = document.getElementById('offlineBadge');
+          const s = b && b.querySelector('span');
+          return {
+            visible: !!b && !b.hidden,
+            text: b ? (b.innerText || '').replace(/\s+/g, ' ').trim() : '',
+            title: b ? (b.title || '') : '',
+            truncated: !!(s && s.scrollWidth > s.clientWidth + 1),
+            countBeforeTime: !!b && (b.innerText || '').indexOf('معلّق') > -1 && (b.innerText || '').indexOf('معلّق') < (b.innerText || '').indexOf('آخر مزامنة'),
+          };
+        });
+        /* عدد جديد بعد الرسم: ده اللي بيحصل فعليًا لما الخادم يسجّل والنت قاطع. */
+        expectCount = await p.evaluate(() => {
+          const D = window.KTData;
+          if (!D || typeof D.pendingInfo !== 'function' || !window.__ktBasePending) return '';
+          const base = window.__ktBasePending;
+          D.pendingInfo = () => Object.assign({}, base(), { count: 7, snapshot: { at: new Date().toISOString() } });
+          return '7';
+        });
+        /* الشريط sticky وممكن يكون بره نافذة العرض، فبنجيبه للنص الأول. لو الضغطة الحقيقية
+           لسه مش بتوصل، بنسجّل الطريقة اللي وصلت بيها بدل ما نخبّي الفرق. */
+        await p.evaluate(() => { try { document.getElementById('offlineBadge').scrollIntoView({ block: 'center' }); } catch (_) { } });
+        await p.waitForTimeout(150);
+        try { await p.click('#offlineBadge', { timeout: 8000 }); clicked = true; clickMode = 'pointer'; }
+        catch (e) {
+          clickErr = String(e && e.message || e).split('\n')[0].slice(0, 120);
+          clicked = await p.evaluate(() => { const b = document.getElementById('offlineBadge'); if (!b) return false; b.click(); return true; });
+          clickMode = clicked ? 'synthetic' : 'none';
+        }
+        const onTop = await p.evaluate(() => {
+          const b = document.getElementById('offlineBadge');
+          if (!b) return 'no badge';
+          const r = b.getBoundingClientRect();
+          const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return el ? (el.id || el.className || el.tagName) + '' : 'none';
+        });
+        await p.waitForTimeout(300);
+        after = await p.evaluate(() => {
+          const t = document.getElementById('toast');
+          return { shown: !!t && t.classList.contains('show'), text: t ? (t.textContent || '') : '' };
+        });
+      } catch (e) { after = { shown: false, text: 'threw: ' + String(e && e.message || e).slice(0, 80) }; }
+      finally {
+        try { await p.evaluate(() => { if (window.__ktOrigPending && window.KTData) window.KTData.pendingInfo = window.__ktOrigPending; }); } catch (_) { }
+        try { await c.setOffline(false); } catch (_) { }
+        try { await p.setViewportSize({ width: 390, height: 844 }); } catch (_) { }
+      }
+      const fresh = !!expectCount && after.text.indexOf(expectCount + ' معلّق') !== -1;
+      const ok = before.visible && before.truncated && before.countBeforeTime && clicked
+        && after.shown && fresh && /بدون إنترنت/.test(after.text) && after.text.length >= (before.title || '').length;
+      return { ok, detail: JSON.stringify({ before, clicked, clickMode, clickErr, onTop, after, expectCount, fresh }) };
+    });
+
+    /* I176f: البطاقة اللي بتسمّي اجتماع لازم تفتح نفس الاجتماع.
+       «آخر اجتماع مسجل» كانت بتعرض «تجريبي · 25/12/2026» والزرار بتاعها يودّي لشاشة الحضور،
+       والشاشة بتفتح افتراضي لوحدها (اجتماع اليوم/القادم) — فالمستخدم يشوف اجتماع ويفتح اجتماع
+       تاني وياخد رسالة «لا يمكن تسجيل الحضور قبل موعد بداية الاجتماع». مُنتقيين مختلفين لنفس
+       البطاقة. الفحص بيقارن المعرّف اللي البطاقة بتعد عليه بالمعرّف اللي الشاشة فتحته فعلًا. */
     await step('I11', 'no script error on any screen the gate visited', async () => {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };

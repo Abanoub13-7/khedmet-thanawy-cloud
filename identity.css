@@ -592,7 +592,15 @@ body.qs-open{overflow:hidden}
 .qp-head .close-btn{border:0!important;box-shadow:none!important;width:34px;height:34px;min-height:0;padding:0;border-radius:10px}
 
 /* ---- بدون إنترنت ---- */
-.off-badge{display:inline-flex;align-items:center;gap:5px;margin-inline-start:auto;margin-inline-end:8px;padding:3px 10px;border-radius:999px;background:rgba(201,151,58,.2);color:#F3E6C6;border:1px solid rgba(201,151,58,.55);font-size:11.5px;font-weight:700;white-space:nowrap}
+/* الشارة بتقدر تقصّر: النص بتاعها ما ينفعش يوسّع الصفحة.
+   قبل كده كانت white-space:nowrap من غير min-width:0 ولا overflow، فالعنصر بيمنع الشريط
+   من إنه يضيق، والصفحة كلها بتبقى أوسع من الشاشة (547 على شاشة 412 مقيسة على الموقع)،
+   وكل شاشة بتتبهدل أول ما النت يقطع — والشريط نفسه هو اللي بيقول آخر مزامنة.
+   القص بـellipsis، والنص الكامل بيوصل بـtitle وبلمسة (offline-ui.js). */
+.off-badge{display:inline-flex;align-items:center;gap:5px;margin-inline-start:auto;margin-inline-end:8px;padding:3px 10px;border-radius:999px;background:rgba(201,151,58,.2);color:#F3E6C6;border:1px solid rgba(201,151,58,.55);font-size:11.5px;font-weight:700;white-space:nowrap;min-width:0;max-width:100%;flex:0 1 auto;overflow:hidden;cursor:pointer}
+.off-badge>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.topbar>.brand-copy{min-width:0}
+.topbar>.brand-copy h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .off-badge[hidden]{display:none}
 body.is-offline .qs-hint::after{content:"بدون إنترنت · التسجيل محفوظ على الجهاز";display:block;margin-top:2px;font-size:12px;color:#E4C27A}
 
