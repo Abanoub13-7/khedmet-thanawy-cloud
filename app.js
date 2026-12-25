@@ -264,7 +264,9 @@ function renderDashboard(){
   } else $('nextMeetingCard').innerHTML='';
   /* زرار «تسجيل حضور» بياخد الاجتماع اللي البطاقة بتسمّيه، مش الافتراضي بتاع شاشة الحضور.
      كان فيه مُنتقيين مختلفين: البطاقة بتقرا آخر اجتماع مسجّل، والزرار بيروح لشاشة الحضور
-     اللي بتفتح اجتماع اليوم/القادم — فاللي يشوف «تجريبي 25/12» بيفتح «الخدمة 01/01». */
+     اللي بتفتح اجتماع اليوم/القادم — فاللي يشوف «تجريبي 25/12» بيفتح «الخدمة 01/01».
+     والزرار مبقاش عليه data-go: كان عليه مستمع تاني بينقل لشاشة الحضور، فحماية «الاجتماع مش
+     موجود» كانت بتردع ثم المستمع التاني ينقل برضه — والزرار ليه مالك واحد للتنقّل. */
   const lastBtn=()=>$('lastMeetingBtn');
   if(!last){$('presentStat').textContent='—';$('absentStat').textContent='—';$('lastMeetingDate').textContent='لا توجد اجتماعات مسجلة حضورها حتى الآن';$('lastMeetingSummary').className='empty-state compact';$('lastMeetingSummary').textContent='ابدأ بتسجيل حضور أول اجتماع للخدمة.';const lb0=lastBtn();if(lb0)delete lb0.dataset.meeting;return;}
   const entries=entriesOf(last.id);
