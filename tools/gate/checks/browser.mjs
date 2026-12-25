@@ -721,11 +721,14 @@ export async function runBrowser(opts = {}) {
         const after = (document.getElementById('qsResult') || {}).textContent || '';
         window.KTData.commitQueued = realCommit;
         window.KTQR.closeScanner();
-        return { mid, after, kind: res && res.kind };
+        /* تشخيص للحالة اللي فشلت: عدّاد الطابور وقت الحكم، وهل العملية لسه فيه */
+        const pend = window.KTData.pendingInfo ? window.KTData.pendingInfo() : null;
+        const stillQueued = window.KTData.pendingHas ? window.KTData.pendingHas('attendance', (window.KTData.state.attendance || []).filter(a => a && a.studentId === 'SC1').map(a => a.id)[0]) : 'no-pendingHas';
+        return { mid, after, kind: res && res.kind, pendCount: pend ? pend.count : -1, stillQueued, hasDrop: !!(window.KTData && window.KTData.dropPending) };
       });
       return {
         ok: out.mid.includes('بنتحقق') && out.kind === 'checking' && out.after.includes('تم تسجيل الحضور'),
-        detail: JSON.stringify({ mid: (out.mid || '').slice(0, 60), kind: out.kind, after: (out.after || '').slice(0, 60) }),
+        detail: JSON.stringify({ mid: (out.mid || '').slice(0, 40), kind: out.kind, after: (out.after || '').slice(0, 40), pendCount: out.pendCount, stillQueued: out.stillQueued, hasDrop: out.hasDrop }),
       };
     });
 
