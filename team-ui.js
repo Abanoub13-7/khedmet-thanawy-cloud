@@ -26,6 +26,61 @@
 
   /* ---------- حسابات الخدام ---------- */
   let roleRetries = 0;
+
+  const nm = p => esc(p.name || p.email);
+  /* اسم الخادم هو هوية الصف. السيرفر (kt_admin_list) بيرجّع الاسم من
+     kt_profiles.servant_id ← kt_servants.data->>'name'، ولو الخادم اتشال بيرجع
+     display_name اللي اتختم وقت الدعوة. يعني الاسم بييجي جاهز، مش محتاجين نخمّنه.
+     الحالة الوحيدة اللي مفيش فيها اسم: حساب من غير خادم مربوط، أو خادمه اتشال من
+     القائمة. ساعتها بنقول الحقيقة — ما بنخترعش اسم، وما بنسيبش الإيميل يقرا كأنه اسم. */
+  const who = p => {
+    const nmv = String((p && p.name) || '').trim();
+    if (nmv) return { text: nmv, bound: true };
+    return p && p.servantId
+      ? { text: 'الخادم المربوط مش موجود في القائمة', bound: false }
+      : { text: 'مفيش خادم مربوط', bound: false };
+  };
+
+  /* صف واحد مضغوط لكل حساب: الاسم والإيميل هوية الصف، والحالة شيب بيوصف حالة
+     مش زرار، والأفعال مجموعة: فعل أساسي واحد (تعطيل/تفعيل) والباقي روابط خفيفة.
+     كان خمس أزرار بنفس الوزن، و«حذف» فيهم زي «نشط» بالظبط.
+     الدالة برّه renderAccounts عشان الفحص يشغّلها على صف واحد من غير DOM. */
+  function accountRow(p, myUid) {
+    const isAdmin = p.role === 'admin';
+    const off = p.active === false;
+    const mine = String(p.userId) === String(myUid);
+    /* كتالوج الحسابات جاي من kt_admin_list؛ الصلاحية بقت جاية مع الصف (0018)،
+       ولو السيرفر لسه ما رجّعهاش، ما بنقولش شيب دور خالص بدل ما نخمّن. */
+    const hasCap = p && typeof p.canManageAccounts === 'boolean';
+    /* شيب واحد للصف زي الأول: الحالة بتسبق الدور، والدور بيوصف أمين شغّال بس.
+       الشكل بقى شيب حالة (نقطة + خلفية) مش زرار، والفحوص I233/I2380 بتقرا
+       أول .chip في الصف — فماينفعش يتحول لاتنين. */
+    const chipTxt = off ? 'موقوف'
+      : isAdmin ? (hasCap ? (p.canManageAccounts ? 'مدير النظام' : 'أمين خدمة') : '')
+      : 'نشط';
+    const state = chipTxt ? '<span class="chip acct-state' + (off ? ' is-off' : isAdmin ? ' is-role' : ' is-on') + '"><i aria-hidden="true"></i>' + chipTxt + '</span>' : '';
+    /* الاسم في نوافذ التأكيد يفضل الاسم الحقيقي (أو الإيميل لو مفيش اسم)، مش جملة
+       «مفيش خادم مربوط» — الجملة دي مكانها الصف، مش وسط «هتحذف حساب …». */
+    const nmTxt = nm(p);
+    const link = (attr, txt, cls) => '<button type="button" class="acct-link' + (cls || '') + '" ' + attr + '="' + esc(p.userId) + '" data-nm="' + nmTxt + '">' + txt + '</button>';
+    const del = mine ? '' : link('data-del', 'حذف', ' danger');
+    let acts = '';
+    if (isAdmin) acts = del ? '<span class="acct-links">' + del + '</span>' : '';
+    else acts = (p.role === 'servant'
+      ? '<button type="button" class="mini-btn acct-main" ' + (off ? 'data-enable' : 'data-disable') + '="' + esc(p.userId) + '" data-nm="' + nmTxt + '">' + (off ? 'تفعيل' : 'تعطيل') + '</button>'
+      : '') +
+      '<span class="acct-links">' +
+      (p.role === 'servant' && !off ? link('data-resend', 'إعادة الدعوة') : '') +
+      link('data-unlink', 'فصل') + del + '</span>';
+    const w = who(p);
+    return '<div class="acct-row' + (off ? ' is-off' : '') + '">' +
+      '<div class="acct-who"><strong class="acct-name' + (w.bound ? '' : ' is-unbound') + '">' + esc(w.text) + '</strong>' +
+      '<span class="acct-mail">' + esc(p.email) + '</span></div>' +
+      (state ? '<div class="acct-side">' + state + '</div>' : '') +
+      (acts ? '<div class="acct-acts">' + acts + '</div>' : '') +
+      '</div>';
+  }
+
   /* الحاوية الثابتة في index.html لازم تختفي، مش تفضل فاضية: كارت فاضي تحت عنوان
      «الخدام والحسابات» بيبان كقسم اتحمّل ومفيش فيه حسابات، وهو في الحقيقة ما اترسمش. */
   function dropShell() { const box = $('teamCard'); if (box && box.parentNode) box.parentNode.removeChild(box); }
@@ -53,41 +108,8 @@
       free = servants.filter(s => !linkedIds.has(s.id));
       unl = data ? data.unlinked.map(u => u && u.email).filter(Boolean) : [];
     } catch (e) { problem = problem || ('تعذر تجهيز قائمة الحسابات: ' + errTxt(e)); }
-    const nm = p => esc(p.name || p.email);
-    /* صف واحد مضغوط لكل خادم: الاسم والحالة والأزرار في سطر، والإيميل تحته. */
     let renderProblem = '';
-    const rows = data ? (() => { try { return data.profiles.map(p => {
-      const isAdmin = p.role === 'admin';
-      /* كتالوج الحسابات جاي من kt_admin_list اللي مش بيرجّع can_manage_accounts، فبنعرف
-         صاحب الصلاحية من حساب الدخول نفسه: هو الوحيد اللي عنده الصلاحية دلوقتي، وأي حساب
-         أمين تاني بيظهر «أمين خدمة». */
-      /* كان `r.userId` — متغير مش موجود في النطاق: أول صف كان بيرمي ReferenceError
-         قبل ما الكارت يتملى، فيفضل فاضي زي ما اتحمّل. الفحص بيمشي على p دلوقتي. */
-      /* الشيب بيوصف الصف نفسه، مش اللي داخل: كان «مدير النظام» بيتقال للحساب اللي بيدير
-         الجلسة، فالصف الواحد كان بيقرا حاجة مختلفة في كل جلسة. الصلاحية بقت جاية مع الصف
-         (0018)؛ ولو السيرفر لسه ما رجّعهاش، ما بنقولش شيب دور خالص بدل ما نخمّن. */
-      const hasCap = p && typeof p.canManageAccounts === 'boolean';
-      /* الحساب الموقوف بيقول «موقوف» قبل أي شيب دور: الشيب بيوصف حالة الحساب، والحالة دي
-         بتسبق الدور — أمين موقوف ما ينفعش يقرا «أمين خدمة» كأنه شغال. */
-      const tag = p.active === false ? '<span class="chip orange">موقوف</span>'
-        : isAdmin ? (hasCap ? '<span class="chip">' + (p.canManageAccounts ? 'مدير النظام' : 'أمين خدمة') + '</span>' : '')
-        : '<span class="chip green">نشط</span>';
-      const acts = isAdmin
-        ? (String(p.userId) === String(myUid) ? '' : '<span class="acct-actions"><button class="mini-btn danger-mini" data-del="' + esc(p.userId) + '" data-nm="' + nm(p) + '">حذف</button></span>')
-        : '<span class="acct-actions">' +
-        (p.role === 'servant'
-          ? (p.active === false
-            ? '<button class="mini-btn" data-enable="' + esc(p.userId) + '" data-nm="' + nm(p) + '">تفعيل</button>'
-            : '<button class="mini-btn" data-disable="' + esc(p.userId) + '" data-nm="' + nm(p) + '">تعطيل</button>')
-          : '') +
-        (p.role === 'servant' && p.active !== false
-          ? '<button class="mini-btn" data-resend="' + esc(p.userId) + '" data-nm="' + nm(p) + '">إعادة الدعوة</button>'
-          : '') +
-        '<button class="mini-btn" data-unlink="' + esc(p.userId) + '" data-nm="' + nm(p) + '">فصل</button>' +
-        (String(p.userId) === String(myUid) ? '' : '<button class="mini-btn danger-mini" data-del="' + esc(p.userId) + '" data-nm="' + nm(p) + '">حذف</button>') + '</span>';
-      return '<div class="acct-row"><div class="acct-top"><strong>' + nm(p) + '</strong>' + tag + acts + '</div>' +
-        '<span class="acct-mail">' + esc(p.email) + '</span></div>';
-    }).join(''); } catch (e) { renderProblem = 'تعذر عرض الحسابات: ' + errTxt(e); return ''; } })() : '';
+    const rows = data ? (() => { try { return data.profiles.map(p => accountRow(p, myUid)).join(''); } catch (e) { renderProblem = 'تعذر عرض الحسابات: ' + errTxt(e); return ''; } })() : '';
     const picker = id => '<select id="' + id + '"><option value="">— اختار —</option>' +
       free.map(s => '<option value="' + esc(s.id) + '">' + esc(s.name) + '</option>').join('') + '</select>';
     card.innerHTML = '<div class="acct-head"><h3>حسابات الخدام</h3><span class="acct-head-actions"><button class="secondary-btn" id="newAdminBtn" type="button">إضافة أمين خدمة</button><button class="primary-btn" id="newAccToggle" type="button">إضافة حساب</button></span></div>' +
@@ -232,5 +254,5 @@
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-view="settings"]')) setTimeout(renderAll, 160); });
   window.addEventListener('kt:ready', () => setTimeout(renderAll, 500));
 
-  root.KTTeamUI = { renderAccounts, renderActivity, renderAll };
+  root.KTTeamUI = { renderAccounts, renderActivity, renderAll, accountRow };
 })(window);

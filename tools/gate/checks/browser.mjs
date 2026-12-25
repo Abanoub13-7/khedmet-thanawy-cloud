@@ -694,7 +694,9 @@ export async function runBrowser(opts = {}) {
         return { kind: res && res.kind, text, rowLeft };
       });
       return {
-        ok: out.kind === 'refused' && out.text.includes('رفض') && out.text.includes('مش بتاع المخدوم ده') && out.rowLeft === 0,
+        /* المسحة بترجع قبل الحكم ('checking')، والحكم بيرسم نفسه على الشاشة لما يوصل.
+           اللي بيتأكد هنا: الرفض بكلام السيرفر ظهر على شاشة المسح، والصف رجع. */
+        ok: out.kind === 'checking' && out.text.includes('رفض') && out.text.includes('مش بتاع المخدوم ده') && out.rowLeft === 0,
         detail: JSON.stringify({ kind: out.kind, rowLeft: out.rowLeft, text: (out.text || '').slice(0, 90) }),
       };
     });
@@ -706,7 +708,10 @@ export async function runBrowser(opts = {}) {
         /* الشاشة تبدأ نضيفة: مفيش سجل حضور للمخدوم ده من الفحص اللي قبله */
         window.KTData.state.attendance = (window.KTData.state.attendance || []).filter(a => !a || a.studentId !== 'SC1');
         const realCommit = window.KTData.commitQueued;
-        window.KTData.commitQueued = async () => { await new Promise(r => setTimeout(r, 600)); return { ok: true, written: 1, pending: 0, conflicts: 0 }; };
+        const realPendingHas = window.KTData.pendingHas, realPendingInfo = window.KTData.pendingInfo;
+        /* إرسال ناجح في التزييف: بعد المهلة الطابور فاضي — نفس اللي بيحصل لما السيرفر يقبل.
+           dropPending لوحده مش كفاية: الكتابة اللي في persistChain بترجّع السجل بعد المسح. */
+        window.KTData.commitQueued = async () => { await new Promise(r => setTimeout(r, 600)); window.KTData.pendingHas = () => false; window.KTData.pendingInfo = () => ({ count: 0 }); return { ok: true, written: 1, pending: 0, conflicts: 0 }; };
         window.KTAttendance.setMeeting('MS1');
         window.KTQR._state.last = { text: '', at: 0 };
         window.KTQR.openScanner({ noCamera: true });
@@ -714,15 +719,21 @@ export async function runBrowser(opts = {}) {
         await new Promise(r => setTimeout(r, 200));
         const mid = (document.getElementById('qsResult') || {}).textContent || '';
         const res = await p2;
-        await new Promise(r => setTimeout(r, 200));
+        /* المسحة بترجع فورًا؛ الحكم بيوصل بعد ما الحفظ يخلص (600ms في التزييف ده) */
+        await new Promise(r => setTimeout(r, 900));
         const after = (document.getElementById('qsResult') || {}).textContent || '';
         window.KTData.commitQueued = realCommit;
+        if (realPendingHas) window.KTData.pendingHas = realPendingHas;
+        if (realPendingInfo) window.KTData.pendingInfo = realPendingInfo;
         window.KTQR.closeScanner();
-        return { mid, after, kind: res && res.kind };
+        /* تشخيص للحالة اللي فشلت: عدّاد الطابور وقت الحكم، وهل العملية لسه فيه */
+        const pend = window.KTData.pendingInfo ? window.KTData.pendingInfo() : null;
+        const stillQueued = window.KTData.pendingHas ? window.KTData.pendingHas('attendance', (window.KTData.state.attendance || []).filter(a => a && a.studentId === 'SC1').map(a => a.id)[0]) : 'no-pendingHas';
+        return { mid, after, kind: res && res.kind, pendCount: pend ? pend.count : -1, stillQueued, hasDrop: !!(window.KTData && window.KTData.dropPending) };
       });
       return {
-        ok: out.mid.includes('بنتحقق') && out.kind === 'ok' && out.after.includes('تم تسجيل الحضور'),
-        detail: JSON.stringify({ mid: (out.mid || '').slice(0, 60), kind: out.kind, after: (out.after || '').slice(0, 60) }),
+        ok: out.mid.includes('بنتحقق') && out.kind === 'checking' && out.after.includes('تم تسجيل الحضور'),
+        detail: JSON.stringify({ mid: (out.mid || '').slice(0, 40), kind: out.kind, after: (out.after || '').slice(0, 40), pendCount: out.pendCount, stillQueued: out.stillQueued, hasDrop: out.hasDrop }),
       };
     });
 
@@ -871,7 +882,7 @@ export async function runBrowser(opts = {}) {
         window.KTQR.closeScanner();
         return { kind: res && res.kind, err, text };
       });
-      return { ok: out.kind === 'saveFail' && !/تم تسجيل الحضور/.test(out.text), detail: JSON.stringify({ kind: out.kind, text: (out.text || '').slice(0, 50), err: out.err }) };
+      return { ok: out.kind === 'checking' && !/تم تسجيل الحضور/.test(out.text) && /تعذر الحفظ/.test(out.text), detail: JSON.stringify({ kind: out.kind, text: (out.text || '').slice(0, 50), err: out.err }) };
     });
 
     /* I206: المسحة اللي اتحفظت على الجهاز بس (الرد false، والعملية لسه في الطابور) لازم تقول
@@ -899,7 +910,7 @@ export async function runBrowser(opts = {}) {
         return { kind: res && res.kind, err, text };
       });
       return {
-        ok: out.err === '' && out.kind === 'queued' && out.text.includes('اتسجل على الجهاز'),
+        ok: out.err === '' && out.kind === 'checking' && out.text.includes('اتسجل على الجهاز'),
         detail: JSON.stringify({ kind: out.kind, err: out.err, text: (out.text || '').slice(0, 70) }),
       };
     });
@@ -964,7 +975,7 @@ export async function runBrowser(opts = {}) {
         return { kind: res && res.kind, err, text };
       });
       return {
-        ok: out.err === '' && out.kind === 'ok' && out.text.includes('تم تسجيل الحضور'),
+        ok: out.err === '' && out.kind === 'checking' && out.text.includes('تم تسجيل الحضور'),
         detail: JSON.stringify({ kind: out.kind, err: out.err, text: (out.text || '').slice(0, 60) }),
       };
     });

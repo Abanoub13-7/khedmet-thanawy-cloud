@@ -1596,7 +1596,7 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I67', 'the UI confirms both, and names the role being granted', () => {
     const t = exists('team-ui.js') ? read('team-ui.js') : '';
     const parts = [
-      truthy(/data-del=/.test(t), 'no delete control on the accounts card'),
+      truthy(/data-del/.test(t), 'no delete control on the accounts card'),
       truthy(/احذف نهائيًا/.test(t) && /danger: true/.test(t), 'delete has no explicit "cannot be undone" confirmation'),
       truthy(/newAdminBtn/.test(t), 'no "add an admin" control'),
       truthy(/هيتعمله حساب أمين خدمة/.test(t), 'the admin confirmation does not name the role being granted'),
@@ -1729,6 +1729,43 @@ export function runStatic({ updateManifest = false } = {}) {
       truthy(fnSrcNow.includes('getUserById'), 'resend no longer reads the address from the account'),
       truthy(dbSrcR.includes('adminResendInvite'), 'db.js has no adminResendInvite'),
       truthy((exists('team-ui.js') ? read('team-ui.js') : '').includes('data-resend'), 'the accounts card has no resend control'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+
+  /* ---- I340: the scan never waits for the network ---- */
+  r.check('I340', 'a scan queues the mark and returns — it never waits for the network, not even the short offline budget', () => {
+    /* كل مسحة كانت بتستنى إرسال الدفعة: ٥ ثواني لكل طالب على جهاز مقطوع = دقيقة ونص لفصل
+       من عشرين. العلامة بتتكتب في الطابور، والمحاولة بتجري ورا. */
+    const q = exists('qr-attendance.js') ? read('qr-attendance.js') : '';
+    const i = q.indexOf('async function doScan');
+    const j = q.indexOf('async function serverResolve');
+    const body = (i >= 0 && j > i) ? q.slice(i, j) : '';
+    const parts = [
+      truthy(body.length > 0, 'doScan is gone or serverResolve moved above it'),
+      truthy(!/await trySave\(\)/.test(body), 'the scan still waits for the save (await trySave)'),
+      truthy(/Promise\.resolve\(trySave\(\)\)\.catch/.test(body), 'the scan never starts the save in the background'),
+      truthy(/await data\.queueNow\(\)/.test(body), 'the scan does not wait for the device write before it says it is saved'),
+      truthy(/return \{ kind: 'checking', student: s, from \};/.test(body), 'the scan does not return before the send'),
+      truthy(/settleScan\(saveP, \{/.test(body), 'nothing paints the verdict when the send settles'),
+      truthy(/kind: 'refused'/.test(q.slice(j, j + 3000)), 'a refusal no longer reaches the scan screen'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
+  });
+
+  /* ---- I336: the Settings screen has no «التواصل» section ---- */
+  r.check('I336', 'the Settings screen carries no «التواصل» section — not the heading, not an empty panel under it', () => {
+    const html = exists('index.html') ? read('index.html') : '';
+    const head = !/id="grpComms"/.test(html);
+    const panel = !/id="outreachSettingsCard"/.test(html);
+    const text = !/روابط واتساب بتفتح على جهاز الخادم/.test(html);
+    const refs = ['app.js', 'settings-ui.js', 'ui.js', 'team-ui.js']
+      .filter(f => exists(f) && read(f).includes('outreachSettingsCard'));
+    const parts = [
+      truthy(head, 'the «التواصل» group heading is still in index.html'),
+      truthy(panel, 'the empty «التواصل» panel is still in index.html'),
+      truthy(text, 'the server-links sentence is still in index.html'),
+      truthy(refs.length === 0, 'something still looks up outreachSettingsCard: ' + refs.join(', ')),
     ];
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') };
   });

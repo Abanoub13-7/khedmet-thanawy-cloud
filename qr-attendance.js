@@ -187,39 +187,58 @@
       try { refreshAll(); } catch (e) { /* العرض فقط */ }
       return { kind: 'noProof' };
     }
+    /* المسح ما يستناش الشبكة — ولا خمس ثواني ولا ميلي ثانية.
+       كل مسحة كانت بتستنى إرسال الدفعة، وعلى جهاز في قاعة مفيش فيها شبكة ده ٥ ثواني لكل طالب:
+       فصل من عشرين طالب بيقف عند الباب دقيقة ونص. العلامة بتتكتب في الطابور على الجهاز (ده
+       اللي بيحفظها)، والحكم النهائي بيوصل على الشاشة بعد كده: مقبول، مستني على الجهاز،
+       أو مرفوض بكلام السيرفر. تلات حالات، مش اتنين. */
+    const seq = (S.seq = (S.seq || 0) + 1);
     const startedAt = Date.now();
-    const ok = await trySave();
-    /* الحكم على العملية دي بعينها: عدّاد المرفوض العام كان بيخلّي عملية قديمة مرفوضة في نفس
-       الدفعة تقول إن الكارنيه ده اترفض، وترجّع الصف المسحوب. */
-    const rej = (typeof data.rejectionFor === 'function') ? data.rejectionFor(aid, startedAt) : null;
-    if (rej) {
-      /* السيرفر رفض المسحة: الصف يرجع زي ما كان، وسبب السيرفر نفسه يظهر على الشاشة */
-      if (prev) { const i = st.attendance.findIndex(a => a && a.id === prev.id); if (i >= 0) st.attendance[i] = prev; }
-      else { const i = st.attendance.findIndex(a => a && a.id === aid); if (i >= 0) st.attendance.splice(i, 1); }
-      if (st.auditLog) st.auditLog.length = Math.min(st.auditLog.length, auditLen);
-      if (typeof data.dropScanHash === 'function') data.dropScanHash(aid);
-      try { refreshAll(); } catch (e) { /* العرض فقط */ }
-      return { kind: 'refused', student: s, reason: (rej && rej.reason) || '' };
-    }
-    if (!ok) {
-      /* الرد false ممكن يكون لعملية تانية في نفس الدفعة (رفض أو تعارض على صف تاني). الحكم على
-         المسحة نفسها: لسه في الطابور؟ يبقى مستنية. مش في الطابور ومفيش رفض ليها؟ يبقى اتقبلت
-         ودفعة تانية هي اللي فشلت. البصمة مش دليل هنا: بتتشال أول ما العملية تخرج من الطابور. */
+    /* العلامة بتتكتب على الجهاز الأول (queueNow بترجع بعد ما الكتابة تتأكد)، والبعد بعدها
+       في الخلفية. «اتسجل على الجهاز» مش وعد — لو الكتابة ما تمتش، المسحة بتقول saveFail. */
+    let q = null;
+    try { q = (typeof data.queueNow === 'function') ? await data.queueNow() : null; } catch (e) { q = null; }
+    if (!q || q.notStored) { try { refreshAll(); } catch (e) { } return { kind: 'saveFail', student: s, from }; }
+    const saveP = Promise.resolve(trySave()).catch(() => null);
+    settleScan(saveP, { aid, s, from, prev, auditLen, startedAt, data, st, seq });
+    try { refreshAll(); } catch (e) { /* العرض فقط */ }
+    return { kind: 'checking', student: s, from };
+  }
+
+  /* الحكم النهائي للمسحة بيوصل بعد ما الشاشة تكون اتحركت، فبيرسم نفسه عليها لما يوصل:
+     رفض السيرفر بكلامه، أو مستني على الجهاز، أو اتسجل. ولو مسحة أحدث بقت على الشاشة،
+     الحكم القديم ما بيكتبش فوقها. */
+  function settleScan(saveP, ctx) {
+    const { aid, s, from, prev, auditLen, startedAt, data, st, seq } = ctx;
+    saveP.then(ok => {
+      if (S.seq !== seq) return;
+      const rej = (typeof data.rejectionFor === 'function') ? data.rejectionFor(aid, startedAt) : null;
+      if (rej) {
+        if (prev) { const i = st.attendance.findIndex(a => a && a.id === prev.id); if (i >= 0) st.attendance[i] = prev; }
+        else { const i = st.attendance.findIndex(a => a && a.id === aid); if (i >= 0) st.attendance.splice(i, 1); }
+        if (st.auditLog) st.auditLog.length = Math.min(st.auditLog.length, auditLen);
+        if (typeof data.dropScanHash === 'function') data.dropScanHash(aid);
+        try { refreshAll(); } catch (e) { }
+        const out = { kind: 'refused', student: s, reason: (rej && rej.reason) || '' };
+        try { showResult(out); feedback('err'); } catch (e) { }
+        return;
+      }
       const stillQueued = (typeof data.pendingHas === 'function') ? data.pendingHas('attendance', aid) : false;
       const pend = (typeof data.pendingInfo === 'function') ? data.pendingInfo() : null;
-      /* إجابة ناقصة مش نجاح: من غير pendingInfo ما نعرفش إذا كانت المسحة اتحفظت، فالحكم saveFail */
-      if (!pend) return { kind: 'saveFail', student: s, from };
-      if (stillQueued) return { kind: 'queued', student: s, from, pending: pend.count || 0 };
-      /* مخزن الجهاز فشل: العملية ما دخلتش الطابور أصلاً، فمفيش «اتقبلت». نفس حكم serverResolve. */
-      if (pend && pend.notStored) return { kind: 'saveFail', student: s, from };
-      return { kind: 'ok', student: s, from };
-    }
-    try { refreshAll(); } catch (e) { /* العرض فقط */ }
-    /* الحفظ اللي لسه على الجهاز مش حفظ على السيرفر. عند الباب الخادم لازم يفرّق بينهم:
-       «اتسجل على الجهاز» حقيقة، و«تم تسجيل الحضور» مش حقيقة قبل ما يوصل. */
-    const info2 = (typeof data.pendingInfo === 'function') ? data.pendingInfo() : null;
-    if (info2 && info2.count > 0) return { kind: 'queued', student: s, from, pending: info2.count };
-    return { kind: 'ok', student: s, from };
+      let out;
+      if (!pend || pend.notStored) out = { kind: 'saveFail', student: s, from };
+      else if (stillQueued) out = { kind: 'queued', student: s, from, pending: pend.count || 0 };
+      else out = { kind: 'ok', student: s, from };
+      try { showResult(out); feedback(out.kind === 'ok' ? 'ok' : 'dup'); } catch (e) { }
+      try {
+        if (out.kind === 'ok' || out.kind === 'queued') {
+          S.recent = S.recent.filter(r => r.id !== s.id);
+          S.recent.unshift({ id: s.id, name: s.name });
+          S.recent = S.recent.slice(0, 6); renderRecent();
+        }
+        updateCounter();
+      } catch (e) { }
+    }).catch(() => { });
   }
 
   /* مسحة على كارنيه قديم: العملية بتتحط في الطابور بالبصمة وبلا studentId، والشاشة تقول
@@ -478,7 +497,10 @@
   async function handleScan(text) {
     /* الكارنيه بيتقرأ قبل أي كتابة: الشاشة بتقول «بنتحقق» لحد ما السيرفر يرد */
     if (parse(text)) showPending();
-    const res = await process(text); showResult(res); feedback(res.kind === 'ok' || res.kind === 'queued' || res.kind === 'pending' || res.kind === 'tok' ? 'ok' : res.kind === 'dup' || res.kind === 'tdup' ? 'dup' : 'err');
+    const res = await process(text);
+    /* 'checking': الحكم لسه ما وصلش — الشاشة سايبة «بنتحقق»، والحكم بيرسم نفسه لما يوصل */
+    if (res.kind !== 'checking') showResult(res);
+    if (res.kind !== 'checking') feedback(res.kind === 'ok' || res.kind === 'queued' || res.kind === 'pending' || res.kind === 'tok' ? 'ok' : res.kind === 'dup' || res.kind === 'tdup' ? 'dup' : 'err');
     if (res.student && (res.kind === 'ok' || res.kind === 'queued' || res.kind === 'dup' || res.kind === 'tok' || res.kind === 'tdup')) {
       S.recent = S.recent.filter(r => r.id !== res.student.id); S.recent.unshift({ id: res.student.id, name: res.student.name, dup: res.kind === 'dup' || res.kind === 'tdup' }); S.recent = S.recent.slice(0, 6); renderRecent();
     }
