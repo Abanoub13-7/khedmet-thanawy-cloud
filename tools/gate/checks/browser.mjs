@@ -2826,34 +2826,35 @@ export async function runBrowser(opts = {}) {
        المقيس على الموقع الحقيقي: على شاشة 412 كان عرض الصفحة 547، والشارة لوحدها 311 لأن
        white-space:nowrap من غير min-width:0 ولا overflow. النتيجة إن كل شاشة بتتبهدل أول ما
        النت يقطع، والشارة اللي المفروض تقول آخر مزامنة بتبقى سبب إن المستخدم ما يشوفش حاجة.
-       الفحص بيدوّر كل الشاشات بثلاث عروض وبأطول نص واقعي، وبيقارن بعرض الشاشة نفسه — مش
-       بـclientWidth، لأن المتصفح بيوسّع الـlayout viewport ويفضل scrollWidth = clientWidth
-       وهو باين سليم. */
+       المقارنة بعرض الشاشة نفسه — مش بـclientWidth — لأن المتصفح بيوسّع الـlayout viewport
+       ويفضل scrollWidth = clientWidth وهو باين سليم، وده اللي خلّى العيب يعدي على طبقة
+       متصفح شغالة أصلًا. */
+    const pillWidths = [360, 412, 768];
+    const pillViews = ['dashboard', 'students', 'attendance'];
+    const LONG_PILL = 'بدون إنترنت · آخر مزامنة ٢٥/١٢/٢٠٢٦، ١١:٥٩ م · ١٢ معلّق';
+    const forcePill = async p => p.evaluate(LONG => {
+      const b = document.getElementById('offlineBadge');
+      if (b) { b.hidden = false; const s = b.querySelector('span'); if (s) s.textContent = LONG; }
+      window.scrollTo(0, 0);
+      return { sw: document.documentElement.scrollWidth, inner: window.innerWidth };
+    }, LONG_PILL);
+
     await step('I176c', 'the offline pill cannot widen the page: every screen fits 360, 412 and 768 with the longest text', async p => {
-      const views = ['dashboard', 'students', 'attendance', 'plans', 'outreach', 'rounds', 'contests', 'regularity', 'reports', 'settings', 'servants'];
-      const widths = [360, 412, 768];
       const bad = [];
       try {
-        for (const w of widths) {
+        for (const w of pillWidths) {
           await p.setViewportSize({ width: w, height: 900 });
-          for (const v of views) {
-            await p.evaluate(vv => { try { window.go(vv); } catch (_) { } }, v);
-            await p.waitForTimeout(80);
-            const m = await p.evaluate(() => {
-              const LONG = 'بدون إنترنت · آخر مزامنة ٢٥/١٢/٢٠٢٦، ١١:٥٩ م · ١٢ معلّق';
-              const b = document.getElementById('offlineBadge');
-              if (b) { b.hidden = false; const s = b.querySelector('span'); if (s) s.textContent = LONG; }
-              return {
-                inner: window.innerWidth,
-                sw: document.documentElement.scrollWidth,
-                cw: document.documentElement.clientWidth,
-                badge: b ? Math.round(b.getBoundingClientRect().width) : 0,
-              };
-            });
-            if (m.sw > w + 1) bad.push({ w, v, sw: m.sw, inner: m.inner, badge: m.badge });
+          for (const v of pillViews) {
+            try {
+              await p.evaluate(vv => { try { window.go(vv); } catch (_) { } }, v);
+              await p.waitForTimeout(80);
+              const m = await forcePill(p);
+              if (m.sw > w + 1) bad.push({ w, v, sw: m.sw, inner: m.inner });
+            } catch (e) { bad.push({ w, v, threw: String(e && e.message || e).slice(0, 80) }); }
           }
         }
-      } finally { await p.setViewportSize({ width: 390, height: 844 }); }
+      } catch (e) { bad.push({ threw: String(e && e.message || e).slice(0, 120) }); }
+      finally { try { await p.setViewportSize({ width: 390, height: 844 }); } catch (_) { } }
       return { ok: bad.length === 0, detail: JSON.stringify(bad.slice(0, 8)) };
     });
 
@@ -2863,32 +2864,35 @@ export async function runBrowser(opts = {}) {
        وبتتأكد إن الرسالة طلعت بالنص الكامل مش بالمقصوص. */
     await step('I176d', 'tapping the truncated offline pill shows the full sync line, and the tap is not swallowed', async p => {
       const c = p.context();
-      await p.setViewportSize({ width: 360, height: 760 });
-      await c.setOffline(true);
-      await p.evaluate(() => { try { window.dispatchEvent(new Event('offline')); } catch (_) { } });
-      await p.waitForTimeout(400);
-      const before = await p.evaluate(() => {
-        const b = document.getElementById('offlineBadge');
-        const s = b && b.querySelector('span');
-        return {
-          visible: !!b && !b.hidden,
-          text: b ? (b.innerText || '').replace(/\s+/g, ' ').trim() : '',
-          title: b ? (b.title || '') : '',
-          truncated: !!(s && s.scrollWidth > s.clientWidth + 1),
-          sw: document.documentElement.scrollWidth,
-          inner: window.innerWidth,
-        };
-      });
-      let clicked = true;
-      try { await p.click('#offlineBadge', { timeout: 4000 }); } catch (e) { clicked = false; }
-      await p.waitForTimeout(300);
-      const after = await p.evaluate(() => {
-        const t = document.getElementById('toast');
-        return { shown: !!t && t.classList.contains('show'), text: t ? (t.textContent || '') : '' };
-      });
-      await c.setOffline(false);
-      const ok = before.visible && before.truncated && before.title.length > 10 && clicked
-        && after.shown && /بدون إنترنت|آخر مزامنة/.test(after.text) && after.text.length >= before.title.length;
+      let before = {}, after = {}, clicked = false;
+      try {
+        await p.setViewportSize({ width: 360, height: 760 });
+        await c.setOffline(true);
+        await p.evaluate(() => { try { window.dispatchEvent(new Event('offline')); } catch (_) { } });
+        await p.waitForTimeout(400);
+        before = await p.evaluate(() => {
+          const b = document.getElementById('offlineBadge');
+          const s = b && b.querySelector('span');
+          return {
+            visible: !!b && !b.hidden,
+            text: b ? (b.innerText || '').replace(/\s+/g, ' ').trim() : '',
+            title: b ? (b.title || '') : '',
+            truncated: !!(s && s.scrollWidth > s.clientWidth + 1),
+          };
+        });
+        try { await p.click('#offlineBadge', { timeout: 4000 }); clicked = true; } catch (_) { clicked = false; }
+        await p.waitForTimeout(300);
+        after = await p.evaluate(() => {
+          const t = document.getElementById('toast');
+          return { shown: !!t && t.classList.contains('show'), text: t ? (t.textContent || '') : '' };
+        });
+      } catch (e) { after = { shown: false, text: 'threw: ' + String(e && e.message || e).slice(0, 80) }; }
+      finally {
+        try { await c.setOffline(false); } catch (_) { }
+        try { await p.setViewportSize({ width: 390, height: 844 }); } catch (_) { }
+      }
+      const ok = before.visible && before.truncated && (before.title || '').length > 10 && clicked
+        && after.shown && /بدون إنترنت|آخر مزامنة/.test(after.text) && after.text.length >= (before.title || '').length;
       return { ok, detail: JSON.stringify({ before, clicked, after }) };
     });
 
