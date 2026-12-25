@@ -5065,6 +5065,40 @@ export async function runUnit() {
           return { ok, detail: JSON.stringify({ exposes, sets, classifiesNoSession, map, once }) };
         });
 
+        r.check('I330', 'a reload cannot raise the leave-confirmation, but a navigation the user made still can', () => {
+          /* الخادم شاف النافذة تفتح لوحده بعد ريلود والشبكة قاطعة: التطبيق بيعيد بناء الشاشة
+             ويستدعي go() وهو بيرجّع المسودة، والنافذة بتقراها «المستخدم سايب الشاشة». هي مش كده.
+             الحماية بقت مشروطة بدليل إن المستخدم هو اللي بيتحرك، واللمسة بتوصل قبل الـclick. */
+          const ui = read('ui.js');
+          const gated = /if \(userActed && KTAttendance\.hasPending\(\) && activeView === 'attendance'/.test(ui);
+          const flag = /let userActed = false;/.test(ui);
+          const gestures = /\['pointerdown', 'keydown', 'touchstart'\]\.forEach/.test(ui) && /capture: true, once: true/.test(ui);
+          const stillPrompts = /okText: 'تجاهل والانتقال'/.test(ui) && /KTAttendance\.discardPending\(\)/.test(ui);
+          return { ok: gated && flag && gestures && stillPrompts, detail: JSON.stringify({ gated, flag, gestures, stillPrompts }) };
+        });
+
+        r.check('I331', 'the draft restore adds what is missing instead of overwriting what is already pending, and says only the delta', () => {
+          /* أربعة في الشريط وخمسة في النافذة: الاسترجاع كان بيكتب المسودة فوق اللي في الذاكرة
+             ويكتب في الرسالة عدد المسودة مش عدد اللي اتضاف. */
+          const a = read('attendance.js');
+          const start = a.indexOf('function restoreDraft(');
+          const body = a.slice(start, a.indexOf('function renderDraftNote', start));
+          const skipsQueued = /if \(pending\.has\(sid\)\) \{ kept\+\+; return; \}/.test(body);
+          const countsAdded = /pending\.set\(sid, st\); added\+\+;/.test(body);
+          const noteIsDelta = /if \(added\) parts\.push\('رجّعت ' \+ added/.test(body);
+          const saysKept = /parts\.push\(kept \+ ' علامة كانت مستنية عندك بالفعل/.test(body);
+          const noBlindSet = !/Object\.keys\(d\.marks\)\.forEach\(sid => \{ const st = d\.marks\[sid\]; if \(st !== \(saved\.get\(sid\) \|\| ''\)\) \{ pending\.set/.test(body);
+          return { ok: skipsQueued && countsAdded && noteIsDelta && saysKept && noBlindSet, detail: JSON.stringify({ skipsQueued, countsAdded, noteIsDelta, saysKept, noBlindSet }) };
+        });
+
+        r.check('I332', 'a mark waiting on the device says it is on the device, not that it is unsaved', () => {
+          /* «غير محفوظ» كانت بتتقري «هيضيع»، والمسودة على الجهاز فعلًا. */
+          const a = read('attendance.js');
+          const onDevice = /<b class="pend-dot">● على الجهاز، لسه ما اترفعش<\/b>/.test(a);
+          const noOld = !/<b class="pend-dot">● غير محفوظ<\/b>/.test(a);
+          return { ok: onDevice && noOld, detail: JSON.stringify({ onDevice, noOld }) };
+        });
+
         r.check('I316', 'the scanner buzzes once when a card is first read and stays silent on a repeat scan, while the repeat stays visible on screen', () => {
           /* طلبه ٢٣:٤٥: نفس الكارت بيتقرأ تاني فالموبايل بيفضل يهتز. الحضور نفسه صح
              (بيتعدّ مرة واحدة) — اللي غلط إن الإحساس بيتكرر. الفحص بيشغّل feedback الحقيقية
