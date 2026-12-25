@@ -272,7 +272,7 @@ function renderDashboard(){
   $('presentStat').textContent=present;$('absentStat').textContent=absent;
   $('lastMeetingDate').textContent=`${last.name} · ${fmtDate(last.date)}`;
   /* نفس الاجتماع بالظبط: المعرّف بيتحط من نفس المتغيّر اللي البطاقة بتعرضه، والزرار بيودّي عليه. */
-  {const lb=lastBtn();if(lb){lb.dataset.meeting=last.id;if(!lb.dataset.wired){lb.dataset.wired='1';lb.addEventListener('click',ev=>{const id=lb.dataset.meeting;if(!id)return;ev.preventDefault();ev.stopPropagation();KTAttendance.setMeeting(id);go('attendance');});}}}
+  {const lb=lastBtn();if(lb){lb.dataset.meeting=last.id;if(!lb.dataset.wired){lb.dataset.wired='1';lb.addEventListener('click',ev=>{const id=lb.dataset.meeting;if(!id)return;ev.preventDefault();ev.stopPropagation();/* اختيار الاجتماع ما يمنعش التنقّل: لو رفض لأي سبب، الشاشة تفتح بافتراضيها بدل ما الزرار يبقى ميت */try{KTAttendance.setMeeting(id);}catch(_){}go('attendance');});}}}
   $('lastMeetingSummary').className='';$('lastMeetingSummary').innerHTML=`<div class="stats-grid" style="margin:0"><article class="stat-card"><span class="stat-label">حاضر</span><strong>${present}</strong></article><article class="stat-card"><span class="stat-label">غائب</span><strong>${absent}</strong></article></div>${excused?`<p class="muted" style="margin:10px 0 0;font-size:12px">معتذر: ${excused}</p>`:''}`;
 }
 
