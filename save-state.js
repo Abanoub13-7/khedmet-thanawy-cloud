@@ -53,12 +53,18 @@
              الرقم نفسه بيخلّي التقرير sentence مش صورة. */
           : reason === 'transient' && info && info.lastErrorStatus
           ? 'السيرفر رد ' + info.lastErrorStatus + ' — ' + n + ' تعديل محفوظ على الجهاز'
+          /* فشل من غير رقم حالة: «مستني النت» بتوجّه الخادم يبص على نتّه، والسبب الحقيقي
+             في النص. النص الكامل في عنوان الزر، والمختصر على السطر. */
+          : reason === 'transient' && info && info.lastErrorText
+          ? 'الإرسال فشل — ' + n + ' تعديل محفوظ على الجهاز'
           : 'مستني النت — ' + n + ' تعديل محفوظ على الجهاز';
     box.innerHTML = '<span class="ss-dot" aria-hidden="true"></span>' +
       '<span class="ss-txt">' + waiting + '</span>' +
       '<button type="button" class="ss-retry" id="ssRetry">حاول الآن</button>';
     const b = $('ssRetry');
     if (b) b.onclick = retry;
+    /* السبب الكامل على الزر: لمسة مطوّلة بتوريه، ومن غيره الشاشة بتقول «مستني النت» على كل حاجة */
+    if (b && reason === 'transient' && info && info.lastErrorText) b.title = String(info.lastErrorText).slice(0, 200);
   }
 
   /* إعلان الرفض مرة واحدة عند حدوثه: اسم السجل + سبب السيرفر بكلامه.

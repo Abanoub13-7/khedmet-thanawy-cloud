@@ -1361,12 +1361,10 @@
      بيكلّف الخادم ليلته. فبنجرّب دايمًا — بمهلة أقصر لو المتصفح شايف نفسه أوفلاين، عشان ما
      نعلّقش المسح ١٥ ثانية على كل علامة على جهاز مش متصل فعلًا. */
   async function attemptSend(fn) {
-    const hinted = typeof navigator !== 'undefined' && navigator && navigator.onLine === false;
-    const db = root.KTDB;
-    const canTune = hinted && db && typeof db.setNetTimeout === 'function';
-    if (canTune) db.setNetTimeout(db.OFFLINE_NET_TIMEOUT || 5000);
-    try { return await fn(); }
-    finally { if (canTune) db.setNetTimeout(0); }
+    /* المحاولة دايمًا، وبالمهلة الكاملة. كان فيه تقصير لـ٥ ثواني لما المتصفح يقول «مفيش نت»،
+       وده اللي خلّى دفعة ٤٢ تعديل على شبكة موبايل تفشل بمهلة قبل ما تخلص — والخطأ وقتها
+       «مستني النت» تاني. المتصفح اللي بيغلط في onLine مش سبب كافٍ نقصّر بسببه مهلة الإرسال. */
+    return fn();
   }
 
   function scheduleRetry() {
@@ -1952,8 +1950,17 @@
 
   /* ---------- معلومات التشخيص ---------- */
   async function diagnostics() {
+    /* connected معناها «مخزن الجهاز فتح»، مش «السحابة شغالة». الكارت كان بيقول «حالة السحابة:
+       متصلة» على أساسها، وده اللي خلّى الشاشة تقول متصل والشريط يقول مستني النت في نفس اللحظة. */
     const out = { connected: false, dbName: DB.DB_NAME, dbVersion: DB.DB_VERSION, dataVersion: hooks.dataVersion };
     try {
+      const pi = pendingInfo();
+      out.pending = pi.count || 0;
+      out.pendingReason = pi.reason || '';
+      out.lastErrorText = pi.lastErrorText || '';
+      out.lastErrorStatus = pi.lastErrorStatus || 0;
+      out.lastAttemptAt = lastSaveAt || null;
+      try { const sess = await DB.session(); out.session = !!(sess && sess.user); } catch (_) { out.session = false; }
       await DB.open(); out.connected = DB.isOpen();
       out.counts = await DB.countsAll();
       out.migration = await DB.getMeta('migration');
