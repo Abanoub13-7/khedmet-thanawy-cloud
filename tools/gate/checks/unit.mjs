@@ -5766,7 +5766,7 @@ export async function runUnit() {
       return { sb, state, toasts };
     };
 
-    await runA('I374', 'a close whose save fails leaves the round open and its pending items where they were, not pointing at a round that no longer exists', async () => {
+    await runA('I389', 'a close whose save fails leaves the round open and its pending items where they were, not pointing at a round that no longer exists', async () => {
       const m = mk();
       await m.sb.KTRoundsUI.closeRound('R1');
       const roundIds = (m.state.rounds || []).map(x => x.id);
@@ -5794,7 +5794,7 @@ export async function runUnit() {
     };
     const parse = (sb, lines) => sb.KTExamUI.parsePaste(lines.join('\n'));
 
-    await runA('I375', 'a seventh lettered option stays its own option, and an answer letter outside the kept options asks for the answer instead of marking another one right', async () => {
+    await runA('I390', 'a seventh lettered option stays its own option, and an answer letter outside the kept options asks for the answer instead of marking another one right', async () => {
       const sb = makeSandbox({ KTRole: { isAdmin: () => true, isServant: () => false, servantId: () => '', get: () => ({}) } });
       sb.toast = () => {};
       load(sb, 'exam-ui.js');
@@ -5843,7 +5843,7 @@ export async function runUnit() {
       return { sb, state, rpcs };
     };
 
-    await runA('I376', 'the bulk assignment save notifies only after it saved, and a failed unit fill never notifies', async () => {
+    await runA('I391', 'the bulk assignment save notifies only after it saved, and a unit fill whose save failed notifies nobody', async () => {
       const okCase = mk(true);
       try { okCase.sb.KTRoundsUI.open('R1'); } catch (_) { }
       await okCase.sb.KTRoundsUI.saveAssignments();
@@ -5852,19 +5852,22 @@ export async function runUnit() {
       try { badCase.sb.KTRoundsUI.open('R1'); } catch (_) { }
       await badCase.sb.KTRoundsUI.saveAssignments();
       const badRpcs = badCase.rpcs.filter(x => x.name === 'kt_round_notify').length;
-      const src = read('rounds-ui.js');
-      const i = src.indexOf('async function fillUnit(');
-      const body = i < 0 ? '' : src.slice(i, src.indexOf('\n  }', i));
-      const failBranch = /if \(!ok\) \{[\s\S]*?return;\s*\}/.exec(body);
-      const notifyInFailBranch = !!(failBranch && failBranch[0].includes('notifyStart'));
-      const notifyAfterGuard = /if \(!ok\) \{[\s\S]*?\}\s*await notifyStart\(/.test(body);
+      const fillFail = mk(false);
+      fillFail.sb.document.querySelector = sel => (/data-rd-unit-sv/.test(String(sel)) ? { value: 'V1' } : null);
+      try { fillFail.sb.KTRoundsUI.open('R1'); } catch (_) { }
+      await fillFail.sb.KTRoundsUI.fillUnit('أولى ثانوي|ولد');
+      const fillFailRpcs = fillFail.rpcs.filter(x => x.name === 'kt_round_notify').length;
+      const fillOk = mk(true);
+      fillOk.sb.document.querySelector = sel => (/data-rd-unit-sv/.test(String(sel)) ? { value: 'V1' } : null);
+      try { fillOk.sb.KTRoundsUI.open('R1'); } catch (_) { }
+      await fillOk.sb.KTRoundsUI.fillUnit('أولى ثانوي|ولد');
+      const fillOkRpcs = fillOk.rpcs.filter(x => x.name === 'kt_round_notify').length;
       return {
-        ok: okRpcs === 1 && badRpcs === 0 && !notifyInFailBranch && notifyAfterGuard,
-        detail: JSON.stringify({ okRpcs, badRpcs, notifyInFailBranch, notifyAfterGuard }),
+        ok: okRpcs === 1 && badRpcs === 0 && fillFailRpcs === 0 && fillOkRpcs === 1,
+        detail: JSON.stringify({ okRpcs, badRpcs, fillFailRpcs, fillOkRpcs }),
       };
     });
   }
-
       return r;
     })();
   }

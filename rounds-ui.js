@@ -739,6 +739,6 @@
 
   function open(id) { if (id) { sel = id; tab = R().isAdmin && R().isAdmin() ? 'report' : 'list'; } render(); }
 
-  root.KTRoundsUI = { render, refresh: render, open, tick, reportData, counts, units, _mark: markItem, closeRound, focus, focusRound, clearFocus, markFromOutreach, deleteRound, saveAssignments, fromMeeting, absenteesOf, planUnits };
+  root.KTRoundsUI = { render, refresh: render, open, tick, reportData, counts, units, _mark: markItem, closeRound, fillUnit, focus, focusRound, clearFocus, markFromOutreach, deleteRound, saveAssignments, fromMeeting, absenteesOf, planUnits };
   root.addEventListener('kt:ready', () => setTimeout(() => { wire(); render(); }, 400));
 })(window);
