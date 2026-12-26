@@ -3153,6 +3153,188 @@ export async function runBrowser(opts = {}) {
       const bad = errors.filter(m => !/supabase|fetch|Failed to load resource|net::ERR/i.test(m));
       return { ok: bad.length === 0, detail: bad.slice(0, 3).join(' | ') };
     });
+
+    /* I354: الحالة الفاضية في شاشة المخدومين على حسب الدور.
+       الخادم كان بيقرا «أضف أول مخدوم أو استورد من الإعدادات» وهو مش قادر يعمل الاتنين. */
+    await step('I354', 'a servant with no assigned members is told to ask the ameen instead of being told to import, and the filter-empty state still renders for both roles', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      const empty = async role => p.evaluate(r => {
+        const st = window.KTData.state;
+        st.students = [];
+        window.KTRole.set({ role: r, servantId: 'V1', name: r === 'servant' ? 'خادم أول' : 'أمين الخدمة', active: true });
+        window.KTStudentsUI.render([]);
+        return { sub: (document.getElementById('sdSub') || {}).textContent || '', body: (document.getElementById('studentsList') || {}).textContent || '' };
+      }, role);
+      /* الحالة التانية: فيه مخدومين، لكن القايمة المفلترة فاضية — الحالة اللي الفحص
+         القديم كان بيدّعي إنه بيقيسها وهو بيقارن نص ثابت بنفسه. */
+      const filtered = async role => p.evaluate(r => {
+        const st = window.KTData.state;
+        st.students = [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }];
+        window.KTRole.set({ role: r, servantId: 'V1', name: 'خ', active: true });
+        window.KTStudentsUI.render([]);
+        return (document.getElementById('studentsList') || {}).textContent || '';
+      }, role);
+      const sv = await empty('servant'), ad = await empty('admin');
+      const f1 = await filtered('servant'), f2 = await filtered('admin');
+      const okServant = /مسندوين ليك/.test(sv.sub) && /كلّم أمين الخدمة/.test(sv.body) && !/استورد/.test(sv.sub + sv.body) && !/إضافة مخدوم/.test(sv.body);
+      const okAdmin = /استورد قائمة من Excel/.test(ad.sub) && /إضافة مخدوم/.test(ad.body);
+      const okFilter = /لا توجد نتائج مطابقة/.test(f1) && /مسح الفلاتر/.test(f1) && /لا توجد نتائج مطابقة/.test(f2) && !/مسندوين ليك/.test(f1 + f2);
+      return { ok: okServant && okAdmin && okFilter, detail: JSON.stringify({ servantSub: sv.sub.slice(0, 60), adminSub: ad.sub.slice(0, 50), filterServant: f1.slice(0, 40), filterAdmin: f2.slice(0, 40) }) };
+    });
+
+    /* I356: المسابقات للقراءة للخادم. الزرار ما بيتعرضش، والفعل نفسه بيترفض في الموزّع،
+       وأمين الخدمة بيفضل عنده كل حاجة. */
+    await step('I356', 'a servant can open a contest and read every tab, but every mutating action is refused and none of its buttons render in any mode, while the admin keeps them', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      await p.evaluate(() => {
+        const st = window.KTData.state;
+        st.settings = st.settings || {};
+        st.settings.contests = [{ id: 'C-G', type: 'individual', name: 'مسابقة الفحص', from: '2026-12-01', to: '2026-12-31', rules: { present: 10, excused: 3, streakN: 4, streakBonus: 5 }, prizes: ['', '', ''], exams: [{ id: 'EX-G', name: 'اختبار', max: 20, points: 30 }], scores: {}, teams: [] }];
+      });
+      const MUT = ['new', 'del', 'edit-info', 'edit-rules', 'edit-prizes', 'add-exam', 'edit-exam', 'scores', 'save-scores', 'del-exam', 't-add', 't-edit', 't-new', 't-remove', 't-scan', 'sync-exam'];
+      /* بيمشي على التلات مودات: القايمة، تفاصيل المسابقة، وتاب الاختبارات (اللي فيه edit-exam
+         وsync-exam). الفحص القديم كان بيقيس القايمة بس، فغياب زرار مش موجود أصلًا كان بيتحسب
+         «مخفي» — وقاعدة الدور ليه لو اتشالت كان هيفضل أخضر. */
+      const sweep = async role => p.evaluate(async ({ r, mut }) => {
+        const sleep = ms => new Promise(res => setTimeout(res, ms));
+        window.KTRole.set({ role: r, servantId: 'V1', name: r === 'servant' ? 'خادم أول' : 'أمين الخدمة', active: true });
+        location.hash = '#view=contests';
+        const root = document.getElementById('contestsRoot');
+        const seen = new Set(), shown = new Set(), probes = [];
+        const isOpen = () => { const fd = document.getElementById('formDialog'); return !!(fd && (fd.open === true || fd.offsetParent !== null)); };
+        /* في كل مود: بنسجّل اللي موجود ويظهر، وبعدها بندوس كل فعل تعديل موجود في المود ده.
+           النداء لازم يحصل في نفس المود، لأن إعادة الرسم بتشيل أزرار المود التاني من الـDOM. */
+        const step = async () => {
+          mut.forEach(a => {
+            const el = root.querySelector('[data-act="' + a + '"]');
+            if (!el) return;
+            seen.add(a);
+            const cs = getComputedStyle(el);
+            if (cs.display !== 'none' && cs.visibility !== 'hidden') shown.add(a);
+          });
+          for (const a of mut) {
+            const el = root.querySelector('[data-act="' + a + '"]');
+            if (!el) continue;
+            const before = isOpen();
+            el.click();
+            await sleep(80);
+            probes.push({ a, openedDialog: !before && isOpen() });
+            if (isOpen()) { const c = document.querySelector('#formDialog button'); if (c) c.click(); await sleep(80); }
+          }
+        };
+        /* نرجع للقايمة الأول: المود محفوظ في حالة الموديول من الفحص اللي قبله */
+        for (let i = 0; i < 3; i++) { const b = root.querySelector('[data-act="back"]'); if (!b) break; b.click(); await sleep(120); }
+        window.KTContestUI.render(); await step();                       /* القايمة */
+        const openBtn = root.querySelector('[data-act="open"]');
+        if (openBtn) { openBtn.click(); await sleep(150); await step(); }  /* تفاصيل */
+        const examsTab = root.querySelector('[data-act="tab"][data-id="exams"]');
+        if (examsTab) { examsTab.click(); await sleep(150); await step(); }
+        const rulesTab = root.querySelector('[data-act="tab"][data-id="rules"]');
+        if (rulesTab) { rulesTab.click(); await sleep(150); await step(); }
+        return { seen: [...seen], shown: [...shown], probes };
+      }, { r: role, mut: MUT });
+      const sv = await sweep('servant');
+      const ad = await sweep('admin');
+      const keyActs = ['new', 'edit-exam', 'del', 'scores', 'add-exam'];
+      const okServant = sv.shown.length === 0 && keyActs.every(a => sv.seen.indexOf(a) !== -1)
+        && sv.probes.length === sv.seen.length && sv.probes.every(x => !x.openedDialog);
+      const okAdmin = ad.shown.indexOf('new') !== -1 && ad.shown.indexOf('edit-exam') !== -1 && ad.shown.indexOf('del') !== -1 && ad.shown.length >= 8;
+      return { ok: okServant && okAdmin, detail: JSON.stringify({ servantSeen: sv.seen.length, servantShown: sv.shown, adminShown: ad.shown, probes: sv.probes.map(x => x.a + ':' + (x.openedDialog ? 'OPENED' : 'refused')) }) };
+    });
+
+    /* I357: فتح مسابقة عند الخادم ما بيسألش السيرفر عن نتائج ولا بيحفظ.
+       syncOnline بتحفظ settings.contests لما تلاقي تغيير، والسيرفر بيرفض ده للخادم — فكان
+       فتح مسابقة عادية بيطلّع «السيرفر رفض» ويسيب الحالة المحلية متعدّلة. */
+    await step('I357', 'a servant opening a contest with an online exam asks the server for nothing and saves nothing, while the admin still syncs', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      const run = async role => p.evaluate(async r => {
+        const st = window.KTData.state;
+        st.settings = st.settings || {};
+        st.settings.contests = [{ id: 'C-S', type: 'individual', name: 'مسابقة متزامنة', from: '2026-12-01', to: '2026-12-31', rules: { present: 10, excused: 3, streakN: 4, streakBonus: 5 }, prizes: ['', '', ''], exams: [{ id: 'EX-S', examId: 'EX-ONLINE', online: true, name: 'اختبار', max: 20, points: 30 }], scores: {}, teams: [] }];
+        let saves = 0, asks = 0;
+        const realTry = window.trySave;
+        window.trySave = function () { saves++; return realTry.apply(this, arguments); };
+        const realExam = window.KTDB.examResults;
+        window.KTDB.examResults = async function () { asks++; return { attempts: [{ studentId: 'S1', score: 18 }] }; };
+        window.KTRole.set({ role: r, servantId: 'V1', name: r === 'servant' ? 'خادم أول' : 'أمين الخدمة', active: true });
+        location.hash = '#view=contests';
+        const root = document.getElementById('contestsRoot');
+        for (let i = 0; i < 3; i++) { const b = root.querySelector('[data-act="back"]'); if (!b) break; b.click(); await new Promise(res => setTimeout(res, 100)); }
+        window.KTContestUI.render();
+        const openBtn = root.querySelector('[data-act="open"]');
+        if (openBtn) openBtn.click();
+        await new Promise(res => setTimeout(res, 500));
+        window.trySave = realTry; window.KTDB.examResults = realExam;
+        return { saves, asks };
+      }, role);
+      const sv = await run('servant');
+      const ad = await run('admin');
+      return { ok: sv.saves === 0 && sv.asks === 0 && ad.asks > 0, detail: JSON.stringify({ servant: sv, admin: ad }) };
+    });
+
+    /* الفحص ده بيزرع جلسة صورية عشان يشوف جسم الطلب، فبيتشغّل بعد فحص الأخطاء
+       (I11) عشان ما يلوّثش سجل أخطاء الشاشات اللي قبله. */
+    /* I346: نقط المسابقة لازم توصل للسيرفر في العملية اللي التطبيق بيبعتها فعلًا.
+       الفحص الأول كان بيبني العملية بنفسه ويحفظها في بديل قاعدة البيانات، فكان بيثبت إن
+       محرّك الحساب شغال — مش إن مسار الحفظ بيبعت النقط. عشان كده انحدار في مسار حفظ
+       الإعدادات كان بيعدّي وهو أخضر. الفحص ده بيقرا جسم الطلب من الشبكة نفسها، وبيثبت
+       كمان إن جهاز تاني بيحسب نفس النقط من نفس العملية. */
+    await step('I346', 'a saved score reaches the server in the op the app actually sends, and a second device computes the same points from that op', async p => {
+      /* الطبقة دي بتقطع كل طلبات supabase، فالتطبيق بيعتبر نفسه بلا جلسة ومش بيبعت خالص.
+         بنزرع جلسة صورية في مخزن supabase نفسه قبل ما الصفحة تفتح، فمسار الإرسال الحقيقي
+         بيشتغل والطلب نفسه بيتعترض تحت. */
+      await p.addInitScript(() => {
+        try {
+          const now = Math.floor(Date.now() / 1000);
+          localStorage.setItem('sb-ljucxyyfyuyybrlvhawm-auth-token', JSON.stringify({
+            access_token: 'gate-token', token_type: 'bearer', expires_in: 3600, expires_at: now + 3600,
+            refresh_token: 'gate-refresh',
+            user: { id: 'u-gate', aud: 'authenticated', role: 'authenticated', email: 'gate@test' },
+          }));
+        } catch (_) { }
+      });
+      await linkPage(p);
+      const hasSession = await p.evaluate(async () => { try { const s = await window.KTDB.session(); return !!(s && s.user && s.user.id); } catch (_) { return false; } });
+      await seedLinks(p, 'admin');
+      const contest = {
+        id: 'C-GATE', type: 'individual', name: 'مسابقة الفحص', from: '2026-12-01', to: '2026-12-31',
+        rules: { present: 10, excused: 3, streakN: 4, streakBonus: 5 }, prizes: ['', '', ''],
+        exams: [{ id: 'EX-GATE', name: 'اختبار', max: 20, points: 30 }],
+        scores: { 'EX-GATE': { S1: 20, S2: 10 } }, teams: [],
+      };
+      const bodies = [];
+      await p.route('**/rest/v1/rpc/kt_apply', async route => {
+        bodies.push(route.request().postData() || '');
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, applied: 1, revs: [], conflicts: [], ignored: [], unknownBase: [] }) });
+      });
+      const seeded = await p.evaluate(c => { const st = window.KTData.state; st.settings = st.settings || {}; st.settings.contests = [c]; return true; }, contest);
+      const saved = await p.evaluate(async () => { const r = await window.KTData.commitQueued(); return { ok: !!(r && r.ok), kind: (r && r.kind) || '', pending: (r && r.pending) || 0 }; });
+      try { await p.unroute('**/rest/v1/rpc/kt_apply'); } catch (_) { }
+      let op = null;
+      for (const b of bodies) {
+        try {
+          const j = JSON.parse(b);
+          const hit = (j && Array.isArray(j.ops) ? j.ops : []).find(o => o && o.s === 'settings' && o.id === 'contests');
+          if (hit) op = hit;
+        } catch (_) { }
+      }
+      const carried = op && Array.isArray(op.v) && op.v[0] && op.v[0].scores && op.v[0].scores['EX-GATE'] ? op.v[0].scores['EX-GATE'] : null;
+      const cmp = carried ? await p.evaluate(v => {
+        const pick = rows => { const x = rows.find(y => y.student && y.student.id === 'S1'); return x ? { total: x.total, rank: x.rank } : null; };
+        const st = window.KTData.state;
+        const here = pick(window.KTContest.compute(st.settings.contests[0], st).rows);
+        const there = pick(window.KTContest.compute(JSON.parse(JSON.stringify(v))[0], st).rows);
+        return { here, there };
+      }, [op.v[0]]) : { here: null, there: null };
+      const same = !!(cmp.here && cmp.there && cmp.here.total === cmp.there.total && cmp.here.rank === cmp.there.rank);
+      return {
+        ok: hasSession && seeded && saved.ok && !!carried && carried.S1 === 20 && same,
+        detail: JSON.stringify({ hasSession, saved, bodies: bodies.length, carried: carried ? { S1: carried.S1, S2: carried.S2 } : null, here: cmp.here, there: cmp.there }),
+      };
+    });
   } finally {
     try { if (ctx) await ctx.close(); } catch { /* ignore */ }
     try { await browser.close(); } catch { /* ignore */ }

@@ -7,6 +7,10 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const D = () => root.KTData.state;
+  /* الشاشة دي بتتعرض للخادم كمان، والخادم ما بيضيفش مخدومين ولا بيستورد. الحالة الفاضية
+     كانت بتقول له «استورد من الإعدادات» وهو مش قادر، فالرسالة بقت على حسب الدور. */
+  const isAdmin = () => !!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin());
+  const EMPTY_SERVANT = 'لسه مفيش مخدومين مسندوين ليك — كلّم أمين الخدمة يسنّد لك صفوفك';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const reduced = () => !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
@@ -223,7 +227,7 @@
     const firstPaint = S.shown.size === 0;
 
     /* العنوان الفرعي + لوحة الأرقام */
-    $('sdSub').textContent = all.length ? ar(active.length) + ' مخدوم نشط في ' + ar(new Set(active.map(s => s.grade)).size) + ' صفوف' : 'ابدأ بإضافة أول مخدوم أو استورد قائمة من Excel من الإعدادات';
+    $('sdSub').textContent = all.length ? ar(active.length) + ' مخدوم نشط في ' + ar(new Set(active.map(s => s.grade)).size) + ' صفوف' : (isAdmin() ? 'ابدأ بإضافة أول مخدوم أو استورد قائمة من Excel من الإعدادات' : EMPTY_SERVANT);
     const k = { all: active.length, avg: avgPct(active), follow: active.filter(s => isFollow(info(s))).length, bday: active.filter(s => { const b = info(s).bd; return b && b.days <= BDAY_SOON; }).length };
     $('sdKpis').querySelectorAll('[data-k]').forEach(el => { const key = el.dataset.k; countTo(el, k[key], key === 'avg' ? '%' : ''); });
     const bar = $('sdKpis').querySelector('.sd-kbar i'); if (bar) bar.style.width = (k.avg == null ? 0 : k.avg) + '%';
@@ -261,7 +265,9 @@
     if (!sorted.length) {
       list.innerHTML = all.length
         ? '<div class="sd-empty"><span class="sd-eico">' + ico('i-search', 'ico') + '</span><h3>لا توجد نتائج مطابقة</h3><p>جرّب كلمة بحث أخرى أو شيل بعض الفلاتر.</p><button type="button" class="secondary-btn" data-reset>مسح الفلاتر</button></div>'
-        : '<div class="sd-empty"><span class="sd-eico">' + ico('i-cap', 'ico') + '</span><h3>لسه مفيش مخدومين</h3><p>أضف أول مخدوم، أو استورد قائمة كاملة من ملف Excel من الإعدادات.</p><button type="button" class="primary-btn admin-only" data-add>إضافة مخدوم</button></div>';
+        : (isAdmin()
+          ? '<div class="sd-empty"><span class="sd-eico">' + ico('i-cap', 'ico') + '</span><h3>لسه مفيش مخدومين</h3><p>أضف أول مخدوم، أو استورد قائمة كاملة من ملف Excel من الإعدادات.</p><button type="button" class="primary-btn admin-only" data-add>إضافة مخدوم</button></div>'
+          : '<div class="sd-empty"><span class="sd-eico">' + ico('i-cap', 'ico') + '</span><h3>لسه مفيش مخدومين مسندوين ليك</h3><p>كلّم أمين الخدمة يسنّد لك صفوفك.</p></div>');
       S.shown = new Set(); return;
     }
     let n = 0; const next = new Set();

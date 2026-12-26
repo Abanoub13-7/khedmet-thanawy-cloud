@@ -623,7 +623,7 @@ export function runStatic({ updateManifest = false } = {}) {
     const INVENTORY = {
       'app.js|trySave': 3, 'attendance.js|trySave': 2, 'birthday-ui.js|trySave': 4, 'contest-ui.js|persist': 7, 'contest-ui.js|trySave': 5,
       'coptic-ui.js|trySave': 5, 'exam-ui.js|trySave': 2, 'followup.js|trySave': 1, 'manager-pin.js|trySave': 2, 'meetings-ui.js|trySave': 6,
-      'outreach-ui.js|persist': 9, 'outreach-ui.js|trySave': 6, 'plan.js|trySave': 2, 'qr-attendance.js|ensureTokens': 2, 'qr-attendance.js|trySave': 5,
+      'outreach-ui.js|persist': 9, 'outreach-ui.js|trySave': 6, 'plan.js|trySave': 2, 'qr-attendance.js|ensureTokens': 1, 'qr-attendance.js|trySave': 5,
       'regularity-ui.js|trySave': 1, 'settings-ui.js|trySave': 1, 'rounds-ui.js|trySave': 1, 'rounds-ui.js|persist': 11,
     };
     const drift = [];
@@ -1138,6 +1138,14 @@ export function runStatic({ updateManifest = false } = {}) {
     return truthy(ui.includes('scopedStats')
       && ui.includes('root.KTRole.canSee(m, s)'),
       'scopedStats with canSee filter');
+  });
+
+  /* ---- I355: لا توليد رموز ولا حفظ على فتح التطبيق (الفحص السلوكي في L2: I348) */
+  r.check('I355', 'qr-attendance.js has no kt:ready listener that could mint or save on app open', () => {
+    const src = read('qr-attendance.js');
+    const hasReady = /addEventListener\(\s*['"]kt:ready['"]/.test(src) || /on\(\s*['"]kt:ready['"]/.test(src);
+    const hasAuto = /autoEnsureTokens/.test(src);
+    return { ok: !hasReady && !hasAuto, detail: JSON.stringify({ readyListener: hasReady, autoEnsure: hasAuto }) };
   });
 
   /* ---- I50: numbered forward-only migrations, recorded before applying ---- */

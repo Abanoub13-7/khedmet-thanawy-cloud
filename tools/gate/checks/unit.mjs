@@ -37,6 +37,199 @@ function meeting(over = {}) {
 export async function runUnit() {
   const r = createRun('L2 unit');
 
+  /* ==================== مفيش توليد رموز ولا حفظ على فتح التطبيق (I348–I349)
+     كان فيه مستمع kt:ready بيولّد رمز كارنيه لأي مخدوم رمزه مش بالشكل المتوقع، وبعدها
+     بيحفظ الحالة كلها — من غير ما حد يدوس حاجة. مخدوم رمزه قديم أو مستورد كان رمزه
+     بيتغيّر لوحده والكارنيه المطبوع بتاعه يبطل. التوليد بقى على فعل الطبع بس. */
+  {
+    const mkQR = () => {
+      const rec = { saves: 0, registered: [] };
+      /* مستمعي الأحداث لازم يشتغلوا فعلًا: الـsandbox الافتراضي بيبلعهم، وساعتها فحص
+         «مفيش حفظ على kt:ready» بيعدّي حتى لو المستمع رجع. السجل ده بيخلي الفحص يقدر يفشل. */
+      const listeners = {};
+      const sb = makeSandbox({
+        isSecureContext: true,
+        toast: () => {},
+        trySave: () => { rec.saves++; return Promise.resolve(true); },
+        KTData: { state: { students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }] } },
+        addEventListener: (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); },
+        dispatchEvent: e => { (listeners[e.type] || []).forEach(fn => { try { fn(e); } catch (_) { } }); return true; },
+      });
+      sb.KTDB = { registerTokens: async items => { rec.registered.push(items); } };
+      load(sb, 'qr-attendance.js');
+      return { sb, rec };
+    };
+
+    const i348 = await (async () => {
+      const { sb, rec } = mkQR();
+      const st = sb.KTData.state.students[0];
+      const before = st.examToken;
+      try { sb.dispatchEvent(new sb.CustomEvent('kt:ready')); } catch (_) { }
+      await new Promise(res => setTimeout(res, 1700));
+      return {
+        ok: rec.saves === 0 && st.examToken === before && rec.registered.length === 0,
+        detail: JSON.stringify({ saves: rec.saves, tokenBefore: before || null, tokenAfter: st.examToken || null, registered: rec.registered.length }),
+      };
+    })();
+    r.check('I348', 'opening the app mints nothing and saves nothing: kt:ready with a member whose card token is missing leaves the store untouched', () => i348);
+
+    const i349 = await (async () => {
+      const { sb, rec } = mkQR();
+      const st = sb.KTData.state.students[0];
+      const minted = await sb.KTQR.ensureTokens([st], { quiet: true });
+      const token = st.examToken;
+      const again = await sb.KTQR.ensureTokens([st], { quiet: true });
+      return {
+        ok: minted === true && /^[A-Za-z0-9_\-]{16,80}$/.test(String(token || '')) && rec.saves === 1 && again === true && rec.saves === 1,
+        detail: JSON.stringify({ minted, tokenLen: String(token || '').length, saves: rec.saves, again }),
+      };
+    })();
+    r.check('I349', 'the print action still mints and saves once for the members it prints, and a second call for a member who already has a token writes nothing', () => i349);
+  }
+
+  /* ============================== تصنيف أخطاء السيرفر: الفئات اللي وقفت الشغل (I352–I353)
+     42P10 («مفيش قيد فريد مطابق») رجع من السيرفر من غير كود HTTP، فالتصنيف وقف عند
+     «مفيش حالة = نت» واعتبره مؤقت، ففضل يعيد الدفعة كلها والـ42 تعديل وراها واقفين.
+     الفحص بيثبت إن فئة الكود بتحكم، وإن الفئات المؤقتة الحقيقية فضلت مؤقتة. */
+  {
+    const mkDS = async () => {
+      const f = makeFakeDB({});
+      const s2 = makeSandbox({ KTDB: f.DB });
+      load(s2, 'data-service.js');
+      await s2.KTData.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      s2.KTData.setAccountScope('u-1');
+      return { f, s2, D2: s2.KTData, K: 'kt-pending-writes-v1:u-1' };
+    };
+    const pgErr = (pg, msg, extra) => Object.assign({ code: 'server', message: 'السيرفر رفض العملية. [' + (msg || pg) + ']', cause: Object.assign({ code: pg, message: msg || pg }, extra || {}) });
+    const stu = id => ({ n: 'students', k: 'put', id, rec: { id, name: 'مخدوم ' + id, grade: 'أولى ثانوي', active: true } });
+
+    const i352 = await (async () => {
+      const { D2 } = await mkDS();
+      const C = e => D2.classifySaveError(e);
+      const cases = {
+        '42P10': 'permanent', '42703': 'permanent', '42P01': 'permanent', '42883': 'permanent',
+        '22P02': 'permanent', '23502': 'permanent', '23514': 'permanent', '23505': 'permanent',
+        'PGRST204': 'permanent', 'P0001': 'permanent', '42501': 'permanent',
+        '40001': 'transient', '40P01': 'transient', '53P01': 'transient', '57014': 'transient', '58P01': 'transient', 'XX000': 'transient',
+      };
+      const got = {}; const wrong = [];
+      Object.keys(cases).forEach(pg => { got[pg] = C(pgErr(pg)); if (got[pg] !== cases[pg]) wrong.push(pg + '=' + got[pg]); });
+      /* الحالة اللي ضربت فعلًا: 42P10 من غير أي كود HTTP، والرسالة نفسها مش عربية */
+      const noStatus = C({ code: 'server', message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification', cause: { code: '42P10', message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification' } });
+      /* والانقطاع الحقيقي لازم يفضل مؤقت حتى لو مفيش كود خالص */
+      const net = C({ code: 'server', message: 'Failed to fetch', cause: { status: 0, message: 'Failed to fetch' } });
+      const reason42 = D2.serverReason(pgErr('42P10'));
+      return {
+        ok: wrong.length === 0 && noStatus === 'permanent' && net === 'transient' && /42P10/.test(reason42) && !/السيرفر رفض التعديل ده\.$/.test(reason42),
+        detail: JSON.stringify({ wrong, noStatus, net, reason42 }),
+      };
+    })();
+    r.check('I352', 'the failure classifier reads the SQLSTATE class: 22, 23 and 42 are permanent even with no HTTP status, 40 and the outage classes stay transient, and a 42 says what it is', () => i352);
+
+    const i353 = await (async () => {
+      const { f, s2, D2, K } = await mkDS();
+      s2.localStorage.setItem(K, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [stu('S-A'), stu('S-42'), stu('S-B')] }));
+      f.state.rejectWhen = ops => ops.some(o => o.id === 'S-42');
+      f.state.rejectError = pgErr('42P10', 'there is no unique or exclusion constraint matching the ON CONFLICT specification');
+      const r = await D2.flushPending();
+      f.state.rejectWhen = null;
+      const q = JSON.parse(s2.localStorage.getItem(K) || '{"ops":[]}').ops.map(o => o.id);
+      const rej = D2.rejectedInfo();
+      const landed = f.state.applied.map(o => o.id);
+      return {
+        ok: q.length === 0 && rej.length === 1 && String(rej[0].recId) === 'S-42'
+          && landed.indexOf('S-A') !== -1 && landed.indexOf('S-B') !== -1 && landed.indexOf('S-42') === -1,
+        detail: JSON.stringify({ queue: q, rejected: rej.map(x => x.recId), landed, kind: r && r.kind }),
+      };
+    })();
+    r.check('I353', 'one operation the server refuses with 42P10 is isolated and the rest of the batch still lands, instead of the whole queue parking', () => i353);
+  }
+
+  /* ==================================================== contests and points (I343–I347)
+     النقط كانت المسار الوحيد في قايمة صاحب المشروع اللي مفيش له فحص مخصص: المسابقة
+     بتتحسب من الحضور + بونص الالتزام + درجات الاختبارات، وبتتخزن جوه settings.contests،
+     والسيرفر هو اللي بيمنع الخادم من تعديلها. الفحص بيثبت الحساب، والترتيب، والثبات
+     بعد إعادة التحميل وعلى جهاز تاني، ورفض الخادم لتعديل الخادم. */
+  {
+    const mkContestSB = () => { const sb = makeSandbox(); load(sb, 'meeting-service.js'); load(sb, 'contest-service.js'); return sb; };
+    const csb = mkContestSB();
+    const KTC = csb.KTContest;
+    const EX = { id: 'EX1', name: 'اختبار', max: 20, points: 30 };
+    const contestOf = (over = {}) => ({
+      id: 'C1', type: 'individual', name: 'مسابقة الفحص', from: '2020-01-01', to: '2020-12-31',
+      rules: { present: 10, excused: 3, streakN: 4, streakBonus: 5 },
+      prizes: ['', '', ''], exams: [EX], scores: { EX1: { S1: 20, S2: 10 } }, teams: [], ...over,
+    });
+    const fourMeetings = ['2020-01-03', '2020-01-04', '2020-01-05', '2020-01-06'].map((d, i) =>
+      meeting({ id: 'W' + (i + 1), date: d, slot: d }));
+    const att = [
+      { id: 'A1', meetingId: 'W1', studentId: 'S1', status: 'present' },
+      { id: 'A2', meetingId: 'W2', studentId: 'S1', status: 'present' },
+      { id: 'A3', meetingId: 'W3', studentId: 'S1', status: 'present' },
+      { id: 'A4', meetingId: 'W4', studentId: 'S1', status: 'present' },
+      { id: 'A5', meetingId: 'W1', studentId: 'S2', status: 'present' },
+      { id: 'A6', meetingId: 'W2', studentId: 'S2', status: 'present' },
+      { id: 'A7', meetingId: 'W3', studentId: 'S2', status: 'present' },
+      { id: 'A8', meetingId: 'W4', studentId: 'S2', status: 'absent' },
+    ];
+    const scored = baseState({ meetings: fourMeetings, attendance: att });
+    const byId = rows => Object.fromEntries(rows.map(x => [x.student.id, x]));
+
+    r.check('I343', 'an exam score is worth score ÷ max × points, a score above max is capped at the full points, and an empty score is worth nothing', () => {
+      const a = KTC.examPoints(EX, 10), b = KTC.examPoints(EX, 20), c = KTC.examPoints(EX, 25), d = KTC.examPoints(EX, ''), e = KTC.examPoints(EX, 0);
+      return {
+        ok: a === 15 && b === 30 && c === 30 && d === 0 && e === 0,
+        detail: JSON.stringify({ half: a, full: b, over_max: c, empty: d, zero: e }),
+      };
+    });
+
+    r.check('I344', 'points add up from attendance, the streak bonus and the exam, and a member outside the contest range gains nothing', () => {
+      const out = KTC.compute(contestOf(), scored), rows = byId(out.rows);
+      const s1 = rows.S1, s2 = rows.S2;
+      const outside = KTC.compute(contestOf({ from: '2021-01-01', to: '2021-12-31' }), scored);
+      const okRow = r2 => r2 && r2.att === r2.att && r2.total === r2.att + r2.bonus + r2.exam;
+      return {
+        ok: s1.att === 40 && s1.bonus === 5 && s1.exam === 30 && s1.total === 75
+          && s2.att === 30 && s2.bonus === 0 && s2.exam === 15 && s2.total === 45
+          && out.maxPoints === 75 && out.meetings === 4
+          && outside.meetings === 0 && outside.rows.every(x => x.att === 0 && x.bonus === 0 && x.total === x.exam)
+          && okRow(s1) && okRow(s2),
+        detail: JSON.stringify({ s1: { att: s1.att, bonus: s1.bonus, exam: s1.exam, total: s1.total }, s2: { att: s2.att, bonus: s2.bonus, exam: s2.exam, total: s2.total }, max: out.maxPoints, meetings: out.meetings, outsideMeetings: outside.meetings, outsideTotals: outside.rows.map(x => x.total) }),
+      };
+    });
+
+    r.check('I345', 'a tie shares one rank and the next rank does not jump (1,1,2), and a higher total ranks above a lower one', () => {
+      const three = baseState({ students: [
+        { id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true },
+        { id: 'S2', name: 'مريم', grade: 'تانية ثانوي', active: true },
+        { id: 'S3', name: 'كيرلس', grade: 'تالتة ثانوي', active: true },
+      ] });
+      const c = contestOf({ from: '2021-01-01', to: '2021-12-31', scores: { EX1: { S1: 20, S2: 20, S3: 10 } } });
+      const rows = byId(KTC.compute(c, three).rows);
+      return {
+        ok: rows.S1.total === 30 && rows.S2.total === 30 && rows.S3.total === 15
+          && rows.S1.rank === 1 && rows.S2.rank === 1 && rows.S3.rank === 2,
+        detail: JSON.stringify({ S1: [rows.S1.total, rows.S1.rank], S2: [rows.S2.total, rows.S2.rank], S3: [rows.S3.total, rows.S3.rank] }),
+      };
+    });
+
+    r.check('I347', 'the server refuses a servant a score change: scores live only in settings.contests, and the servant settings gate has no contests key', () => {
+      const files = fs.readdirSync(ROOT + '/supabase/migrations').filter(f => f.endsWith('.sql')).sort();
+      const defs = files.filter(f => read('supabase/migrations/' + f).includes('function public.kt__servant_check'));
+      const last = defs[defs.length - 1];
+      const sql = last ? read('supabase/migrations/' + last) : '';
+      const m = sql.match(/settings_write text\[\] := array\[([\s\S]*?)\];/);
+      const allow = m ? m[1] : '';
+      const scoresInSettings = read('contest-service.js').includes('s.contests');
+      const writesThroughSettings = read('contest-ui.js').includes('c.scores[ex.id] = out');
+      return {
+        ok: !!last && !!allow && !allow.includes("'contests'") && allow.includes("'followupTemplate'")
+          && sql.includes('الإعداد ده لأمين الخدمة بس') && scoresInSettings && writesThroughSettings,
+        detail: JSON.stringify({ definition: last || null, allowListHasContests: allow.includes("'contests'"), allowListLength: (allow.match(/'/g) || []).length / 2, refusal: sql.includes('الإعداد ده لأمين الخدمة بس'), scoresInSettings, writesThroughSettings }),
+      };
+    });
+  }
+
   /* ============================================================ the home "محتاجين افتقاد" card */
   {
     /* البطاقة كانت بتقول «بسم الصليب، الكل منتظم» وعددها صفر ولسه مفيش سجل حضور واحد.
@@ -5389,4 +5582,8 @@ export async function runUnit() {
       return r;
     })();
   }
+
+
+
+
 }
