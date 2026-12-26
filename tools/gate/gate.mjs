@@ -72,6 +72,10 @@ if (!fast) {
   const { runContract } = await import('./checks/contract.mjs');
   record(await runContract());
 
+  /* L5: whole flows through the screens' own entry points (rounds, exams, export preview). */
+  const { runFlows } = await import('./checks/flows.mjs');
+  record(await runFlows());
+
   const { runBrowser } = await import('./checks/browser.mjs');
   record(await runBrowser());
 }
