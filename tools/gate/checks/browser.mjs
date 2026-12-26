@@ -192,7 +192,14 @@ export async function runBrowser(opts = {}) {
       const st = window.KTData.state;
       const mk = (id, name, grade, num) => ({ id, name, grade, active: true, gender: 'ولد', education: '', notes: '', address: '',
         phone: num, contactNumber: num, whatsappNumber: num, noWhatsapp: false, sameWhatsappContact: false,
-        contactSchema: 1, legacyPhone: num, birthDate: id === 'S1' ? '2003-12-26' : '', createdAt: '2026-10-01', additionalPhones: [] });
+        contactSchema: 1, legacyPhone: num, birthDate: id === 'S1' ? bdToday() : '', createdAt: '2026-10-01', additionalPhones: [] });
+      /* عيد ميلاد المخدوم الأول = «النهارده» بساعة الصفحة نفسها، اللي التطبيق بيحسب بيها
+         «النهارده». التاريخ الثابت 2003-12-26 كان بيخلّي الفحص يعدّي يوم 26 ديسمبر بس،
+         وبعد كده الصف ما بقاش «قادم» فما بيتعرضش — وظهر كأنه flake على CI. */
+      function bdToday() {
+        const t = new Date(), p2 = n => String(n).padStart(2, '0');
+        return (t.getFullYear() - 23) + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate());
+      }
       st.servants = [{ id: 'V1', name: 'خادم أول', active: true }, { id: 'V2', name: 'خادمة أولى', active: true }];
       st.students = [mk('S1', 'أحمد', 'أولى ثانوي', '01280520061'), mk('S2', 'مريم', 'أولى ثانوي', '01280520062'), mk('S3', 'كيرلس', 'تانية ثانوي', '01280520063'), Object.assign(mk('S4', 'مارينا', 'أولى ثانوي', '01280520064'), { gender: 'بنت' })];
       st.meetings = [
@@ -444,21 +451,33 @@ export async function runBrowser(opts = {}) {
     await step('I270', 'a birthday row opens the member page and the row is not selected by that click', async p => {
       await linkPage(p);
       await seedLinks(p, 'admin');
+      /* الإقلاع الحقيقي: بنستنى __ktAppReady بدل ما نفترض إن الصفحة جاهزة بعد مدة ثابتة.
+         قبل كده كان بيستنى 1200ms ويدوّر على الصف؛ وعلى CI أبطأ الصف ما كانش اترسم
+         فما اتضغطش خالص (clicked:false). */
+      await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
       await p.evaluate(async () => {
+        /* النداء التاني آمن: wireOnce محروسة بـmounted، والrefresh بيرسم تاني */
         try { window.dispatchEvent(new CustomEvent('kt:ready', { detail: {} })); } catch (_) { }
         await window.go('outreach');
         const t = document.querySelector('#outTabs [data-otab="birthdays"]'); if (t) t.click();
         if (window.KTBirthdayUI) window.KTBirthdayUI.refresh(true);
       });
-      await p.waitForTimeout(1200);
-      const clicked = await p.evaluate(() => { const b = document.querySelector('[data-bdprofile]'); if (!b) return false; b.click(); return true; });
-      await p.waitForTimeout(800);
+      /* نستنى الشرط نفسه (وجود الصف) بسقف واضح، بدل مدة ثابتة */
+      const rowThere = await p.waitForFunction(() => !!document.querySelector('[data-bdprofile]'), null, { timeout: 8000 })
+        .then(() => true).catch(() => false);
+      const diag = await p.evaluate(() => ({
+        ui: !!window.KTBirthdayUI, pane: !!document.getElementById('outBirthdayPane'),
+        list: !!document.getElementById('bdList'), rows: document.querySelectorAll('[data-bdprofile]').length,
+        boot: window.__ktAppReady === true,
+      }));
+      const clicked = rowThere ? await p.evaluate(() => { const b = document.querySelector('[data-bdprofile]'); if (!b) return false; b.click(); return true; }) : false;
+      const opened = clicked ? await p.waitForFunction(() => { const d = document.getElementById('qpBody'); const dlg = d && d.closest('dialog'); return !!(dlg && dlg.open); }, null, { timeout: 5000 }).then(() => true).catch(() => false) : false;
       const res = await p.evaluate(() => {
         const d = document.getElementById('qpBody'); const dlg = d && d.closest('dialog');
         const cb = document.querySelector('[data-bk]');
         return { opened: !!(dlg && dlg.open), checked: cb ? cb.checked : null };
       });
-      return { ok: clicked && res.opened && res.checked === false, detail: JSON.stringify({ clicked, res }) };
+      return { ok: clicked && opened && res.opened && res.checked === false, detail: JSON.stringify({ clicked, opened, res, diag }) };
     });
 
     await step('I6', 'a student page navigation is never answered with the app shell', async p => {
