@@ -303,6 +303,9 @@
     }) : true;
     if (!ask) return;
     const before = Object.assign({}, r);
+    /* مكان كل بند قبل النقل: لو الحفظ فشل لازم يرجع لمكانه، وإلا يفضل شايل معرّف
+       جولة اتشالت (بند معلّق على جولة مش موجودة) أو يتنقل لجولة تانية والإقفال ما تمّش. */
+    const beforeItemRounds = pending.map(i => [i, i.roundId]);
     let created = null, moved = 0;
     if (pending.length) {
       const dest = target || (created = newCarryRound(r.to || r.from));
@@ -312,7 +315,9 @@
     const ok = await persist();
     if (!ok) {
       Object.assign(r, before);
+      beforeItemRounds.forEach(([it, rid]) => { it.roundId = rid; });
       if (created) { const i = S().rounds.indexOf(created); if (i >= 0) S().rounds.splice(i, 1); }
+      toast('الإقفال ما تمّش — الجولة زي ما هي، جرّب تاني');
       return;
     }
     toast(moved
@@ -398,7 +403,8 @@
     const n = addItems(r.id, u.students, s);
     if (!n) { toast('الوحدة دي متوزّعة بالكامل'); return; }
     const ok = await persist();
-    if (!ok) { await notifyStart(r.id); render(); return; }
+    /* الإشعار بيتبعت بعد حفظ ناجح بس: الفشل ما يصحّيش الخدام على توزيعة ما اتحفظتش */
+    if (!ok) { render(); return; }
     await notifyStart(r.id);
     toast('اتوزّع ' + n + ' مخدوم على ' + s.name);
     render();
@@ -662,6 +668,9 @@
     });
     if (!n) { toast('مفيش تغيير جديد يتسجّل'); return; }
     if (!await persist()) { toast('تعذر حفظ التوزيع — جرّب تاني'); return; }
+    /* التوزيع ده قرار صريح من أمين الخدمة بيكلّف مخدومين حقيقيين: بيبعت إشعار البدء
+       زي «توزيع بالتساوي»، وبعد الحفظ الناجح بس. */
+    await notifyStart(r.id);
     toast('اتحفظ التوزيع: ' + n + ' تغيير');
     render();
   }
@@ -730,6 +739,6 @@
 
   function open(id) { if (id) { sel = id; tab = R().isAdmin && R().isAdmin() ? 'report' : 'list'; } render(); }
 
-  root.KTRoundsUI = { render, refresh: render, open, tick, reportData, counts, units, _mark: markItem, focus, focusRound, clearFocus, markFromOutreach, deleteRound, saveAssignments, fromMeeting, absenteesOf, planUnits };
+  root.KTRoundsUI = { render, refresh: render, open, tick, reportData, counts, units, _mark: markItem, closeRound, focus, focusRound, clearFocus, markFromOutreach, deleteRound, saveAssignments, fromMeeting, absenteesOf, planUnits };
   root.addEventListener('kt:ready', () => setTimeout(() => { wire(); render(); }, 400));
 })(window);
