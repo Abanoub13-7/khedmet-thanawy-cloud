@@ -106,6 +106,23 @@
     return { id: str(o.id) || genId('P'), number: str(o.number), ownerType, relationship: ownerType === SELF_OWNER ? '' : str(o.relationship), notes: str(o.notes) };
   }
 
+  /* مقارنة بالقيمة لا بترتيب المفاتيح: Postgres بيرجّع مفاتيح jsonb بترتيبه هو،
+     وnormAdditional بيبني العنصر بترتيب ثابت تاني، فالمقارنة بالنص كانت بتحسب إعادة
+     الترتيب تغييرًا وكل فتح يعيد حفظ الصف ويرفع rev (فحص I358). العنصر اللي قيمته
+     ما اتغيرتش يفضل زي ما وصل بالظبط، فلا يتبقى في الذاكرة ترتيب جديد يركب مع أول
+     حفظ حقيقي بعد الفتح. */
+  function sameAdditional(a, b) {
+    if (!a || typeof a !== 'object' || !b || typeof b !== 'object') return false;
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every(k => Object.prototype.hasOwnProperty.call(b, k) && a[k] === b[k]);
+  }
+  function normAdditionalList(list) {
+    return (Array.isArray(list) ? list : []).map(p => {
+      const n = normAdditional(p);
+      return sameAdditional(p, n) ? p : n;
+    });
+  }
+
   /* يرحّل سجلًا واحدًا في مكانه. يعيد true إن تغيّر. آمن للتكرار: السجل المُرحَّل (contactSchema=1) يُطبَّع فقط. */
   function migrateStudent(s) {
     if (!s || typeof s !== 'object') return false;
@@ -113,7 +130,7 @@
     if (s.contactSchema !== CONTACT_SCHEMA) {
       const phone = str(s.phone), owner = str(s.phoneOwner);
       const hasNew = s.whatsappNumber !== undefined || s.contactNumber !== undefined || Array.isArray(s.additionalPhones);
-      const extras = Array.isArray(s.additionalPhones) ? s.additionalPhones.map(normAdditional) : [];
+      const extras = Array.isArray(s.additionalPhones) ? normAdditionalList(s.additionalPhones) : [];
       let wa = str(s.whatsappNumber), contact = str(s.contactNumber), same = s.sameWhatsappContact;
       if (s.legacyPhone === undefined) s.legacyPhone = phone;
       if (s.legacyPhoneOwner === undefined) s.legacyPhoneOwner = owner;
@@ -134,7 +151,7 @@
       s.whatsappNumber = str(s.whatsappNumber);
       s.contactNumber = s.sameWhatsappContact ? s.whatsappNumber : str(s.contactNumber);
       s.sameWhatsappContact = !!s.sameWhatsappContact;
-      s.additionalPhones = (Array.isArray(s.additionalPhones) ? s.additionalPhones : []).map(normAdditional);
+      s.additionalPhones = normAdditionalList(s.additionalPhones);
     }
     /* المرآة القديمة تُملأ فقط إن كانت فارغة، ولا نمحو ما كان محفوظًا */
     if (!str(s.phone) && s.contactNumber) s.phone = s.contactNumber;
