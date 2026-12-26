@@ -316,6 +316,57 @@ export async function runFlows() {
     return { ok, detail: JSON.stringify({ first: first.map(x => x.args), second: second.length, none }) };
   });
 
+  await runA('I382', 'closing a round carries the members nobody reached into the next open round, or into a follow-up round it opens itself', async () => {
+    const seed = (withNext) => {
+      const st = baseRoundState();
+      st.roundItems = [
+        { id: 'RI-1', roundId: 'R-1', studentId: 'S1', studentName: 'أحمد', servantId: 'V1', servantName: 'خادم أول', status: 'visited', at: '2026-12-24T09:00:00.000Z' },
+        { id: 'RI-2', roundId: 'R-1', studentId: 'S2', studentName: 'مينا', servantId: 'V1', servantName: 'خادم أول', status: 'pending' },
+        { id: 'RI-3', roundId: 'R-1', studentId: 'S3', studentName: 'مارينا', servantId: 'V2', servantName: 'خادمة أولى', status: 'pending' },
+      ];
+      if (withNext) st.rounds.push({ id: 'R-2', name: 'جولة يناير', from: '2027-01-04', to: '2027-01-18', status: 'open' });
+      return st;
+    };
+    const close = async (rig) => {
+      const h = clickHandlerOf(rig.doc.els.rdBody, 'click');
+      await h(evFor('', { rdClose: 'R-1' }));
+    };
+
+    const a = roundsRig({ state: seed(true) });
+    await close(a);
+    const carried = a.state.roundItems.filter(i => i.roundId === 'R-2').map(i => i.id).sort();
+    const closed = a.state.rounds.find(x => x.id === 'R-1');
+    const toNext = closed.status === 'closed' && !!closed.closedAt && closed.closedBy === 'أمين الخدمة'
+      && JSON.stringify(carried) === JSON.stringify(['RI-2', 'RI-3'])
+      && a.state.roundItems.find(i => i.id === 'RI-1').roundId === 'R-1'
+      && a.saves.length === 1 && a.state.rounds.length === 2;
+
+    const b = roundsRig({ state: seed(false) });
+    await close(b);
+    const carry = b.state.rounds.find(x => x.id !== 'R-1') || {};
+    const fresh = b.state.rounds.length === 2 && carry.status === 'open'
+      && b.state.roundItems.filter(i => i.roundId === carry.id).length === 2
+      && b.state.rounds.find(x => x.id === 'R-1').status === 'closed';
+
+    return { ok: toNext && fresh, detail: JSON.stringify({ toNext, carried, carry: { id: carry.id, name: carry.name, status: carry.status }, fresh, toasts: a.toasts }) };
+  });
+
+  await runA('I383', 'a WhatsApp send from the follow-up page marks the round item it belongs to, and with no open round it marks nothing', async () => {
+    const rig = roundsRig({ state: baseRoundState(), admin: false, servantId: 'V1' });
+    rig.state.roundItems.push({ id: 'RI-7', roundId: 'R-1', studentId: 'S2', studentName: 'مينا', grade: 'أولى ثانوي', servantId: 'V1', servantName: 'خادم أول', status: 'pending', method: '', at: '', outreachId: '' });
+    const got = rig.R.markFromOutreach('S2', 'whatsapp', 'O-9') || {};
+    const marked = got.id === 'RI-7' && got.status === 'visited' && got.method === 'whatsapp'
+      && got.outreachId === 'O-9' && got.by === 'V1' && !!got.at;
+
+    const closedRig = roundsRig({ state: baseRoundState(), admin: false, servantId: 'V1' });
+    closedRig.state.rounds[0].status = 'closed';
+    closedRig.state.roundItems.push({ id: 'RI-8', roundId: 'R-1', studentId: 'S2', studentName: 'مينا', servantId: 'V1', status: 'pending', method: '' });
+    const none = closedRig.R.markFromOutreach('S2', 'whatsapp', 'O-10');
+    const untouched = none === null && closedRig.state.roundItems[0].status === 'pending';
+
+    return { ok: marked && untouched, detail: JSON.stringify({ marked, got, none, untouched }) };
+  });
+
   /* ---------------------------------------------------------------- EXAMS */
 
   await runA('I378', 'a pasted exam becomes questions with their correct answers, and anything unclear is marked for the admin instead of guessed', async () => {
@@ -378,6 +429,19 @@ export async function runFlows() {
     return { ok, detail: JSON.stringify({ calls: calls.rpc, answersErr, results, reset }) };
   });
 
+  await runA('I384', 'a paste without option letters and one written in Arabic-Indic digits still becomes a question with its answer', async () => {
+    const rig = examsRig();
+    const noLabels = rig.UI.parsePaste(['من هو أول شماس؟', 'استفانوس', 'فيليبس', 'نيكانور', 'الصح: أ'].join('\n'));
+    const a = (noLabels.questions || [])[0] || {};
+    const plain = a.type === 'mcq' && a.options.length === 3 && a.options[0] === 'استفانوس' && a.correct === 0 && !a.needsAnswer;
+
+    const digits = rig.UI.parsePaste(['١) عاصمة مصر؟', 'أ- الإسكندرية', 'ب- القاهرة', 'الصح: ب'].join('\n'));
+    const b = (digits.questions || [])[0] || {};
+    const arabic = b.type === 'mcq' && b.text === 'عاصمة مصر؟' && b.options.length === 2 && b.correct === 1 && !b.needsAnswer;
+
+    return { ok: plain && arabic, detail: JSON.stringify({ plain, a, arabic, b, notes: noLabels.notes }) };
+  });
+
   /* ---------------------------------------------------------------- EXPORT PREVIEW */
 
   await runA('I381', 'a report preview renders every page into the dialog and downloads nothing until the user exports', async () => {
@@ -409,6 +473,27 @@ export async function runFlows() {
     await sb.KTMeetingsUI.showPdfPreview('كارنيهات', () => ({ layout, bytes: new Uint8Array([1]), name: 'c.pdf', blob: new Blob([new Uint8Array([1])]) }), { noPrint: true });
     const noPrint = doc.els.previewPrint.hidden === true && doc.els.previewPrint.style.display === 'none';
     return { ok: previewed && noPrint, detail: JSON.stringify({ previewed, downloads, children: box.children.length, dialogOpen: doc.els.previewDialog.open, noPrint, scale: sb.__rendered && sb.__rendered.scale, toasts }) };
+  });
+
+  await runA('I385', 'the round report the PDF prints is the round report the screen shows, servant by servant and in the same order', async () => {
+    const st = baseRoundState();
+    st.roundItems = [
+      { id: '1', roundId: 'R-1', studentId: 'S1', studentName: 'أحمد', servantId: 'V1', servantName: 'خادم أول', status: 'visited', note: 'ملاحظة', at: '2026-12-24T09:00:00.000Z' },
+      { id: '2', roundId: 'R-1', studentId: 'S2', studentName: 'مينا', servantId: 'V1', servantName: 'خادم أول', status: 'unreachable', reason: 'noanswer', at: '2026-12-24T10:00:00.000Z' },
+      { id: '3', roundId: 'R-1', studentId: 'S3', studentName: 'مارينا', servantId: 'V2', servantName: 'خادمة أولى', status: 'pending' },
+      { id: '4', roundId: 'R-1', studentId: 'S4', studentName: 'كيرلس', servantId: 'V2', servantName: 'خادمة أولى', status: 'visited', note: 'اتصلت', at: '2026-12-24T08:00:00.000Z' },
+      { id: '5', roundId: 'R-1', studentId: 'S5', studentName: 'بطرس', servantId: 'V2', servantName: 'خادمة أولى', status: 'visited', at: '2026-12-24T07:00:00.000Z' },
+    ];
+    const rig = roundsRig({ state: st });
+    const screen = rig.R.reportData(st.rounds[0]);
+    const sb2 = makeSandbox({});
+    sb2.KTData = { state: st };
+    load(sb2, 'reports-pdf.js');
+    const pdf = sb2.KTReportsPDF.roundReportData('R-1');
+    const pick = rows => rows.map(x => [x.name, x.total, x.visited, x.unreachable, x.pending, x.notes, x.rate, x.finishedAt]);
+    const sameRows = JSON.stringify(pick(screen.rows)) === JSON.stringify(pick(pdf.rows));
+    const sameTotals = ['total', 'visited', 'unreachable', 'pending', 'notes', 'rate'].every(k => screen.c[k] === pdf.c[k]);
+    return { ok: sameRows && sameTotals, detail: JSON.stringify({ sameRows, sameTotals, screen: pick(screen.rows), pdf: pick(pdf.rows), sc: screen.c, pc: pdf.c }) };
   });
 
   return r;
