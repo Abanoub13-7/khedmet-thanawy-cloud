@@ -442,6 +442,43 @@ export async function runFlows() {
     return { ok: plain && arabic, detail: JSON.stringify({ plain, a, arabic, b, notes: noLabels.notes }) };
   });
 
+  await runA('I386', 'a servant sees only his own members, and a closed round reaches him as a summary with nothing to press', async () => {
+    const st = baseRoundState();
+    st.rounds.push({ id: 'R-0', name: 'جولة قديمة', from: '2026-12-01', to: '2026-12-14', status: 'closed' });
+    st.roundItems = [
+      { id: 'RI-1', roundId: 'R-1', studentId: 'S1', studentName: 'أحمد', grade: 'أولى ثانوي', servantId: 'V1', servantName: 'خادم أول', status: 'pending', method: '', note: '' },
+      { id: 'RI-2', roundId: 'R-1', studentId: 'S3', studentName: 'مارينا', grade: 'تانية ثانوي', servantId: 'V2', servantName: 'خادمة أولى', status: 'pending', method: '', note: '' },
+      { id: 'RI-3', roundId: 'R-0', studentId: 'S2', studentName: 'مينا', grade: 'أولى ثانوي', servantId: 'V1', servantName: 'خادم أول', status: 'visited', method: 'call', note: '' },
+    ];
+    const rig = roundsRig({ state: st, admin: false, servantId: 'V1' });
+    rig.R.render();
+    const html = rig.doc.els.rdBody.innerHTML;
+    const mine = html.indexOf('أحمد') >= 0;
+    const notHis = html.indexOf('مارينا') < 0;
+    const openRowLive = /data-rd-mark="RI-1"(?![^>]*disabled)/.test(html);
+    /* الجولة المقفولة بتوصل كسطر ملخص: مفيش بند يتعلّم ولا زرار يتداس */
+    const closedIsSummary = html.indexOf('جولة قديمة') >= 0 && html.indexOf('data-rd-mark="RI-3"') < 0
+      && html.indexOf('جولات خلصت') >= 0;
+    return { ok: mine && notHis && openRowLive && closedIsSummary, detail: JSON.stringify({ mine, notHis, openRowLive, closedIsSummary, len: html.length }) };
+  });
+
+  await runA('I387', 'the exam list says which exams have not started, which are open today, and which have ended', async () => {
+    const rig = examsRig({ admin: true });
+    const d = (n) => { const x = new Date(Date.now() + n * 864e5); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+    rig.sb.KTData.state.settings.exams = [
+      { id: 'E-PAST', title: 'امتحان فات', opensOn: d(-10), closesOn: d(-3), questions: [{ text: 'س', type: 'tf', options: ['صح', 'غلط'], correct: 0 }], durationMin: 10 },
+      { id: 'E-NOW', title: 'امتحان شغال', opensOn: d(-1), closesOn: d(1), questions: [{ text: 'س', type: 'tf', options: ['صح', 'غلط'], correct: 0 }], durationMin: 10 },
+      { id: 'E-NEXT', title: 'امتحان جاي', opensOn: d(3), closesOn: d(5), questions: [{ text: 'س', type: 'tf', options: ['صح', 'غلط'], correct: 0 }], durationMin: 10 },
+    ];
+    rig.UI.open();
+    const html = rig.doc.els.exmBody.innerHTML;
+    const row = id => { const i = html.indexOf('data-edit="' + id + '"'); return i < 0 ? '' : html.slice(Math.max(0, i - 700), i); };
+    const past = row('E-PAST'), now = row('E-NOW'), next = row('E-NEXT');
+    const ok = /انتهى/.test(past) && /مفتوح/.test(now) && /لم يبدأ/.test(next)
+      && !/مفتوح/.test(past) && !/لم يبدأ/.test(now);
+    return { ok, detail: JSON.stringify({ past: (past.match(/chip[^>]*>([^<]*)/g) || []).slice(-1), now: (now.match(/chip[^>]*>([^<]*)/g) || []).slice(-1), next: (next.match(/chip[^>]*>([^<]*)/g) || []).slice(-1) }) };
+  });
+
   /* ---------------------------------------------------------------- EXPORT PREVIEW */
 
   await runA('I381', 'a report preview renders every page into the dialog and downloads nothing until the user exports', async () => {
@@ -494,6 +531,37 @@ export async function runFlows() {
     const sameRows = JSON.stringify(pick(screen.rows)) === JSON.stringify(pick(pdf.rows));
     const sameTotals = ['total', 'visited', 'unreachable', 'pending', 'notes', 'rate'].every(k => screen.c[k] === pdf.c[k]);
     return { ok: sameRows && sameTotals, detail: JSON.stringify({ sameRows, sameTotals, screen: pick(screen.rows), pdf: pick(pdf.rows), sc: screen.c, pc: pdf.c }) };
+  });
+
+  await runA('I388', 'twenty-three cards print as three sheets whose backs pair one to one with their fronts', async () => {
+    const MM = 2.834645669, CARD_W = 85.6 * MM, CARD_H = 53.98 * MM;
+    const kit = {
+      A: { logo: { w: 100, h: 40 } },
+      newPage() { return { bg: [], fg: [], texts: [] }; },
+      rect(arr, x, y, w, h, fill, stroke, lw) { arr.push({ x, y, w, h, fill, stroke, lw }); },
+      addText(pg, str, o) { pg.texts.push(Object.assign({ str }, o)); },
+      measure(str, font, size) { return String(str).length * size * 0.5; },
+      wrapText(str) { return [String(str)]; },
+    };
+    const PlanPDF = { kit, COLORS: { navy: '#0D2147', gold: '#C9973A', goldDark: '#8A6212', muted: '#5C677A' }, PAGE_W: 595.28, PAGE_H: 841.89 };
+    const sb = makeSandbox({ PlanPDF });
+    load(sb, 'cards-render.js');
+    const R = sb.KTCardsRender;
+    const matrix = () => { const rows = []; for (let i = 0; i < 21; i++) rows.push(Array.from({ length: 21 }, (_, j) => (i + j) % 3 === 0 ? 1 : 0)); return rows; };
+    const api = R.make({ k: kit, C: PlanPDF.COLORS, PW: PlanPDF.PAGE_W, PH: PlanPDF.PAGE_H, matrix, payload: st => R.payloadFor(st, 'https://app.test/'), PlanPDF });
+    const students = Array.from({ length: 23 }, (_, i) => ({ id: 'S' + (100 + i), name: 'مخدوم ' + (i + 1), grade: 'أولى ثانوي', examToken: 'Tok' + String(i).padStart(2, '0') + 'AbCdEfGhIjKl' }));
+    const layout = api.cardsSheet(students, {});
+    const pages = layout.pages;
+    const cardsOf = pg => pg.bg.filter(r => Math.abs(r.w - (CARD_W + 5)) < 0.01 && Math.abs(r.h - (CARD_H + 5)) < 0.01);
+    const sixPages = pages.length === 6;
+    const pairs = [0, 2, 4].every(i => cardsOf(pages[i]).length === cardsOf(pages[i + 1]).length);
+    const counts = [0, 2, 4].map(i => cardsOf(pages[i]).length);
+    const total = cardsOf(pages[0]).length + cardsOf(pages[2]).length + cardsOf(pages[4]).length;
+    const mirrored = [0, 2, 4].every(i => cardsOf(pages[i]).every((c, k) => {
+      const b = cardsOf(pages[i + 1])[k];
+      return b && Math.abs((b.x + b.w / 2) - (595.28 - (c.x + c.w / 2))) < 0.02;
+    }));
+    return { ok: sixPages && pairs && total === 23 && mirrored, detail: JSON.stringify({ pages: pages.length, counts, total, pairs, mirrored }) };
   });
 
   return r;
