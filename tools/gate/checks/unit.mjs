@@ -565,6 +565,25 @@ export async function runUnit() {
         return { ok: res.ok === true && sent > 0 && pending === 0, detail: JSON.stringify({ ok: res.ok, sent, pending }) };
       });
 
+      /* I342: المتصفح اللي بيقول «مفيش نت» مش سبب نقصّر بسببه مهلة الإرسال. التقصير لـ٥ ثواني
+         خلّى دفعة ٤٢ تعديل على شبكة موبايل تفشل بمهلة، والخطأ يرجع «مستني النت» تاني. */
+      await run('I342', 'a browser that claims offline does not shorten the send budget', async () => {
+        let tuned = 0;
+        const had = typeof fake.DB.setNetTimeout === 'function';
+        const real = fake.DB.setNetTimeout;
+        fake.DB.setNetTimeout = () => { tuned++; };
+        sb.navigator.onLine = false;
+        fake.state.rejectWhen = () => true;
+        fake.state.rejectError = Object.assign(new Error('Failed to fetch'), { cause: { status: 0, message: 'Failed to fetch' } });
+        D.state.attendance.push({ id: 'A-T1', meetingId: 'W-SCAN', studentId: 'S1', status: 'present', markedAt: '2026-12-21T17:00:00.000Z' });
+        try { await D.commitQueued(); } catch (_) { }
+        fake.state.rejectWhen = null; fake.state.rejectError = null;
+        sb.navigator.onLine = true;
+        if (had) fake.DB.setNetTimeout = real; else delete fake.DB.setNetTimeout;
+        D.dropPending(); D.clearRetry();
+        return { ok: tuned === 0, detail: JSON.stringify({ tuned }) };
+      });
+
       /* I341: «اتسجل على الجهاز» مش وعد. الكتابة لازم تكون على الجهاز قبل ما المسحة تقول كده،
          وإلا علامة في الذاكرة بس + بصمة كارنيه بلا عملية. الإرسال الشغّال مش بيحبس الكتابة. */
       await run('I341', 'a scan writes the mark to the device before it reports it saved, and a concurrent write does not lose it', async () => {

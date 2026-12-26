@@ -255,7 +255,13 @@
     const c = d.counts || {};
     const cur = KTData.state;
     const head = [
-      ['حالة السحابة', d.connected ? '<span class="ok-dot">● متصلة</span>' : '<span class="bad-dot">● غير متصلة</span>' + (d.error ? ' — ' + esc(d.error) : '')],
+      /* «السحابة» مش «مخزن الجهاز»: الاتصال بيتقاس بجلسة حقيقية وبآخر محاولة إرسال، مش بفتح
+         قاعدة الجهاز. الكارت كان بيقول «متصلة» والشريط تحته بيقول «مستني النت» في نفس اللحظة. */
+      ['حالة السحابة', (d.session && !d.lastErrorText)
+        ? '<span class="ok-dot">● متصلة</span>'
+        : '<span class="bad-dot">● غير متصلة</span>' + (d.lastErrorText ? ' — ' + esc(String(d.lastErrorText).slice(0, 90)) : (d.session ? '' : ' — مفيش جلسة'))],
+      ['مخزن الجهاز', d.connected ? '● متاح' : '<span class="bad-dot">● غير متاح</span>'],
+      ['آخر محاولة إرسال', d.lastAttemptAt ? esc(fmtDateTime(d.lastAttemptAt)) + (d.pendingReason ? ' — ' + esc(d.pendingReason) : '') : 'لسه ما اتبعتش'],
       ['آخر حفظ', esc(fmtDateTime(d.lastSave))],
       ['آخر نسخة احتياطية', d.lastBackup ? esc(fmtDateTime(d.lastBackup.at)) : 'لم تُنشأ بعد']
     ];
