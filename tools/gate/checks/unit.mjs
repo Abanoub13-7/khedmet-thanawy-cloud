@@ -1,6 +1,7 @@
 /* tools/gate/checks/unit.mjs — L2: the pure logic, loaded exactly as the browser loads it. */
 import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs';
+import vm from 'node:vm';
 import { ROOT, read, createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
 
 const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
@@ -5655,6 +5656,80 @@ export async function runUnit() {
           detail: JSON.stringify({ found: i >= 0, guard, atPreview, atDownload, body: body.slice(0, 0) }),
         };
       });
+
+  /* ================================ التطبيع الحقيقي للتطبيق (I371)
+     `migrate` في app.js هو اللي بيطبّع الصفوف عند الترحيل من البيانات القديمة، وتعليق
+     contacts.js بيوعد إن الترحيل «آمن للتكرار». الفحص بيقرا الدالة من app.js نفسها
+     (مش نسخة منها) ويشغّلها على صف بشكل السيرفر، وبعدها على الصف اللي رجع — دورة
+     حفظ وفتح تاني. النطاق: فرع المخدومين. باقي المخازن (اجتماعات/خدام/إعدادات)
+     متستبة بـstubs في الفحص، فأي ترتيب فيها مش مغطّى هنا. */
+  {
+    const runA = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
+    const extractFn = (src, name) => {
+      const at = src.indexOf('function ' + name + '(');
+      if (at < 0) return null;
+      let depth = 0;
+      for (let j = src.indexOf('{', at); j < src.length; j++) {
+        if (src[j] === '{') depth++;
+        else if (src[j] === '}') { depth--; if (!depth) return src.slice(at, j + 1); }
+      }
+      return null;
+    };
+    const mkMigrate = () => {
+      const app = read('app.js');
+      const fn = extractFn(app, 'migrate');
+      const g = /const GENDERS\s*=\s*(\[[^\]]*\])/.exec(app);
+      if (!fn || !g) return { error: 'migrate or GENDERS not found in app.js' };
+      const sb = makeSandbox({});
+      sb.toast = () => {};
+      load(sb, 'contacts.js');
+      sb.GENDERS = JSON.parse(g[1].replace(/'/g, '"'));
+      sb.DATA_VERSION = 7;
+      sb.uid = p => p + '-new';
+      sb.today = () => '2026-12-26';
+      sb.normAr = v => String(v == null ? '' : v).trim();
+      sb.normSegment = x => x;
+      sb.normServant = x => x;
+      sb.defaultSegments = () => [];
+      sb.ensureWeekly = () => false;
+      sb.MEETING_STATUSES = ['upcoming', 'in_progress', 'completed', 'cancelled'];
+      sb.KTMeeting = { ensureLifecycle: () => false };
+      sb.KTBirthday = { normalizeSettings: () => false };
+      vm.runInContext(fn, sb.__ctx);
+      return { sb, fnBytes: fn.length };
+    };
+
+    await runA('I371', 'the app\'s own normaliser leaves an already-normalised row byte-identical on a second pass, and still migrates a legacy row once', async () => {
+      const m = mkMigrate();
+      if (m.error) return { ok: false, detail: m.error };
+      const sb = m.sb;
+      const state = over => ({ students: [], meetings: [], servants: [], attendance: [], auditLog: [], outreach: [], settings: {}, ...over });
+      const row = () => ({
+        id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true, contactSchema: 1,
+        phone: '01228346688', phoneOwner: 'الأم', whatsappNumber: '', contactNumber: '01228346688', sameWhatsappContact: false,
+        additionalPhones: [{ id: 'P-1', notes: 'مُرحَّل', number: '01228346688', ownerType: 'الأم', relationship: 'والدة المخدوم' }],
+      });
+      /* النداء التاني على نفس الصف اللي اتكتب، مش على نسخة جديدة: ده اللي بيحصل
+         بين حفظ وفتح تاني. تكرار بيغيّر الصف في كل نداء بيظهر هنا، مش في مقارنة نسختين. */
+      const pass1 = sb.migrate(state({ students: [row()] }), { initial: null });
+      const pass2 = sb.migrate(state({ students: [JSON.parse(JSON.stringify(pass1.students[0]))] }), { initial: null });
+      const j1 = JSON.stringify(pass1.students[0]), j2 = JSON.stringify(pass2.students[0]);
+      const legacy = { id: 'S2', name: 'مريم', grade: 'أولى ثانوي', phone: '01000000002', phoneOwner: 'المخدوم' };
+      const lm1 = sb.migrate(state({ students: [legacy] }), { initial: null }).students[0];
+      const lm2 = sb.migrate(state({ students: [JSON.parse(JSON.stringify(lm1))] }), { initial: null }).students[0];
+      return {
+        ok: j1 === j2 && lm1.contactSchema === 1 && lm1.whatsappNumber === '01000000002'
+          && JSON.stringify(lm1) === JSON.stringify(lm2),
+        detail: JSON.stringify({ sameTwoPasses: j1 === j2, apKeys: Object.keys((pass1.students[0].additionalPhones || [{}])[0]).join(','), legacySchema: lm1.contactSchema, legacyStable: JSON.stringify(lm1) === JSON.stringify(lm2), fnBytes: m.fnBytes }),
+      };
+    });
+  }
 
       return r;
     })();
