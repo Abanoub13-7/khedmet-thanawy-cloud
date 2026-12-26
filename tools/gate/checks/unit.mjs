@@ -37,6 +37,114 @@ function meeting(over = {}) {
 export async function runUnit() {
   const r = createRun('L2 unit');
 
+  /* ==================== مفيش توليد رموز ولا حفظ على فتح التطبيق (I348–I349)
+     كان فيه مستمع kt:ready بيولّد رمز كارنيه لأي مخدوم رمزه مش بالشكل المتوقع، وبعدها
+     بيحفظ الحالة كلها — من غير ما حد يدوس حاجة. مخدوم رمزه قديم أو مستورد كان رمزه
+     بيتغيّر لوحده والكارنيه المطبوع بتاعه يبطل. التوليد بقى على فعل الطبع بس. */
+  {
+    const mkQR = () => {
+      const rec = { saves: 0, registered: [] };
+      /* مستمعي الأحداث لازم يشتغلوا فعلًا: الـsandbox الافتراضي بيبلعهم، وساعتها فحص
+         «مفيش حفظ على kt:ready» بيعدّي حتى لو المستمع رجع. السجل ده بيخلي الفحص يقدر يفشل. */
+      const listeners = {};
+      const sb = makeSandbox({
+        isSecureContext: true,
+        toast: () => {},
+        trySave: () => { rec.saves++; return Promise.resolve(true); },
+        KTData: { state: { students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }] } },
+        addEventListener: (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); },
+        dispatchEvent: e => { (listeners[e.type] || []).forEach(fn => { try { fn(e); } catch (_) { } }); return true; },
+      });
+      sb.KTDB = { registerTokens: async items => { rec.registered.push(items); } };
+      load(sb, 'qr-attendance.js');
+      return { sb, rec };
+    };
+
+    const i348 = await (async () => {
+      const { sb, rec } = mkQR();
+      const st = sb.KTData.state.students[0];
+      const before = st.examToken;
+      try { sb.dispatchEvent(new sb.CustomEvent('kt:ready')); } catch (_) { }
+      await new Promise(res => setTimeout(res, 1700));
+      return {
+        ok: rec.saves === 0 && st.examToken === before && rec.registered.length === 0,
+        detail: JSON.stringify({ saves: rec.saves, tokenBefore: before || null, tokenAfter: st.examToken || null, registered: rec.registered.length }),
+      };
+    })();
+    r.check('I348', 'opening the app mints nothing and saves nothing: kt:ready with a member whose card token is missing leaves the store untouched', () => i348);
+
+    const i349 = await (async () => {
+      const { sb, rec } = mkQR();
+      const st = sb.KTData.state.students[0];
+      const minted = await sb.KTQR.ensureTokens([st], { quiet: true });
+      const token = st.examToken;
+      const again = await sb.KTQR.ensureTokens([st], { quiet: true });
+      return {
+        ok: minted === true && /^[A-Za-z0-9_\-]{16,80}$/.test(String(token || '')) && rec.saves === 1 && again === true && rec.saves === 1,
+        detail: JSON.stringify({ minted, tokenLen: String(token || '').length, saves: rec.saves, again }),
+      };
+    })();
+    r.check('I349', 'the print action still mints and saves once for the members it prints, and a second call for a member who already has a token writes nothing', () => i349);
+  }
+
+  /* ============================== تصنيف أخطاء السيرفر: الفئات اللي وقفت الشغل (I352–I353)
+     42P10 («مفيش قيد فريد مطابق») رجع من السيرفر من غير كود HTTP، فالتصنيف وقف عند
+     «مفيش حالة = نت» واعتبره مؤقت، ففضل يعيد الدفعة كلها والـ42 تعديل وراها واقفين.
+     الفحص بيثبت إن فئة الكود بتحكم، وإن الفئات المؤقتة الحقيقية فضلت مؤقتة. */
+  {
+    const mkDS = async () => {
+      const f = makeFakeDB({});
+      const s2 = makeSandbox({ KTDB: f.DB });
+      load(s2, 'data-service.js');
+      await s2.KTData.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      s2.KTData.setAccountScope('u-1');
+      return { f, s2, D2: s2.KTData, K: 'kt-pending-writes-v1:u-1' };
+    };
+    const pgErr = (pg, msg, extra) => Object.assign({ code: 'server', message: 'السيرفر رفض العملية. [' + (msg || pg) + ']', cause: Object.assign({ code: pg, message: msg || pg }, extra || {}) });
+    const stu = id => ({ n: 'students', k: 'put', id, rec: { id, name: 'مخدوم ' + id, grade: 'أولى ثانوي', active: true } });
+
+    const i352 = await (async () => {
+      const { D2 } = await mkDS();
+      const C = e => D2.classifySaveError(e);
+      const cases = {
+        '42P10': 'permanent', '42703': 'permanent', '42P01': 'permanent', '42883': 'permanent',
+        '22P02': 'permanent', '23502': 'permanent', '23514': 'permanent', '23505': 'permanent',
+        'PGRST204': 'permanent', 'P0001': 'permanent', '42501': 'permanent',
+        '40001': 'transient', '40P01': 'transient', '53P01': 'transient', '57014': 'transient', '58P01': 'transient', 'XX000': 'transient',
+      };
+      const got = {}; const wrong = [];
+      Object.keys(cases).forEach(pg => { got[pg] = C(pgErr(pg)); if (got[pg] !== cases[pg]) wrong.push(pg + '=' + got[pg]); });
+      /* الحالة اللي ضربت فعلًا: 42P10 من غير أي كود HTTP، والرسالة نفسها مش عربية */
+      const noStatus = C({ code: 'server', message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification', cause: { code: '42P10', message: 'there is no unique or exclusion constraint matching the ON CONFLICT specification' } });
+      /* والانقطاع الحقيقي لازم يفضل مؤقت حتى لو مفيش كود خالص */
+      const net = C({ code: 'server', message: 'Failed to fetch', cause: { status: 0, message: 'Failed to fetch' } });
+      const reason42 = D2.serverReason(pgErr('42P10'));
+      return {
+        ok: wrong.length === 0 && noStatus === 'permanent' && net === 'transient' && /42P10/.test(reason42) && !/السيرفر رفض التعديل ده\.$/.test(reason42),
+        detail: JSON.stringify({ wrong, noStatus, net, reason42 }),
+      };
+    })();
+    r.check('I352', 'the failure classifier reads the SQLSTATE class: 22, 23 and 42 are permanent even with no HTTP status, 40 and the outage classes stay transient, and a 42 says what it is', () => i352);
+
+    const i353 = await (async () => {
+      const { f, s2, D2, K } = await mkDS();
+      s2.localStorage.setItem(K, JSON.stringify({ at: '2026-01-01T00:00:00Z', ops: [stu('S-A'), stu('S-42'), stu('S-B')] }));
+      f.state.rejectWhen = ops => ops.some(o => o.id === 'S-42');
+      f.state.rejectError = pgErr('42P10', 'there is no unique or exclusion constraint matching the ON CONFLICT specification');
+      const r = await D2.flushPending();
+      f.state.rejectWhen = null;
+      const q = JSON.parse(s2.localStorage.getItem(K) || '{"ops":[]}').ops.map(o => o.id);
+      const rej = D2.rejectedInfo();
+      const landed = f.state.applied.map(o => o.id);
+      return {
+        ok: q.length === 0 && rej.length === 1 && String(rej[0].recId) === 'S-42'
+          && landed.indexOf('S-A') !== -1 && landed.indexOf('S-B') !== -1 && landed.indexOf('S-42') === -1,
+        detail: JSON.stringify({ queue: q, rejected: rej.map(x => x.recId), landed, kind: r && r.kind }),
+      };
+    })();
+    r.check('I353', 'one operation the server refuses with 42P10 is isolated and the rest of the batch still lands, instead of the whole queue parking', () => i353);
+  }
+
   /* ==================================================== contests and points (I343–I347)
      النقط كانت المسار الوحيد في قايمة صاحب المشروع اللي مفيش له فحص مخصص: المسابقة
      بتتحسب من الحضور + بونص الالتزام + درجات الاختبارات، وبتتخزن جوه settings.contests،
@@ -102,30 +210,6 @@ export async function runUnit() {
         ok: rows.S1.total === 30 && rows.S2.total === 30 && rows.S3.total === 15
           && rows.S1.rank === 1 && rows.S2.rank === 1 && rows.S3.rank === 2,
         detail: JSON.stringify({ S1: [rows.S1.total, rows.S1.rank], S2: [rows.S2.total, rows.S2.rank], S3: [rows.S3.total, rows.S3.rank] }),
-      };
-    });
-
-    r.check('I346', 'a saved score survives a reload and reaches a second device: the settings row carries it and both devices compute the same points', () => {
-      const c = contestOf();
-      const ops = [{ s: 'settings', o: 'put', id: 'contests', v: [c] }];
-      /* device A: the write goes out as one settings op and lands in the store */
-      const A = makeFakeDB({});
-      /* applyOps بيطبّق الصفوف جوه جسمه قبل ما يرجّع الـpromise، فمفيش await هنا:
-         الفحص متزامن زي باقي الفحوص، والقراءة بعد النداء بتشوف الصفوف مطبَّقة. */
-      A.DB.applyOps(ops);
-      const rowA = A.tables.settings.find(x => x.key === 'contests');
-      const reloadA = KTC.compute(structuredClone(rowA.value[0]), scored);
-      /* device B: a fresh device that only ever received the same row from the server */
-      const B = makeFakeDB({});
-      B.DB.applyOps(structuredClone(ops));
-      const rowB = B.tables.settings.find(x => x.key === 'contests');
-      const deviceB = KTC.compute(structuredClone(rowB.value[0]), scored);
-      const a1 = byId(reloadA.rows).S1, b1 = byId(deviceB.rows).S1;
-      return {
-        ok: !!rowA && !!rowB && rowA.value[0].scores.EX1.S1 === 20 && rowB.value[0].scores.EX1.S1 === 20
-          && a1.total === 75 && b1.total === 75 && a1.exam === b1.exam && a1.rank === b1.rank
-          && reloadA.maxPoints === deviceB.maxPoints,
-        detail: JSON.stringify({ wrote: !!rowA, second_device: !!rowB, reload: a1.total, deviceB: b1.total, rankA: a1.rank, rankB: b1.rank }),
       };
     });
 

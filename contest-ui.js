@@ -313,6 +313,14 @@
     const st = e.target.closest('[data-ct-student]');
     if (st && $('contestsRoot') && $('contestsRoot').contains(st)) { e.preventDefault(); if (root.KTLink) root.KTLink.openStudent(st.dataset.ctStudent); return; }
     const b = e.target.closest('[data-act]'); if (!b || !$('contestsRoot').contains(b)) return; const a = b.dataset.act, id = b.dataset.id, c = cur();
+    /* الخادم بيشوف المسابقات للقراءة بس. نفس الحارس اللي على السيرفر (settings.contests
+       لأمين الخدمة) بيتطبق هنا قبل أي فعل، عشان ما يملا مسابقة كاملة ويترفض في الآخر.
+       المسموح للقراءة: فتح، رجوع، رجوع للاختبارات، تاب، شهادات. */
+    const READ_ONLY = ['open', 'back', 'back-exams', 'tab', 'cert-all', 'cert-one'];
+    if (!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin()) && READ_ONLY.indexOf(a) === -1) {
+      if (root.toast) toast('المسابقات للقراءة بس مع حسابك — التعديل لأمين الخدمة.');
+      return;
+    }
     if (a === 'new') return newContest();
     if (a === 'open') { S.cid = id; S.mode = 'detail'; S.tab = (cc => cc && C().isTeams(cc) ? 'teams' : 'rank')(contests().find(x => x.id === id)); render(); const oc = contests().find(x => x.id === id); if (oc) syncOnline(oc); return; }
     if (a === 'back') { S.mode = 'list'; return render(); }

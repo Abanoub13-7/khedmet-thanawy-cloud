@@ -39,6 +39,8 @@ body.role-servant .admin-only{display:none!important}
 body.role-servant [data-add],body.role-servant [data-edit],body.role-servant [data-act="edit"],
 body.role-servant [data-fixbd],body.role-servant #qpEdit,body.role-servant [data-sedit],body.role-servant [data-sdel],
 body.role-servant #addPhoneBtn,body.role-servant .addl-actions{display:none!important}
+/* المسابقات: كل زرار بيكتب مخفي عن الخادم، من نفس مكان باقي قواعد الدور */
+body.role-servant #contestsRoot [data-act="new"],body.role-servant #contestsRoot [data-act="sync-exam"],body.role-servant #contestsRoot [data-act="t-scan"],body.role-servant #contestsRoot [data-act="t-add"],body.role-servant #contestsRoot [data-act="t-edit"],body.role-servant #contestsRoot [data-act="t-new"],body.role-servant #contestsRoot [data-act="t-remove"],body.role-servant #contestsRoot [data-act="edit-info"],body.role-servant #contestsRoot [data-act="edit-rules"],body.role-servant #contestsRoot [data-act="edit-prizes"],body.role-servant #contestsRoot [data-act="add-exam"],body.role-servant #contestsRoot [data-act="edit-exam"],body.role-servant #contestsRoot [data-act="scores"],body.role-servant #contestsRoot [data-act="save-scores"],body.role-servant #contestsRoot [data-act="del-exam"],body.role-servant #contestsRoot [data-act="del"]{display:none!important}
 body.role-admin .servant-only{display:none!important}
 #ktStagingBanner{position:sticky;top:0;z-index:9999;background:#B45309;color:#fff;text-align:center;
   font-weight:800;font-size:14px;padding:8px 12px;letter-spacing:.2px}

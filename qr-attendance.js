@@ -35,7 +35,8 @@
     let bin = ''; u.forEach(b => { bin += String.fromCharCode(b); });
     return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
-  /* يولّد الرموز الناقصة ويحفظها (أمين الخدمة بس هو اللي يقدر يكتب المخدومين على السيرفر) */
+  /* يولّد الرموز الناقصة ويحفظها — بيتندب من فعل الطبع (previewCards) بس، لقايمة اللي
+     بيتطبعوا. أمين الخدمة بس هو اللي يقدر يكتب المخدومين على السيرفر. */
   async function ensureTokens(list, opts) {
     opts = opts || {};
     if (root.KTRole && root.KTRole.get && !(root.KTRole.isAdmin && root.KTRole.isAdmin())) return false;
@@ -53,7 +54,9 @@
   /* تسجيل الرموز على السيرفر (جدول البحث بتاع صفحة المخدوم). idempotent: يتكرر بأمان. */
   /* التسجيل بيحصل على فعل الطبع نفسه، لقايمة الأسماء اللي بتتطبع، وكل اللي مالهوش صف
      رمز على السيرفر بيتسجّل — مش اللي اتولّد دلوقتي بس. السيرفر إدخال بس، فإعادة الطبع
-     ما بتكتبش فوق رمز شغّال ولا بتفكّ تعطيله، ومفيش حالة معلّقة في الذاكرة بتضيع بالـreload. */
+     ما بتكتبش فوق رمز شغّال ولا بتفكّ تعطيله، ومفيش حالة معلّقة في الذاكرة بتضيع بالـreload.
+     تحذير: previewCards بتنادي registerTokens جوه try/catch بتسكت عن الخطأ، فالكارنيه ممكن
+     يطبع ورمزه مسجّلش على السيرفر — الطبعة مش ضمان إن التسجيل نجح. */
   async function registerTokens(list) {
     const items = (list || []).filter(x => x && TOKEN_RE.test(String(x.examToken || ''))).map(x => ({ id: x.id, t: x.examToken }));
     if (!items.length) return true;
@@ -69,19 +72,10 @@
       return false;
     }
   }
-  /* مرة واحدة بعد جاهزية التطبيق: أمين الخدمة يولّد الناقص + يعيد تسجيل الكل (يصلّح أي فشل سابق) */
-  let autoEnsured = false;
-  function autoEnsureTokens() {
-    if (autoEnsured) return; autoEnsured = true;
-    if (!root.KTRole || !root.KTRole.isAdmin || !root.KTRole.isAdmin()) return;
-    (async () => {
-      try {
-        /* التسجيل بقى على فعل الطبع نفسه، مش على فتح التطبيق */
-        if (!await ensureTokens(null, { quiet: true })) return false;
-      } catch (e) { /* محاولة تانية عند الفتح الجاي */ autoEnsured = false; }
-    })();
-  }
-  window.addEventListener('kt:ready', () => setTimeout(autoEnsureTokens, 1500));
+  /* مفيش توليد رموز على فتح التطبيق. كان فيه مستمع kt:ready بيولّد رمزًا لأي مخدوم رمزه
+     مش بالشكل المتوقع ويحفظه، من غير ما حد يدوس حاجة — يعني مخدوم رمزه قديم أو مستورد
+     كان رمزه بيتغيّر لوحده والكارنيه المطبوع بتاعه يبطل. التوليد بقى على فعل الطبع بس
+     (previewCards تحت)، والناقص بيتولّد لحظة الطبع قبل ما الـPDF يترسم. */
   /* يضمن أن لكل مخدوم id (المخدومون المستوردون/القدامى عندهم id أصلًا؛ هذه شبكة أمان فقط) */
   function ensureIds() {
     let n = 0; (D().students || []).forEach(s => { if (!s.id) { s.id = (typeof uid === 'function' ? uid('S') : 'S-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8)); n++; } });
