@@ -145,6 +145,83 @@ export async function runUnit() {
     r.check('I353', 'one operation the server refuses with 42P10 is isolated and the rest of the batch still lands, instead of the whole queue parking', () => i353);
   }
 
+  /* ==================== فتح التطبيق ما يعيدش كتابة المخدومين (I358–I359)
+     Postgres بيرجّع مفاتيح jsonb بترتيبه هو (بالطول ثم أبجديًا)، وnormAdditional بيبني
+     العنصر بترتيب ثابت تاني. المقارنة بالنص كانت بتحسب إعادة الترتيب تغييرًا، فكل فتح
+     بحساب أمين يعيد حفظ كل مخدوم عنده additionalPhones ويرفع rev، وجهاز ماسك baseRev
+     أقدم يقابل تعارض وهمي. الفحص بيفتح مرتين على نفس القاعدة الوهمية وبيعدّ عمليات
+     المخدومين المرسلة فعلًا، وبعدها تعديل حقيقي واحد لازم يطلع لوحده من غير ما
+     الأصنام تركب معاه. */
+  {
+    const pgPhone = () => ({ id: 'P1', notes: '', number: '01098765432', ownerType: 'الأب', relationship: 'والد المخدوم' });
+    const seedStudent = () => ({
+      id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true, contactSchema: 1,
+      phone: '01012345678', whatsappNumber: '01012345678', contactNumber: '01012345678',
+      sameWhatsappContact: true, additionalPhones: [pgPhone()],
+    });
+    const studentPuts = f => f.state.sentBatches.flat().filter(o => o.s === 'students' && o.o === 'put').map(o => o.id);
+
+    const i358 = await (async () => {
+      const f = makeFakeDB({
+        students: [seedStudent(), { id: 'S2', name: 'مريم', grade: 'تانية ثانوي', active: true, contactSchema: 1, phone: '', whatsappNumber: '', contactNumber: '', sameWhatsappContact: false, additionalPhones: [] }],
+        metadata: [{ key: 'migration', value: { status: 'complete' } }],
+      });
+      const open = async () => {
+        const sb = makeSandbox({ KTDB: f.DB });
+        load(sb, 'contacts.js'); load(sb, 'data-service.js');
+        await sb.KTData.init({ normalize: d => d, afterLoad: d => sb.KTContacts.migrateStudents(d), dataVersion: 7 });
+        return sb;
+      };
+      const rowRev = 261; /* نسخة الصف اللي جهاز تاني ماسكها قبل الفتحتين */
+      await open();
+      const sent1 = studentPuts(f).length;
+      /* السيرفر بيخزن jsonb ويرجّعه بترتيب مفاتيحه هو مهما كان ترتيب اللي اتبعت،
+         فالفتحة التانية بتستلم العنصر بترتيب Postgres من جديد — بنحاكي ده هنا،
+         وإلا القاعدة الوهمية هتحتفظ بترتيب العميل والعيب يبان مرة واحدة بس. */
+      const s1Row = f.tables.students.find(s => s.id === 'S1');
+      s1Row.additionalPhones = [pgPhone()];
+      const sb2 = await open();
+      const sent2 = studentPuts(f).length - sent1;
+      const serverRev = rowRev + studentPuts(f).filter(id => id === 'S1').length;
+      /* تعديل حقيقي بعد الفتح: لازم يطلع لوحده، مش معاه إعادة كتابة S1 الوهمية */
+      sb2.KTData.state.students.find(s => s.id === 'S2').name = 'مريم سامح';
+      await sb2.KTData.commit();
+      const afterEdit = studentPuts(f).slice(sent1 + sent2);
+      return {
+        ok: sent1 === 0 && sent2 === 0 && serverRev === rowRev && afterEdit.length === 1 && afterEdit[0] === 'S2',
+        detail: JSON.stringify({ sent1, sent2, serverRev, rowRev, afterEdit }),
+      };
+    })();
+    r.check('I358', 'opening the app twice as admin sends no student operation for a member whose additionalPhones came back in Postgres key order, the row rev does not move, and a later real edit travels alone', () => i358);
+
+    const i359 = await (async () => {
+      const sb = makeSandbox({});
+      load(sb, 'contacts.js');
+      const C = sb.KTContacts;
+      /* الترحيل الحقيقي الأول: سجل قديم ناقصه الحقول الجديدة */
+      const legacy = { id: 'S9', name: 'كيرلس', phone: '01012345678', phoneOwner: 'الأب' };
+      const legacyChanged = C.migrateStudent(legacy);
+      /* تطبيع حقيقي على مخطط حالي: مسافات وصاحب رقم غير معروف وعنصر ناقص معرّف */
+      const messy = {
+        id: 'S10', contactSchema: 1, phone: '', whatsappNumber: ' 01012345678 ', contactNumber: '01012345678',
+        sameWhatsappContact: true, additionalPhones: [{ number: ' 01098765432 ', ownerType: 'جار', relationship: 'جار', notes: '' }],
+      };
+      const messyChanged = C.migrateStudent(messy);
+      /* ومخطط حالي سليم بترتيب مفاتيح Postgres: مش تغيير */
+      const clean = seedStudent();
+      const cleanChanged = C.migrateStudent(clean);
+      return {
+        ok: legacyChanged === true && legacy.contactSchema === 1 && legacy.additionalPhones.length === 1
+          && legacy.additionalPhones[0].ownerType === 'الأب' && legacy.whatsappNumber === ''
+          && messyChanged === true && messy.whatsappNumber === '01012345678'
+          && messy.additionalPhones[0].number === '01098765432' && !!messy.additionalPhones[0].id
+          && cleanChanged === false,
+        detail: JSON.stringify({ legacyChanged, legacyPhones: legacy.additionalPhones, messyChanged, messyPhone: messy.additionalPhones[0], cleanChanged }),
+      };
+    })();
+    r.check('I359', 'the real first migration and real normalisation still report a change, while an already-migrated record in Postgres key order reports none', () => i359);
+  }
+
   /* ==================================================== contests and points (I343–I347)
      النقط كانت المسار الوحيد في قايمة صاحب المشروع اللي مفيش له فحص مخصص: المسابقة
      بتتحسب من الحضور + بونص الالتزام + درجات الاختبارات، وبتتخزن جوه settings.contests،
