@@ -291,6 +291,10 @@
   /* ---------- درجات الامتحانات الأونلاين: بتتسحب من السيرفر وتتحفظ زي درجات الاختبارات العادية ---------- */
   const lastSync = {};
   async function syncOnline(c, force) {
+    /* الخادم ما بيسحبش نتائج امتحانات ولا بيكتب: الدالة دي بتحفظ settings.contests لو
+       اتغيّر حاجة، والسيرفر بيرفض ده للخادم — فكان فتح مسابقة عادية بيطلّع «السيرفر رفض»
+       ويسيب الحالة المحلية متعدّلة. الخادم بيقرا آخر لقطة محفوظة زي ما هي. */
+    if (!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin())) return { n: 0, changed: false, failed: false };
     const online = c.exams.filter(e => e.online && e.examId), out = { n: online.length, changed: false, failed: false };
     if (!online.length || !root.KTDB || !root.KTDB.examResults) return out;
     if (!force && Date.now() - (lastSync[c.id] || 0) < 45000) return out;
