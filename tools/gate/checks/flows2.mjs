@@ -309,5 +309,57 @@ export async function runFlows2() {
     return { ok: notReady && missing && allThere, detail: JSON.stringify({ notReady, missing, allThere, noneText: none.el.textContent, partial: partial.el.innerHTML, ready: ready.el.innerHTML }) };
   });
 
+
+  /* FIX-063: ملف حديث ناقص قسم كان بيتقرا كأن القسم فاضي، والاستعادة بتمسحه. */
+  await runA('I420', 'a modern backup missing a section is refused by name, while an empty section and a legacy file stay valid', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const cut = JSON.parse(JSON.stringify(b)); delete cut.data.rounds;
+    const missing = rig.B.parseText(JSON.stringify(cut));
+    const emptyOk = rig.B.parseText(JSON.stringify(Object.assign({}, b, { data: Object.assign({}, b.data, { rounds: [], roundItems: [], outreach: [], auditLog: [] }) })));
+    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [], attendance: [], servants: [], settings: {} }));
+    const oldV1 = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 1, data: { students: [], meetings: [], attendance: [] } }));
+    /* بناء 2.9 ما كانش بيكتب الجولات، وملفه ما يترفضش. نفس الملف من 2.10 يترفض. */
+    /* الملف اللي 2.9.11 كانت بتكتبه فعلًا: إصدار 3 وبصمات على ستة مخازن، من غير الجولات */
+    const six = { servants: 'a'.repeat(64), students: 'b'.repeat(64), meetings: 'c'.repeat(64), attendance: 'd'.repeat(64), auditLog: 'e'.repeat(64), outreach: 'f'.repeat(64), settings: 'g'.repeat(64) };
+    const old29 = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.9.11', digests: six, data: { students: [], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} } }));
+    const new210 = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], settings: {} } }));
+    /* ومن غير بصمات، ملف بيعلن إصدار حديث وناقص قسم يترفض كمان */
+    return {
+      ok: missing.ok === false && /جولات الافتقاد/.test(missing.error) && !/rounds/.test(missing.error) && /ناقص/.test(missing.error)
+        && emptyOk.ok === true && legacy.ok === true && oldV1.ok === true
+        && old29.ok === true && new210.ok === false && rig.calls.length === 0
+        && /جولات الافتقاد/.test(missing.error) && !/roundItems/.test(missing.error),
+      detail: JSON.stringify({ missing: missing.error, emptyOk: emptyOk.ok, legacy: legacy.ok, oldV1: oldV1.ok, old29: old29.ok, new210: new210.ok, calls: rig.calls }),
+    };
+  });
+
+  /* FIX-063: الدايلوج نفسه لازم يسمّي كل قسم في countsOf — قسم جديد ما ينفعش يفضل مخفي.
+     الفحص بيمشي على نفس المسار اللي المستخدم بيمشيه: ملف بينزل على input «استعادة نسخة». */
+  await runA('I421', 'the restore dialog renders a row for every section countsOf carries, so a new store cannot stay hidden', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const sb = makeSandbox({ document: rig.doc, toast: () => {} });
+    sb.KTData = { state: seedData(), readAll: async () => seedData(), on: () => {}, off: () => {}, setRestoreMode: () => {} };
+    sb.KTBackup = rig.B;
+    sb.KTAttendance = { hasPending: () => false };
+    sb.KTDB = rig.sb.KTDB;
+    sb.KTRole = { isAdmin: () => true, guardExport: () => true };
+    sb.askDialog = async () => false;
+    sb.KTManager = { requireIfSet: async () => true, isSet: () => false };
+    sb.fmtDateTime = x => String(x || '');
+    sb.esc = x => String(x == null ? '' : x);
+    load(sb, 'settings-ui.js');
+    sb.KTSettings.wire();
+    const input = rig.doc.els['importBackupInput'];
+    const file = { name: 'backup.json', size: JSON.stringify(b).length, text: async () => JSON.stringify(b) };
+    (input.handlers.change || []).forEach(fn => fn({ target: { files: [file] } }));
+    for (let i = 0; i < 12; i++) await new Promise(res => setTimeout(res, 0));
+    const html = (rig.doc.els['restoreBox'] && rig.doc.els['restoreBox'].innerHTML) || '';
+    const labels = { students: 'المخدومون', servants: 'الخدام', meetings: 'الاجتماعات', attendance: 'سجلات الحضور', distributions: 'فقرات التوزيعات', settings: 'الإعدادات', auditLog: 'سجل العمليات', outreach: 'سجلات التواصل والافتقاد', rounds: 'جولات الافتقاد', roundItems: 'بنود الجولات' };
+    const keys = Object.keys(rig.B.countsOf(seedData()));
+    const missing = keys.filter(k => !html.includes(labels[k]));
+    return { ok: missing.length === 0 && /pi-table/.test(html), detail: JSON.stringify({ keys: keys.length, missing, table: /pi-table/.test(html), boxLen: html.length }) };
+  });
   return r;
 }

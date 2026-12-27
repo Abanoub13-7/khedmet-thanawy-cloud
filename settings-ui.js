@@ -172,8 +172,7 @@
     box.innerHTML = `
       <div class="pi-file"><b>${esc(f.name)}</b><span>${r.kind === 'legacy' ? 'نسخة قديمة — ستُحوَّل تلقائيًا' : 'نسخة كاملة'} · ${r.info.createdAt ? 'أُنشئت: ' + esc(fmtDateTime(r.info.createdAt)) : ''}${r.info.appVersion ? ' · إصدار التطبيق: ' + esc(String(r.info.appVersion)) : ''}</span></div>
       <table class="pi-table"><thead><tr><th>المحتوى</th><th>في النسخة</th><th>الحالي</th></tr></thead><tbody>
-        ${row('المخدومون', r.counts.students, cur.students)}${row('الخدام', r.counts.servants, cur.servants)}${row('الاجتماعات', r.counts.meetings, cur.meetings)}
-        ${row('سجلات الحضور', r.counts.attendance, cur.attendance)}${row('فقرات التوزيعات', r.counts.distributions, cur.distributions)}${row('الإعدادات', r.counts.settings, cur.settings)}
+        ${restoreRows(r.counts, cur).map(x => row(x[0], x[1], x[2])).join('')}
       </tbody></table>
       ${r.warnings.length ? `<div class="pi-warn"><b>تنبيهات</b><ul>${r.warnings.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
       <p class="muted" style="font-size:12px;margin:10px 0 0">عند الاستعادة تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز تلقائيًا، ويمكنك أيضًا تنزيلها كملف.</p>
@@ -183,11 +182,21 @@
     $('rsApply').onclick = applyRestore;
   }
 
+  /* FIX-063: صف لكل قسم في countsOf - الاستعادة بتستبدل كل حاجة، فالدايلوج لازم يسمّي
+     كل حاجة. أي قسم جديد يدخل countsOf بيظهر هنا لوحده، ما ينفعش يفضل مخفي. */
+  const RESTORE_LABELS = { students: 'المخدومون', servants: 'الخدام', meetings: 'الاجتماعات', attendance: 'سجلات الحضور', distributions: 'فقرات التوزيعات', settings: 'الإعدادات', auditLog: 'سجل العمليات', outreach: 'سجلات التواصل والافتقاد', rounds: 'جولات الافتقاد', roundItems: 'بنود الجولات' };
+  function restoreRows(backupCounts, currentCounts) {
+    const b = backupCounts || {}, c = currentCounts || {};
+    return Object.keys(b).filter(k => RESTORE_LABELS[k]).map(k => [RESTORE_LABELS[k], b[k], c[k]]);
+  }
+
   async function applyRestore() {
     if (busy || !restoreParsed) return;
     busy = true; const btn = $('rsApply'); setBusy(btn, true, 'جارٍ التنفيذ…');
     try {
-      const items = [`سيتم أخذ نسخة أمان من بياناتك الحالية على هذا الجهاز قبل التغيير.`, `سيتم استبدال كل البيانات الحالية بمحتوى النسخة: ${restoreParsed.counts.students} مخدوم، ${restoreParsed.counts.meetings} اجتماع، ${restoreParsed.counts.attendance} سجل حضور.`];
+      const items = [`سيتم أخذ نسخة أمان من بياناتك الحالية على هذا الجهاز قبل التغيير.`,
+        `سيتم استبدال كل البيانات الحالية بمحتوى النسخة: ${restoreParsed.counts.students} مخدوم، ${restoreParsed.counts.meetings} اجتماع، ${restoreParsed.counts.attendance} سجل حضور.`,
+        `الاستعادة بتستبدل كل حاجة: أي جولة، أو سجل تواصل، أو سطر في سجل العمليات مش موجود في الملف بيتمسح.`];
       if (KTAttendance.hasPending()) items.push('سيتم تجاهل تغييرات الحضور غير المحفوظة.');
       if (!await askDialog({ title: '⚠ تأكيد استعادة النسخة', message: 'هل تريد استعادة هذه النسخة الاحتياطية؟', items, okText: 'نعم، استعد', cancelText: 'إلغاء', danger: true })) {
         toast('اتلغت الاستعادة — مفيش أي تغيير في بياناتك'); return;
@@ -648,7 +657,7 @@
     window.addEventListener('kt:ready', render);
   }
 
-  root.KTSettings = { wire, render, exportFullBackup, renderRejectedCard, renderDraftsCard };
+  root.KTSettings = { wire, render, exportFullBackup, renderRejectedCard, renderDraftsCard, _restoreRows: restoreRows };
 })(window);
 
 
