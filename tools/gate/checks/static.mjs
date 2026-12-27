@@ -1114,6 +1114,24 @@ export function runStatic({ updateManifest = false } = {}) {
   });
 
   
+  /* ---- I440: only main and staging may deploy ----
+   * On 27 Dec 2026 Vercel built a deployment for every branch push (~30 in a day) and the
+   * Hobby daily cap of 100 stopped the production deploy of the guard fix from being
+   * created at all. vercel.json now names the two branches that deploy. Two mistakes this
+   * check exists to catch: `{"main": true}` alone is a no-op, because an unlisted branch
+   * defaults to true; and dropping `staging` stops the separate staging project, which
+   * deploys from branch `staging` in this same repo (docs/STAGING.md). */
+  r.check('I440', 'vercel.json deploys only main and staging, never a feature branch', () => {
+    const de = (JSON.parse(read('vercel.json')).git || {}).deploymentEnabled;
+    if (!de || typeof de !== 'object') return { ok: false, detail: 'git.deploymentEnabled is missing from vercel.json' };
+    const bad = [];
+    if (de['**'] !== false) bad.push('no "**": false rule, so a branch with a slash (feat/…, chore/…) would still deploy');
+    if (de['*'] !== false) bad.push('no "*": false rule');
+    if (de.main !== true) bad.push('main is not explicitly true');
+    if (de.staging !== true) bad.push('staging is not explicitly true — the staging project deploys from that branch');
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'only main and staging deploy; ' + Object.keys(de).length + ' rules' };
+  });
+
   /* ---- I48: one version everywhere (meta, service worker, about, APP_VERSION) ---- */
   r.check('I48', 'app version is unified across meta/SW/about/APP_VERSION', () => {
     const meta = (/meta name="kt-version" content="v1-([0-9.]+)-cloud"/.exec(html) || [])[1];
