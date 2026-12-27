@@ -317,7 +317,7 @@ export async function runFlows2() {
     const cut = JSON.parse(JSON.stringify(b)); delete cut.data.rounds;
     const missing = rig.B.parseText(JSON.stringify(cut));
     const emptyOk = rig.B.parseText(JSON.stringify(Object.assign({}, b, { data: Object.assign({}, b.data, { rounds: [], roundItems: [], outreach: [], auditLog: [] }) })));
-    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [], attendance: [], servants: [], settings: {} }));
+    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [{ id: 'M1', segments: [{ id: 'G1' }, { id: 'G2' }] }], attendance: [], servants: [], settings: {} }));
     const oldV1 = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 1, data: { students: [], meetings: [], attendance: [] } }));
     /* بناء 2.9 ما كانش بيكتب الجولات، وملفه ما يترفضش. نفس الملف من 2.10 يترفض. */
     /* الملف اللي 2.9.11 كانت بتكتبه فعلًا: إصدار 3 وبصمات على ستة مخازن، من غير الجولات */
@@ -366,7 +366,7 @@ export async function runFlows2() {
      الأقسام، وباني الصفوف بياخدها زي ما الدايلوج بيعمل بالظبط. */
   await runA('I428', 'a backup missing a section shows the current count that will be wiped, not a hidden row and not a zero', async () => {
     const rig = backupRig({ store: { data: seedData() } });
-    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [], attendance: [], servants: [], settings: {} }));
+    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [{ id: 'M1', segments: [{ id: 'G1' }, { id: 'G2' }] }], attendance: [], servants: [], settings: {} }));
     const sb = makeSandbox({ document: rig.doc, toast: () => {} });
     sb.KTData = { state: seedData(), readAll: async () => seedData(), on: () => {}, off: () => {}, setRestoreMode: () => {} };
     sb.KTBackup = rig.B;
@@ -378,14 +378,18 @@ export async function runFlows2() {
     sb.fmtDateTime = x => String(x || '');
     sb.esc = x => String(x == null ? '' : x);
     load(sb, 'settings-ui.js');
-    const cur = { students: 5, servants: 2, meetings: 3, attendance: 9, distributions: 0, settings: 4, auditLog: 7, outreach: 6, rounds: 2, roundItems: 11 };
+    const cur = { students: 5, servants: 2, meetings: 3, attendance: 9, distributions: 6, settings: 4, auditLog: 7, outreach: 6, rounds: 2, roundItems: 11 };
     const rows = sb.KTSettings._restoreRows(legacy.counts, cur, legacy.present);
     const byLabel = Object.fromEntries(rows.map(r => [r[0], r]));
     const keyOf = { 'جولات الافتقاد': 'rounds', 'بنود الجولات': 'roundItems', 'سجلات التواصل والافتقاد': 'outreach', 'سجل العمليات': 'auditLog' };
     const absent = Object.keys(keyOf).filter(l => byLabel[l] && byLabel[l][3] === false);
     const carriesCurrent = Object.keys(keyOf).every(l => byLabel[l] && Number(byLabel[l][2]) === cur[keyOf[l]]);
     const presentShown = ['المخدومون', 'الخدام', 'الاجتماعات', 'سجلات الحضور', 'الإعدادات'].every(l => byLabel[l] && byLabel[l][3] === true);
-    return { ok: legacy.ok === true && rows.length === 10 && absent.length === 4 && carriesCurrent && presentShown, detail: JSON.stringify({ rows: rows.length, absent: absent.length, carriesCurrent, presentShown, hasPresent: !!legacy.present }) };
+    /* التوزيعات بتتحسب من meetings[].segments: الملف فيه قطعتين، فلازم تتعرض 2 ومش
+       «مش في الملف». فحص بيعدّ الصفوف بس كان بيعدّي على القسم ده وهو غلط. */
+    const dist = byLabel['فقرات التوزيعات'] || [];
+    const distOk = dist[3] === true && Number(dist[1]) === 2 && Number(dist[2]) === cur.distributions;
+    return { ok: legacy.ok === true && rows.length === 10 && absent.length === 4 && carriesCurrent && presentShown && distOk, detail: JSON.stringify({ rows: rows.length, absent: absent.length, carriesCurrent, presentShown, dist: { inFile: dist[3], copy: dist[1], current: dist[2], wantCurrent: cur.distributions }, distOk, hasPresent: !!legacy.present }) };
   });
 
   /* Muse row 287: استرجاع نسخة الأمان وإعادة الضبط بيستبدلوا كل حاجة، فالتأكيد لازم يسمّي
@@ -434,13 +438,17 @@ export async function runFlows2() {
       const gotCur = numAfter(line, 'حالتك الحالية:');
       const absent = /مش في النسخة/.test(line);
       const gotCopy = absent ? null : numAfter(line, labelOf(k) + ':');
-      const shouldAbsent = !(k in partial);
+      const shouldAbsent = k === 'distributions' ? !(partial.meetings || []).some(m => (m.segments || []).length > 0) : !(k in partial);
       if (gotCur !== wantCurrent[k]) wrong.push(k + ': current ' + gotCur + ' != ' + wantCurrent[k]);
       if (shouldAbsent && !absent) wrong.push(k + ': the copy does not carry it but the row does not say so');
       if (!shouldAbsent && gotCopy !== wantBackup[k]) wrong.push(k + ': copy ' + gotCopy + ' != ' + wantBackup[k]);
     }
-    const ok = seen.length === 1 && rows.length === 10 && wrong.length === 0;
-    return { ok, detail: JSON.stringify({ dialogs: seen.length, rows: rows.length, wrong: wrong.slice(0, 4), sample: items.slice(0, 2), absentShown: /مش في النسخة/.test(items.join(' ')) }) };
+    /* التوزيعات: القسم اللي بيتمسح أوضح حاجة لازم يتعرض بعدده، مش «مش في النسخة». */
+    const distLine = sectionItem(items, SECTIONS.distributions);
+    const distOk = !/مش في النسخة/.test(distLine) && numAfter(distLine, SECTIONS.distributions + ':') === wantBackup.distributions && wantBackup.distributions > 0;
+    if (!distOk) wrong.push('distributions: ' + distLine);
+    const ok = seen.length === 1 && rows.length === 10 && wrong.length === 0 && distOk;
+    return { ok, detail: JSON.stringify({ dialogs: seen.length, rows: rows.length, wrong: wrong.slice(0, 4), distLine, wantDist: wantBackup.distributions, sample: items.slice(0, 2), absentShown: /مش في النسخة/.test(items.join(' ')) }) };
   });
 
   await runA('I430', 'the reset confirmation gives every section its own row with the count that will be wiped', async () => {

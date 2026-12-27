@@ -18,7 +18,7 @@
   'use strict';
   const FORMAT = 'khedmet-thanawy/backup';
   const BACKUP_SCHEMA_VERSION = 3;
-  const APP_VERSION = '2.11.56';
+  const APP_VERSION = '2.11.57';
   const STATUSES = ['present', 'absent', 'excused'];
 
   const D = () => root.KTData;
@@ -84,7 +84,7 @@
       createdAt: stamp(), counts: countsOf(data),
       /* إيه اللي كان موجود فعلًا في الحالة وقت النسخ: نسخة الأمان بتتعرض للمستخدم قبل
          الاسترجاع، فلازم تقول «مش في النسخة» على قسم مش موجود بدل ما تقول صفر. */
-      present: { students: data.students !== undefined, meetings: data.meetings !== undefined, attendance: data.attendance !== undefined, servants: data.servants !== undefined, auditLog: data.auditLog !== undefined, outreach: data.outreach !== undefined, rounds: data.rounds !== undefined, roundItems: data.roundItems !== undefined, settings: data.settings !== undefined },
+      present: { students: data.students !== undefined, meetings: data.meetings !== undefined, attendance: data.attendance !== undefined, servants: data.servants !== undefined, distributions: segmentCount(data.meetings || []) > 0, auditLog: data.auditLog !== undefined, outreach: data.outreach !== undefined, rounds: data.rounds !== undefined, roundItems: data.roundItems !== undefined, settings: data.settings !== undefined },
       contains: { managerPin: !!(data.settings && data.settings.managerPin), regularitySettings: !!(data.settings && data.settings.regularitySettings), auditEvents: (data.auditLog || []).length, outreachRecords: (data.outreach || []).length, birthdayDates: (data.students || []).filter(s => /^\d{4}-\d{2}-\d{2}$/.test(String(s.birthDate || ''))).length, birthdayRecords: (data.outreach || []).filter(r => r && r.kind === 'birthday').length, birthdayTemplates: Array.isArray(data.settings && data.settings.birthdayTemplates) ? data.settings.birthdayTemplates.length : 0 },
       digests: await digestsOf({ ...data, auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [] }),
       data: { servants: data.servants, students: data.students, meetings: data.meetings, attendance: data.attendance, auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [], settings: data.settings || {} },
@@ -208,7 +208,7 @@
     const full = { students: data.students, meetings: data.meetings, attendance: data.attendance, servants: data.servants || [], auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [], settings: data.settings || {} };
     /* الافتراضات فوق بتملأ الأقسام الغايبة، فالملف بيخرج دايمًا بعشرة أقسام. الدايلوج محتاج
        يعرف إيه اللي كان موجود فعلًا في الملف عشان يقول «مش في الملف» على اللي مش موجود. */
-    const present = { students: data.students !== undefined, meetings: data.meetings !== undefined, attendance: data.attendance !== undefined, servants: data.servants !== undefined, auditLog: data.auditLog !== undefined, outreach: data.outreach !== undefined, rounds: data.rounds !== undefined, roundItems: data.roundItems !== undefined, settings: data.settings !== undefined };
+    const present = { students: data.students !== undefined, meetings: data.meetings !== undefined, attendance: data.attendance !== undefined, servants: data.servants !== undefined, distributions: segmentCount(data.meetings || []) > 0, auditLog: data.auditLog !== undefined, outreach: data.outreach !== undefined, rounds: data.rounds !== undefined, roundItems: data.roundItems !== undefined, settings: data.settings !== undefined };
 
     if (kind === 'v1') {
       const sIds = checkRecords(full.students, 'مخدوم', errors);

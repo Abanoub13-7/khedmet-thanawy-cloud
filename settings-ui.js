@@ -242,6 +242,10 @@
     const d = (backup && backup.data) || {};
     const out = {};
     Object.keys(RESTORE_LABELS).forEach(k => { out[k] = d[k] !== undefined; });
+    /* التوزيعات مش مفتاح في data: بتتحسب من meetings[].segments. من غير السطر ده،
+       نسخة قديمة من غير present كانت بتقول «مش في النسخة» على القسم اللي بيتمسح
+       أوضح حاجة. */
+    out.distributions = Array.isArray(d.meetings) && d.meetings.some(m => Array.isArray(m.segments) && m.segments.length > 0);
     return out;
   }
 
