@@ -1120,7 +1120,10 @@ export function runStatic({ updateManifest = false } = {}) {
    * created at all. vercel.json now names the two branches that deploy. Two mistakes this
    * check exists to catch: `{"main": true}` alone is a no-op, because an unlisted branch
    * defaults to true; and dropping `staging` stops the separate staging project, which
-   * deploys from branch `staging` in this same repo (docs/STAGING.md). */
+   * deploys from branch `staging` in this same repo (docs/STAGING.md).
+   * The wildcards alone are not enough: Vercel's rule is that a branch matching any `true`
+   * rule deploys, so one named branch set to true re-opens exactly the case this check
+   * exists to stop. Every key other than main and staging must be false. */
   r.check('I440', 'vercel.json deploys only main and staging, never a feature branch', () => {
     const de = (JSON.parse(read('vercel.json')).git || {}).deploymentEnabled;
     if (!de || typeof de !== 'object') return { ok: false, detail: 'git.deploymentEnabled is missing from vercel.json' };
@@ -1129,7 +1132,9 @@ export function runStatic({ updateManifest = false } = {}) {
     if (de['*'] !== false) bad.push('no "*": false rule');
     if (de.main !== true) bad.push('main is not explicitly true');
     if (de.staging !== true) bad.push('staging is not explicitly true — the staging project deploys from that branch');
-    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'only main and staging deploy; ' + Object.keys(de).length + ' rules' };
+    const reopens = Object.keys(de).filter(k => k !== 'main' && k !== 'staging' && de[k] !== false);
+    if (reopens.length) bad.push('these rules let another branch deploy: ' + reopens.map(k => k + '=' + JSON.stringify(de[k])).join(', '));
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'only main and staging deploy; ' + Object.keys(de).length + ' rules, the rest false' };
   });
 
   /* ---- I48: one version everywhere (meta, service worker, about, APP_VERSION) ---- */
