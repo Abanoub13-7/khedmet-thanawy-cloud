@@ -18,7 +18,7 @@
   'use strict';
   const FORMAT = 'khedmet-thanawy/backup';
   const BACKUP_SCHEMA_VERSION = 3;
-  const APP_VERSION = '2.11.57';
+  const APP_VERSION = '2.11.58';
   const STATUSES = ['present', 'absent', 'excused'];
 
   const D = () => root.KTData;
@@ -194,12 +194,12 @@
        بيغطي كل الأقسام)، ومن غيرها بنسأل إصدار التطبيق اللي كتب الملف — الجولات
        دخلت في 2.10، فبناء أقدم ما بيكتبهاش وملفه ما يترفضش. */
     if (kind === 'v1') {
-      const absent = ['auditLog', 'outreach', 'rounds', 'roundItems'].filter(k => data[k] === undefined);
+      const absent = ['auditLog', 'outreach', 'rounds', 'roundItems', 'servants', 'settings'].filter(k => data[k] === undefined);
       if (absent.length) {
         const dig = info.digests || null;
         const digSays = !!dig && absent.some(k => typeof dig[k] === 'string');
         const vp = String(info.appVersion || '').split('.').map(n => parseInt(n, 10));
-        const verSays = !dig && info.backupSchemaVersion >= 2 && (vp[0] > 2 || (vp[0] === 2 && vp[1] >= 10));
+        const verSays = info.backupSchemaVersion >= 2 && (vp[0] > 2 || (vp[0] === 2 && vp[1] >= 10));
         if (digSays || verSays) {
           return { ok: false, error: 'الملف ناقص أقسام: ' + sectionsAr(absent) + '.\nالنسخ اللي بيعملها التطبيق بتحتوي كل الأقسام حتى لو فاضية، فغيابها معناه إن الملف ناقص أو مش من التطبيق. لم يتم تغيير أي بيانات.' };
         }

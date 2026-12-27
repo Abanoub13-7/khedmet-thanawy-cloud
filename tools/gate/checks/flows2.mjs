@@ -497,5 +497,36 @@ export async function runFlows2() {
     return { ok, detail: JSON.stringify({ parsed: p.ok, threw: !!err, saysArabic, leaksKey, msg: msg.slice(0, 140) }) };
   });
 
+  await runA('I427', 'a modern backup missing a section is refused whether or not the file carries digests, and servants/settings are guarded too', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const six = { servants: 'a'.repeat(64), students: 'b'.repeat(64), meetings: 'c'.repeat(64), attendance: 'd'.repeat(64), auditLog: 'e'.repeat(64), outreach: 'f'.repeat(64), settings: 'g'.repeat(64) };
+    /* (أ) قسم غايب والبصمات موجودة وبصمته موجودة جواها */
+    const withDigest = JSON.parse(JSON.stringify(b));
+    delete withDigest.data.rounds;
+    const a = rig.B.parseText(JSON.stringify(withDigest));
+    /* (ب) قسم غايب، مفيش بصمات، والملف بيعلن 2.10 */
+    const noDigest = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], settings: {} } }));
+    /* (ج) الخدام غايبين على ملف حديث — بيتغطوا كمان */
+    const noServants = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], settings: {}, auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
+    /* (د) الإعدادات غايبة على ملف حديث */
+    const noSettings = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
+    /* (و) بصمات موجودة بس من غير بصمة القسم الغايب، والملف 2.10+: الشرطين مستقلين،
+       فإصدار التطبيق لوحده كفاية للرفض. ده بالظبط اللي الكود القديم كان بيقبله. */
+    const partialDigest = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', digests: six, data: { students: [], meetings: [], attendance: [], servants: [], settings: {}, auditLog: [], outreach: [], roundItems: [] } }));
+    /* (هـ) ملف قديم وملف بأقسام فاضية لازم يعدّوا */
+    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [], attendance: [], servants: [], settings: {} }));
+    const emptyArrays = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], settings: {}, auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
+    return {
+      ok: a.ok === false && /جولات الافتقاد/.test(a.error)
+        && noDigest.ok === false && /جولات الافتقاد/.test(noDigest.error)
+        && noServants.ok === false && /الخدام/.test(noServants.error)
+        && noSettings.ok === false && /الإعدادات/.test(noSettings.error)
+        && partialDigest.ok === false && /جولات الافتقاد/.test(partialDigest.error)
+        && legacy.ok === true && emptyArrays.ok === true,
+      detail: JSON.stringify({ digest: a.ok, nodigest: noDigest.ok, servants: noServants.ok, settings: noSettings.ok, partial_digest: partialDigest.ok, legacy: legacy.ok, empty_arrays: emptyArrays.ok }),
+    };
+  });
+
   return r;
 }
