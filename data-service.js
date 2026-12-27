@@ -106,6 +106,10 @@
      لعملية حذف على السيرفر عند أول حفظ عادي — يعني جولة موجودة تتمسح من غير ما حد يمسحها.
      دلوقتي الحذف لازم نيّة صريحة: ضغطة معناها حذف. */
   const delIntents = new Set();
+  /* FIX-058: الاستعادة الصريحة (ملف نسخة احتياطية) هي الوحيدة اللي مسموح لها تعيد
+     إنشاء صف اتمسح على جهاز تاني؛ عملياتها بتحمل restore=true والسيرفر بيمسح الأثر. */
+  let restoreMode = false;
+  function setRestoreMode(on) { restoreMode = !!on; }
   const intentKey = (n, id) => n + '|' + String(id);
   function markDelete(n, ids) {
     (Array.isArray(ids) ? ids : [ids]).forEach(id => { if (id != null) delIntents.add(intentKey(n, id)); });
@@ -1147,6 +1151,7 @@
     /* دليل الكارنيه على المسار المباشر كمان (مش الطابور بس): db.js بينده decorateOp على كل عملية
        قبل kt_apply، فالبصمة بتركب هنا وعلى toBuffer في نفس اللحظة اللي بتتحسب فيها baseRev. */
     if (op.s === 'attendance') { const th = scanHashOf(op.id); if (th) out.th = th; }
+    if (restoreMode && op.o === 'put') out.restore = 'true';
     return out;
   }
 
@@ -1154,6 +1159,10 @@
      التقرير بيقول لكل عملية put رقم نسختها بعد الكتابة، وأي تعارض مع نسخة حد تاني.
      القرار هنا بيعدّي من نقطة الاختناق: صف تعارض من غير نسخة الطرف التاني بيترفض. */
   function conflictReason(entry) {
+    /* FIX-058: الصف اللي اتمسح على جهاز تاني مش «حقل مختلف» — السبب لازم يقول الحقيقة */
+    if (entry && entry.why === 'deleted-on-another-device') {
+      return 'الصف ده اتمسح على جهاز تاني، فالتعديل اللي كان مستني على الجهاز ده ما اتحفظش — الصف ما رجعش.';
+    }
     const who = (entry && (entry.by || entry.actor)) || '';
     return 'حد تاني عدّل نفس الحقل بعد آخر نسخة عندك' + (who ? ' (' + who + ')' : '') + '. نسختك ونسخته ظاهرين تحت — اختر اللي يفضل.';
   }
@@ -1759,9 +1768,17 @@
   /* ---------- كتابة حالة كاملة داخل معاملة واحدة (تُستخدم في الترحيل والاستعادة والتهيئة) ---------- */
   /* الافتراضي «ما تمسحش». كل مستدعي بيقول نيته صريح: الإقلاع والترحيل false،
      والاستعادة/إعادة الضبط true. أي نداء جديد ينسى المعامل يبقى آمن بدل ما يمسح. */
-  async function writeFull(s, d, { clearFirst = false } = {}) {
-    if (clearFirst) for (const n of ALL_DATA_STORES) await DB.reqP(s[n].clear());
-    for (const n of ENTITY_STORES) for (const r of (d[n] || [])) await DB.reqP(s[n].put(r));
+  async function writeFull(s, d, { clearFirst = false, restore = null } = {}) {
+    /* سجل العمليات ملحق فقط (REV-164): أي كتابة كاملة — استعادة أو تصفير — ما بتمسحوش
+       وما بتستبدلوش بسجلات الملف. السطر الوحيد اللي بيتكتب هو سطر الاستعادة نفسه،
+       ومُعرّفه من محتواه مش من الثانية اللي حصل فيها. الحارس على السيرفر بيرفض مسح
+       السجل أصلًا، فكل كتابة كانت بتحاول تمسحه كانت بتفشل عند الإرسال. */
+    if (clearFirst) for (const n of ALL_DATA_STORES) { if (n === 'auditLog') continue; await DB.reqP(s[n].clear()); }
+    for (const n of ENTITY_STORES) {
+      if (clearFirst && n === 'auditLog') continue;
+      for (const r of (d[n] || [])) await DB.reqP(s[n].put(r));
+    }
+    if (restore && restore.entry) await DB.reqP(s.auditLog.put(restore.entry));
     for (const r of settingsRows(d.settings)) await DB.reqP(s.settings.put(r));
     await DB.reqP(s.metadata.put({ key: 'dataVersion', value: hooks.dataVersion }));
   }
@@ -1930,10 +1947,10 @@
   }
 
   /* ---------- استبدال كامل للحالة (الاستعادة / إعادة الضبط) — معاملة واحدة ---------- */
-  async function replaceAll(d, extraMeta) {
+  async function replaceAll(d, extraMeta, opts) {
     const run = async () => {
       await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
-        await writeFull(s, d, { clearFirst: true });
+        await writeFull(s, d, { clearFirst: true, restore: (opts && opts.restore) || null });
         const stamp = nowIso();
         await DB.reqP(s.metadata.put({ key: 'lastSave', value: stamp }));
         for (const k of Object.keys(extraMeta || {})) await DB.reqP(s.metadata.put({ key: k, value: extraMeta[k] }));
@@ -1996,7 +2013,7 @@
     state, init, reload, reconcile, commit, commitOrRollback, commitQueued, queueNow, queueScan, flushPending, pendingInfo,
     accountScopeId,
     noteScanHash, dropScanHash, scanHashOf, scanSeen, pendingHas, pruneScanHashes, rejectionFor, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
-    readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp,
+    readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp, setRestoreMode,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
     lastSaveAt: () => lastSaveAt,

@@ -22,6 +22,7 @@ const args = new Set(process.argv.slice(2));
 const fast = args.has('--fast');
 const strict = args.has('--strict');
 const json = args.has('--json');
+const dumpIds = args.has('--ids');
 const updateManifest = args.has('--update-manifest');
 
 const started = Date.now();
@@ -86,6 +87,36 @@ if (!fast) {
   record(await runBrowser());
 }
 
+/* --------------------------------------------------- check ids are unique
+   سؤال «أنهي I45 وقع؟» ضيّع وقت كتير: الـid الواحد بيتكرر في الفحص الواحد أكتر من
+   مرة، والـFAIL كان بيقول [I45] من غير ما تعرف أنهي تأكيد. الـFAIL بقى بيطبع
+   العنوان كمان، والفحص ده بيمنع إن يتولد id جديد متكرر من غير ما حد ياخد باله.
+   التكرارات اللي موجودة أصلًا متسجلة في الملف الجانبي، وأي تكرار جديد فوق
+   العدد المسجل بيفشل. */
+const idIssues = [];
+try {
+  const known = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'known-duplicate-ids.json'), 'utf8'));
+  /* known-duplicate-ids.json خريطة id → أقصى عدد مسجّل. المقارنة بالعدد مش بالوجود:
+     id متكرر ست مرات مسجّل 6، فالسابعة تفشل؛ والجديد على الإطلاق حده 1. القائمة
+     تقدر تقصر بس، وأي تكرار جديد فوق المسجّل بيفشل.
+     ملاحظة: في --fast مفيش غير static في layers، فالفحص ده ما بيشوفش تكرارات
+     unit/browser هناك — الأحمر الكامل بيجي من البوابة الكاملة في CI. */
+  const counts = new Map();
+  for (const l of layers) for (const x of (l.results || [])) counts.set(x.id, (counts.get(x.id) || 0) + 1);
+  for (const [id, n] of counts) {
+    const ceiling = known[id] || 1;
+    if (n > ceiling) idIssues.push('[' + id + '] appears ' + n + ' times, ' + ceiling + ' recorded');
+  }
+} catch (e) {
+  idIssues.push('known-duplicate-ids.json could not be read: ' + (e && e.message ? e.message : String(e)));
+}
+layers.push({
+  name: 'L9 check ids',
+  passed: idIssues.length ? 0 : 1,
+  total: 1,
+  results: [{ id: 'I438', label: 'no check id appears more often than the count recorded for it, so a FAIL names one assertion', ok: idIssues.length === 0, detail: idIssues.slice(0, 8).join(' | ') }],
+});
+
 /* ------------------------------------------------------------- reporting */
 const summary = layers.map(l => ({
   layer: l.name,
@@ -94,6 +125,14 @@ const summary = layers.map(l => ({
   skipped: l.skipped || null,
   failed: l.results ? l.results.filter(x => !x.ok).map(x => `[${x.id}] ${x.label}${x.detail ? ' — ' + x.detail : ''}`) : [],
 }));
+
+if (dumpIds) {
+  /* --ids: كل id وعدده زي ما البوابة شافته. الأرقام دي هي اللي المفروض تتسجل في
+     known-duplicate-ids.json بدل ما تتقدّر من نص الملفات. */
+  const c = {};
+  for (const l of layers) for (const x of (l.results || [])) c[x.id] = (c[x.id] || 0) + 1;
+  console.log(JSON.stringify(c, null, 1));
+}
 
 if (json) {
   console.log(JSON.stringify({ ok: summary.every(s => !s.failed.length && (!s.skipped || !strict)), layers: summary, ms: Date.now() - started }, null, 2));
