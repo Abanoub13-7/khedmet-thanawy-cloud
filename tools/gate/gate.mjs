@@ -110,17 +110,26 @@ try {
 } catch (e) {
   idIssues.push('known-duplicate-ids.json could not be read: ' + (e && e.message ? e.message : String(e)));
 }
-const idResults = [{ id: 'I438', label: 'no check id appears more often than the count recorded for it, so a FAIL names one assertion', ok: idIssues.length === 0, detail: idIssues.slice(0, 8).join(' | ') }];
 /* --fast runs only the static layer, so its counts are a subset of the full run's and can
    never exceed a ceiling. Reporting 1/1 there is a green for a check that examined nothing:
-   the same defect as a check that cannot fail. The layer now says SKIP instead, and --strict
+   the same defect as a check that cannot fail. The layer says SKIP instead, and --strict
    already turns a skip into a failure, so CI's verdict is unchanged. */
 const idLayersSkipped = fast
   ? '--fast: only the static layer ran, so ids in unit/contract/flows/dialogs/browser were not counted'
   : null;
+/* ولو حد شال التخطي، الفحص نفسه بيسقط بدل ما الطبقة تدّعي حكم على فحص ما اتعملش. */
+const idFastUnskipped = fast && !idLayersSkipped;
+const idResults = [{
+  id: 'I438',
+  label: 'no check id appears more often than the count recorded for it, so a FAIL names one assertion',
+  ok: idIssues.length === 0 && !idFastUnskipped,
+  detail: idFastUnskipped
+    ? '--fast ran only the static layer, so this layer must report SKIP instead of a verdict'
+    : idIssues.slice(0, 8).join(' | '),
+}];
 layers.push({
   name: 'L9 check ids',
-  passed: idIssues.length ? 0 : 1,
+  passed: (idIssues.length || idFastUnskipped) ? 0 : 1,
   total: 1,
   skipped: idLayersSkipped,
   results: idResults,
