@@ -336,6 +336,40 @@ export async function runFlows2() {
 
   /* FIX-063: الدايلوج نفسه لازم يسمّي كل قسم في countsOf — قسم جديد ما ينفعش يفضل مخفي.
      الفحص بيمشي على نفس المسار اللي المستخدم بيمشيه: ملف بينزل على input «استعادة نسخة». */
+  /* FIX-064: الحارسين مستقلين، وكل واحد لازم يتجرّب لوحده — قسم غايب وبصمته موجودة،
+     وقسم غايب من غير بصمات على ملف 2.10+. الحالة الواحدة مش دليل سلوكي على التانية. */
+  await runA('I427', 'a modern backup missing a section is refused whether or not the file carries digests, and servants/settings are guarded too', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const six = { servants: 'a'.repeat(64), students: 'b'.repeat(64), meetings: 'c'.repeat(64), attendance: 'd'.repeat(64), auditLog: 'e'.repeat(64), outreach: 'f'.repeat(64), settings: 'g'.repeat(64) };
+    /* (أ) قسم غايب والبصمات موجودة وبصمته موجودة جواها */
+    const withDigest = JSON.parse(JSON.stringify(b));
+    delete withDigest.data.rounds;
+    const a = rig.B.parseText(JSON.stringify(withDigest));
+    /* (ب) قسم غايب، مفيش بصمات، والملف بيعلن 2.10 */
+    const noDigest = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], settings: {} } }));
+    /* (ج) الخدام غايبين على ملف حديث — بيتغطوا كمان */
+    const noServants = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], settings: {}, auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
+    /* (د) الإعدادات غايبة على ملف حديث */
+    const noSettings = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
+    /* (و) بصمات موجودة بس من غير بصمة القسم الغايب، والملف 2.10+: الشرطين مستقلين،
+       فإصدار التطبيق لوحده كفاية للرفض. ده بالظبط اللي الكود القديم كان بيقبله. */
+    const partialDigest = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', digests: six, data: { students: [], meetings: [], attendance: [], servants: [], settings: {}, auditLog: [], outreach: [], roundItems: [] } }));
+    /* (هـ) ملف قديم وملف بأقسام فاضية لازم يعدّوا */
+    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [], attendance: [], servants: [], settings: {} }));
+    const emptyArrays = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], settings: {}, auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
+    return {
+      ok: a.ok === false && /جولات الافتقاد/.test(a.error)
+        && noDigest.ok === false && /جولات الافتقاد/.test(noDigest.error)
+        && noServants.ok === false && /الخدام/.test(noServants.error)
+        && noSettings.ok === false && /الإعدادات/.test(noSettings.error)
+        && partialDigest.ok === false && /جولات الافتقاد/.test(partialDigest.error)
+        && legacy.ok === true && emptyArrays.ok === true
+        && !/ليس قائمة/.test(noServants.error) && !/ليس قائمة/.test(noSettings.error),
+      detail: JSON.stringify({ digest: a.ok, nodigest: noDigest.ok, servants: noServants.ok, servants_err: String(noServants.error || '').slice(0, 90), settings: noSettings.ok, settings_err: String(noSettings.error || '').slice(0, 90), partial_digest: partialDigest.ok, legacy: legacy.ok, empty_arrays: emptyArrays.ok }),
+    };
+  });
+
   await runA('I421', 'the restore dialog renders a row for every section countsOf carries, so a new store cannot stay hidden', async () => {
     const rig = backupRig({ store: { data: seedData() } });
     const b = await rig.B.createBackup();
@@ -361,5 +395,23 @@ export async function runFlows2() {
     const missing = keys.filter(k => !html.includes(labels[k]));
     return { ok: missing.length === 0 && /pi-table/.test(html), detail: JSON.stringify({ keys: keys.length, missing, table: /pi-table/.test(html), boxLen: html.length }) };
   });
+  /* Muse (FIX-064 round): رسالة اختلاف البصمة كانت بتسمّي المفاتيح بالإنجليزي
+     (students, settings) لمستخدم بيتكلم عربي. الفحص بيمشي مسار الاستعادة الحقيقي:
+     ملف سليم، بياناته اتعدلت بعد الإنشاء، فالبصمة ما بقتش مطابقة. */
+  await runA('I433', 'the digest-mismatch refusal names the sections in Arabic, not the store keys', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const tampered = JSON.parse(JSON.stringify(b));
+    tampered.data.students.push({ id: 'S9', name: 'دخيل', grade: 'أولى ثانوي', active: true });
+    const p = rig.B.parseText(JSON.stringify(tampered));
+    let err = null;
+    try { await rig.B.restore(p); } catch (e) { err = String((e && e.message) || e); }
+    const msg = err || '';
+    const saysArabic = /المخدومون/.test(msg);
+    const leaksKey = /\bstudents\b|\bsettings\b/.test(msg);
+    const ok = p.ok === true && !!err && saysArabic && !leaksKey && /اختلاف في/.test(msg);
+    return { ok, detail: JSON.stringify({ parsed: p.ok, threw: !!err, saysArabic, leaksKey, msg: msg.slice(0, 140) }) };
+  });
+
   return r;
 }

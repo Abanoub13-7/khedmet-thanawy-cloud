@@ -16,7 +16,7 @@
   'use strict';
   const FORMAT = 'khedmet-thanawy/backup';
   const BACKUP_SCHEMA_VERSION = 3;
-  const APP_VERSION = '2.11.51';
+  const APP_VERSION = '2.11.53';
   const STATUSES = ['present', 'absent', 'excused'];
 
   const D = () => root.KTData;
@@ -82,7 +82,7 @@
       createdAt: stamp(), counts: countsOf(data),
       contains: { managerPin: !!(data.settings && data.settings.managerPin), regularitySettings: !!(data.settings && data.settings.regularitySettings), auditEvents: (data.auditLog || []).length, outreachRecords: (data.outreach || []).length, birthdayDates: (data.students || []).filter(s => /^\d{4}-\d{2}-\d{2}$/.test(String(s.birthDate || ''))).length, birthdayRecords: (data.outreach || []).filter(r => r && r.kind === 'birthday').length, birthdayTemplates: Array.isArray(data.settings && data.settings.birthdayTemplates) ? data.settings.birthdayTemplates.length : 0 },
       digests: await digestsOf({ ...data, auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [] }),
-      data: { servants: data.servants, students: data.students, meetings: data.meetings, attendance: data.attendance, auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [], settings: data.settings },
+      data: { servants: data.servants, students: data.students, meetings: data.meetings, attendance: data.attendance, auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [], settings: data.settings || {} },
       metadata: { migration: meta.migration ? { status: meta.migration.status, at: meta.migration.at, source: meta.migration.source } : null }
     };
   }
@@ -189,12 +189,16 @@
        بيغطي كل الأقسام)، ومن غيرها بنسأل إصدار التطبيق اللي كتب الملف — الجولات
        دخلت في 2.10، فبناء أقدم ما بيكتبهاش وملفه ما يترفضش. */
     if (kind === 'v1') {
-      const absent = ['auditLog', 'outreach', 'rounds', 'roundItems'].filter(k => data[k] === undefined);
+      /* FIX-064: الشرطين مستقلين. وجود البصمات مش بيرخّص غياب قسم: بصمة القسم الغايب
+         بتقول إنه كان موجود، وده دليل كافٍ لوحده. وإصدار التطبيق بيتسأل برضه حتى لو
+         الملف فيه بصمات، لأن ملفًا من 2.10+ بيكتب كل الأقسام. والخدام والإعدادات داخل
+         الحارس زي باقي الأقسام. */
+      const absent = ['auditLog', 'outreach', 'rounds', 'roundItems', 'servants', 'settings'].filter(k => data[k] === undefined);
       if (absent.length) {
         const dig = info.digests || null;
         const digSays = !!dig && absent.some(k => typeof dig[k] === 'string');
         const vp = String(info.appVersion || '').split('.').map(n => parseInt(n, 10));
-        const verSays = !dig && info.backupSchemaVersion >= 2 && (vp[0] > 2 || (vp[0] === 2 && vp[1] >= 10));
+        const verSays = info.backupSchemaVersion >= 2 && (vp[0] > 2 || (vp[0] === 2 && vp[1] >= 10));
         if (digSays || verSays) {
           return { ok: false, error: 'الملف ناقص أقسام: ' + sectionsAr(absent) + '.\nالنسخ اللي بيعملها التطبيق بتحتوي كل الأقسام حتى لو فاضية، فغيابها معناه إن الملف ناقص أو مش من التطبيق. لم يتم تغيير أي بيانات.' };
         }
@@ -264,7 +268,7 @@
   async function restore(parsed, { safety, __failAfterWrite } = {}) {
     if (parsed.info && parsed.info.digests && parsed.info.backupSchemaVersion >= 2) {
       const got = await digestsOf(parsed.data);
-      if (got) { const bad = Object.keys(got).filter(k => parsed.info.digests[k] !== undefined && got[k] !== parsed.info.digests[k]); if (bad.length) { const e = new Error('الملف تالف أو عُدِّل بعد إنشائه (اختلاف في: ' + bad.join('، ') + '). لم يتم أي تغيير في بياناتك.'); e.recovered = true; e.recoveryVerified = true; e.untouched = true; throw e; } }
+      if (got) { const bad = Object.keys(got).filter(k => parsed.info.digests[k] !== undefined && got[k] !== parsed.info.digests[k]); if (bad.length) { const e = new Error('الملف تالف أو عُدِّل بعد إنشائه (اختلاف في: ' + sectionsAr(bad) + '). لم يتم أي تغيير في بياناتك.'); e.recovered = true; e.recoveryVerified = true; e.untouched = true; throw e; } }
     }
     const state = toState(parsed);
     const safetyRec = safety || await createSafetyBackup('before-restore');
