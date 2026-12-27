@@ -28,6 +28,15 @@ const updateManifest = args.has('--update-manifest');
 const started = Date.now();
 const layers = [];
 
+/* --fast بيشيل الطبقات و--strict بيرفض الطبقات المشيلة: الطلبين بيتناقضوا، والنتيجة
+   كانت GATE RED على شجرة سليمة — أحمر بيتقرا كعطل في الشجرة فيخلي الناس ما تثقش
+   في البوابة. بنرفض التركيبة نفسها هنا، بكود خروج مختلف عن فشل البوابة (2 مش 1)،
+   وبمسار لوحده ما بيكتبش حكم ولا ملخص. */
+if (fast && strict) {
+  console.log('--fast and --strict contradict each other: --fast skips layers and --strict refuses skipped layers. Run plain --fast, or the full gate with --strict. Nothing was checked.');
+  process.exit(2);
+}
+
 function record(layer) { layers.push(layer); }
 
 record(runStatic({ updateManifest }));
