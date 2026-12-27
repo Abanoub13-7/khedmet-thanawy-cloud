@@ -3,7 +3,9 @@
  * صيغة النسخة الاحتياطية (format: khedmet-thanawy/backup، backupSchemaVersion: 3):
  *   { format, backupSchemaVersion, appVersion, dbName, dbSchemaVersion, dataVersion, createdAt, counts,
  *     data: { servants[], students[], meetings[], attendance[], auditLog[], settings{} },
- *     contains: { managerPin, regularitySettings }, digests: { <store>: sha256 }, metadata: { migration } }
+ *     present: { <store>: bool }, contains: { managerPin, regularitySettings }, digests: { <store>: sha256 }, metadata: { migration } }
+ * present: أي قسم كان موجودًا فعلًا في الحالة وقت النسخ (مش بعد الافتراضات). إضافة اختيارية: النسخ القديمة ما فيهاش،
+ *   والبصمات بتغطي data بس، فالقارئ القديم بيتجاهلها.
  * v2 (هذا الإصدار): يضيف auditLog (سجل التدقيق الدائم)، وحقول دورة حياة الاجتماع داخل meetings[]، ورمز المدير (hash+salt فقط) وإعدادات الانتظام
  *   داخل settings{}، وبصمات SHA-256 لكشف التلف/التعديل. النسخ v1 والنسخ القديمة (قبل IndexedDB) ما زالت تُستعاد.
  * ملاحظة: «التوزيعات» (الفقرات والخادم المسؤول والأوقات) محفوظة داخل كل اجتماع (meetings[].segments)
@@ -16,7 +18,7 @@
   'use strict';
   const FORMAT = 'khedmet-thanawy/backup';
   const BACKUP_SCHEMA_VERSION = 3;
-  const APP_VERSION = '2.11.55';
+  const APP_VERSION = '2.11.56';
   const STATUSES = ['present', 'absent', 'excused'];
 
   const D = () => root.KTData;
@@ -85,7 +87,7 @@
       present: { students: data.students !== undefined, meetings: data.meetings !== undefined, attendance: data.attendance !== undefined, servants: data.servants !== undefined, auditLog: data.auditLog !== undefined, outreach: data.outreach !== undefined, rounds: data.rounds !== undefined, roundItems: data.roundItems !== undefined, settings: data.settings !== undefined },
       contains: { managerPin: !!(data.settings && data.settings.managerPin), regularitySettings: !!(data.settings && data.settings.regularitySettings), auditEvents: (data.auditLog || []).length, outreachRecords: (data.outreach || []).length, birthdayDates: (data.students || []).filter(s => /^\d{4}-\d{2}-\d{2}$/.test(String(s.birthDate || ''))).length, birthdayRecords: (data.outreach || []).filter(r => r && r.kind === 'birthday').length, birthdayTemplates: Array.isArray(data.settings && data.settings.birthdayTemplates) ? data.settings.birthdayTemplates.length : 0 },
       digests: await digestsOf({ ...data, auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [] }),
-      data: { servants: data.servants, students: data.students, meetings: data.meetings, attendance: data.attendance, auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [], settings: data.settings },
+      data: { servants: data.servants, students: data.students, meetings: data.meetings, attendance: data.attendance, auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [], settings: data.settings || {} },
       metadata: { migration: meta.migration ? { status: meta.migration.status, at: meta.migration.at, source: meta.migration.source } : null }
     };
   }
