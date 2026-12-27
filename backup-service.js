@@ -16,7 +16,7 @@
   'use strict';
   const FORMAT = 'khedmet-thanawy/backup';
   const BACKUP_SCHEMA_VERSION = 3;
-  const APP_VERSION = '2.11.52';
+  const APP_VERSION = '2.11.53';
   const STATUSES = ['present', 'absent', 'excused'];
 
   const D = () => root.KTData;
@@ -268,7 +268,7 @@
   async function restore(parsed, { safety, __failAfterWrite } = {}) {
     if (parsed.info && parsed.info.digests && parsed.info.backupSchemaVersion >= 2) {
       const got = await digestsOf(parsed.data);
-      if (got) { const bad = Object.keys(got).filter(k => parsed.info.digests[k] !== undefined && got[k] !== parsed.info.digests[k]); if (bad.length) { const e = new Error('الملف تالف أو عُدِّل بعد إنشائه (اختلاف في: ' + bad.join('، ') + '). لم يتم أي تغيير في بياناتك.'); e.recovered = true; e.recoveryVerified = true; e.untouched = true; throw e; } }
+      if (got) { const bad = Object.keys(got).filter(k => parsed.info.digests[k] !== undefined && got[k] !== parsed.info.digests[k]); if (bad.length) { const e = new Error('الملف تالف أو عُدِّل بعد إنشائه (اختلاف في: ' + sectionsAr(bad) + '). لم يتم أي تغيير في بياناتك.'); e.recovered = true; e.recoveryVerified = true; e.untouched = true; throw e; } }
     }
     const state = toState(parsed);
     const safetyRec = safety || await createSafetyBackup('before-restore');

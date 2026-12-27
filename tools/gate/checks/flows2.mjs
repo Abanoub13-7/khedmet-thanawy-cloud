@@ -395,5 +395,23 @@ export async function runFlows2() {
     const missing = keys.filter(k => !html.includes(labels[k]));
     return { ok: missing.length === 0 && /pi-table/.test(html), detail: JSON.stringify({ keys: keys.length, missing, table: /pi-table/.test(html), boxLen: html.length }) };
   });
+  /* Muse (FIX-064 round): رسالة اختلاف البصمة كانت بتسمّي المفاتيح بالإنجليزي
+     (students, settings) لمستخدم بيتكلم عربي. الفحص بيمشي مسار الاستعادة الحقيقي:
+     ملف سليم، بياناته اتعدلت بعد الإنشاء، فالبصمة ما بقتش مطابقة. */
+  await runA('I433', 'the digest-mismatch refusal names the sections in Arabic, not the store keys', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const tampered = JSON.parse(JSON.stringify(b));
+    tampered.data.students.push({ id: 'S9', name: 'دخيل', grade: 'أولى ثانوي', active: true });
+    const p = rig.B.parseText(JSON.stringify(tampered));
+    let err = null;
+    try { await rig.B.restore(p); } catch (e) { err = String((e && e.message) || e); }
+    const msg = err || '';
+    const saysArabic = /المخدومون/.test(msg);
+    const leaksKey = /\bstudents\b|\bsettings\b/.test(msg);
+    const ok = p.ok === true && !!err && saysArabic && !leaksKey && /اختلاف في/.test(msg);
+    return { ok, detail: JSON.stringify({ parsed: p.ok, threw: !!err, saysArabic, leaksKey, msg: msg.slice(0, 140) }) };
+  });
+
   return r;
 }
