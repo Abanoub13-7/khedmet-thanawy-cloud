@@ -92,8 +92,11 @@
       if (correct < 0 && c.ans != null) {
         const a = c.ans;
         const m = new RegExp('^\\s*[\\(\\[]?\\s*(' + LBL + ')\\s*(?:[\\)\\]\\-\\.،,:]|\\s|$)').exec(a);
-        if (m) { const li = labels.indexOf(lblKey(m[1])); if (li >= 0) correct = li; }
-        if (correct < 0) {
+        const letter = m ? lblKey(m[1]) : '';
+        if (letter) { const li = labels.indexOf(letter); if (li >= 0) correct = li; }
+        /* إجابة بحرف اتقصّ مع أول 6 اختيارات: ما نرجعش لمطابقة النص. الحرف ممكن يكون
+           جوه كلمة في اختيار محفوظ (ز في «منزل»، ح في «واحد») فيتحسب اختيار غلط صح. */
+        if (correct < 0 && !letter) {
           const an = nrm(a), eq = opts.findIndex(o => nrm(o) === an);
           if (eq >= 0) correct = eq; else { const part = opts.map((o, i) => [i, nrm(o)]).filter(([, o]) => o && (an.includes(o) || o.includes(an))); if (part.length === 1) correct = part[0][0]; }
         }

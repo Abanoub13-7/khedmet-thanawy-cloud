@@ -5743,9 +5743,12 @@ export async function runUnit() {
       r.results.push({ id, label, ok, detail });
       return ok;
     };
-    const mk = () => {
+    const mk = (withTarget) => {
       const state = {
-        rounds: [{ id: 'R1', name: 'جولة أولى', from: '2026-12-01', to: '2026-12-15', status: 'open' }],
+        rounds: withTarget
+          ? [{ id: 'R1', name: 'جولة أولى', from: '2026-12-01', to: '2026-12-15', status: 'open' },
+             { id: 'R2', name: 'جولة تانية', from: '2026-12-20', to: '2027-01-03', status: 'open' }]
+          : [{ id: 'R1', name: 'جولة أولى', from: '2026-12-01', to: '2026-12-15', status: 'open' }],
         roundItems: [
           { id: 'RI1', roundId: 'R1', servantId: 'V1', studentId: 'S1', status: 'pending' },
           { id: 'RI2', roundId: 'R1', servantId: 'V1', studentId: 'S2', status: 'visited', method: 'call' },
@@ -5768,15 +5771,24 @@ export async function runUnit() {
 
     await runA('I389', 'a close whose save fails leaves the round open and its pending items where they were, not pointing at a round that no longer exists', async () => {
       const m = mk();
-      await m.sb.KTRoundsUI.closeRound('R1');
+      await m.sb.KTRoundsUI._closeRound('R1');
       const roundIds = (m.state.rounds || []).map(x => x.id);
       const r1 = (m.state.rounds || []).find(x => x.id === 'R1') || {};
       const items = (m.state.roundItems || []).map(i => ({ id: i.id, roundId: i.roundId }));
       const orphans = items.filter(i => !roundIds.includes(i.roundId));
+      /* والحالة التانية: فيه جولة جاية مفتوحة، فالبنود بتتنقل ليها — ولازم ترجع لمكانها */
+      const t = mk(true);
+      await t.sb.KTRoundsUI._closeRound('R1');
+      const tRoundIds = (t.state.rounds || []).map(x => x.id).sort();
+      const tR1 = (t.state.rounds || []).find(x => x.id === 'R1') || {};
+      const tItems = (t.state.roundItems || []).map(i => ({ id: i.id, roundId: i.roundId }));
+      const tStrayed = tItems.filter(i => i.roundId !== 'R1');
       return {
         ok: r1.status === 'open' && roundIds.length === 1
-          && items.every(i => i.roundId === 'R1') && orphans.length === 0,
-        detail: JSON.stringify({ roundStatus: r1.status, roundIds, items, orphans }),
+          && items.every(i => i.roundId === 'R1') && orphans.length === 0
+          && tR1.status === 'open' && tRoundIds.length === 2
+          && tItems.length === 3 && tStrayed.length === 0,
+        detail: JSON.stringify({ roundStatus: r1.status, roundIds, items, orphans, target: { roundStatus: tR1.status, roundIds: tRoundIds, items: tItems, strayed: tStrayed } }),
       };
     });
   }
@@ -5800,14 +5812,24 @@ export async function runUnit() {
       load(sb, 'exam-ui.js');
       const seven = parse(sb, ['1) سؤال بسبع اختيارات؟', 'أ- واحد', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'ز- سبعة', 'الإجابة: ز']);
       const q7 = (seven.questions || [])[0] || {};
+      /* الحرف اللي اتقصّ ممكن يكون جوه كلمة في اختيار محفوظ: «ز» في «منزل»، «ح» في «واحد».
+         مطابقة النص كانت بتحسب الاختيار ده صح — لازم السؤال يفضل «حدد الإجابة الصح». */
+      const zaw = parse(sb, ['1) سؤال فيه ز جوه كلمة؟', 'أ- منزل', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'ز- سبعة', 'الإجابة: ز']);
+      const qz = (zaw.questions || [])[0] || {};
+      const hah = parse(sb, ['1) سؤال فيه ح جوه كلمة؟', 'أ- واحد', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'ح- سبعة', 'الإجابة: ح']);
+      const qh = (hah.questions || [])[0] || {};
       const six = parse(sb, ['1) سؤال بستة اختيارات؟', 'أ- واحد', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'الإجابة: و']);
       const q6 = (six.questions || [])[0] || {};
       return {
         ok: q7.options && q7.options.length === 6 && q7.options[5] === 'ستة'
           && q7.needsAnswer === true
-          && (seven.notes || []).some(n => /6/.test(n))
+          && (seven.notes || []).some(n => /أول 6/.test(n))
+          && qz.options && qz.options.length === 6 && qz.options[0] === 'منزل'
+          && qz.needsAnswer === true && (zaw.notes || []).some(n => /أول 6/.test(n))
+          && qh.options && qh.options.length === 6 && qh.options[0] === 'واحد'
+          && qh.needsAnswer === true
           && q6.options && q6.options.length === 6 && q6.correct === 5 && q6.needsAnswer === false,
-        detail: JSON.stringify({ seven: { o: q7.options, c: q7.correct, na: q7.needsAnswer, notes: seven.notes }, six: { o: q6.options, c: q6.correct, na: q6.needsAnswer } }),
+        detail: JSON.stringify({ seven: { o: q7.options, c: q7.correct, na: q7.needsAnswer, notes: seven.notes }, zaw: { o: qz.options, c: qz.correct, na: qz.needsAnswer }, hah: { o: qh.options, c: qh.correct, na: qh.needsAnswer }, six: { o: q6.options, c: q6.correct, na: q6.needsAnswer } }),
       };
     });
   }
