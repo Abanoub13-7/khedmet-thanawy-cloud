@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.11.50-cloud",
+  "version": "v1-2.11.51-cloud",
   "files": {
-    "index.html": "a8d487e3a114b3b5e430c3c78b0c128ab4f071fd839ddfcaa7a05e4c967dbd74",
+    "index.html": "54964cdd07d635cfcc99c80941bb132bfddea568b3a7e2c92b80fea84a1a1cd7",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
     "cloud-auth.js": "83d1b010d6ff8e96131830c6bc2064c4e70b03a5a9a7811f4e83a4c5eab2dd8d",
@@ -24,7 +24,7 @@
     "contest-ui.js": "f4d9717417771623ab7f21c08cac24225fd57f66671e1663dbd164511a9e9a7e",
     "contest-cert.js": "2cd78b18efbdf44307c2f2c65aa1df42509f58902166b8fb6b62603d5e91469a",
     "exam.css": "54173a80d5b19548571bd17ca22692c5128a4e9f3f04ac6207952051e150e4a7",
-    "exam-ui.js": "e96f68ccbf4341949bad894cf4c2d13612a9dcce0774b6ace13d1597c3dd4c15",
+    "exam-ui.js": "21daf50e6b66f1fb1b1c74d215167578da587ff74aa1d15853d968042b92904f",
     "app-lock.js": "39a990dac26741e5983d041c648183d7908b9ff8cb1e39e3cf2ebaaf927558e3",
     "drive-backup.js": "462de89b9425aca104a662280ec0b6914243cca18723738fff278eb76bca34a4",
     "drive-backup.css": "18f1ca02e2a95c26ebf59c56f8f271a9e6bc757a2165516a1cc0142d911837be",
@@ -32,7 +32,7 @@
     "weekly-dashboard.js": "54155864c04a745f8cd9cf2fe631360167c948c358f43e60b5054de3bad159fd",
     "followup.js": "762c2e0da2fd59ef17d556b7936b8459c22838c97db8c832dd127bb1f19363ec",
     "followup.css": "2f8332497f7899c09a0026983ff912c798da5b84ce2eb9aa421b1c104d1a3547",
-    "rounds-ui.js": "899747a7a02027001080bbbc8f504b8836275f893731233c55795c0b34095808",
+    "rounds-ui.js": "ec62e3312553777858250a9e96176046cc09b7a2d42294eefad80a752e317366",
     "rounds.css": "3f004007173f12592ddd33524c5680a8f85ad0f08177be752b54fd39ad0beb2b",
     "synaxarium/synaxarium-index.js": "d955c7665c74b0cc079f125bedb1889e20eb1da710ab1f5521c3d68fb11c54e8",
     "synaxarium.js": "5f0451417650c8ed042a39a0615b2dfd4e31df349c13b842d21345e3b57333ac",
@@ -59,7 +59,7 @@
     "birthday.css": "60bebb2e2410a88709efa29305232b82b2018e287eae260f3b600e03cb840a2f",
     "design-system.css": "eb42c95af30572c170cbbcaea65c708063da8467a4e7c83b54e8ca94cbdea0c4",
     "shell.js": "57cab8bcefe3fe530713dac23e42c5c766cc50bc96b35663aa06c99f9cdc49e4",
-    "backup-service.js": "e0d4bf17e80ed00c6fbcfecb6ab6756644893cf5f50d65ce45ae4457184f0b3c",
+    "backup-service.js": "9cd48aa5f143b7449fbe8e5ba941c87662fad2e59c30083603fa13291bbce0e8",
     "app.js": "d0a2982c0bb55a89ea568a7daa61ff5644096f97295c363224503029a3e5fa50",
     "attendance.js": "134a7249cad71eafca40a177444acf34c27912219ee4d988ec4b65a807947f67",
     "jsqr.js": "9fe288a770b80532943291c7f756ad0df4e8e98ad52403f8dd3848260838d090",
@@ -96,6 +96,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "a71b1820c9daacde387cc6b5c6adb0e46ac890fcd174dc8de88a398924562c8c"
+    "service-worker.js": "8814c35e1e1a0257ecc004a04a7f88e74a462c1a99bcae60aace0c4843a3b4e0"
   }
 }

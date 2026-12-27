@@ -5731,6 +5731,176 @@ export async function runUnit() {
     });
   }
 
+  /* ================================ إقفال جولة فشل حفظه (I374)
+     لو الحفظ فشل، الجولة ترجع مفتوحة — والبنود المعلّقة لازم ترجع لمكانها هي كمان.
+     قبل كده كانت بتفضل شايلة معرّف الجولة الجديدة اللي اتشالت، فتبقى بنود معلّقة
+     على جولة مش موجودة. */
+  {
+    const runA = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
+    const mk = (withTarget) => {
+      const state = {
+        rounds: withTarget
+          ? [{ id: 'R1', name: 'جولة أولى', from: '2026-12-01', to: '2026-12-15', status: 'open' },
+             { id: 'R2', name: 'جولة تانية', from: '2026-12-20', to: '2027-01-03', status: 'open' }]
+          : [{ id: 'R1', name: 'جولة أولى', from: '2026-12-01', to: '2026-12-15', status: 'open' }],
+        roundItems: [
+          { id: 'RI1', roundId: 'R1', servantId: 'V1', studentId: 'S1', status: 'pending' },
+          { id: 'RI2', roundId: 'R1', servantId: 'V1', studentId: 'S2', status: 'visited', method: 'call' },
+          { id: 'RI3', roundId: 'R1', servantId: 'V1', studentId: 'S3', status: 'pending' },
+        ],
+        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', gender: 'ولد', active: true }],
+        servants: [{ id: 'V1', name: 'خادم أول', active: true }], settings: {},
+      };
+      const toasts = [];
+      const sb = makeSandbox({
+        KTData: { state, markDelete: () => {} },
+        KTRole: { isAdmin: () => true, isServant: () => false, servantId: () => 'V1', get: () => ({ name: 'أمين' }) },
+        askDialog: async () => true,
+      });
+      sb.toast = m => toasts.push(m);
+      sb.trySave = () => false;
+      load(sb, 'rounds-ui.js');
+      return { sb, state, toasts };
+    };
+
+    await runA('I389', 'a close whose save fails leaves the round open and its pending items where they were, not pointing at a round that no longer exists', async () => {
+      const m = mk();
+      await m.sb.KTRoundsUI._closeRound('R1');
+      const roundIds = (m.state.rounds || []).map(x => x.id);
+      const r1 = (m.state.rounds || []).find(x => x.id === 'R1') || {};
+      const items = (m.state.roundItems || []).map(i => ({ id: i.id, roundId: i.roundId }));
+      const orphans = items.filter(i => !roundIds.includes(i.roundId));
+      /* والحالة التانية: فيه جولة جاية مفتوحة، فالبنود بتتنقل ليها — ولازم ترجع لمكانها */
+      const t = mk(true);
+      await t.sb.KTRoundsUI._closeRound('R1');
+      const tRoundIds = (t.state.rounds || []).map(x => x.id).sort();
+      const tR1 = (t.state.rounds || []).find(x => x.id === 'R1') || {};
+      const tItems = (t.state.roundItems || []).map(i => ({ id: i.id, roundId: i.roundId }));
+      const tStrayed = tItems.filter(i => i.roundId !== 'R1');
+      return {
+        ok: r1.status === 'open' && roundIds.length === 1
+          && items.every(i => i.roundId === 'R1') && orphans.length === 0
+          && tR1.status === 'open' && tRoundIds.length === 2
+          && tItems.length === 3 && tStrayed.length === 0,
+        detail: JSON.stringify({ roundStatus: r1.status, roundIds, items, orphans, target: { roundStatus: tR1.status, roundIds: tRoundIds, items: tItems, strayed: tStrayed } }),
+      };
+    });
+  }
+
+  /* ================================ لصق سبع اختيارات بالحروف (I375)
+     الحرف السابع (ز) كان مش معروف كحرف اختيار، فالسطر كله كان بيلزق في الاختيار
+     السادس، وإجابة بـ«ز» كانت بتتحوّل لاختيار غلط. */
+  {
+    const runA = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
+    const parse = (sb, lines) => sb.KTExamUI.parsePaste(lines.join('\n'));
+
+    await runA('I390', 'a seventh lettered option stays its own option, and an answer letter outside the kept options asks for the answer instead of marking another one right', async () => {
+      const sb = makeSandbox({ KTRole: { isAdmin: () => true, isServant: () => false, servantId: () => '', get: () => ({}) } });
+      sb.toast = () => {};
+      load(sb, 'exam-ui.js');
+      const seven = parse(sb, ['1) سؤال بسبع اختيارات؟', 'أ- واحد', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'ز- سبعة', 'الإجابة: ز']);
+      const q7 = (seven.questions || [])[0] || {};
+      /* الحرف اللي اتقصّ ممكن يكون جوه كلمة في اختيار محفوظ: «ز» في «منزل»، «ح» في «واحد».
+         مطابقة النص كانت بتحسب الاختيار ده صح — لازم السؤال يفضل «حدد الإجابة الصح». */
+      const zaw = parse(sb, ['1) سؤال فيه ز جوه كلمة؟', 'أ- منزل', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'ز- سبعة', 'الإجابة: ز']);
+      const qz = (zaw.questions || [])[0] || {};
+      const hah = parse(sb, ['1) سؤال فيه ح جوه كلمة؟', 'أ- واحد', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'ح- سبعة', 'الإجابة: ح']);
+      const qh = (hah.questions || [])[0] || {};
+      /* الحرف بتشكيل أو تطويل (وَ، زَ، زّ، زـ) لازم يتقري حرف إجابة زي المجرد،
+         والحرف الواحد ما يدخلش مطابقة جزئية جوه كلمة («ز» جوه «منزل»، «g» جوه «egg»). */
+      const waw = parse(sb, ['1) سؤال عادي بستة اختيارات؟', 'أ- واحد', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'الإجابة: وَ']);
+      const qw = (waw.questions || [])[0] || {};
+      const zf = parse(sb, ['1) سؤال فيه ز مشددة؟', 'أ- منزل', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'الإجابة: زَ']);
+      const qzf = (zf.questions || [])[0] || {};
+      const g = parse(sb, ['1) سؤال بحرف لاتيني؟', 'أ- egg', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'الإجابة: g']);
+      const qg = (g.questions || [])[0] || {};
+      const six = parse(sb, ['1) سؤال بستة اختيارات؟', 'أ- واحد', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'الإجابة: و']);
+      const q6 = (six.questions || [])[0] || {};
+      return {
+        ok: q7.options && q7.options.length === 6 && q7.options[5] === 'ستة'
+          && q7.needsAnswer === true
+          && (seven.notes || []).some(n => /أول 6/.test(n))
+          && qz.options && qz.options.length === 6 && qz.options[0] === 'منزل'
+          && qz.needsAnswer === true && (zaw.notes || []).some(n => /أول 6/.test(n))
+          && qh.options && qh.options.length === 6 && qh.options[0] === 'واحد'
+          && qh.needsAnswer === true
+          && qw.options && qw.options.length === 6 && qw.correct === 5 && qw.needsAnswer === false
+          && qzf.options && qzf.options.length === 6 && qzf.options[0] === 'منزل' && qzf.needsAnswer === true
+          && qg.options && qg.options.length === 6 && qg.options[0] === 'egg' && qg.needsAnswer === true
+          && q6.options && q6.options.length === 6 && q6.correct === 5 && q6.needsAnswer === false,
+        detail: JSON.stringify({ seven: { o: q7.options, c: q7.correct, na: q7.needsAnswer, notes: seven.notes }, zaw: { c: qz.correct, na: qz.needsAnswer }, hah: { c: qh.correct, na: qh.needsAnswer }, waw: { c: qw.correct, na: qw.needsAnswer }, zf: { c: qzf.correct, na: qzf.needsAnswer }, g: { c: qg.correct, na: qg.needsAnswer }, six: { c: q6.correct, na: q6.needsAnswer } }),
+      };
+    });
+  }
+
+  /* ================================ إشعار البدء بعد حفظ التوزيع (I376)
+     «حفظ التوزيع» بيكلّف مخدومين حقيقيين لخدامين، فلازم يبعت إشعار البدء زي «توزيع
+     بالتساوي» — بس بعد حفظ ناجح. و«املأ الوحدة» كان بيبعت الإشعار في فرع الفشل كمان. */
+  {
+    const runA = async (id, label, fn) => {
+      let ok = false, detail = '';
+      try { const res = await fn(); if (res && typeof res === 'object') { ok = !!res.ok; detail = res.detail || ''; } else ok = res !== false; }
+      catch (e) { ok = false; detail = 'threw: ' + (e && e.message); }
+      r.results.push({ id, label, ok, detail });
+      return ok;
+    };
+    const mk = saveOk => {
+      const state = {
+        rounds: [{ id: 'R1', name: 'جولة أولى', from: '2026-12-01', to: '2026-12-15', status: 'open' }],
+        roundItems: [], students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', gender: 'ولد', active: true }],
+        servants: [{ id: 'V1', name: 'خادم أول', active: true }], settings: {},
+      };
+      const rpcs = [];
+      const sb = makeSandbox({
+        KTData: { state, markDelete: () => {} },
+        KTDB: { rpc: async (name, args) => { rpcs.push({ name, args }); return { ok: true }; } },
+        KTRole: { isAdmin: () => true, isServant: () => false, servantId: () => 'V1', get: () => ({ name: 'أمين' }) },
+      });
+      sb.toast = () => {};
+      sb.trySave = () => saveOk;
+      const unitSel = { value: 'V1', dataset: { rdUnitSv: 'أولى ثانوي|ولد' } };
+      sb.document.querySelectorAll = sel => (sel === '[data-rd-unit-sv]' ? [unitSel] : []);
+      load(sb, 'rounds-ui.js');
+      return { sb, state, rpcs };
+    };
+
+    await runA('I391', 'the bulk assignment save notifies only after it saved, and a unit fill whose save failed notifies nobody', async () => {
+      const okCase = mk(true);
+      try { okCase.sb.KTRoundsUI.open('R1'); } catch (_) { }
+      await okCase.sb.KTRoundsUI.saveAssignments();
+      const okRpcs = okCase.rpcs.filter(x => x.name === 'kt_round_notify').length;
+      const badCase = mk(false);
+      try { badCase.sb.KTRoundsUI.open('R1'); } catch (_) { }
+      await badCase.sb.KTRoundsUI.saveAssignments();
+      const badRpcs = badCase.rpcs.filter(x => x.name === 'kt_round_notify').length;
+      const fillFail = mk(false);
+      fillFail.sb.document.querySelector = sel => (/data-rd-unit-sv/.test(String(sel)) ? { value: 'V1' } : null);
+      try { fillFail.sb.KTRoundsUI.open('R1'); } catch (_) { }
+      await fillFail.sb.KTRoundsUI.fillUnit('أولى ثانوي|ولد');
+      const fillFailRpcs = fillFail.rpcs.filter(x => x.name === 'kt_round_notify').length;
+      const fillOk = mk(true);
+      fillOk.sb.document.querySelector = sel => (/data-rd-unit-sv/.test(String(sel)) ? { value: 'V1' } : null);
+      try { fillOk.sb.KTRoundsUI.open('R1'); } catch (_) { }
+      await fillOk.sb.KTRoundsUI.fillUnit('أولى ثانوي|ولد');
+      const fillOkRpcs = fillOk.rpcs.filter(x => x.name === 'kt_round_notify').length;
+      return {
+        ok: okRpcs === 1 && badRpcs === 0 && fillFailRpcs === 0 && fillOkRpcs === 1,
+        detail: JSON.stringify({ okRpcs, badRpcs, fillFailRpcs, fillOkRpcs }),
+      };
+    });
+  }
       return r;
     })();
   }

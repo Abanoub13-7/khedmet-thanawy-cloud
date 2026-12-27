@@ -31,7 +31,11 @@
   /* ---------- لصق ذكي للأسئلة ----------
      بيفهم: رقم السؤال (1) أو ١- أو سؤال 3:)، الاختيارات بحروف (أ- ب- ج- أو a) b))، وسطر الإجابة («الصح: ج، كرسي» أو «الإجابة: ب»).
      صح/غلط: لو السؤال بيبدأ بـ «صح ولا غلط» أو إجابته صح/غلط من غير اختيارات. اللي مش واضح بيتعلّم «حدد الإجابة الصح» ومش بيتخمّن. */
-  const LBL = '(?:أ|ا|إ|ب|ت|ث|ج|ح|د|ه|هـ|و|[a-fA-F])';
+  /* حروف الاختيارات بترتيب «أبجد هوز حطي كلمن سعفص قرشت ثخذ ضظغ». الحرف السابع (ز)
+     كان ناقص، فسطر «ز- …» ما كانش بيتقري كاختيار ويلزق في الاختيار السادس، وإجابة بـ«ز»
+     كانت بتحوّل لاختيار تاني غلط. */
+  const LBL_ORDER = ['أ', 'ب', 'ج', 'د', 'ه', 'و', 'ز', 'ح', 'ط', 'ي', 'ك', 'ل', 'م', 'ن', 'س', 'ع', 'ف', 'ص', 'ق', 'ر', 'ش', 'ت', 'ث', 'خ', 'ذ', 'ض', 'ظ', 'غ'];
+  const LBL = '(?:' + LBL_ORDER.join('|') + '|ا|إ|هـ|[a-fA-F])';
   const OPT_RE = new RegExp('^\\s*[\\(\\[]?\\s*(' + LBL + ')\\s*[\\)\\]\\-\\.:\\u060C،ـ–—]+\\s*(\\S.*)$');
   const NUM_RE = /^\s*(?:(?:سؤال|س)\s*)?(?:رقم\s*)?([0-9٠-٩]+)\s*[\)\.\-–:،\u060C]\s*/;
   const ANS_RE = /^\s*(?:الصح|الإجابة الصحيحة|الاجابة الصحيحة|الإجابه الصحيحه|الاجابه الصحيحه|الجواب الصحيح|الإجابة|الاجابة|الإجابه|الاجابه|الجواب|الحل|answer|ans|correct)\s*[:：\-–=]\s*(.+?)\s*$/i;
@@ -58,7 +62,7 @@
         else if (L.length >= 3 && !(c.ans != null && tfWord(c.ans) != null)) {
           let end = 0; for (let i = L.length - 3; i >= 0; i--) if (/[؟?:：]\s*$/.test(L[i])) { end = i; break; }
           c.opts = L.slice(end + 1).map(o => o.replace(/^\s*[\-–—•*·●▪]+\s*/, '').trim()).filter(Boolean);
-          c.labels = c.opts.map((_, i) => lblKey(['أ', 'ب', 'ج', 'د', 'ه', 'و'][i] || ''));
+          c.labels = c.opts.map((_, i) => lblKey(LBL_ORDER[i] || ''));
           c.stem = L.slice(0, end + 1);
         }
       }
@@ -86,12 +90,19 @@
       if (opts.length > 6) { notes.push('«' + stem.slice(0, 30) + '»: خدت أول 6 اختيارات بس.'); opts = opts.slice(0, 6); labels = labels.slice(0, 6); }
       let correct = marked >= 0 && marked < opts.length ? marked : -1;
       if (correct < 0 && c.ans != null) {
-        const a = c.ans;
+        /* التشكيل والتطويل بعد الحرف (وَ، زَ، زـ) ما يمنعوش إنه يتقري حرف إجابة */
+        const a = String(c.ans).replace(/[\u064B-\u0652\u0640]/g, '');
         const m = new RegExp('^\\s*[\\(\\[]?\\s*(' + LBL + ')\\s*(?:[\\)\\]\\-\\.،,:]|\\s|$)').exec(a);
-        if (m) { const li = labels.indexOf(lblKey(m[1])); if (li >= 0) correct = li; }
-        if (correct < 0) {
+        const letter = m ? lblKey(m[1]) : '';
+        if (letter) { const li = labels.indexOf(letter); if (li >= 0) correct = li; }
+        /* إجابة بحرف اتقصّ مع أول 6 اختيارات: ما نرجعش لمطابقة النص. الحرف ممكن يكون
+           جوه كلمة في اختيار محفوظ (ز في «منزل»، ح في «واحد») فيتحسب اختيار غلط صح. */
+        if (correct < 0 && !letter) {
           const an = nrm(a), eq = opts.findIndex(o => nrm(o) === an);
-          if (eq >= 0) correct = eq; else { const part = opts.map((o, i) => [i, nrm(o)]).filter(([, o]) => o && (an.includes(o) || o.includes(an))); if (part.length === 1) correct = part[0][0]; }
+          /* الحرف الواحد ما يدخلش مطابقة جزئية: «ز» جوه «منزل» و«g» جوه «egg» مش إجابة.
+             المطابقة الكاملة لسه شغالة (اختيار نصه «و» بالظبط). */
+          if (eq >= 0) correct = eq;
+          else if (an.length > 1) { const part = opts.map((o, i) => [i, nrm(o)]).filter(([, o]) => o && (an.includes(o) || o.includes(an))); if (part.length === 1) correct = part[0][0]; }
         }
       }
       qs.push({ text: stem, type: 'mcq', options: opts, correct: correct >= 0 ? correct : 0, needsAnswer: correct < 0 });
