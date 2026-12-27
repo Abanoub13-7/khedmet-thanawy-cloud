@@ -268,7 +268,7 @@
     if (!rec) { toast('لا توجد نسخة أمان'); return; }
     const now = KTBackup.countsOf(KTData.state);
     const rows = restoreSafetyRows(rec.backup, now);
-    if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}؟ تحت كل قسم: اللي في النسخة، وحالتك الحالية جنبه.`, items: [...rows, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
+    if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}. كل قسم: اللي في النسخة، وحالتك الحالية جنبه.`, items: [...rows, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
     if (!await requireManagerIfSet('استرجاع نسخة الأمان', 'يستبدل هذا الإجراء بياناتك الحالية.')) return;
     try { await KTBackup.restoreSafetyBackup(); KTAttendance.forgetAll ? KTAttendance.forgetAll() : KTAttendance.discardPending(); refreshAll(); render(); toast('تم استرجاع نسخة الأمان'); }
     catch (e) { console.error(e); toast('تعذر الاسترجاع: ' + errText(e)); }
