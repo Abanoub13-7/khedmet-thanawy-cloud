@@ -6,6 +6,7 @@
   const $ = id => document.getElementById(id);
   let peopleParsed = null;     // نتيجة KTPeople.parseText
   let restoreParsed = null;    // نتيجة KTBackup.parseText
+  let restoreFileName = '';    // اسم الملف المختار، بيتسجل في سطر الاستعادة
   let busy = false;
 
   const fmtDateTime = iso => { if (!iso) return '—'; const d = new Date(iso); if (isNaN(d)) return '—'; return d.toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }); };
@@ -153,7 +154,7 @@
     throw last || new Error('لم يتم قراءة الملف');
   }
 
-  function resetRestoreBox() { restoreParsed = null; const b = $('restoreBox'); b.hidden = true; b.innerHTML = ''; $('importBackupInput').value = ''; }
+  function resetRestoreBox() { restoreParsed = null; restoreFileName = ''; const b = $('restoreBox'); b.hidden = true; b.innerHTML = ''; $('importBackupInput').value = ''; }
 
   async function onRestoreFile(e) {
     const f = e.target.files && e.target.files[0]; if (!f) return;
@@ -166,7 +167,7 @@
       box.innerHTML = `<div class="pi-error"><b>${r.unsupported ? 'إصدار غير مدعوم' : 'نسخة احتياطية غير صالحة'}</b><br><span style="white-space:pre-line">${esc(r.error)}</span><br><small>لم يتم تغيير أي بيانات.</small></div><div class="pi-actions"><button type="button" class="secondary-btn" id="rsCancel">إغلاق</button></div>`;
       $('rsCancel').onclick = resetRestoreBox; return;
     }
-    restoreParsed = r;
+    restoreParsed = r; restoreFileName = f.name || '';
     const cur = KTBackup.countsOf(KTData.state);
     const row = (l, a, b, inFile) => inFile === false
       ? `<tr><td>${l}</td><td class="muted">مش في الملف</td><td><b>${b}</b> <span class="muted">هيتمسح</span></td></tr>`
@@ -218,7 +219,7 @@
       setBusy(btn, true, 'جارٍ إنشاء نسخة الأمان…');
       const safety = await KTBackup.createSafetyBackup('before-restore');
       setBusy(btn, true, 'جارٍ الاستعادة…');
-      const r = await KTBackup.restore(restoreParsed, { safety });
+      const r = await KTBackup.restore(restoreParsed, { safety, fileName: restoreFileName });
       KTAttendance.forgetAll ? KTAttendance.forgetAll() : KTAttendance.discardPending();
       resetRestoreBox(); refreshAll(); render();
       toast(`تمت الاستعادة والتحقق: ${r.counts.students} مخدوم، ${r.counts.attendance} حضور`);

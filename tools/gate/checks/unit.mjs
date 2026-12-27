@@ -1702,13 +1702,16 @@ export async function runUnit() {
         state: store,
         async snapshotPersisted() { return { data: clone(store), meta: { migration: { status: 'complete', at: '2026-12-01T00:00:00Z' } } }; },
         async readAll() { return clone(store); },
-        async replaceAll(d) {
+        async replaceAll(d, meta, opts) {
           store.servants = clone(d.servants || []);
           store.students = clone(d.students || []);
           if (flags.corrupt && store.students[0]) store.students[0].name = 'اسم غلط';
           store.meetings = clone(d.meetings || []);
           store.attendance = stamped(clone(d.attendance || []));
-          store.auditLog = stamped(clone(d.auditLog || []));
+          /* REV-164: السجل ملحق — ما بيتمسحش وما بيتستبدلش بسجلات الملف، وبيتضاف له سطر
+             الاستعادة لو الجهة اللي بتستدعي كتبته. نفس اللي writeFull بيعمله. */
+          const e = opts && opts.restore && opts.restore.entry;
+          if (e) { const cp = stamped([clone(e)])[0]; const i = store.auditLog.findIndex(r => r && r.id === cp.id); if (i >= 0) store.auditLog[i] = cp; else store.auditLog.push(cp); }
           store.outreach = stamped(clone(d.outreach || []));
           store.settings = clone(d.settings || {});
           return { students: store.students.length, auditLog: store.auditLog.length };
@@ -1732,14 +1735,16 @@ export async function runUnit() {
       if (!parsed.ok) return { ok: false, detail: 'parse: ' + parsed.error };
       let res = null, err = null;
       try { res = await env.B.restore(parsed); } catch (e) { err = e; }
-      const stored = env.store.auditLog[0] || {};
+      /* REV-164: السجل ملحق — سطر الجهاز بيفضل، وسطر الاستعادة بيتضاف. الملف ما بيعيدش كتابته. */
+      const kept = env.store.auditLog.find(r => r && r.id === 'AU-1') || {};
+      const restoreLine = env.store.auditLog.find(r => r && r.eventType === 'restore') || {};
       return {
-        ok: !err && !!res && res.verified === true && env.store.auditLog.length === 1 && stored.recordedBy === 'ا.ابانوب اسحق',
-        detail: JSON.stringify({ err: err && err.message, verified: res && res.verified, stamped: stored.recordedBy || null }),
+        ok: !err && !!res && res.verified === true && env.store.auditLog.length === 2 && !!kept.id && !!restoreLine.id,
+        detail: JSON.stringify({ err: err && err.message, verified: res && res.verified, keptDeviceRow: !!kept.id, restoreLine: restoreLine.id || null, len: env.store.auditLog.length }),
       };
     });
 
-    await run('I45', 'the sentence he saw cannot come out of a stamp-only difference', async () => {
+    await run('I45', 'the stamp-only sentence cannot come out of a diff that is only the log line the restore appended', async () => {
       const env = backupEnv();
       const backup = await env.B.createBackup();
       const parsed = env.B.parseText(JSON.stringify(backup));
@@ -1755,7 +1760,12 @@ export async function runUnit() {
       const forbidden = /فشلت الاستعادة|تعذر التحقق|أُعيدت نسخة الأمان|أقسام مختلفة/.test(seen);
       return {
         ok: !messages.length && !!res && res.verified === true
-          && strictDiff.join(',') === 'auditLog,outreach' && serverDiff.length === 0 && !forbidden,
+          /* الاتنين لازم يبانوا مع بعض: diffParts لوحده لسه بيقول إن auditLog مختلف
+             (السجل ملحق)، والاستعادة نجحت لأن التحقق بتاعها هو اللي بيستثنيه ويطلب
+             سطر واحد بالمُعرّف بتاعه. لو حد شال الاستثناء من التحقق، res.verified مش هتتحقق. */
+          && strictDiff.join(',') === 'auditLog,outreach' && serverDiff.indexOf('auditLog') >= 0
+          && (env.store.auditLog || []).filter(r => r && r.eventType === 'restore').length === 1
+          && !forbidden,
         detail: JSON.stringify({ threw: seen.slice(0, 80), strictDiff, serverDiff, verified: res && res.verified }),
       };
     });
@@ -2812,9 +2822,49 @@ export async function runUnit() {
       const explicit = mkStores();
       await D.writeFull(explicit.st, d, { clearFirst: true });
       return {
-        ok: plain.calls.clear.length === 0 && plain.calls.put.indexOf('students') >= 0 && explicit.calls.clear.length === 9,
+        ok: plain.calls.clear.length === 0 && plain.calls.put.indexOf('students') >= 0 && explicit.calls.clear.length === 8 && explicit.calls.clear.indexOf('auditLog') < 0,
         detail: JSON.stringify({ defaultClears: plain.calls.clear, defaultPuts: plain.calls.put, explicitClears: explicit.calls.clear.length }),
       };
+    });
+
+    /* REV-164 (condition 1): سجل العمليات ملحق على أي مسار كتابة كاملة — استعادة أو
+       تصفير. ما بيتمسحش وما بتستبدلوش سجلات الملف؛ الاستعادة بتضيف سطر واحد بس. */
+    await runS('I434', 'a full replace never clears or rewrites the audit log, and a restore appends exactly one line', async () => {
+      const sb = makeSandbox({});
+      sb.toast = () => {};
+      load(sb, 'cloud-config.js');
+      load(sb, 'db.js');
+      load(sb, 'data-service.js');
+      const D = sb.KTData;
+      D.setAccountScope('u-1');
+      const mk = () => {
+        const calls = { clear: [], put: [] };
+        const st = {};
+        ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach', 'rounds', 'roundItems', 'settings', 'metadata'].forEach(n => {
+          st[n] = {
+            clear: () => { calls.clear.push(n); const r = {}; Promise.resolve().then(() => { r.result = undefined; if (r.onsuccess) r.onsuccess(); }); return r; },
+            put: rec => { calls.put.push(n + ':' + ((rec && rec.id) || '')); const r = {}; Promise.resolve().then(() => { r.result = rec; if (r.onsuccess) r.onsuccess(); }); return r; },
+          };
+        });
+        return { st, calls };
+      };
+      const d = {
+        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+        servants: [], meetings: [], attendance: [],
+        auditLog: [{ id: 'AU-old-1' }, { id: 'AU-old-2' }], outreach: [], rounds: [], roundItems: [], settings: {},
+      };
+      const entry = { id: 'AU-restore-abc', eventType: 'restore' };
+      const restore = mk();
+      await D.writeFull(restore.st, d, { clearFirst: true, restore: { entry } });
+      const reset = mk();
+      await D.writeFull(reset.st, d, { clearFirst: true });
+      const restoreLogPuts = restore.calls.put.filter(p => p.indexOf('auditLog:') === 0);
+      const resetLogPuts = reset.calls.put.filter(p => p.indexOf('auditLog:') === 0);
+      const ok = restore.calls.clear.indexOf('auditLog') < 0 && reset.calls.clear.indexOf('auditLog') < 0
+        && restore.calls.clear.indexOf('students') >= 0 && reset.calls.clear.indexOf('students') >= 0
+        && restoreLogPuts.length === 1 && restoreLogPuts[0] === 'auditLog:AU-restore-abc'
+        && resetLogPuts.length === 0;
+      return { ok, detail: JSON.stringify({ restoreClearsAudit: restore.calls.clear.indexOf('auditLog') >= 0, resetClearsAudit: reset.calls.clear.indexOf('auditLog') >= 0, restoreLogPuts, resetLogPuts }) };
     });
   }
 
