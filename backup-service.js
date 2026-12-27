@@ -196,7 +196,7 @@
         const vp = String(info.appVersion || '').split('.').map(n => parseInt(n, 10));
         const verSays = !dig && info.backupSchemaVersion >= 2 && (vp[0] > 2 || (vp[0] === 2 && vp[1] >= 10));
         if (digSays || verSays) {
-          return { ok: false, error: 'الملف ناقص أقسام: ' + absent.join('، ') + '.\nالنسخ اللي بيعملها التطبيق بتحتوي كل الأقسام حتى لو فاضية، فغيابها معناه إن الملف ناقص أو مش من التطبيق. لم يتم تغيير أي بيانات.' };
+          return { ok: false, error: 'الملف ناقص أقسام: ' + sectionsAr(absent) + '.\nالنسخ اللي بيعملها التطبيق بتحتوي كل الأقسام حتى لو فاضية، فغيابها معناه إن الملف ناقص أو مش من التطبيق. لم يتم تغيير أي بيانات.' };
         }
       }
     }

@@ -320,13 +320,16 @@ export async function runFlows2() {
     const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [], attendance: [], servants: [], settings: {} }));
     const oldV1 = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 1, data: { students: [], meetings: [], attendance: [] } }));
     /* بناء 2.9 ما كانش بيكتب الجولات، وملفه ما يترفضش. نفس الملف من 2.10 يترفض. */
-    const old29 = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 2, appVersion: '2.9.4', data: { students: [], meetings: [], attendance: [], servants: [], settings: {} } }));
-    const new210 = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 2, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], settings: {} } }));
+    /* الملف اللي 2.9.11 كانت بتكتبه فعلًا: إصدار 3 وبصمات على ستة مخازن، من غير الجولات */
+    const six = { servants: 'a'.repeat(64), students: 'b'.repeat(64), meetings: 'c'.repeat(64), attendance: 'd'.repeat(64), auditLog: 'e'.repeat(64), outreach: 'f'.repeat(64), settings: 'g'.repeat(64) };
+    const old29 = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.9.11', digests: six, data: { students: [], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], settings: {} } }));
+    const new210 = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], settings: {} } }));
     /* ومن غير بصمات، ملف بيعلن إصدار حديث وناقص قسم يترفض كمان */
     return {
-      ok: missing.ok === false && /rounds/.test(missing.error) && /ناقص/.test(missing.error)
+      ok: missing.ok === false && /جولات الافتقاد/.test(missing.error) && !/rounds/.test(missing.error) && /ناقص/.test(missing.error)
         && emptyOk.ok === true && legacy.ok === true && oldV1.ok === true
-        && old29.ok === true && new210.ok === false && rig.calls.length === 0,
+        && old29.ok === true && new210.ok === false && rig.calls.length === 0
+        && /جولات الافتقاد/.test(missing.error) && !/roundItems/.test(missing.error),
       detail: JSON.stringify({ missing: missing.error, emptyOk: emptyOk.ok, legacy: legacy.ok, oldV1: oldV1.ok, old29: old29.ok, new210: new210.ok, calls: rig.calls }),
     };
   });
