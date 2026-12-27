@@ -1,0 +1,313 @@
+/* tools/gate/checks/flows2.mjs — L6: the dialog and panel states people are shown.
+ *
+ * Backup and restore, the storage panel in Settings, the notification list and the offline
+ * status line. These are the places where the app makes a claim to the user ("restored",
+ * "connected", "3 unread", "ready offline"), so each check measures the claim against the
+ * state that produced it. Nothing here fires a real restore or writes to a real store.
+ */
+import { createRun, makeSandbox, load, eq, truthy, falsy, contains } from '../lib/harness.mjs';
+
+function makeEl(id) {
+  return {
+    id, value: '', innerHTML: '', textContent: '', hidden: false, open: false, dataset: {}, style: {}, children: [], handlers: {},
+    addEventListener(t, f) { (this.handlers[t] = this.handlers[t] || []).push(f); },
+    removeEventListener() {}, appendChild(c) { this.children.push(c); return c; }, remove() {},
+    setAttribute(k, v) { this['attr_' + k] = v; }, getAttribute(k) { return this['attr_' + k] != null ? this['attr_' + k] : null; },
+    querySelector() { return null; }, querySelectorAll() { return []; }, closest() { return null; }, focus() {},
+    insertAdjacentHTML() {}, showModal() { this.open = true; }, close() { this.open = false; },
+    classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+    click() { (this.handlers.click || []).forEach(fn => fn({ target: this })); },
+  };
+}
+
+function makeDoc(seed = {}) {
+  const els = Object.assign({}, seed);
+  const get = id => (els[id] = els[id] || makeEl(id));
+  return {
+    els, readyState: 'complete', hidden: false,
+    getElementById: get, createElement: () => makeEl('created'),
+    querySelector: () => null, querySelectorAll: () => [],
+    body: get('body'), head: get('head'), documentElement: get('html'),
+    addEventListener() {}, removeEventListener() {},
+  };
+}
+
+const tick = async (n = 4) => { for (let i = 0; i < n; i++) await new Promise(r => setTimeout(r, 0)); };
+
+/* ---------------------------------------------------------------- backup rig
+ * The whole dialog is drivable without touching a store: snapshotPersisted feeds the export,
+ * replaceAll/readAll are the two calls a restore makes, and the meta map is where the safety
+ * copy and the "last backup" row live.
+ */
+function backupRig({ store, meta = {}, setMetaLands = true } = {}) {
+  const calls = [];
+  const doc = makeDoc();
+  const sb = makeSandbox({ document: doc, toast: () => {} });
+  sb.KTData = {
+    snapshotPersisted: async () => ({ data: JSON.parse(JSON.stringify(store.data)), meta: { migration: { status: 'complete', at: '2026-12-01T00:00:00.000Z' } } }),
+    replaceAll: async (state) => { calls.push('replaceAll'); store.data = JSON.parse(JSON.stringify(state)); return {}; },
+    readAll: async () => JSON.parse(JSON.stringify(store.data)),
+  };
+  sb.KTDB = {
+    DB_NAME: 'khedmet-thanawy', DB_VERSION: 3,
+    setMeta: async (k, v) => { calls.push('setMeta:' + k); if (setMetaLands) meta[k] = JSON.parse(JSON.stringify(v)); },
+    getMeta: async k => (meta[k] == null ? undefined : JSON.parse(JSON.stringify(meta[k]))),
+    getMetaAnywhere: async k => (meta[k] == null ? undefined : JSON.parse(JSON.stringify(meta[k]))),
+  };
+  sb.migrate = d => d;                       /* toState: التطبيع الحقيقي له فحصه، وهنا مسار الملف */
+  sb.KTMeeting = { thresholdsOk: () => true };
+  load(sb, 'backup-service.js');
+  return { sb, B: sb.KTBackup, store, meta, calls, doc };
+}
+
+const seedData = () => ({
+  version: 7,
+  servants: [{ id: 'V1', name: 'خادم أول', active: true }],
+  students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }, { id: 'S2', name: 'مينا', grade: 'أولى ثانوي', active: true }],
+  meetings: [{ id: 'M1', date: '2026-12-25', name: 'اجتماع', status: 'upcoming', lifecycle: 'preparing', segments: [{ id: 'G1', title: 'الدرس' }], classAssignments: [] }],
+  attendance: [{ id: 'A1', meetingId: 'M1', studentId: 'S1', status: 'present' }],
+  auditLog: [], outreach: [], rounds: [{ id: 'R1', name: 'جولة', from: '2026-12-01', to: '2026-12-14', status: 'closed' }],
+  roundItems: [{ id: 'RI1', roundId: 'R1', studentId: 'S1', servantId: 'V1', status: 'visited' }],
+  settings: { followupTemplate: 'مساء الخير يا {اسم المخدوم}' },
+});
+
+export async function runFlows2() {
+  const r = createRun('L6 dialogs');
+  const runA = async (id, label, fn) => {
+    let ok = false, detail = '';
+    try {
+      const res = await fn();
+      if (res && typeof res === 'object' && 'ok' in res) { ok = !!res.ok; detail = res.detail || ''; }
+      else ok = res !== false;
+    } catch (e) { ok = false; detail = 'threw: ' + (e && e.message ? e.message : String(e)); }
+    r.results.push({ id, label, ok, detail });
+    return ok;
+  };
+
+  /* ---------------------------------------------------------------- BACKUP */
+
+  await runA('I400', 'the file the backup makes is the file it reads back, with the same counts and its digests intact', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const text = JSON.stringify(b, null, 2);
+    const p = rig.B.parseText(text);
+    const c = rig.B.countsOf(seedData());
+    const sameCounts = p.ok && ['students', 'servants', 'meetings', 'attendance', 'rounds', 'roundItems', 'outreach', 'auditLog'].every(k => p.counts[k] === c[k]);
+    /* الملف ما يدّعيش عدد غير اللي جواه: العدد اللي بيتعرض في الدايلوج لازم يطابق محتواه */
+    const fileCounts = JSON.stringify(b.counts) === JSON.stringify(rig.B.countsOf(b.data));
+    const hasDigests = b.digests && typeof b.digests.students === 'string' && b.digests.students.length === 64;
+    /* البصمات بتتحسب على نفس المحتوى اللي في الملف */
+    const again = await rig.B.digestsOf(p.data);
+    const stable = JSON.stringify(again) === JSON.stringify(b.digests);
+    return { ok: p.ok && sameCounts && fileCounts && hasDigests && stable, detail: JSON.stringify({ ok: p.ok, kind: p.kind, sameCounts, fileCounts, hasDigests, stable, counts: p.counts, file: b.counts, err: p.error }) };
+  });
+
+  await runA('I401', 'a backup edited after it was made is refused before any store is touched', async () => {
+    const store = { data: seedData() };
+    const rig = backupRig({ store });
+    const b = await rig.B.createBackup();
+    b.data.students[0].name = 'اسم متغيّر';
+    const p = rig.B.parseText(JSON.stringify(b));
+    let err = null;
+    try { await rig.B.restore(p); } catch (e) { err = e; }
+    const refused = !!err && /تالف|عُدِّل/.test(err.message) && err.untouched === true;
+    const untouched = rig.calls.filter(c => c === 'replaceAll').length === 0 && store.data.students[0].name === 'أحمد';
+    return { ok: refused && untouched, detail: JSON.stringify({ refused, untouched, msg: err && err.message.slice(0, 120), calls: rig.calls }) };
+  });
+
+  await runA('I402', 'a file that is not this app\'s backup is refused by name, and a newer one asks for an update instead of pretending', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const notJson = rig.B.parseText('this is not json');
+    const foreign = rig.B.parseText(JSON.stringify({ format: 'someone/else', data: {} }));
+    const newer = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 99, data: {} }));
+    const missing = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3 }));
+    const ok = notJson.ok === false && /JSON/.test(notJson.error)
+      && foreign.ok === false && /someone\/else/.test(foreign.error)
+      && newer.ok === false && newer.unsupported === true && /أحدث/.test(newer.error)
+      && missing.ok === false && /data/.test(missing.error)
+      && rig.calls.length === 0;
+    return { ok, detail: JSON.stringify({ notJson: notJson.error, foreign: foreign.error, newer: newer.error, unsupported: newer.unsupported, missing: missing.error }) };
+  });
+
+  await runA('I403', 'a restore that fails after the write puts the old data back and says so, and the store ends exactly as it began', async () => {
+    const store = { data: seedData() };
+    const rig = backupRig({ store });
+    const before = JSON.stringify(rig.B.canonParts(store.data));
+    const b = await rig.B.createBackup();
+    const other = seedData();
+    other.students = [{ id: 'S9', name: 'مخدوم جديد', grade: 'أولى ثانوي', active: true }];
+    const p = rig.B.parseText(JSON.stringify(Object.assign({}, b, { data: other, digests: await rig.B.digestsOf(other) })));
+    let err = null;
+    try { await rig.B.restore(p, { __failAfterWrite: true }); } catch (e) { err = e; }
+    const after = JSON.stringify(rig.B.canonParts(store.data));
+    const restored = !!err && err.recovered === true && err.recoveryVerified === true && /أُعيدت بياناتك/.test(err.message);
+    const sameStore = before === after;
+    return { ok: restored && sameStore, detail: JSON.stringify({ restored, sameStore, msg: err && err.message.slice(0, 140), calls: rig.calls }) };
+  });
+
+  await runA('I404', 'the safety copy is taken before the write, and a safety copy that does not land stops the restore', async () => {
+    const store = { data: seedData() };
+    const meta = {};
+    const rig = backupRig({ store, meta });
+    const b = await rig.B.createBackup();
+    const p = rig.B.parseText(JSON.stringify(b));
+    await rig.B.restore(p);
+    const order = rig.calls.filter(c => c === 'setMeta:safetyBackup' || c === 'replaceAll');
+    const before = order[0] === 'setMeta:safetyBackup' && order[1] === 'replaceAll';
+    const saved = !!meta.safetyBackup && meta.safetyBackup.reason === 'before-restore' && !!meta.safetyBackup.backup;
+
+    const blind = backupRig({ store: { data: seedData() }, meta: {}, setMetaLands: false });
+    let err = null;
+    try { await blind.B.createSafetyBackup('before-restore'); } catch (e) { err = e; }
+    const stops = !!err && /نسخة الأمان/.test(err.message) && blind.calls.filter(c => c === 'replaceAll').length === 0;
+    return { ok: before && saved && stops, detail: JSON.stringify({ before, order, saved, stops, msg: err && err.message }) };
+  });
+
+  await runA('I405', 'the backup names every section it will replace, so the dialog cannot promise a smaller change than it makes', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const c = rig.B.countsOf(seedData());
+    const keys = ['servants', 'students', 'meetings', 'attendance', 'distributions', 'auditLog', 'outreach', 'rounds', 'roundItems', 'settings'];
+    const missing = keys.filter(k => c[k] == null);
+    const right = c.students === 2 && c.meetings === 1 && c.attendance === 1 && c.distributions === 1 && c.rounds === 1 && c.roundItems === 1 && c.settings === 1;
+    return { ok: missing.length === 0 && right, detail: JSON.stringify({ missing, counts: c }) };
+  });
+
+  /* ---------------------------------------------------------------- SETTINGS */
+
+  const settingsRig = async (diag, extra = {}) => {
+    const doc = makeDoc();
+    doc.querySelector = sel => (/kt-version/.test(sel) ? { getAttribute: () => 'v1-2.11.49-cloud' } : null);
+    const sb = makeSandbox({ document: doc, toast: () => {}, ...extra });
+    sb.KTData = { diagnostics: async () => diag, state: { students: [{ id: 'S1' }], servants: [], meetings: [], attendance: [] } };
+    /* دوال الصفحة العامة اللي الشاشة بتستعملها (ui.js): التهريب والتواريخ */
+    sb.esc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    sb.fmtDateTime = iso => (iso ? String(iso).slice(0, 16).replace('T', ' ') : '—');
+    sb.fmtBytes = n => (n == null ? 'غير متاح' : String(n) + ' B');
+    sb.KTDB = { session: async () => null };
+    sb.KTManager = { MIN_LEN: 4, validateRecord: () => '', isConfigured: () => false, get: () => null };
+    sb.KTTeamUI = undefined; sb.KTBirthdayUI = undefined; sb.KTDataHub = undefined;
+    sb.KTDrafts = { list: () => [], legacyLeft: () => 0 };
+    sb.navigator = Object.assign({}, sb.navigator, { onLine: true });
+    load(sb, 'settings-ui.js');
+    sb.KTSettings.render();
+    await tick();
+    return { sb, doc, html: () => doc.els.storageInfo.innerHTML };
+  };
+
+  await runA('I406', 'the storage panel never says the cloud is connected without a session, and shows the failure it got', async () => {
+    const offline = await settingsRig({ connected: true, session: false, counts: {}, migration: { status: 'complete' } });
+    const noSession = /حالة السحابة[\s\S]{0,200}?غير متصلة/.test(offline.html()) && /مفيش جلسة/.test(offline.html());
+
+    const failing = await settingsRig({ connected: true, session: true, lastErrorText: 'السيرفر رفض العملية.', counts: {}, migration: { status: 'complete' } });
+    const showsError = /غير متصلة/.test(failing.html()) && /السيرفر رفض العملية/.test(failing.html());
+
+    const fine = await settingsRig({ connected: true, session: true, lastErrorText: '', counts: {}, migration: { status: 'complete' } });
+    const connected = /حالة السحابة[\s\S]{0,200}?متصلة/.test(fine.html()) && !/غير متصلة/.test(fine.html());
+    return { ok: noSession && showsError && connected, detail: JSON.stringify({ noSession, showsError, connected }) };
+  });
+
+  await runA('I407', 'the panel shows the version the app carries and says plainly when no backup has ever been made', async () => {
+    const none = await settingsRig({ connected: true, session: true, counts: {}, migration: { status: 'complete' }, lastBackup: null });
+    const noBackup = /آخر نسخة احتياطية/.test(none.html()) && /لم تُنشأ بعد/.test(none.html());
+    const version = /v1-2\.11\.49-cloud/.test(none.html());
+
+    const made = await settingsRig({ connected: true, session: true, counts: {}, migration: { status: 'complete' }, lastBackup: { at: '2026-12-26T20:00:00.000Z' } });
+    const withBackup = !/لم تُنشأ بعد/.test(made.html()) && /آخر نسخة احتياطية/.test(made.html());
+    return { ok: noBackup && version && withBackup, detail: JSON.stringify({ noBackup, version, withBackup }) };
+  });
+
+  /* ---------------------------------------------------------------- NOTIFICATIONS */
+
+  const notifRig = async (rows, opts = {}) => {
+    const doc = makeDoc();
+    const calls = [];
+    let current = rows.map(x => Object.assign({}, x));
+    const sb = makeSandbox({ document: doc, toast: () => {} });
+    sb.KTData = { state: { meetings: [], roundItems: [], rounds: [] } };
+    sb.KTRole = { isServant: () => false, isAdmin: () => true, servantId: () => '' };
+    sb.KTDB = {
+      notifList: async (n) => { calls.push({ op: 'list', n }); return current.map(x => Object.assign({}, x)); },
+      notifRead: async (ids) => {
+        calls.push({ op: 'read', ids: (ids || []).slice() });
+        current = current.map(x => ((ids || []).indexOf(x.id) >= 0 ? Object.assign({}, x, { read_at: '2026-12-26T21:00:00.000Z' }) : x));
+        return true;
+      },
+    };
+    if (opts.dismissed) sb.localStorage.setItem('kt_notif_dismissed', JSON.stringify(opts.dismissed));
+    load(sb, 'notifications.js');
+    await sb.KTNotify.refresh(true);
+    return { sb, N: sb.KTNotify, doc, calls, current: () => current };
+  };
+
+  await runA('I408', 'the unread count is exactly the unread rows the list holds, and marking read moves it by the rows that were read', async () => {
+    const rows = [
+      { id: 'n1', title: 'جولة جديدة', body: 'عليك 3 مخدومين', created_at: '2026-12-26T20:00:00.000Z', read_at: null },
+      { id: 'n2', title: 'اجتماع', body: 'توزيعة', created_at: '2026-12-26T19:00:00.000Z', read_at: null },
+      { id: 'n3', title: 'قديم', body: 'اتقرأ', created_at: '2026-12-25T19:00:00.000Z', read_at: '2026-12-25T20:00:00.000Z' },
+    ];
+    const rig = await notifRig(rows);
+    const before = rig.N.unreadCount();
+    const listBefore = rig.N.list().filter(n => !n.read_at).length;
+    await rig.N.markRead(['n1']);
+    const after = rig.N.unreadCount();
+    const readCall = rig.calls.filter(c => c.op === 'read')[0] || {};
+    const ok = before === 2 && listBefore === 2 && after === 1
+      && JSON.stringify(readCall.ids) === JSON.stringify(['n1'])
+      && rig.calls.filter(c => c.op === 'read').length === 1;
+    return { ok, detail: JSON.stringify({ before, listBefore, after, readCall, calls: rig.calls }) };
+  });
+
+  await runA('I409', 'a notification the user swiped away stops counting as unread but is still in the list', async () => {
+    const rows = [
+      { id: 'n1', title: 'أ', body: '', created_at: '2026-12-26T20:00:00.000Z', read_at: null },
+      { id: 'n2', title: 'ب', body: '', created_at: '2026-12-26T19:00:00.000Z', read_at: null },
+    ];
+    const rig = await notifRig(rows, { dismissed: ['n2'] });
+    const unread = rig.N.unreadCount();
+    const listed = rig.N.list().map(n => n.id);
+    const ok = unread === 1 && JSON.stringify(listed) === JSON.stringify(['n1', 'n2']);
+    return { ok, detail: JSON.stringify({ unread, listed }) };
+  });
+
+  /* ---------------------------------------------------------------- OFFLINE */
+
+  await runA('I410', 'the offline line tells the truth in each browser state: not ready yet, missing files, or ready with a count', async () => {
+    const mk = (swState) => {
+      const doc = makeDoc();
+      const el = makeEl('offStatus');
+      doc.els.offStatus = el;
+      const sb = makeSandbox({ document: doc, toast: () => {} });
+      sb.navigator = Object.assign({}, sb.navigator, { serviceWorker: swState });
+      load(sb, 'offline-ui.js');
+      return { sb, el };
+    };
+    /* مفيش تحكم: مش جاهز، وبيقول السبب */
+    const none = mk({ controller: null, addEventListener() {}, removeEventListener() {} });
+    await none.sb.KTOffline.fill(none.el);
+    const notReady = /لسه مش جاهز/.test(none.el.textContent) && /متصل بالنت/.test(none.el.textContent);
+
+    /* فيه تحكم وبيرد إن ناقص ملفين */
+    const partial = mk({
+      controller: { postMessage() { setTimeout(() => partial.sb.__reply({ data: { type: 'kt-status', missing: ['a.js', 'b.js'], cached: 10, total: 12 } }), 0); } },
+      addEventListener(t, fn) { this['on' + t] = fn; },
+      removeEventListener() {},
+    });
+    partial.sb.__reply = e => partial.sb.navigator.serviceWorker['onmessage'](e);
+    await partial.sb.KTOffline.fill(partial.el);
+    const missing = /ناقص 2 ملف/.test(partial.el.innerHTML);
+
+    /* كله محفوظ */
+    const ready = mk({
+      controller: { postMessage() { setTimeout(() => ready.sb.__reply({ data: { type: 'kt-status', missing: [], cached: 12, total: 12 } }), 0); } },
+      addEventListener(t, fn) { this['on' + t] = fn; },
+      removeEventListener() {},
+    });
+    ready.sb.__reply = e => ready.sb.navigator.serviceWorker['onmessage'](e);
+    await ready.sb.KTOffline.fill(ready.el);
+    const allThere = /جاهز: 12 من 12/.test(ready.el.innerHTML);
+
+    return { ok: notReady && missing && allThere, detail: JSON.stringify({ notReady, missing, allThere, noneText: none.el.textContent, partial: partial.el.innerHTML, ready: ready.el.innerHTML }) };
+  });
+
+  return r;
+}
