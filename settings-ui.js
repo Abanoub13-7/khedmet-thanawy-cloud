@@ -168,11 +168,13 @@
     }
     restoreParsed = r;
     const cur = KTBackup.countsOf(KTData.state);
-    const row = (l, a, b) => `<tr><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
+    const row = (l, a, b, inFile) => inFile === false
+      ? `<tr><td>${l}</td><td class="muted">مش في الملف</td><td><b>${b}</b> <span class="muted">هيتمسح</span></td></tr>`
+      : `<tr><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
     box.innerHTML = `
       <div class="pi-file"><b>${esc(f.name)}</b><span>${r.kind === 'legacy' ? 'نسخة قديمة — ستُحوَّل تلقائيًا' : 'نسخة كاملة'} · ${r.info.createdAt ? 'أُنشئت: ' + esc(fmtDateTime(r.info.createdAt)) : ''}${r.info.appVersion ? ' · إصدار التطبيق: ' + esc(String(r.info.appVersion)) : ''}</span></div>
       <table class="pi-table"><thead><tr><th>المحتوى</th><th>في النسخة</th><th>الحالي</th></tr></thead><tbody>
-        ${restoreRows(r.counts, cur).map(x => row(x[0], x[1], x[2])).join('')}
+        ${restoreRows(r.counts, cur, r.present).map(x => row(x[0], x[1], x[2], x[3])).join('')}
       </tbody></table>
       ${r.warnings.length ? `<div class="pi-warn"><b>تنبيهات</b><ul>${r.warnings.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
       <p class="muted" style="font-size:12px;margin:10px 0 0">عند الاستعادة تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز تلقائيًا، ويمكنك أيضًا تنزيلها كملف.</p>
@@ -185,9 +187,16 @@
   /* FIX-063: صف لكل قسم في countsOf - الاستعادة بتستبدل كل حاجة، فالدايلوج لازم يسمّي
      كل حاجة. أي قسم جديد يدخل countsOf بيظهر هنا لوحده، ما ينفعش يفضل مخفي. */
   const RESTORE_LABELS = { students: 'المخدومون', servants: 'الخدام', meetings: 'الاجتماعات', attendance: 'سجلات الحضور', distributions: 'فقرات التوزيعات', settings: 'الإعدادات', auditLog: 'سجل العمليات', outreach: 'سجلات التواصل والافتقاد', rounds: 'جولات الافتقاد', roundItems: 'بنود الجولات' };
-  function restoreRows(backupCounts, currentCounts) {
+  /* FIX-063 (Muse row 287): الاستعادة بتستبدل كل حاجة، فالدايلوج لازم يقول كل حاجة. الأقسام
+     العشرة بتتعرض دايمًا — اللي مش في الملف بيتعرض «مش في الملف» جنب عدد الحالي اللي هيتمسح،
+     بدل ما القسم يختفي من الجدول كأنه مش موجود أصلًا. */
+  function restoreRows(backupCounts, currentCounts, present) {
     const b = backupCounts || {}, c = currentCounts || {};
-    return Object.keys(b).filter(k => RESTORE_LABELS[k]).map(k => [RESTORE_LABELS[k], b[k], c[k]]);
+    return Object.keys(RESTORE_LABELS).map(k => {
+      /* presence من الملف نفسه، مش من counts اللي اتملت بالافتراضات */
+      const inFile = present ? !!present[k] : Object.prototype.hasOwnProperty.call(b, k);
+      return [RESTORE_LABELS[k], inFile ? b[k] : null, (c[k] === undefined ? 0 : c[k]), inFile];
+    });
   }
 
   async function applyRestore() {
@@ -225,11 +234,45 @@
     } finally { busy = false; const b2 = $('rsApply'); if (b2) setBusy(b2, false); }
   }
 
+  /* Muse row 287 (after the bridge's review): قسم مش في النسخة بيتكتب «مش في النسخة» بدل
+     صفر — الصفر بيتقري «النسخة فيها صفر»، وده مش اللي المستخدم قصده. وكل قسم في بند لوحده
+     عشان يبان على شاشة موبايل 360px بدل سطر طويل بيتكسر. */
+  function backupPresence(backup) {
+    if (backup && backup.present && typeof backup.present === 'object') return backup.present;
+    const d = (backup && backup.data) || {};
+    const out = {};
+    Object.keys(RESTORE_LABELS).forEach(k => { out[k] = d[k] !== undefined; });
+    /* التوزيعات مش مفتاح في data: بتتحسب من meetings[].segments. من غير السطر ده،
+       نسخة قديمة من غير present كانت بتقول «مش في النسخة» على القسم اللي بيتمسح
+       أوضح حاجة. */
+    out.distributions = Array.isArray(d.meetings) && d.meetings.some(m => Array.isArray(m.segments) && m.segments.length > 0);
+    return out;
+  }
+
+  function sectionLine(k, backupCounts, currentCounts, present) {
+    const b = backupCounts || {}, c = currentCounts || {};
+    const inCopy = present ? !!present[k] : Object.prototype.hasOwnProperty.call(b, k);
+    const cur = c[k] === undefined ? 0 : c[k];
+    return RESTORE_LABELS[k] + ': ' + (inCopy ? b[k] : 'مش في النسخة') + ' · حالتك الحالية: ' + cur;
+  }
+
+  function restoreSafetyRows(backup, currentCounts) {
+    const present = backupPresence(backup);
+    const counts = (backup && backup.counts) || {};
+    return Object.keys(RESTORE_LABELS).map(k => sectionLine(k, counts, currentCounts, present));
+  }
+
+  function currentSectionRows(counts) {
+    const c = counts || {};
+    return Object.keys(RESTORE_LABELS).map(k => RESTORE_LABELS[k] + ': ' + (c[k] === undefined ? 0 : c[k]));
+  }
+
   async function restoreSafety() {
     const rec = await KTBackup.getSafetyBackup();
     if (!rec) { toast('لا توجد نسخة أمان'); return; }
-    const c = rec.backup.counts;
-    if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}؟`, items: [`تحتوي ${c.students} مخدوم، ${c.meetings} اجتماع، ${c.attendance} سجل حضور.`, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
+    const now = KTBackup.countsOf(KTData.state);
+    const rows = restoreSafetyRows(rec.backup, now);
+    if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}. كل قسم: اللي في النسخة، وحالتك الحالية جنبه.`, items: [...rows, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
     if (!await requireManagerIfSet('استرجاع نسخة الأمان', 'يستبدل هذا الإجراء بياناتك الحالية.')) return;
     try { await KTBackup.restoreSafetyBackup(); KTAttendance.forgetAll ? KTAttendance.forgetAll() : KTAttendance.discardPending(); refreshAll(); render(); toast('تم استرجاع نسخة الأمان'); }
     catch (e) { console.error(e); toast('تعذر الاسترجاع: ' + errText(e)); }
@@ -237,7 +280,8 @@
 
   /* ===================== إعادة الضبط ===================== */
   async function resetData() {
-    if (!await askDialog({ title: 'إعادة ضبط البيانات', message: 'سيتم حذف الاجتماعات والحضور والتوزيعات وأي تعديلات من هذا الجهاز، ثم تحميل البيانات الأولية للمخدومين والخدام (إن وُجد ملفها).', items: ['لا يمكن التراجع إلا من نسخة احتياطية.', 'تُحفظ نسخة أمان داخل التطبيق قبل المسح ويمكن استرجاعها من هذه الصفحة.'], okText: 'متابعة', cancelText: 'إلغاء', danger: true })) return;
+    const before = KTBackup.countsOf(KTData.state);
+    if (!await askDialog({ title: 'إعادة ضبط البيانات', message: 'سيتم حذف الاجتماعات والحضور والتوزيعات وأي تعديلات من هذا الجهاز، ثم تحميل البيانات الأولية للمخدومين والخدام (إن وُجد ملفها). اللي هيتأثر دلوقتي، قسم قسم:', items: [...currentSectionRows(before), 'لا يمكن التراجع إلا من نسخة احتياطية.', 'تُحفظ نسخة أمان داخل التطبيق قبل المسح ويمكن استرجاعها من هذه الصفحة.'], okText: 'متابعة', cancelText: 'إلغاء', danger: true })) return;
     if (!await requireManagerIfSet('إعادة ضبط البيانات', 'سيُحذف كل شيء بما فيه سجل التدقيق ورمز المدير.')) return;
     if (!await askDialog({ title: 'تأكيد أخير', message: 'هل صدّرت نسخة احتياطية قبل إعادة الضبط؟', okText: 'نعم، أعد الضبط', cancelText: 'إلغاء', danger: true })) return;
     try {
