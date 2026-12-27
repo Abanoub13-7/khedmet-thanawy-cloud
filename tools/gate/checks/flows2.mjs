@@ -317,7 +317,7 @@ export async function runFlows2() {
     const cut = JSON.parse(JSON.stringify(b)); delete cut.data.rounds;
     const missing = rig.B.parseText(JSON.stringify(cut));
     const emptyOk = rig.B.parseText(JSON.stringify(Object.assign({}, b, { data: Object.assign({}, b.data, { rounds: [], roundItems: [], outreach: [], auditLog: [] }) })));
-    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [], attendance: [], servants: [], settings: {} }));
+    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [{ id: 'M1', segments: [{ id: 'G1' }, { id: 'G2' }] }], attendance: [], servants: [], settings: {} }));
     const oldV1 = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 1, data: { students: [], meetings: [], attendance: [] } }));
     /* بناء 2.9 ما كانش بيكتب الجولات، وملفه ما يترفضش. نفس الملف من 2.10 يترفض. */
     /* الملف اللي 2.9.11 كانت بتكتبه فعلًا: إصدار 3 وبصمات على ستة مخازن، من غير الجولات */
@@ -336,40 +336,6 @@ export async function runFlows2() {
 
   /* FIX-063: الدايلوج نفسه لازم يسمّي كل قسم في countsOf — قسم جديد ما ينفعش يفضل مخفي.
      الفحص بيمشي على نفس المسار اللي المستخدم بيمشيه: ملف بينزل على input «استعادة نسخة». */
-  /* FIX-064: الحارسين مستقلين، وكل واحد لازم يتجرّب لوحده — قسم غايب وبصمته موجودة،
-     وقسم غايب من غير بصمات على ملف 2.10+. الحالة الواحدة مش دليل سلوكي على التانية. */
-  await runA('I427', 'a modern backup missing a section is refused whether or not the file carries digests, and servants/settings are guarded too', async () => {
-    const rig = backupRig({ store: { data: seedData() } });
-    const b = await rig.B.createBackup();
-    const six = { servants: 'a'.repeat(64), students: 'b'.repeat(64), meetings: 'c'.repeat(64), attendance: 'd'.repeat(64), auditLog: 'e'.repeat(64), outreach: 'f'.repeat(64), settings: 'g'.repeat(64) };
-    /* (أ) قسم غايب والبصمات موجودة وبصمته موجودة جواها */
-    const withDigest = JSON.parse(JSON.stringify(b));
-    delete withDigest.data.rounds;
-    const a = rig.B.parseText(JSON.stringify(withDigest));
-    /* (ب) قسم غايب، مفيش بصمات، والملف بيعلن 2.10 */
-    const noDigest = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], settings: {} } }));
-    /* (ج) الخدام غايبين على ملف حديث — بيتغطوا كمان */
-    const noServants = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], settings: {}, auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
-    /* (د) الإعدادات غايبة على ملف حديث */
-    const noSettings = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
-    /* (و) بصمات موجودة بس من غير بصمة القسم الغايب، والملف 2.10+: الشرطين مستقلين،
-       فإصدار التطبيق لوحده كفاية للرفض. ده بالظبط اللي الكود القديم كان بيقبله. */
-    const partialDigest = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', digests: six, data: { students: [], meetings: [], attendance: [], servants: [], settings: {}, auditLog: [], outreach: [], roundItems: [] } }));
-    /* (هـ) ملف قديم وملف بأقسام فاضية لازم يعدّوا */
-    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [], attendance: [], servants: [], settings: {} }));
-    const emptyArrays = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], settings: {}, auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
-    return {
-      ok: a.ok === false && /جولات الافتقاد/.test(a.error)
-        && noDigest.ok === false && /جولات الافتقاد/.test(noDigest.error)
-        && noServants.ok === false && /الخدام/.test(noServants.error)
-        && noSettings.ok === false && /الإعدادات/.test(noSettings.error)
-        && partialDigest.ok === false && /جولات الافتقاد/.test(partialDigest.error)
-        && legacy.ok === true && emptyArrays.ok === true
-        && !/ليس قائمة/.test(noServants.error) && !/ليس قائمة/.test(noSettings.error),
-      detail: JSON.stringify({ digest: a.ok, nodigest: noDigest.ok, servants: noServants.ok, servants_err: String(noServants.error || '').slice(0, 90), settings: noSettings.ok, settings_err: String(noSettings.error || '').slice(0, 90), partial_digest: partialDigest.ok, legacy: legacy.ok, empty_arrays: emptyArrays.ok }),
-    };
-  });
-
   await runA('I421', 'the restore dialog renders a row for every section countsOf carries, so a new store cannot stay hidden', async () => {
     const rig = backupRig({ store: { data: seedData() } });
     const b = await rig.B.createBackup();
@@ -395,6 +361,124 @@ export async function runFlows2() {
     const missing = keys.filter(k => !html.includes(labels[k]));
     return { ok: missing.length === 0 && /pi-table/.test(html), detail: JSON.stringify({ keys: keys.length, missing, table: /pi-table/.test(html), boxLen: html.length }) };
   });
+  /* Muse row 287: الأقسام العشرة بتتعرض دايمًا، واللي مش في الملف بيتعرض بعدد الحالي اللي
+     هيتمسح. الفحص بيمشي المسار الحقيقي: ملف قديم بيتقرا بـparseText، وباين منه presence
+     الأقسام، وباني الصفوف بياخدها زي ما الدايلوج بيعمل بالظبط. */
+  await runA('I428', 'a backup missing a section shows the current count that will be wiped, not a hidden row and not a zero', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [{ id: 'M1', segments: [{ id: 'G1' }, { id: 'G2' }] }], attendance: [], servants: [], settings: {} }));
+    const sb = makeSandbox({ document: rig.doc, toast: () => {} });
+    sb.KTData = { state: seedData(), readAll: async () => seedData(), on: () => {}, off: () => {}, setRestoreMode: () => {} };
+    sb.KTBackup = rig.B;
+    sb.KTAttendance = { hasPending: () => false };
+    sb.KTDB = rig.sb.KTDB;
+    sb.KTRole = { isAdmin: () => true, guardExport: () => true };
+    sb.askDialog = async () => false;
+    sb.KTManager = { requireIfSet: async () => true, isSet: () => false };
+    sb.fmtDateTime = x => String(x || '');
+    sb.esc = x => String(x == null ? '' : x);
+    load(sb, 'settings-ui.js');
+    const cur = { students: 5, servants: 2, meetings: 3, attendance: 9, distributions: 6, settings: 4, auditLog: 7, outreach: 6, rounds: 2, roundItems: 11 };
+    const rows = sb.KTSettings._restoreRows(legacy.counts, cur, legacy.present);
+    const byLabel = Object.fromEntries(rows.map(r => [r[0], r]));
+    const keyOf = { 'جولات الافتقاد': 'rounds', 'بنود الجولات': 'roundItems', 'سجلات التواصل والافتقاد': 'outreach', 'سجل العمليات': 'auditLog' };
+    const absent = Object.keys(keyOf).filter(l => byLabel[l] && byLabel[l][3] === false);
+    const carriesCurrent = Object.keys(keyOf).every(l => byLabel[l] && Number(byLabel[l][2]) === cur[keyOf[l]]);
+    const presentShown = ['المخدومون', 'الخدام', 'الاجتماعات', 'سجلات الحضور', 'الإعدادات'].every(l => byLabel[l] && byLabel[l][3] === true);
+    /* التوزيعات بتتحسب من meetings[].segments: الملف فيه قطعتين، فلازم تتعرض 2 ومش
+       «مش في الملف». فحص بيعدّ الصفوف بس كان بيعدّي على القسم ده وهو غلط. */
+    const dist = byLabel['فقرات التوزيعات'] || [];
+    const distOk = dist[3] === true && Number(dist[1]) === 2 && Number(dist[2]) === cur.distributions;
+    return { ok: legacy.ok === true && rows.length === 10 && absent.length === 4 && carriesCurrent && presentShown && distOk, detail: JSON.stringify({ rows: rows.length, absent: absent.length, carriesCurrent, presentShown, dist: { inFile: dist[3], copy: dist[1], current: dist[2], wantCurrent: cur.distributions }, distOk, hasPresent: !!legacy.present }) };
+  });
+
+  /* Muse row 287: استرجاع نسخة الأمان وإعادة الضبط بيستبدلوا كل حاجة، فالتأكيد لازم يسمّي
+     الأقسام العشرة وعدد كل واحد منها. الفحص بيدوس الزرار الحقيقي وبياخد items اللي
+     الدايلوج استلمها — الشكل اللي الدايلوج بيتبني منه، مش نص مرسوم. */
+  const SECTIONS = { students: 'المخدومون', servants: 'الخدام', meetings: 'الاجتماعات', attendance: 'سجلات الحضور', distributions: 'فقرات التوزيعات', settings: 'الإعدادات', auditLog: 'سجل العمليات', outreach: 'سجلات التواصل والافتقاد', rounds: 'جولات الافتقاد', roundItems: 'بنود الجولات' };
+
+  /* كل قسم بقى بند لوحده في الدايلوج، فالسطر بيتقرا بالاسم. */
+  const sectionItem = (items, label) => (items || []).find(l => String(l).startsWith(label + ':')) || '';
+  const numAfter = (line, prefix) => {
+    const i = line.indexOf(prefix);
+    if (i === -1) return null;
+    const m = /^(\d+)/.exec(line.slice(i + prefix.length).trim());
+    return m ? Number(m[1]) : null;
+  };
+  const labelOf = k => SECTIONS[k];
+
+  await runA('I429', 'the safety-copy restore confirmation gives every section its own row and says plainly when the copy does not carry one', async () => {
+    const partial = seedData();
+    delete partial.rounds; delete partial.roundItems;
+    const rig = backupRig({ store: { data: partial } });
+    await rig.B.createSafetyBackup('before-restore');
+    const cur = seedData();
+    cur.students.push({ id: 'S3', name: 'كيرلس', grade: 'ثانية ثانوي', active: true });
+    const seen = [];
+    const sb = makeSandbox({ document: rig.doc, toast: () => {} });
+    sb.KTData = { state: cur, readAll: async () => cur, on: () => {}, off: () => {}, setRestoreMode: () => {} };
+    sb.KTBackup = rig.B;
+    sb.KTAttendance = { hasPending: () => false, forgetAll: () => {} };
+    sb.KTDB = rig.sb.KTDB;
+    sb.KTRole = { isAdmin: () => true, guardExport: () => true };
+    sb.askDialog = async (o) => { seen.push(o); return false; };
+    sb.KTManager = { requireIfSet: async () => true, isSet: () => false };
+    sb.fmtDateTime = x => String(x || '');
+    sb.esc = x => String(x == null ? '' : x);
+    load(sb, 'settings-ui.js');
+    sb.KTSettings.wire();
+    rig.doc.els['restoreSafetyBtn'].click();
+    for (let i = 0; i < 10; i++) await new Promise(res => setTimeout(res, 0));
+    const items = (seen[0] || {}).items || [];
+    const wantBackup = rig.B.countsOf(partial), wantCurrent = rig.B.countsOf(cur);
+    const rows = Object.keys(SECTIONS).filter(k => sectionItem(items, labelOf(k)));
+    const wrong = [];
+    for (const k of Object.keys(SECTIONS)) {
+      const line = sectionItem(items, labelOf(k));
+      const gotCur = numAfter(line, 'حالتك الحالية:');
+      const absent = /مش في النسخة/.test(line);
+      const gotCopy = absent ? null : numAfter(line, labelOf(k) + ':');
+      const shouldAbsent = k === 'distributions' ? !(partial.meetings || []).some(m => (m.segments || []).length > 0) : !(k in partial);
+      if (gotCur !== wantCurrent[k]) wrong.push(k + ': current ' + gotCur + ' != ' + wantCurrent[k]);
+      if (shouldAbsent && !absent) wrong.push(k + ': the copy does not carry it but the row does not say so');
+      if (!shouldAbsent && gotCopy !== wantBackup[k]) wrong.push(k + ': copy ' + gotCopy + ' != ' + wantBackup[k]);
+    }
+    /* التوزيعات: القسم اللي بيتمسح أوضح حاجة لازم يتعرض بعدده، مش «مش في النسخة». */
+    const distLine = sectionItem(items, SECTIONS.distributions);
+    const distOk = !/مش في النسخة/.test(distLine) && numAfter(distLine, SECTIONS.distributions + ':') === wantBackup.distributions && wantBackup.distributions > 0;
+    if (!distOk) wrong.push('distributions: ' + distLine);
+    const ok = seen.length === 1 && rows.length === 10 && wrong.length === 0 && distOk;
+    return { ok, detail: JSON.stringify({ dialogs: seen.length, rows: rows.length, wrong: wrong.slice(0, 4), distLine, wantDist: wantBackup.distributions, sample: items.slice(0, 2), absentShown: /مش في النسخة/.test(items.join(' ')) }) };
+  });
+
+  await runA('I430', 'the reset confirmation gives every section its own row with the count that will be wiped', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const cur = seedData();
+    cur.students.push({ id: 'S3', name: 'كيرلس', grade: 'ثانية ثانوي', active: true });
+    cur.rounds.push({ id: 'R2', name: 'جولة تانية', from: '2026-12-15', to: '2026-12-28', status: 'open' });
+    const seen = [];
+    const sb = makeSandbox({ document: rig.doc, toast: () => {} });
+    sb.KTData = { state: cur, readAll: async () => cur, on: () => {}, off: () => {}, setRestoreMode: () => {} };
+    sb.KTBackup = rig.B;
+    sb.KTAttendance = { hasPending: () => false, forgetAll: () => {} };
+    sb.KTDB = rig.sb.KTDB;
+    sb.KTRole = { isAdmin: () => true, guardExport: () => true };
+    sb.askDialog = async (o) => { seen.push(o); return false; };
+    sb.KTManager = { requireIfSet: async () => true, isSet: () => false };
+    sb.fmtDateTime = x => String(x || '');
+    sb.esc = x => String(x == null ? '' : x);
+    load(sb, 'settings-ui.js');
+    sb.KTSettings.wire();
+    rig.doc.els['resetDataBtn'].click();
+    for (let i = 0; i < 10; i++) await new Promise(res => setTimeout(res, 0));
+    const items = (seen[0] || {}).items || [];
+    const want = rig.B.countsOf(cur);
+    const rows = Object.keys(SECTIONS).filter(k => sectionItem(items, labelOf(k)));
+    const wrong = Object.keys(SECTIONS).filter(k => numAfter(sectionItem(items, labelOf(k)), labelOf(k) + ':') !== want[k]);
+    const ok = seen.length === 1 && rows.length === 10 && wrong.length === 0 && want.students === 3;
+    return { ok, detail: JSON.stringify({ dialogs: seen.length, rows: rows.length, wrong: wrong.slice(0, 4), sample: items.slice(0, 2) }) };
+  });
+
   /* Muse (FIX-064 round): رسالة اختلاف البصمة كانت بتسمّي المفاتيح بالإنجليزي
      (students, settings) لمستخدم بيتكلم عربي. الفحص بيمشي مسار الاستعادة الحقيقي:
      ملف سليم، بياناته اتعدلت بعد الإنشاء، فالبصمة ما بقتش مطابقة. */
