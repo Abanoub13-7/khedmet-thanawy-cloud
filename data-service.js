@@ -106,6 +106,10 @@
      لعملية حذف على السيرفر عند أول حفظ عادي — يعني جولة موجودة تتمسح من غير ما حد يمسحها.
      دلوقتي الحذف لازم نيّة صريحة: ضغطة معناها حذف. */
   const delIntents = new Set();
+  /* FIX-058: الاستعادة الصريحة (ملف نسخة احتياطية) هي الوحيدة اللي مسموح لها تعيد
+     إنشاء صف اتمسح على جهاز تاني؛ عملياتها بتحمل restore=true والسيرفر بيمسح الأثر. */
+  let restoreMode = false;
+  function setRestoreMode(on) { restoreMode = !!on; }
   const intentKey = (n, id) => n + '|' + String(id);
   function markDelete(n, ids) {
     (Array.isArray(ids) ? ids : [ids]).forEach(id => { if (id != null) delIntents.add(intentKey(n, id)); });
@@ -1147,6 +1151,7 @@
     /* دليل الكارنيه على المسار المباشر كمان (مش الطابور بس): db.js بينده decorateOp على كل عملية
        قبل kt_apply، فالبصمة بتركب هنا وعلى toBuffer في نفس اللحظة اللي بتتحسب فيها baseRev. */
     if (op.s === 'attendance') { const th = scanHashOf(op.id); if (th) out.th = th; }
+    if (restoreMode && op.o === 'put') out.restore = 'true';
     return out;
   }
 
@@ -1154,6 +1159,10 @@
      التقرير بيقول لكل عملية put رقم نسختها بعد الكتابة، وأي تعارض مع نسخة حد تاني.
      القرار هنا بيعدّي من نقطة الاختناق: صف تعارض من غير نسخة الطرف التاني بيترفض. */
   function conflictReason(entry) {
+    /* FIX-058: الصف اللي اتمسح على جهاز تاني مش «حقل مختلف» — السبب لازم يقول الحقيقة */
+    if (entry && entry.why === 'deleted-on-another-device') {
+      return 'الصف ده اتمسح على جهاز تاني، فالتعديل اللي كان مستني على الجهاز ده ما اتحفظش — الصف ما رجعش.';
+    }
     const who = (entry && (entry.by || entry.actor)) || '';
     return 'حد تاني عدّل نفس الحقل بعد آخر نسخة عندك' + (who ? ' (' + who + ')' : '') + '. نسختك ونسخته ظاهرين تحت — اختر اللي يفضل.';
   }
@@ -1759,11 +1768,29 @@
   /* ---------- كتابة حالة كاملة داخل معاملة واحدة (تُستخدم في الترحيل والاستعادة والتهيئة) ---------- */
   /* الافتراضي «ما تمسحش». كل مستدعي بيقول نيته صريح: الإقلاع والترحيل false،
      والاستعادة/إعادة الضبط true. أي نداء جديد ينسى المعامل يبقى آمن بدل ما يمسح. */
-  async function writeFull(s, d, { clearFirst = false } = {}) {
-    if (clearFirst) for (const n of ALL_DATA_STORES) await DB.reqP(s[n].clear());
-    for (const n of ENTITY_STORES) for (const r of (d[n] || [])) await DB.reqP(s[n].put(r));
+  async function writeFull(s, d, { clearFirst = false, restore = null } = {}) {
+    /* سجل العمليات ملحق فقط (REV-164): أي كتابة كاملة — استعادة أو تصفير — ما بتمسحوش
+       وما بتستبدلوش بسجلات الملف. السطر الوحيد اللي بيتكتب هو سطر الاستعادة نفسه،
+       ومُعرّفه من محتواه مش من الثانية اللي حصل فيها. الحارس على السيرفر بيرفض مسح
+       السجل أصلًا، فكل كتابة كانت بتحاول تمسحه كانت بتفشل عند الإرسال. */
+    /* سجل الجهاز قبل الكتابة: التحقق بعده بيقارن بيه بدل ما يقارن بعدد سجلات الملف،
+       لأن الكتابة بتحتفظ بالسجل وبتضيف سطر واحد. من غيره كل استعادة ناجحة كانت
+       بتتقال عليها «فشلت الاستعادة». */
+    /* لو المخزن ما بيوفرش getAll فالتحقق ما يقدرش يقارن السجل، وده ما ينفعش يعدي
+       بصمت: استعادة مش قادرة تتحقق من نفسها لازم تفشل بصوت عالي، مش تعلن نجاح. */
+    if (clearFirst && (!s.auditLog || typeof s.auditLog.getAll !== 'function')) {
+      throw new Error('writeFull: مش قادر أقرا سجل العمليات قبل الكتابة، فالتحقق بعدها ما يقدرش يتأكد إن السطر اتكتب.');
+    }
+    const logBefore = clearFirst ? (await DB.reqP(s.auditLog.getAll())).map(r => r && r.id) : null;
+    if (clearFirst) for (const n of ALL_DATA_STORES) { if (n === 'auditLog') continue; await DB.reqP(s[n].clear()); }
+    for (const n of ENTITY_STORES) {
+      if (clearFirst && n === 'auditLog') continue;
+      for (const r of (d[n] || [])) await DB.reqP(s[n].put(r));
+    }
+    if (restore && restore.entry) await DB.reqP(s.auditLog.put(restore.entry));
     for (const r of settingsRows(d.settings)) await DB.reqP(s.settings.put(r));
     await DB.reqP(s.metadata.put({ key: 'dataVersion', value: hooks.dataVersion }));
+    return { logBefore };
   }
   const countsOf = d => ({ servants: d.servants.length, students: d.students.length, meetings: d.meetings.length, attendance: d.attendance.length, auditLog: (d.auditLog || []).length, outreach: (d.outreach || []).length, rounds: (d.rounds || []).length, roundItems: (d.roundItems || []).length, settings: Object.keys(d.settings || {}).length });
 
@@ -1771,16 +1798,44 @@
      exact=false: كل صف متوقّع موجود، والزيادة مسموحة — للإقلاع، اللي بقى بيكتب بدون مسح،
      فصفوف قديمة على الجهاز بتفضل مكانها وما تخلّيش الترحيل يفشل. */
   async function verifyAgainst(d, opts) {
-    const exact = !opts || opts.exact !== false;
+    const o = opts || {};
+    const exact = o.exact !== false;
+    /* logBefore: الكتابة دي بتمسح وبتحتفظ بسجل العمليات (REV-164)، فمقارنة السجل بعدد
+       سجلات الملف غلط من الأساس. المقارنة بتبقى دقيقة: السجل بعد الكتابة = سجل الجهاز
+       اللي كان قبلها + سطر الاستعادة وحده، لا أكتر ولا أقل. سطر ضاع أو سطر زاد بيترصد،
+       وهو ده الغرض من التحقق أصلًا. */
+    const logBefore = o.logBefore || null;
+    const logEntry = o.logEntry || null;
     const got = await readAll();
     const exp = countsOf(d), act = countsOf(got);
     for (const k of Object.keys(exp)) {
+      if (logBefore && k === 'auditLog') continue;
       if (exact ? exp[k] !== act[k] : act[k] < exp[k]) return { ok: false, detail: k + ': ' + exp[k] + ' ≠ ' + act[k] };
     }
     /* مطابقة المعرّفات أيضًا وليس الأعداد فقط */
     for (const n of ENTITY_STORES) {
+      if (logBefore && n === 'auditLog') continue;
       const ids = new Set(got[n].map(r => r.id));
       for (const r of (d[n] || [])) if (!ids.has(r.id)) return { ok: false, detail: 'سجل مفقود في ' + n + ': ' + r.id };
+      if (logBefore && exact) {
+        const want = new Set((d[n] || []).map(r => r.id));
+        const extra = [...ids].filter(id => !want.has(id));
+        if (extra.length) return { ok: false, detail: 'سجل زائد بعد المسح في ' + n + ': ' + extra.slice(0, 3).join(', ') };
+      }
+    }
+    if (logBefore) {
+      const expected = new Set(logBefore);
+      if (logEntry && logEntry.id) expected.add(logEntry.id);
+      const stored = got.auditLog || [];
+      const ids = stored.map(r => r.id);
+      const missing = [...expected].filter(id => !ids.includes(id));
+      const extra = ids.filter(id => !expected.has(id));
+      if (missing.length) return { ok: false, detail: 'سجل العمليات: سطر مفقود بعد الكتابة (' + missing.slice(0, 3).join(', ') + ')' };
+      if (extra.length) return { ok: false, detail: 'سجل العمليات: سطر مش متوقع بعد الكتابة (' + extra.slice(0, 3).join(', ') + ')' };
+      if (logEntry && logEntry.id) {
+        const row = stored.find(r => r.id === logEntry.id) || {};
+        if (row.eventType !== logEntry.eventType || row.timestamp !== logEntry.timestamp) return { ok: false, detail: 'سجل العمليات: سطر الاستعادة اتكتب بمحتوى مختلف' };
+      }
     }
     return { ok: true };
   }
@@ -1930,15 +1985,17 @@
   }
 
   /* ---------- استبدال كامل للحالة (الاستعادة / إعادة الضبط) — معاملة واحدة ---------- */
-  async function replaceAll(d, extraMeta) {
+  async function replaceAll(d, extraMeta, opts) {
+    const entry = (opts && opts.restore && opts.restore.entry) || null;
     const run = async () => {
-      await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
-        await writeFull(s, d, { clearFirst: true });
+      const wrote = await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
+        const w = await writeFull(s, d, { clearFirst: true, restore: (opts && opts.restore) || null });
         const stamp = nowIso();
         await DB.reqP(s.metadata.put({ key: 'lastSave', value: stamp }));
         for (const k of Object.keys(extraMeta || {})) await DB.reqP(s.metadata.put({ key: k, value: extraMeta[k] }));
+        return w;
       });
-      const v = await verifyAgainst(d);
+      const v = await verifyAgainst(d, { logBefore: wrote && wrote.logBefore, logEntry: entry });
       if (!v.ok) throw new Error('فشل التحقق بعد الكتابة: ' + v.detail);
       await reload();
       notifyOthers();
@@ -1996,7 +2053,7 @@
     state, init, reload, reconcile, commit, commitOrRollback, commitQueued, queueNow, queueScan, flushPending, pendingInfo,
     accountScopeId,
     noteScanHash, dropScanHash, scanHashOf, scanSeen, pendingHas, pruneScanHashes, rejectionFor, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
-    readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp,
+    readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp, setRestoreMode,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
     lastSaveAt: () => lastSaveAt,
