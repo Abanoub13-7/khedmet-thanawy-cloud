@@ -393,24 +393,23 @@ export async function runFlows2() {
      الدايلوج استلمها — الشكل اللي الدايلوج بيتبني منه، مش نص مرسوم. */
   const SECTIONS = { students: 'المخدومون', servants: 'الخدام', meetings: 'الاجتماعات', attendance: 'سجلات الحضور', distributions: 'فقرات التوزيعات', settings: 'الإعدادات', auditLog: 'سجل العمليات', outreach: 'سجلات التواصل والافتقاد', rounds: 'جولات الافتقاد', roundItems: 'بنود الجولات' };
 
-  function sectionsIn(text) {
-    const out = {};
-    for (const [k, label] of Object.entries(SECTIONS)) {
-      const re = new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*:\\s*(\\d+)');
-      const m = re.exec(text);
-      if (m) out[k] = Number(m[1]);
-    }
-    return out;
-  }
-  const sameCounts = (got, want) => Object.keys(SECTIONS).every(k => got[k] === want[k]);
-  const lineWith = (items, needle) => (items || []).find(l => String(l).includes(needle)) || '';
+  /* كل قسم بقى بند لوحده في الدايلوج، فالسطر بيتقرا بالاسم. */
+  const sectionItem = (items, label) => (items || []).find(l => String(l).startsWith(label + ':')) || '';
+  const numAfter = (line, prefix) => {
+    const i = line.indexOf(prefix);
+    if (i === -1) return null;
+    const m = /^(\d+)/.exec(line.slice(i + prefix.length).trim());
+    return m ? Number(m[1]) : null;
+  };
+  const labelOf = k => SECTIONS[k];
 
-  await runA('I429', 'the safety-copy restore confirmation names all ten sections and carries both counts, the backup side and the current side', async () => {
-    const rig = backupRig({ store: { data: seedData() } });
+  await runA('I429', 'the safety-copy restore confirmation gives every section its own row and says plainly when the copy does not carry one', async () => {
+    const partial = seedData();
+    delete partial.rounds; delete partial.roundItems;
+    const rig = backupRig({ store: { data: partial } });
     await rig.B.createSafetyBackup('before-restore');
     const cur = seedData();
     cur.students.push({ id: 'S3', name: 'كيرلس', grade: 'ثانية ثانوي', active: true });
-    cur.meetings.push({ id: 'M2', date: '2026-12-26', name: 'اجتماع تاني', status: 'finished', lifecycle: 'finished', segments: [], classAssignments: [] });
     const seen = [];
     const sb = makeSandbox({ document: rig.doc, toast: () => {} });
     sb.KTData = { state: cur, readAll: async () => cur, on: () => {}, off: () => {}, setRestoreMode: () => {} };
@@ -427,14 +426,24 @@ export async function runFlows2() {
     rig.doc.els['restoreSafetyBtn'].click();
     for (let i = 0; i < 10; i++) await new Promise(res => setTimeout(res, 0));
     const items = (seen[0] || {}).items || [];
-    const gotBackup = sectionsIn(lineWith(items, 'النسخة تحتوي'));
-    const gotCurrent = sectionsIn(lineWith(items, 'حالتك الحالية'));
-    const wantBackup = rig.B.countsOf(seedData()), wantCurrent = rig.B.countsOf(cur);
-    const ok = seen.length === 1 && sameCounts(gotBackup, wantBackup) && sameCounts(gotCurrent, wantCurrent) && wantCurrent.students !== wantBackup.students;
-    return { ok, detail: JSON.stringify({ dialogs: seen.length, backupSections: Object.keys(gotBackup).length, currentSections: Object.keys(gotCurrent).length, gotBackup, wantBackup, gotCurrent, wantCurrent }) };
+    const wantBackup = rig.B.countsOf(partial), wantCurrent = rig.B.countsOf(cur);
+    const rows = Object.keys(SECTIONS).filter(k => sectionItem(items, labelOf(k)));
+    const wrong = [];
+    for (const k of Object.keys(SECTIONS)) {
+      const line = sectionItem(items, labelOf(k));
+      const gotCur = numAfter(line, 'حالتك الحالية:');
+      const absent = /مش في النسخة/.test(line);
+      const gotCopy = absent ? null : numAfter(line, labelOf(k) + ':');
+      const shouldAbsent = !(k in partial);
+      if (gotCur !== wantCurrent[k]) wrong.push(k + ': current ' + gotCur + ' != ' + wantCurrent[k]);
+      if (shouldAbsent && !absent) wrong.push(k + ': the copy does not carry it but the row does not say so');
+      if (!shouldAbsent && gotCopy !== wantBackup[k]) wrong.push(k + ': copy ' + gotCopy + ' != ' + wantBackup[k]);
+    }
+    const ok = seen.length === 1 && rows.length === 10 && wrong.length === 0;
+    return { ok, detail: JSON.stringify({ dialogs: seen.length, rows: rows.length, wrong: wrong.slice(0, 4), sample: items.slice(0, 2), absentShown: /مش في النسخة/.test(items.join(' ')) }) };
   });
 
-  await runA('I430', 'the reset confirmation names all ten sections and their current counts before anything is wiped', async () => {
+  await runA('I430', 'the reset confirmation gives every section its own row with the count that will be wiped', async () => {
     const rig = backupRig({ store: { data: seedData() } });
     const cur = seedData();
     cur.students.push({ id: 'S3', name: 'كيرلس', grade: 'ثانية ثانوي', active: true });
@@ -455,10 +464,11 @@ export async function runFlows2() {
     rig.doc.els['resetDataBtn'].click();
     for (let i = 0; i < 10; i++) await new Promise(res => setTimeout(res, 0));
     const items = (seen[0] || {}).items || [];
-    const got = sectionsIn(lineWith(items, 'هيتأثر'));
     const want = rig.B.countsOf(cur);
-    const ok = seen.length === 1 && sameCounts(got, want) && want.students === 3;
-    return { ok, detail: JSON.stringify({ dialogs: seen.length, sections: Object.keys(got).length, got, want }) };
+    const rows = Object.keys(SECTIONS).filter(k => sectionItem(items, labelOf(k)));
+    const wrong = Object.keys(SECTIONS).filter(k => numAfter(sectionItem(items, labelOf(k)), labelOf(k) + ':') !== want[k]);
+    const ok = seen.length === 1 && rows.length === 10 && wrong.length === 0 && want.students === 3;
+    return { ok, detail: JSON.stringify({ dialogs: seen.length, rows: rows.length, wrong: wrong.slice(0, 4), sample: items.slice(0, 2) }) };
   });
 
   return r;

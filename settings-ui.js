@@ -234,19 +234,41 @@
     } finally { busy = false; const b2 = $('rsApply'); if (b2) setBusy(b2, false); }
   }
 
-  /* Muse row 287: الاستعادة وإعادة الضبط بيستبدلوا كل حاجة، فالتأكيد لازم يقول كل قسم وعدده
-     الحالي — نفس الأقسام العشرة اللي ملف النسخة الاحتياطية بيعرضها. */
-  function sectionsSummary(counts) {
+  /* Muse row 287 (after the bridge's review): قسم مش في النسخة بيتكتب «مش في النسخة» بدل
+     صفر — الصفر بيتقري «النسخة فيها صفر»، وده مش اللي المستخدم قصده. وكل قسم في بند لوحده
+     عشان يبان على شاشة موبايل 360px بدل سطر طويل بيتكسر. */
+  function backupPresence(backup) {
+    if (backup && backup.present && typeof backup.present === 'object') return backup.present;
+    const d = (backup && backup.data) || {};
+    const out = {};
+    Object.keys(RESTORE_LABELS).forEach(k => { out[k] = d[k] !== undefined; });
+    return out;
+  }
+
+  function sectionLine(k, backupCounts, currentCounts, present) {
+    const b = backupCounts || {}, c = currentCounts || {};
+    const inCopy = present ? !!present[k] : Object.prototype.hasOwnProperty.call(b, k);
+    const cur = c[k] === undefined ? 0 : c[k];
+    return RESTORE_LABELS[k] + ': ' + (inCopy ? b[k] : 'مش في النسخة') + ' · حالتك الحالية: ' + cur;
+  }
+
+  function restoreSafetyRows(backup, currentCounts) {
+    const present = backupPresence(backup);
+    const counts = (backup && backup.counts) || {};
+    return Object.keys(RESTORE_LABELS).map(k => sectionLine(k, counts, currentCounts, present));
+  }
+
+  function currentSectionRows(counts) {
     const c = counts || {};
-    return Object.keys(RESTORE_LABELS).map(k => RESTORE_LABELS[k] + ': ' + (c[k] === undefined ? 0 : c[k])).join(' · ');
+    return Object.keys(RESTORE_LABELS).map(k => RESTORE_LABELS[k] + ': ' + (c[k] === undefined ? 0 : c[k]));
   }
 
   async function restoreSafety() {
     const rec = await KTBackup.getSafetyBackup();
     if (!rec) { toast('لا توجد نسخة أمان'); return; }
-    const c = rec.backup.counts;
     const now = KTBackup.countsOf(KTData.state);
-    if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}؟`, items: [`النسخة تحتوي: ${sectionsSummary(c)}`, `حالتك الحالية: ${sectionsSummary(now)}`, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
+    const rows = restoreSafetyRows(rec.backup, now);
+    if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}؟ تحت كل قسم: اللي في النسخة، وحالتك الحالية جنبه.`, items: [...rows, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
     if (!await requireManagerIfSet('استرجاع نسخة الأمان', 'يستبدل هذا الإجراء بياناتك الحالية.')) return;
     try { await KTBackup.restoreSafetyBackup(); KTAttendance.forgetAll ? KTAttendance.forgetAll() : KTAttendance.discardPending(); refreshAll(); render(); toast('تم استرجاع نسخة الأمان'); }
     catch (e) { console.error(e); toast('تعذر الاسترجاع: ' + errText(e)); }
@@ -255,7 +277,7 @@
   /* ===================== إعادة الضبط ===================== */
   async function resetData() {
     const before = KTBackup.countsOf(KTData.state);
-    if (!await askDialog({ title: 'إعادة ضبط البيانات', message: 'سيتم حذف الاجتماعات والحضور والتوزيعات وأي تعديلات من هذا الجهاز، ثم تحميل البيانات الأولية للمخدومين والخدام (إن وُجد ملفها).', items: [`اللي هيتأثر دلوقتي: ${sectionsSummary(before)}`, 'لا يمكن التراجع إلا من نسخة احتياطية.', 'تُحفظ نسخة أمان داخل التطبيق قبل المسح ويمكن استرجاعها من هذه الصفحة.'], okText: 'متابعة', cancelText: 'إلغاء', danger: true })) return;
+    if (!await askDialog({ title: 'إعادة ضبط البيانات', message: 'سيتم حذف الاجتماعات والحضور والتوزيعات وأي تعديلات من هذا الجهاز، ثم تحميل البيانات الأولية للمخدومين والخدام (إن وُجد ملفها). اللي هيتأثر دلوقتي، قسم قسم:', items: [...currentSectionRows(before), 'لا يمكن التراجع إلا من نسخة احتياطية.', 'تُحفظ نسخة أمان داخل التطبيق قبل المسح ويمكن استرجاعها من هذه الصفحة.'], okText: 'متابعة', cancelText: 'إلغاء', danger: true })) return;
     if (!await requireManagerIfSet('إعادة ضبط البيانات', 'سيُحذف كل شيء بما فيه سجل التدقيق ورمز المدير.')) return;
     if (!await askDialog({ title: 'تأكيد أخير', message: 'هل صدّرت نسخة احتياطية قبل إعادة الضبط؟', okText: 'نعم، أعد الضبط', cancelText: 'إلغاء', danger: true })) return;
     try {
