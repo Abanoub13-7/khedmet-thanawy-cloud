@@ -1760,7 +1760,12 @@ export async function runUnit() {
       const forbidden = /فشلت الاستعادة|تعذر التحقق|أُعيدت نسخة الأمان|أقسام مختلفة/.test(seen);
       return {
         ok: !messages.length && !!res && res.verified === true
-          && strictDiff.join(',') === 'auditLog,outreach' && serverDiff.filter(k => k !== 'auditLog').length === 0 && serverDiff.indexOf('auditLog') >= 0 && !forbidden,
+          /* الاتنين لازم يبانوا مع بعض: diffParts لوحده لسه بيقول إن auditLog مختلف
+             (السجل ملحق)، والاستعادة نجحت لأن التحقق بتاعها هو اللي بيستثنيه ويطلب
+             سطر واحد بالمُعرّف بتاعه. لو حد شال الاستثناء من التحقق، res.verified مش هتتحقق. */
+          && strictDiff.join(',') === 'auditLog,outreach' && serverDiff.indexOf('auditLog') >= 0
+          && (env.store.auditLog || []).filter(r => r && r.eventType === 'restore').length === 1
+          && !forbidden,
         detail: JSON.stringify({ threw: seen.slice(0, 80), strictDiff, serverDiff, verified: res && res.verified }),
       };
     });

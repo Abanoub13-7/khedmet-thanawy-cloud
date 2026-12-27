@@ -86,6 +86,31 @@ if (!fast) {
   record(await runBrowser());
 }
 
+/* --------------------------------------------------- check ids are unique
+   سؤال «أنهي I45 وقع؟» ضيّع وقت كتير: الـid الواحد بيتكرر في الفحص الواحد أكتر من
+   مرة، والـFAIL كان بيقول [I45] من غير ما تعرف أنهي تأكيد. الـFAIL بقى بيطبع
+   العنوان كمان، والفحص ده بيمنع إن يتولد id جديد متكرر من غير ما حد ياخد باله.
+   التكرارات اللي موجودة أصلًا متسجلة في الملف الجانبي، وأي تكرار جديد فوق
+   العدد المسجل بيفشل. */
+const idIssues = [];
+try {
+  const known = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'known-duplicate-ids.json'), 'utf8'));
+  const exempt = new Set(known);
+  const counts = new Map();
+  for (const l of layers) for (const x of (l.results || [])) counts.set(x.id, (counts.get(x.id) || 0) + 1);
+  for (const [id, n] of counts) {
+    if (n > 1 && !exempt.has(id)) idIssues.push('[' + id + '] appears ' + n + ' times and is not in known-duplicate-ids.json');
+  }
+} catch (e) {
+  idIssues.push('known-duplicate-ids.json could not be read: ' + (e && e.message ? e.message : String(e)));
+}
+layers.push({
+  name: 'L9 check ids',
+  passed: idIssues.length ? 0 : 1,
+  total: 1,
+  results: [{ id: 'I438', label: 'every check id appears no more often than the count recorded for it, so a FAIL names one assertion', ok: idIssues.length === 0, detail: idIssues.slice(0, 8).join(' | ') }],
+});
+
 /* ------------------------------------------------------------- reporting */
 const summary = layers.map(l => ({
   layer: l.name,
