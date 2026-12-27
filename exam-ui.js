@@ -90,7 +90,8 @@
       if (opts.length > 6) { notes.push('«' + stem.slice(0, 30) + '»: خدت أول 6 اختيارات بس.'); opts = opts.slice(0, 6); labels = labels.slice(0, 6); }
       let correct = marked >= 0 && marked < opts.length ? marked : -1;
       if (correct < 0 && c.ans != null) {
-        const a = c.ans;
+        /* التشكيل والتطويل بعد الحرف (وَ، زَ، زـ) ما يمنعوش إنه يتقري حرف إجابة */
+        const a = String(c.ans).replace(/[\u064B-\u0652\u0640]/g, '');
         const m = new RegExp('^\\s*[\\(\\[]?\\s*(' + LBL + ')\\s*(?:[\\)\\]\\-\\.،,:]|\\s|$)').exec(a);
         const letter = m ? lblKey(m[1]) : '';
         if (letter) { const li = labels.indexOf(letter); if (li >= 0) correct = li; }
@@ -98,7 +99,10 @@
            جوه كلمة في اختيار محفوظ (ز في «منزل»، ح في «واحد») فيتحسب اختيار غلط صح. */
         if (correct < 0 && !letter) {
           const an = nrm(a), eq = opts.findIndex(o => nrm(o) === an);
-          if (eq >= 0) correct = eq; else { const part = opts.map((o, i) => [i, nrm(o)]).filter(([, o]) => o && (an.includes(o) || o.includes(an))); if (part.length === 1) correct = part[0][0]; }
+          /* الحرف الواحد ما يدخلش مطابقة جزئية: «ز» جوه «منزل» و«g» جوه «egg» مش إجابة.
+             المطابقة الكاملة لسه شغالة (اختيار نصه «و» بالظبط). */
+          if (eq >= 0) correct = eq;
+          else if (an.length > 1) { const part = opts.map((o, i) => [i, nrm(o)]).filter(([, o]) => o && (an.includes(o) || o.includes(an))); if (part.length === 1) correct = part[0][0]; }
         }
       }
       qs.push({ text: stem, type: 'mcq', options: opts, correct: correct >= 0 ? correct : 0, needsAnswer: correct < 0 });

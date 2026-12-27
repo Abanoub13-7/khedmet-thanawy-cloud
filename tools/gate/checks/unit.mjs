@@ -5818,6 +5818,14 @@ export async function runUnit() {
       const qz = (zaw.questions || [])[0] || {};
       const hah = parse(sb, ['1) سؤال فيه ح جوه كلمة؟', 'أ- واحد', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'ح- سبعة', 'الإجابة: ح']);
       const qh = (hah.questions || [])[0] || {};
+      /* الحرف بتشكيل أو تطويل (وَ، زَ، زّ، زـ) لازم يتقري حرف إجابة زي المجرد،
+         والحرف الواحد ما يدخلش مطابقة جزئية جوه كلمة («ز» جوه «منزل»، «g» جوه «egg»). */
+      const waw = parse(sb, ['1) سؤال عادي بستة اختيارات؟', 'أ- واحد', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'الإجابة: وَ']);
+      const qw = (waw.questions || [])[0] || {};
+      const zf = parse(sb, ['1) سؤال فيه ز مشددة؟', 'أ- منزل', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'الإجابة: زَ']);
+      const qzf = (zf.questions || [])[0] || {};
+      const g = parse(sb, ['1) سؤال بحرف لاتيني؟', 'أ- egg', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'الإجابة: g']);
+      const qg = (g.questions || [])[0] || {};
       const six = parse(sb, ['1) سؤال بستة اختيارات؟', 'أ- واحد', 'ب- اتنين', 'ج- تلاتة', 'د- أربعة', 'ه- خمسة', 'و- ستة', 'الإجابة: و']);
       const q6 = (six.questions || [])[0] || {};
       return {
@@ -5828,8 +5836,11 @@ export async function runUnit() {
           && qz.needsAnswer === true && (zaw.notes || []).some(n => /أول 6/.test(n))
           && qh.options && qh.options.length === 6 && qh.options[0] === 'واحد'
           && qh.needsAnswer === true
+          && qw.options && qw.options.length === 6 && qw.correct === 5 && qw.needsAnswer === false
+          && qzf.options && qzf.options.length === 6 && qzf.options[0] === 'منزل' && qzf.needsAnswer === true
+          && qg.options && qg.options.length === 6 && qg.options[0] === 'egg' && qg.needsAnswer === true
           && q6.options && q6.options.length === 6 && q6.correct === 5 && q6.needsAnswer === false,
-        detail: JSON.stringify({ seven: { o: q7.options, c: q7.correct, na: q7.needsAnswer, notes: seven.notes }, zaw: { o: qz.options, c: qz.correct, na: qz.needsAnswer }, hah: { o: qh.options, c: qh.correct, na: qh.needsAnswer }, six: { o: q6.options, c: q6.correct, na: q6.needsAnswer } }),
+        detail: JSON.stringify({ seven: { o: q7.options, c: q7.correct, na: q7.needsAnswer, notes: seven.notes }, zaw: { c: qz.correct, na: qz.needsAnswer }, hah: { c: qh.correct, na: qh.needsAnswer }, waw: { c: qw.correct, na: qw.needsAnswer }, zf: { c: qzf.correct, na: qzf.needsAnswer }, g: { c: qg.correct, na: qg.needsAnswer }, six: { c: q6.correct, na: q6.needsAnswer } }),
       };
     });
   }
