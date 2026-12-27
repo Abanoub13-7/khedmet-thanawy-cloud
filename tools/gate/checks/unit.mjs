@@ -1744,7 +1744,7 @@ export async function runUnit() {
       };
     });
 
-    await run('I45', 'the sentence he saw cannot come out of a stamp-only difference', async () => {
+    await run('I45', 'the stamp-only sentence cannot come out of a diff that is only the log line the restore appended', async () => {
       const env = backupEnv();
       const backup = await env.B.createBackup();
       const parsed = env.B.parseText(JSON.stringify(backup));
@@ -1760,7 +1760,7 @@ export async function runUnit() {
       const forbidden = /فشلت الاستعادة|تعذر التحقق|أُعيدت نسخة الأمان|أقسام مختلفة/.test(seen);
       return {
         ok: !messages.length && !!res && res.verified === true
-          && strictDiff.join(',') === 'auditLog,outreach' && serverDiff.length === 0 && !forbidden,
+          && strictDiff.join(',') === 'auditLog,outreach' && serverDiff.filter(k => k !== 'auditLog').length === 0 && serverDiff.indexOf('auditLog') >= 0 && !forbidden,
         detail: JSON.stringify({ threw: seen.slice(0, 80), strictDiff, serverDiff, verified: res && res.verified }),
       };
     });
