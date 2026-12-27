@@ -2635,5 +2635,27 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : created.size + ' tables across ' + files.length + ' migrations, exactly the set in schema.sql' };
   });
 
+
+  /* I439: حارس FIX-064 نُصّه اتشال في re-cut وعدّت البوابة خضرا لأن الفحص السلوكي
+     كان في ملف اتشال معاه. الفحص ده بيقرا النص نفسه: قائمة الأقسام الغايبة لازم
+     تحمل الستة، وشرط النسخة ما يعتمدش على وجود البصمات. */
+  r.check('I439', 'the FIX-064 guard keeps both conditions independent and its absent list carries all six sections', () => {
+    const src = read('backup-service.js');
+    const bad = [];
+    const absent = /const absent = \[([^\]]*)\]/.exec(src);
+    if (!absent) bad.push('the absent list is gone');
+    else {
+      const six = ['auditLog', 'outreach', 'rounds', 'roundItems', 'servants', 'settings'];
+      const missing = six.filter(k => absent[1].indexOf("'" + k + "'") === -1);
+      if (missing.length) bad.push('the absent list is missing: ' + missing.join(', '));
+    }
+    const ver = /const verSays = ([^;]+);/.exec(src);
+    if (!ver) bad.push('verSays is gone');
+    else if (/\bdig\b/.test(ver[1])) bad.push('verSays depends on the digests, so a digest switches the version check off');
+    const dig = /const digSays = ([^;]+);/.exec(src);
+    if (!dig) bad.push('digSays is gone');
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'both conditions present and independent, all six sections guarded' };
+  });
+
   return r;
 }
