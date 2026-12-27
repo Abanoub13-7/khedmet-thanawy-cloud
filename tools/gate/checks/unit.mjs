@@ -1702,13 +1702,16 @@ export async function runUnit() {
         state: store,
         async snapshotPersisted() { return { data: clone(store), meta: { migration: { status: 'complete', at: '2026-12-01T00:00:00Z' } } }; },
         async readAll() { return clone(store); },
-        async replaceAll(d) {
+        async replaceAll(d, meta, opts) {
           store.servants = clone(d.servants || []);
           store.students = clone(d.students || []);
           if (flags.corrupt && store.students[0]) store.students[0].name = 'اسم غلط';
           store.meetings = clone(d.meetings || []);
           store.attendance = stamped(clone(d.attendance || []));
-          store.auditLog = stamped(clone(d.auditLog || []));
+          /* REV-164: السجل ملحق — ما بيتمسحش وما بيتستبدلش بسجلات الملف، وبيتضاف له سطر
+             الاستعادة لو الجهة اللي بتستدعي كتبته. نفس اللي writeFull بيعمله. */
+          const e = opts && opts.restore && opts.restore.entry;
+          if (e) { const cp = stamped([clone(e)])[0]; const i = store.auditLog.findIndex(r => r && r.id === cp.id); if (i >= 0) store.auditLog[i] = cp; else store.auditLog.push(cp); }
           store.outreach = stamped(clone(d.outreach || []));
           store.settings = clone(d.settings || {});
           return { students: store.students.length, auditLog: store.auditLog.length };
@@ -1732,10 +1735,12 @@ export async function runUnit() {
       if (!parsed.ok) return { ok: false, detail: 'parse: ' + parsed.error };
       let res = null, err = null;
       try { res = await env.B.restore(parsed); } catch (e) { err = e; }
-      const stored = env.store.auditLog[0] || {};
+      /* REV-164: السجل ملحق — سطر الجهاز بيفضل، وسطر الاستعادة بيتضاف. الملف ما بيعيدش كتابته. */
+      const kept = env.store.auditLog.find(r => r && r.id === 'AU-1') || {};
+      const restoreLine = env.store.auditLog.find(r => r && r.eventType === 'restore') || {};
       return {
-        ok: !err && !!res && res.verified === true && env.store.auditLog.length === 1 && stored.recordedBy === 'ا.ابانوب اسحق',
-        detail: JSON.stringify({ err: err && err.message, verified: res && res.verified, stamped: stored.recordedBy || null }),
+        ok: !err && !!res && res.verified === true && env.store.auditLog.length === 2 && !!kept.id && !!restoreLine.id,
+        detail: JSON.stringify({ err: err && err.message, verified: res && res.verified, keptDeviceRow: !!kept.id, restoreLine: restoreLine.id || null, len: env.store.auditLog.length }),
       };
     });
 
@@ -2812,7 +2817,7 @@ export async function runUnit() {
       const explicit = mkStores();
       await D.writeFull(explicit.st, d, { clearFirst: true });
       return {
-        ok: plain.calls.clear.length === 0 && plain.calls.put.indexOf('students') >= 0 && explicit.calls.clear.length === 9,
+        ok: plain.calls.clear.length === 0 && plain.calls.put.indexOf('students') >= 0 && explicit.calls.clear.length === 8 && explicit.calls.clear.indexOf('auditLog') < 0,
         detail: JSON.stringify({ defaultClears: plain.calls.clear, defaultPuts: plain.calls.put, explicitClears: explicit.calls.clear.length }),
       };
     });
