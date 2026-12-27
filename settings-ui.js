@@ -234,11 +234,19 @@
     } finally { busy = false; const b2 = $('rsApply'); if (b2) setBusy(b2, false); }
   }
 
+  /* Muse row 287: الاستعادة وإعادة الضبط بيستبدلوا كل حاجة، فالتأكيد لازم يقول كل قسم وعدده
+     الحالي — نفس الأقسام العشرة اللي ملف النسخة الاحتياطية بيعرضها. */
+  function sectionsSummary(counts) {
+    const c = counts || {};
+    return Object.keys(RESTORE_LABELS).map(k => RESTORE_LABELS[k] + ': ' + (c[k] === undefined ? 0 : c[k])).join(' · ');
+  }
+
   async function restoreSafety() {
     const rec = await KTBackup.getSafetyBackup();
     if (!rec) { toast('لا توجد نسخة أمان'); return; }
     const c = rec.backup.counts;
-    if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}؟`, items: [`تحتوي ${c.students} مخدوم، ${c.meetings} اجتماع، ${c.attendance} سجل حضور.`, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
+    const now = KTBackup.countsOf(KTData.state);
+    if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}؟`, items: [`النسخة تحتوي: ${sectionsSummary(c)}`, `حالتك الحالية: ${sectionsSummary(now)}`, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
     if (!await requireManagerIfSet('استرجاع نسخة الأمان', 'يستبدل هذا الإجراء بياناتك الحالية.')) return;
     try { await KTBackup.restoreSafetyBackup(); KTAttendance.forgetAll ? KTAttendance.forgetAll() : KTAttendance.discardPending(); refreshAll(); render(); toast('تم استرجاع نسخة الأمان'); }
     catch (e) { console.error(e); toast('تعذر الاسترجاع: ' + errText(e)); }
@@ -246,7 +254,8 @@
 
   /* ===================== إعادة الضبط ===================== */
   async function resetData() {
-    if (!await askDialog({ title: 'إعادة ضبط البيانات', message: 'سيتم حذف الاجتماعات والحضور والتوزيعات وأي تعديلات من هذا الجهاز، ثم تحميل البيانات الأولية للمخدومين والخدام (إن وُجد ملفها).', items: ['لا يمكن التراجع إلا من نسخة احتياطية.', 'تُحفظ نسخة أمان داخل التطبيق قبل المسح ويمكن استرجاعها من هذه الصفحة.'], okText: 'متابعة', cancelText: 'إلغاء', danger: true })) return;
+    const before = KTBackup.countsOf(KTData.state);
+    if (!await askDialog({ title: 'إعادة ضبط البيانات', message: 'سيتم حذف الاجتماعات والحضور والتوزيعات وأي تعديلات من هذا الجهاز، ثم تحميل البيانات الأولية للمخدومين والخدام (إن وُجد ملفها).', items: [`اللي هيتأثر دلوقتي: ${sectionsSummary(before)}`, 'لا يمكن التراجع إلا من نسخة احتياطية.', 'تُحفظ نسخة أمان داخل التطبيق قبل المسح ويمكن استرجاعها من هذه الصفحة.'], okText: 'متابعة', cancelText: 'إلغاء', danger: true })) return;
     if (!await requireManagerIfSet('إعادة ضبط البيانات', 'سيُحذف كل شيء بما فيه سجل التدقيق ورمز المدير.')) return;
     if (!await askDialog({ title: 'تأكيد أخير', message: 'هل صدّرت نسخة احتياطية قبل إعادة الضبط؟', okText: 'نعم، أعد الضبط', cancelText: 'إلغاء', danger: true })) return;
     try {
