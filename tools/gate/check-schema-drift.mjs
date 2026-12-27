@@ -272,7 +272,10 @@ export function parseSchema(sql) {
   for (const [tbl, set] of Object.entries(grants)) grantMap[tbl] = [...set].sort();
   const privMap = {};
   for (const [key, set] of Object.entries(grantPrivs)) if (set.size) privMap[key] = [...set].sort();
-  return { functions, triggers, rls, policies, grants: grantMap, grantPrivs: privMap };
+  const tables = new Set();
+  const tblRe = /create\s+table\s+(?:if\s+not\s+exists\s+)?public\.([a-z0-9_]+)/gi;
+  while ((m = tblRe.exec(sql))) tables.add(m[1].toLowerCase());
+  return { functions, triggers, rls, policies, grants: grantMap, grantPrivs: privMap, tables: [...tables].sort() };
 }
 
 function compare(kind, repoObj, prodObj, keyFn = k => k) {
@@ -347,6 +350,19 @@ function compareRls(repo, prod) {
   return failures;
 }
 
+/* مجموعة الجداول في الاتجاهين: جدول في المرآة ومش في الإنتاج (خلاص اتمسح) وجدول
+   في الإنتاج ومش في المرآة (زي kt_tombstones لما المرآة سقطت منه). المقارنة
+   السابقة كانت بتلف على جداول الريبو بس، فالناقص ما كانش بيتشاف. */
+function compareTables(repo, prod) {
+  let failures = 0;
+  const repoSet = new Set(repo.tables || []);
+  const prodSet = new Set((prod.tables || []).map(t => String(t).toLowerCase()));
+  for (const t of repoSet) if (!prodSet.has(t)) { console.log('DRIFT table: ' + t + ' is in the repo but not in production'); failures++; }
+  for (const t of prodSet) if (!repoSet.has(t)) { console.log('DRIFT table: ' + t + ' is in production but not in the repo'); failures++; }
+  console.log(`tables: repo=${repoSet.size} prod=${prodSet.size}`);
+  return failures;
+}
+
 function main() {
   const [exportPath, schemaPath = 'supabase/schema.sql'] = process.argv.slice(2);
   if (!exportPath) {
@@ -360,12 +376,13 @@ function main() {
   failures += compare('triggers', repo.triggers, prod.triggers || {});
   /* A stale export must never pass: without these sections the gate cannot say
      a restore would bring RLS, policies and grants back. */
-  const stale = ['rls', 'policies', 'grants', 'grants_detail', 'maintain'].filter(k => !(k in prod));
+  const stale = ['tables', 'rls', 'policies', 'grants', 'grants_detail', 'maintain'].filter(k => !(k in prod));
   if (stale.length) {
     console.log('DRIFT export is stale: no ' + stale.join('/') + ' section — re-run tools/gate/schema-export.sql');
     failures++;
   } else {
     failures += compareRls(repo, prod);
+    failures += compareTables(repo, prod);
   }
   if (failures) {
     console.log(`\nSCHEMA DRIFT: ${failures} difference(s) — production does not match ${schemaPath}.`);
