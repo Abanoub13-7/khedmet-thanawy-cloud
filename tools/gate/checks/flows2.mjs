@@ -45,7 +45,7 @@ function backupRig({ store, meta = {}, setMetaLands = true } = {}) {
   const sb = makeSandbox({ document: doc, toast: () => {} });
   sb.KTData = {
     snapshotPersisted: async () => ({ data: JSON.parse(JSON.stringify(store.data)), meta: { migration: { status: 'complete', at: '2026-12-01T00:00:00.000Z' } } }),
-    replaceAll: async (state) => { calls.push('replaceAll'); store.data = JSON.parse(JSON.stringify(state)); return {}; },
+    replaceAll: async (state, meta, opts) => { calls.push('replaceAll'); const keepLog = JSON.parse(JSON.stringify(store.data.auditLog || [])); store.data = JSON.parse(JSON.stringify(state)); store.data.auditLog = keepLog; const e = opts && opts.restore && opts.restore.entry; if (e) { const cp = JSON.parse(JSON.stringify(e)); const i = store.data.auditLog.findIndex(r => r && r.id === cp.id); if (i >= 0) store.data.auditLog[i] = cp; else store.data.auditLog.push(cp); } return {}; },
     readAll: async () => JSON.parse(JSON.stringify(store.data)),
   };
   sb.KTDB = {
@@ -132,17 +132,20 @@ export async function runFlows2() {
   await runA('I403', 'a restore that fails after the write puts the old data back and says so, and the store ends exactly as it began', async () => {
     const store = { data: seedData() };
     const rig = backupRig({ store });
-    const before = JSON.stringify(rig.B.canonParts(store.data));
+    const strip = o => { const c = JSON.parse(JSON.stringify(o)); delete c.auditLog; return JSON.stringify(c); };
+    const before = strip(rig.B.canonParts(store.data));
     const b = await rig.B.createBackup();
     const other = seedData();
     other.students = [{ id: 'S9', name: 'مخدوم جديد', grade: 'أولى ثانوي', active: true }];
     const p = rig.B.parseText(JSON.stringify(Object.assign({}, b, { data: other, digests: await rig.B.digestsOf(other) })));
     let err = null;
     try { await rig.B.restore(p, { __failAfterWrite: true }); } catch (e) { err = e; }
-    const after = JSON.stringify(rig.B.canonParts(store.data));
+    const after = strip(rig.B.canonParts(store.data));
     const restored = !!err && err.recovered === true && err.recoveryVerified === true && /أُعيدت بياناتك/.test(err.message);
-    const sameStore = before === after;
-    return { ok: restored && sameStore, detail: JSON.stringify({ restored, sameStore, msg: err && err.message.slice(0, 140), calls: rig.calls }) };
+    /* البيانات بترجع زي ما كانت؛ السجل ملحق فبقى فيه سطرين (الاستعادة والرجوع). */
+    const sameData = before === after;
+    const logLines = (store.data.auditLog || []).filter(r => r && r.eventType === 'restore').length;
+    return { ok: restored && sameData && logLines === 2, detail: JSON.stringify({ restored, sameData, logLines, msg: err && err.message.slice(0, 140), calls: rig.calls }) };
   });
 
   await runA('I404', 'the safety copy is taken before the write, and a safety copy that does not land stops the restore', async () => {
@@ -526,6 +529,59 @@ export async function runFlows2() {
         && legacy.ok === true && emptyArrays.ok === true,
       detail: JSON.stringify({ digest: a.ok, nodigest: noDigest.ok, servants: noServants.ok, settings: noSettings.ok, partial_digest: partialDigest.ok, legacy: legacy.ok, empty_arrays: emptyArrays.ok }),
     };
+  });
+
+  /* REV-164 (condition 2): مُعرّف سطر الاستعادة من محتواه. إعادة المحاولة بعد مهلة
+     مجهولة بنفس الملف لازم تكتب سطر واحد، واستعادتين في نفس الثانية لملفين مختلفين
+     لازم يكونوا سطرين مختلفين. الفحص بيمشي restore الحقيقي مرتين. */
+  await runA('I435', "the restore entry's id comes from the content, so a retry writes one line and two different restores in the same second do not collide", async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const p = rig.B.parseText(JSON.stringify(b));
+    const r1 = await rig.B.restore(p, { fileName: 'backup-a.json' });
+    const logAfter1 = rig.store.data.auditLog || [];
+    const id1 = (logAfter1[logAfter1.length - 1] || {}).id;
+    const r2 = await rig.B.restore(p, { fileName: 'backup-a.json' });
+    const logAfter2 = rig.store.data.auditLog || [];
+    const id2 = (logAfter2[logAfter2.length - 1] || {}).id;
+    const other = JSON.parse(JSON.stringify(b));
+    other.data.students = [{ id: 'S7', name: 'تاني', grade: 'أولى ثانوي', active: true }];
+    const po = rig.B.parseText(JSON.stringify(Object.assign({}, other, { digests: await rig.B.digestsOf(other.data) })));
+    const r3 = await rig.B.restore(po, { fileName: 'backup-b.json' });
+    const logAfter3 = rig.store.data.auditLog || [];
+    const id3 = (logAfter3[logAfter3.length - 1] || {}).id;
+    const ok = !!id1 && id1 === id2 && id3 && id3 !== id1 && logAfter2.length === logAfter1.length && r1.verified === true && r2.verified === true && r3.verified === true;
+    return { ok, detail: JSON.stringify({ id1, id2, sameOnRetry: id1 === id2, id3, differsForOtherContent: id3 !== id1, logLen1: logAfter1.length, logLen2: logAfter2.length, verified: [r1.verified, r2.verified, r3.verified] }) };
+  });
+
+  /* REV-164 (condition 3): التحقق بعد الكتابة بيستثني سجل العمليات، وبيتحقق من السطر
+     نفسه بدل ما يقارن محتواه بالملف — وإلا استعادة ناجحة تتقال عليها «فشلت». */
+  await runA('I436', 'a restore that appended its audit line still verifies as successful, and the line is there exactly once', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const p = rig.B.parseText(JSON.stringify(b));
+    let err = null, res = null;
+    try { res = await rig.B.restore(p, { fileName: 'backup-a.json' }); } catch (e) { err = String((e && e.message) || e); }
+    const log = rig.store.data.auditLog || [];
+    const restoreLines = log.filter(r => r && r.eventType === 'restore');
+    const ok = !err && res && res.verified === true && restoreLines.length === 1 && !!restoreLines[0].id && restoreLines[0].fileName === 'backup-a.json';
+    return { ok, detail: JSON.stringify({ err, verified: res && res.verified, lines: restoreLines.length, id: restoreLines[0] && restoreLines[0].id, fileName: restoreLines[0] && restoreLines[0].fileName }) };
+  });
+
+  /* REV-164: استعادة التزمت كتابتها وبعدين فشل التحقق — الحدثان حصلوا، والسجل بيقول
+     الاتنين: سطر الاستعادة وسطر إنها اترجعت. السجل ملحق، فمفيش حذف ولا إعادة كتابة. */
+  await runA('I437', 'a restore that fails verification keeps its line and appends a second one saying it was rolled back', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const p = rig.B.parseText(JSON.stringify(b));
+    let err = null;
+    try { await rig.B.restore(p, { fileName: 'backup-a.json', __failAfterWrite: true }); } catch (e) { err = String((e && e.message) || e); }
+    const log = rig.store.data.auditLog || [];
+    const lines = log.filter(r => r && r.eventType === 'restore');
+    const first = lines.find(r => !r.rolledBack) || {};
+    const rolled = lines.find(r => r.rolledBack) || {};
+    const ok = !!err && /فشلت الاستعادة/.test(err) && lines.length === 2 && !!first.id && rolled.restores === first.id && rolled.id !== first.id;
+    return { ok, detail: JSON.stringify({ err: err && err.slice(0, 80), lines: lines.length, firstId: first.id, rolledId: rolled.id, restores: rolled.restores, reason: rolled.reason && rolled.reason.slice(0, 60) }) };
   });
 
   return r;
