@@ -388,5 +388,78 @@ export async function runFlows2() {
     return { ok: legacy.ok === true && rows.length === 10 && absent.length === 4 && carriesCurrent && presentShown, detail: JSON.stringify({ rows: rows.length, absent: absent.length, carriesCurrent, presentShown, hasPresent: !!legacy.present }) };
   });
 
+  /* Muse row 287: استرجاع نسخة الأمان وإعادة الضبط بيستبدلوا كل حاجة، فالتأكيد لازم يسمّي
+     الأقسام العشرة وعدد كل واحد منها. الفحص بيدوس الزرار الحقيقي وبياخد items اللي
+     الدايلوج استلمها — الشكل اللي الدايلوج بيتبني منه، مش نص مرسوم. */
+  const SECTIONS = { students: 'المخدومون', servants: 'الخدام', meetings: 'الاجتماعات', attendance: 'سجلات الحضور', distributions: 'فقرات التوزيعات', settings: 'الإعدادات', auditLog: 'سجل العمليات', outreach: 'سجلات التواصل والافتقاد', rounds: 'جولات الافتقاد', roundItems: 'بنود الجولات' };
+
+  function sectionsIn(text) {
+    const out = {};
+    for (const [k, label] of Object.entries(SECTIONS)) {
+      const re = new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*:\\s*(\\d+)');
+      const m = re.exec(text);
+      if (m) out[k] = Number(m[1]);
+    }
+    return out;
+  }
+  const sameCounts = (got, want) => Object.keys(SECTIONS).every(k => got[k] === want[k]);
+  const lineWith = (items, needle) => (items || []).find(l => String(l).includes(needle)) || '';
+
+  await runA('I429', 'the safety-copy restore confirmation names all ten sections and carries both counts, the backup side and the current side', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    await rig.B.createSafetyBackup('before-restore');
+    const cur = seedData();
+    cur.students.push({ id: 'S3', name: 'كيرلس', grade: 'ثانية ثانوي', active: true });
+    cur.meetings.push({ id: 'M2', date: '2026-12-26', name: 'اجتماع تاني', status: 'finished', lifecycle: 'finished', segments: [], classAssignments: [] });
+    const seen = [];
+    const sb = makeSandbox({ document: rig.doc, toast: () => {} });
+    sb.KTData = { state: cur, readAll: async () => cur, on: () => {}, off: () => {}, setRestoreMode: () => {} };
+    sb.KTBackup = rig.B;
+    sb.KTAttendance = { hasPending: () => false, forgetAll: () => {} };
+    sb.KTDB = rig.sb.KTDB;
+    sb.KTRole = { isAdmin: () => true, guardExport: () => true };
+    sb.askDialog = async (o) => { seen.push(o); return false; };
+    sb.KTManager = { requireIfSet: async () => true, isSet: () => false };
+    sb.fmtDateTime = x => String(x || '');
+    sb.esc = x => String(x == null ? '' : x);
+    load(sb, 'settings-ui.js');
+    sb.KTSettings.wire();
+    rig.doc.els['restoreSafetyBtn'].click();
+    for (let i = 0; i < 10; i++) await new Promise(res => setTimeout(res, 0));
+    const items = (seen[0] || {}).items || [];
+    const gotBackup = sectionsIn(lineWith(items, 'النسخة تحتوي'));
+    const gotCurrent = sectionsIn(lineWith(items, 'حالتك الحالية'));
+    const wantBackup = rig.B.countsOf(seedData()), wantCurrent = rig.B.countsOf(cur);
+    const ok = seen.length === 1 && sameCounts(gotBackup, wantBackup) && sameCounts(gotCurrent, wantCurrent) && wantCurrent.students !== wantBackup.students;
+    return { ok, detail: JSON.stringify({ dialogs: seen.length, backupSections: Object.keys(gotBackup).length, currentSections: Object.keys(gotCurrent).length, gotBackup, wantBackup, gotCurrent, wantCurrent }) };
+  });
+
+  await runA('I430', 'the reset confirmation names all ten sections and their current counts before anything is wiped', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const cur = seedData();
+    cur.students.push({ id: 'S3', name: 'كيرلس', grade: 'ثانية ثانوي', active: true });
+    cur.rounds.push({ id: 'R2', name: 'جولة تانية', from: '2026-12-15', to: '2026-12-28', status: 'open' });
+    const seen = [];
+    const sb = makeSandbox({ document: rig.doc, toast: () => {} });
+    sb.KTData = { state: cur, readAll: async () => cur, on: () => {}, off: () => {}, setRestoreMode: () => {} };
+    sb.KTBackup = rig.B;
+    sb.KTAttendance = { hasPending: () => false, forgetAll: () => {} };
+    sb.KTDB = rig.sb.KTDB;
+    sb.KTRole = { isAdmin: () => true, guardExport: () => true };
+    sb.askDialog = async (o) => { seen.push(o); return false; };
+    sb.KTManager = { requireIfSet: async () => true, isSet: () => false };
+    sb.fmtDateTime = x => String(x || '');
+    sb.esc = x => String(x == null ? '' : x);
+    load(sb, 'settings-ui.js');
+    sb.KTSettings.wire();
+    rig.doc.els['resetDataBtn'].click();
+    for (let i = 0; i < 10; i++) await new Promise(res => setTimeout(res, 0));
+    const items = (seen[0] || {}).items || [];
+    const got = sectionsIn(lineWith(items, 'هيتأثر'));
+    const want = rig.B.countsOf(cur);
+    const ok = seen.length === 1 && sameCounts(got, want) && want.students === 3;
+    return { ok, detail: JSON.stringify({ dialogs: seen.length, sections: Object.keys(got).length, got, want }) };
+  });
+
   return r;
 }
