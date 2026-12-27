@@ -184,10 +184,20 @@
     /* FIX-063: التطبيق بيكتب كل الأقسام حتى لو فاضية، فملف حديث ناقص قسم معناه ملف
        ناقص أو مش من التطبيق - والاستعادة كانت بتقرا النقص كأنه «فاضي» وتمسح القسم.
        الملفات القديمة (legacy، أو إصدار 1) ما كانتش بتشيل الأقسام دي أصلًا، فما تتغيرش. */
-    if (kind === 'v1' && info.backupSchemaVersion >= 2) {
+    /* FIX-063: ملف ناقص قسم كان بيتقرا كأن القسم فاضي، والاستعادة بتمسحه. الرفض مش
+       على «إصدار 2 وما فوق» بشكل أعمى: البصمات هي الدليل الأقوى (كل بناء بيكتبها
+       بيغطي كل الأقسام)، ومن غيرها بنسأل إصدار التطبيق اللي كتب الملف — الجولات
+       دخلت في 2.10، فبناء أقدم ما بيكتبهاش وملفه ما يترفضش. */
+    if (kind === 'v1') {
       const absent = ['auditLog', 'outreach', 'rounds', 'roundItems'].filter(k => data[k] === undefined);
       if (absent.length) {
-        return { ok: false, error: 'الملف ناقص أقسام: ' + absent.join('، ') + '.\nالنسخ اللي بيعملها التطبيق بتحتوي كل الأقسام حتى لو فاضية، فغيابها معناه إن الملف ناقص أو مش من التطبيق. لم يتم تغيير أي بيانات.' };
+        const dig = info.digests || null;
+        const digSays = !!dig && absent.some(k => typeof dig[k] === 'string');
+        const vp = String(info.appVersion || '').split('.').map(n => parseInt(n, 10));
+        const verSays = !dig && info.backupSchemaVersion >= 2 && (vp[0] > 2 || (vp[0] === 2 && vp[1] >= 10));
+        if (digSays || verSays) {
+          return { ok: false, error: 'الملف ناقص أقسام: ' + absent.join('، ') + '.\nالنسخ اللي بيعملها التطبيق بتحتوي كل الأقسام حتى لو فاضية، فغيابها معناه إن الملف ناقص أو مش من التطبيق. لم يتم تغيير أي بيانات.' };
+        }
       }
     }
     const full = { students: data.students, meetings: data.meetings, attendance: data.attendance, servants: data.servants || [], auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [], settings: data.settings || {} };
