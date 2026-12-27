@@ -1776,9 +1776,12 @@
     /* سجل الجهاز قبل الكتابة: التحقق بعده بيقارن بيه بدل ما يقارن بعدد سجلات الملف،
        لأن الكتابة بتحتفظ بالسجل وبتضيف سطر واحد. من غيره كل استعادة ناجحة كانت
        بتتقال عليها «فشلت الاستعادة». */
-    const logBefore = clearFirst && s.auditLog && typeof s.auditLog.getAll === 'function'
-      ? (await DB.reqP(s.auditLog.getAll())).map(r => r && r.id)
-      : null;
+    /* لو المخزن ما بيوفرش getAll فالتحقق ما يقدرش يقارن السجل، وده ما ينفعش يعدي
+       بصمت: استعادة مش قادرة تتحقق من نفسها لازم تفشل بصوت عالي، مش تعلن نجاح. */
+    if (clearFirst && (!s.auditLog || typeof s.auditLog.getAll !== 'function')) {
+      throw new Error('writeFull: مش قادر أقرا سجل العمليات قبل الكتابة، فالتحقق بعدها ما يقدرش يتأكد إن السطر اتكتب.');
+    }
+    const logBefore = clearFirst ? (await DB.reqP(s.auditLog.getAll())).map(r => r && r.id) : null;
     if (clearFirst) for (const n of ALL_DATA_STORES) { if (n === 'auditLog') continue; await DB.reqP(s[n].clear()); }
     for (const n of ENTITY_STORES) {
       if (clearFirst && n === 'auditLog') continue;

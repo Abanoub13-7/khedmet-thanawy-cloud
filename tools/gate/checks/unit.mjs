@@ -2807,6 +2807,7 @@ export async function runUnit() {
         ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach', 'rounds', 'roundItems', 'settings', 'metadata'].forEach(n => {
           st[n] = {
             clear: () => { calls.clear.push(n); const r = {}; Promise.resolve().then(() => { r.result = undefined; if (r.onsuccess) r.onsuccess(); }); return r; },
+            getAll: () => { const r = {}; Promise.resolve().then(() => { r.result = n === 'auditLog' ? (d.auditLog || []) : []; if (r.onsuccess) r.onsuccess(); }); return r; },
             put: rec => { calls.put.push(n); const r = {}; Promise.resolve().then(() => { r.result = rec; if (r.onsuccess) r.onsuccess(); }); return r; },
           };
         });
@@ -2843,6 +2844,7 @@ export async function runUnit() {
         ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach', 'rounds', 'roundItems', 'settings', 'metadata'].forEach(n => {
           st[n] = {
             clear: () => { calls.clear.push(n); const r = {}; Promise.resolve().then(() => { r.result = undefined; if (r.onsuccess) r.onsuccess(); }); return r; },
+            getAll: () => { const r = {}; Promise.resolve().then(() => { r.result = n === 'auditLog' ? (d.auditLog || []) : []; if (r.onsuccess) r.onsuccess(); }); return r; },
             put: rec => { calls.put.push(n + ':' + ((rec && rec.id) || '')); const r = {}; Promise.resolve().then(() => { r.result = rec; if (r.onsuccess) r.onsuccess(); }); return r; },
           };
         });
@@ -5951,6 +5953,62 @@ export async function runUnit() {
       };
     });
   }
+  /* I441: the restore's own post-write check has to be driven by the REAL replaceAll.
+     Every other restore rig here stubs replaceAll, and that is how a successful restore came to
+     be announced as failed (Muse, 27 Dec, on 23aeedb): the real replaceAll keeps the device log
+     and appends the restore line, then compared that log against the file's own log exactly. The
+     fake below is IndexedDB only — data-service and backup-service are the real files. */
+  await run('I441', 'a restore through the real replaceAll verifies, and a restore line that never landed is refused', async () => {
+    const seed = {
+      servants: [{ id: 'V1', name: 'خادم', active: true }],
+      students: [{ id: 'S1', name: 'كيرلس', grade: 'تانية ثانوي', active: true }],
+      auditLog: [{ id: 'AU-old-1', eventType: 'login', timestamp: '2026-12-19T10:00:00.000Z', actor: 'خادم' }],
+    };
+    const parsed = {
+      ok: true, kind: 'v1',
+      data: { servants: [], students: [], meetings: [], attendance: [], auditLog: [], outreach: [], rounds: [], roundItems: [], settings: {} },
+      info: { backupSchemaVersion: 3, appVersion: '2.11.60', createdAt: '2026-12-27T10:00:00.000Z', dataVersion: 1, digests: null },
+      counts: { servants: 0, students: 0, meetings: 0, attendance: 0, distributions: 0, auditLog: 0, outreach: 0, rounds: 0, roundItems: 0, settings: 0 },
+      present: {},
+    };
+    const env = dropLogPut => {
+      const db = makeFakeDB(seed);
+      if (dropLogPut) {
+        const rows = db.tables.auditLog;
+        db.tables.auditLog = new Proxy(rows, {
+          get(t, p) {
+            if (p === 'push') return () => t.length;      /* the log write that never lands */
+            const v = Reflect.get(t, p);
+            return typeof v === 'function' ? v.bind(t) : v;
+          },
+        });
+      }
+      const sb = makeSandbox({ KTDB: db.DB, migrate: d => d });
+      load(sb, 'data-service.js');
+      load(sb, 'backup-service.js');
+      return { sb, B: sb.KTBackup, db };
+    };
+
+    const good = env(false);
+    let res = null, err = null;
+    try { res = await good.B.restore(parsed, { fileName: 'rig.json' }); } catch (e) { err = e; }
+    const ids = good.db.tables.auditLog.map(r => r.id);
+    const completes = !err && !!res && res.verified === true
+      && ids.includes('AU-old-1') && ids.filter(x => String(x).startsWith('AU-restore-')).length === 1;
+
+    const dropped = env(true);
+    let err2 = '';
+    try { await dropped.B.restore(parsed, { fileName: 'rig.json' }); } catch (e) { err2 = String(e && e.message); }
+    const ids2 = dropped.db.tables.auditLog.map(r => r.id);
+    const refused = /فشلت الاستعادة/.test(err2) && /سطر مفقود/.test(err2)
+      && !ids2.some(x => String(x).startsWith('AU-restore-'));
+
+    return {
+      ok: completes && refused,
+      detail: JSON.stringify({ verified: res && res.verified, restoreErr: err && String(err.message).slice(0, 140), log: ids, dropErr: err2.slice(0, 140), logAfterDrop: ids2 }),
+    };
+  });
+
       return r;
     })();
   }
