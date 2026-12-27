@@ -2444,5 +2444,28 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : tables.length + ' tables and ' + keyed.length + ' keyed stores all exclude test rows' };
   });
 
+  /* I422: الملخص بيتكتب في ملف كمان، مش في الستريم بس — السجل اللي بيتقطع بيضيّع الأرقام. */
+  r.check('I422', 'the gate writes its summary to a file: every layer count, every skip with its reason, and a verdict line', () => {
+    const src = read('tools/gate/gate.mjs');
+    const bad = [];
+    if (!/KTGATE_SUMMARY/.test(src)) bad.push('no KTGATE_SUMMARY override');
+    if (!/writeFileSync\(/.test(src)) bad.push('nothing is written to a file');
+    if (!/verdict:/.test(src)) bad.push('no verdict line');
+    if (!/SKIP/.test(src)) bad.push('skips are not recorded with a reason');
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'summary file, skip reasons and verdict all present' };
+  });
+
+  /* I424: process.exit بعد طباعة كبيرة بيضيّع آخر الستريم على pipe، وexitCode لوحده بيسيب
+     العملية عايشة. الصح: اكتب الحكم، استنى الكتابة تتصرف، وبعدين اخرج بالكود. */
+  r.check('I424', 'the gate writes its verdict, waits for stdout to drain, and only then exits with its code', () => {
+    const src = read('tools/gate/gate.mjs');
+    const bad = [];
+    if (!/process\.stdout\.write\([^;]*=>\s*process\.exit\(/.test(src)) bad.push('the exit is not inside the stdout write callback');
+    if (!/GATE GREEN/.test(src)) bad.push('no verdict line');
+    const outside = src.split('process.stdout.write(').slice(1).join('');
+    if (/process\.exit\(/.test(outside.replace(/=>\s*process\.exit\(/g, ''))) bad.push('a process.exit() call sits outside the write callback');
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'verdict written, drained, then exit with the code' };
+  });
+
   return r;
 }

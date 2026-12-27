@@ -13,7 +13,7 @@
  */
 import { runStatic } from './checks/static.mjs';
 import { versionsOf as versionVersionsOf, compare as versionCompare } from './check-version-unified.mjs';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -107,5 +107,45 @@ if (json) {
 }
 
 const failed = summary.some(s => s.failed.length) || (strict && summary.some(s => s.skipped));
-console.log(failed ? '\nGATE RED' : '\nGATE GREEN');
-process.exit(failed ? 1 : 0);
+
+/* الملخص بيتكتب في ملف كمان، مش في الستريم بس: السجل اللي بيتقطع بيضيّع الأرقام،
+   والملف هو الإثبات. المسار من KTGATE_SUMMARY وإلا gate-summary.txt في جذر الريبو. */
+function summaryText(verdict) {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  let sha = 'unknown', version = 'unknown';
+  try { sha = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch (_) { /* مش ريبو */ }
+  try { version = versionVersionsOf(rel => { try { return readFileSync(join(root, rel), 'utf8'); } catch (_) { return null; } }).APP_VERSION || 'unknown'; } catch (_) { /* تجاهل */ }
+  const lines = [];
+  lines.push('GATE SUMMARY');
+  lines.push('commit: ' + sha);
+  lines.push('version: ' + version);
+  lines.push('time: ' + new Date().toISOString());
+  lines.push('mode: ' + (fast ? '--fast' : 'full') + (strict ? ' --strict' : '') + (json ? ' --json' : ''));
+  lines.push('layers:');
+  for (const s2 of summary) {
+    if (s2.skipped) lines.push('  ' + s2.layer + ': SKIP — ' + s2.skipped);
+    else lines.push('  ' + s2.layer + ': ' + s2.passed + '/' + s2.total);
+    for (const f of s2.failed) lines.push('    FAIL ' + f);
+  }
+  const total = summary.reduce((n, s2) => n + (s2.skipped ? 0 : s2.total), 0);
+  const passed = summary.reduce((n, s2) => n + (s2.skipped ? 0 : s2.passed), 0);
+  lines.push('checks: ' + passed + '/' + total);
+  lines.push('skips: ' + (summary.filter(s2 => s2.skipped).length || 'none'));
+  lines.push('verdict: ' + verdict);
+  return lines.join('\n') + '\n';
+}
+
+const verdict = failed ? 'GATE RED' : 'GATE GREEN';
+try {
+  const out = process.env.KTGATE_SUMMARY || join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'gate-summary.txt');
+  mkdirSync(dirname(out), { recursive: true });
+  writeFileSync(out, summaryText(verdict), 'utf8');
+  if (!json) console.log('summary file: ' + out);
+} catch (e) {
+  console.log('summary file could not be written: ' + (e && e.message ? e.message : String(e)));
+}
+
+/* اطبع الحكم، استنى الكتابة تتصرف، وبعد كده اخرج بالكود: process.exit لوحده بيرمي آخر
+   جزء من الستريم، وprocess.exitCode لوحده بيسيب العملية عايشة لو فيه handle مفتوح. */
+const verdictLine = failed ? '\nGATE RED\n' : '\nGATE GREEN\n';
+process.stdout.write(verdictLine, () => process.exit(failed ? 1 : 0));
