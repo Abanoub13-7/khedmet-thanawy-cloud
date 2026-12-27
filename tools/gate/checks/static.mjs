@@ -2467,5 +2467,173 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'verdict written, drained, then exit with the code' };
   });
 
+  /* I426: 0031/0032/0033 غيّرت جسمين فقط. المرآة في schema.sql كانت لسه على الجسم
+     القديم، والفرق ده ما كانش بيوقفه حاجة غير بوابة الانحراف اللي بتشتغل في CI بس.
+     الفحص ده بيمسك الجسمين نفسهم: حذف بيسيب شاهد قبر، وput على صف عليه شاهد قبر بيترفض،
+     والاستعادة محصورة على admin/test_admin. */
+  r.check('I426', 'the deployed kt__apply leaves a tombstone for every deleted row and kt_apply refuses a put on a tombstoned row', () => {
+    const sql = read('supabase/schema.sql');
+    const grab = name => {
+      const m = new RegExp('create\\s+or\\s+replace\\s+function\\s+public\\.' + name + '\\s*\\(', 'i').exec(sql);
+      if (!m) return null;
+      const end = sql.indexOf('$function$;', m.index);
+      return end === -1 ? null : sql.slice(m.index, end);
+    };
+    const inner = grab('kt__apply');
+    const outer = grab('kt_apply');
+    const bad = [];
+    if (!inner) bad.push('kt__apply not found in schema.sql');
+    else if (!/insert into public\.kt_tombstones/i.test(inner)) bad.push('the clear branch does not write a tombstone');
+    else {
+      /* 0033: التعبير نفسه لازم يبقى اللي في المرآة. coalesce(t.rev, 0) بيفشل على جدول
+         من غير عمود rev، فالشاهد لازم يقرا العمود لو موجود ويرجع 0 لو مش موجود. */
+      const ins = inner.slice(inner.search(/insert into public\.kt_tombstones/i));
+      const stmt = ins.slice(0, 900);
+      const readsRev = /to_jsonb\(\s*t\s*\)\s*->>\s*(''|')rev(''|')/.test(stmt);
+      const oldForm = /coalesce\(\s*t\.rev\s*,/.test(stmt);
+      if (!readsRev) bad.push('the tombstone insert does not read the rev through to_jsonb');
+      if (oldForm) bad.push('the tombstone insert still uses coalesce(t.rev, 0)');
+    }
+    if (!outer) bad.push('kt_apply not found in schema.sql');
+    else {
+      if (!/kt_tombstones/i.test(outer)) bad.push('kt_apply does not consult kt_tombstones');
+      if (!/الاستعادة لأمين الخدمة بس/.test(outer)) bad.push('the restore refusal is not role-bound');
+    }
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'tombstone written on delete, refused on put, restore role-bound' };
+  });
+
+  /* I431: المرآة في schema.sql لازم تتبع سلسلة المايجريشنز — مش دليل إنها بتساوي الإنتاج
+     (ده شغل بوابة الانحراف اللي بتقرا من الداتابيز، والـCI مش بيوصلها). القواعد: الوسم
+     بيتقرا من النص مش بيتفترض $function$، التعليقات بتتشال قبل الاستخراج، آخر تعريف في
+     ترتيب الملف داخل أعلى مايجريشن مرقّم هو اللي بيتقارن، والمفتاح اسم + توقيع عشان
+     overload شرعي ما يعملش أحمر كاذب، والمقارنة بتضغط المسافات عشان إعادة تصدير
+     بيتغيّر فيها التنسيق بس ما تعملش أحمر كاذب. التوقيع نفسه بيتقارن كمان، عشان
+     مايجريشن بيشيل پارامتر والجسم زي ما هو ما يعدّيش. */
+  r.check('I431', 'the mirror in supabase/schema.sql follows the migration chain (it does not prove it matches production)', () => {
+    const stripComments = sql => sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '');
+    const collapse = s => String(s).replace(/\s+/g, ' ').trim();
+    /* التوقيع من التصدير بيتغيّر شكلًا: int بيطلع integer، وdefault بيتشال. المفتاح
+       بياخد الاسم والنوع بس، عشان اختلاف كتابة النوع ما يعملش أحمر كاذب، والپارامتر
+       اللي بيتشال أو يتغيّر نوعه يفضل يبان. */
+    const TYPE_ALIAS = { int: 'integer', int4: 'integer', int8: 'bigint', bool: 'boolean', varchar: 'character varying', timestamptz: 'timestamp with time zone', float8: 'double precision', float4: 'real', decimal: 'numeric', timetz: 'time with time zone', 'timestamp': 'timestamp without time zone' };
+    const splitArgs = t => {
+      const out = []; let depth = 0, cur = '';
+      for (const ch of t) {
+        if (ch === '(') depth++;
+        if (ch === ')') depth--;
+        if (ch === ',' && depth === 0) { out.push(cur); cur = ''; continue; }
+        cur += ch;
+      }
+      if (cur.trim()) out.push(cur);
+      return out;
+    };
+    const argKey = a => {
+      const t = collapse(a).toLowerCase().split(/\s+default\s+/)[0].trim();
+      if (!t) return '';
+      const parts = t.split(' ');
+      if (parts.length < 2) return t;
+      const name = parts[0], type = parts.slice(1).join(' ').replace(/\s*\(\s*/g, '(').replace(/\s*\)/g, ')').replace(/\s*,\s*/g, ',');
+      return name + ' ' + (TYPE_ALIAS[type] || type);
+    };
+    const sigKey = t => splitArgs(t).map(argKey).join(', ');
+    const sigOf = (sql, open) => {
+      let depth = 0;
+      for (let i = open; i < sql.length; i++) {
+        if (sql[i] === '(') depth++;
+        else if (sql[i] === ')') { depth--; if (depth === 0) return { text: sql.slice(open + 1, i), end: i }; }
+      }
+      return null;
+    };
+    const definitions = sql => {
+      const out = [];
+      const re = /create\s+or\s+replace\s+function\s+public\.([a-z0-9_]+)\s*\(/ig;
+      let m;
+      while ((m = re.exec(sql))) {
+        const name = m[1].toLowerCase();
+        const sig = sigOf(sql, sql.indexOf('(', m.index));
+        if (!sig) break;
+        const tagM = /\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(sig.end));
+        if (!tagM) { re.lastIndex = sig.end + 1; continue; }
+        const tag = tagM[0];
+        const bodyStart = sig.end + tagM.index + tag.length;
+        const close = sql.indexOf(tag, bodyStart);
+        if (close === -1) { re.lastIndex = bodyStart; continue; }
+        out.push({ name, sig: sigKey(sig.text), tag, body: collapse(sql.slice(bodyStart, close)) });
+        re.lastIndex = close + tag.length;
+      }
+      return out;
+    };
+    const dir = nodePath.join(ROOT, 'supabase', 'migrations');
+    const files = nodeFs.readdirSync(dir).filter(f => /^\d{4}/.test(f) && f.endsWith('.sql')).sort();
+    if (!files.length) return { ok: false, detail: 'no migration files found under supabase/migrations' };
+    const latest = new Map();
+    for (const f of files) {
+      for (const d of definitions(stripComments(nodeFs.readFileSync(nodePath.join(dir, f), 'utf8')))) {
+        latest.set(d.name + '(' + d.sig + ')', { file: f, tag: d.tag, sig: d.sig, body: d.body });
+      }
+    }
+    const mirrorDefs = definitions(stripComments(read('supabase/schema.sql')));
+    const mirror = new Map(mirrorDefs.map(d => [d.name + '(' + d.sig + ')', d]));
+    const byName = new Map();
+    for (const d of mirrorDefs) { const l = byName.get(d.name) || []; l.push(d.sig); byName.set(d.name, l); }
+    const bad = [];
+    for (const [key, v] of latest) {
+      const name = key.slice(0, key.indexOf('('));
+      if (!mirror.has(key)) {
+        const other = byName.get(name);
+        bad.push(other && other.length
+          ? name + ': the migration chain ends at (' + v.sig + ') in ' + v.file + ' but schema.sql only has (' + other.join('), (') + ')'
+          : name + ': defined in ' + v.file + ' but missing from schema.sql');
+        continue;
+      }
+      if (mirror.get(key).body !== v.body) bad.push(name + '(' + v.sig + '): schema.sql does not carry the body from ' + v.file + ' (' + v.tag + ')');
+    }
+    return { ok: bad.length === 0, detail: bad.length ? bad.slice(0, 6).join(' | ') : latest.size + ' function signatures across ' + files.length + ' migrations all match schema.sql' };
+  });
+
+  /* I432: مجموعة الجداول في المرآة هي اللي المايجريشنز بتعملها — مفيش اتجاه واحد بس.
+     الحاجات اللي الفحص ده بيتعامل معاها عن قصد:
+     - الإسقاط: create بعده drop في مايجريشن أحدث معناها الجدول مش موجود، فالمرآة اللي
+       لسه فيها الجدول بتفشل (اتحاد الـcreate لوحده كان هيبقى أخضر كاذب هنا).
+     - إعادة التسمية: alter table ... rename to بتتبع الاسم الجديد، عشان rename شرعي
+       ما يعملش أحمر في الاتجاهين.
+     - DO block باسم محسوب: بيتشال قبل المسح، فالفحص مش بيحاول يقراه ومش بيخش في أحمر
+       كاذب؛ ومعناه إنه أعمى عن الجدول ده في الاتجاهين — ده مقبول ومكتوب في العنوان.
+     - الفلترة على public. بس، فأي جدول من extension أو schema تانية مش بيدخل المقارنة.
+     الاتجاه التاني (جدول في الإنتاج ومش هنا) مش من شغل الفحص ده: قسم tables في تصدير
+     الانحراف هو اللي بيقيسه، والفحص ده ما يقدرش يشوفه. */
+  r.check('I432', "the mirror's table set is what the migrations create (a table that exists only in production is invisible here — the drift export's tables section owns that direction)", () => {
+    const stripComments = sql => sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '');
+    const stripDo = sql => sql.replace(/do\s+\$([A-Za-z_][A-Za-z0-9_]*)?\$[\s\S]*?\$\1\$/gi, ' ');
+    const dir = nodePath.join(ROOT, 'supabase', 'migrations');
+    const files = nodeFs.readdirSync(dir).filter(f => /^\d{4}/.test(f) && f.endsWith('.sql')).sort();
+    if (!files.length) return { ok: false, detail: 'no migration files found under supabase/migrations' };
+    const created = new Set();
+    const re = /(create\s+table\s+(?:if\s+not\s+exists\s+)?|drop\s+table\s+(?:if\s+exists\s+)?|alter\s+table\s+(?:if\s+exists\s+)?)((?:public\.)?)([a-z0-9_]+)([^;]*)/gi;
+    for (const f of files) {
+      const sql = stripDo(stripComments(nodeFs.readFileSync(nodePath.join(dir, f), 'utf8')));
+      let m;
+      while ((m = re.exec(sql))) {
+        const verb = m[1].toLowerCase().replace(/\s+/g, ' ');
+        if (m[2] && m[2].toLowerCase() !== 'public.') continue;
+        const name = m[3].toLowerCase();
+        if (verb.startsWith('create table')) created.add(name);
+        else if (verb.startsWith('drop table')) created.delete(name);
+        else {
+          const rn = /rename\s+to\s+(?:public\.)?([a-z0-9_]+)/i.exec(m[4] || '');
+          if (rn && created.delete(name)) created.add(rn[1].toLowerCase());
+        }
+      }
+    }
+    const mirrorSql = stripComments(read('supabase/schema.sql'));
+    const mirror = new Set([...mirrorSql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?public\.([a-z0-9_]+)/gi)].map(m => m[1].toLowerCase()));
+    const missing = [...created].filter(t => !mirror.has(t)).sort();
+    const extra = [...mirror].filter(t => !created.has(t)).sort();
+    const bad = [];
+    if (missing.length) bad.push('the migrations create but schema.sql lacks: ' + missing.join(', '));
+    if (extra.length) bad.push('schema.sql carries but the migrations do not create: ' + extra.join(', '));
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : created.size + ' tables across ' + files.length + ' migrations, exactly the set in schema.sql' };
+  });
+
   return r;
 }
