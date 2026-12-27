@@ -110,11 +110,14 @@ try {
 } catch (e) {
   idIssues.push('known-duplicate-ids.json could not be read: ' + (e && e.message ? e.message : String(e)));
 }
+const idResults = [{ id: 'I438', label: 'no check id appears more often than the count recorded for it, so a FAIL names one assertion', ok: idIssues.length === 0, detail: idIssues.slice(0, 8).join(' | ') }];
 layers.push({
   name: 'L9 check ids',
   passed: idIssues.length ? 0 : 1,
   total: 1,
-  results: [{ id: 'I438', label: 'no check id appears more often than the count recorded for it, so a FAIL names one assertion', ok: idIssues.length === 0, detail: idIssues.slice(0, 8).join(' | ') }],
+  results: idResults,
+  /* من غير print الطبقة كانت بتطلع «SKIP not run» وأحمرها ما كانش بيقول سببه. */
+  print: () => idResults.forEach(x => console.log((x.ok ? 'ok    ' : 'FAIL  ') + '[' + x.id + '] ' + x.label + (x.detail ? '  — ' + x.detail : ''))),
 });
 
 /* ------------------------------------------------------------- reporting */
