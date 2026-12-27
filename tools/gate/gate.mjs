@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 /* tools/gate/gate.mjs — the quality gate.
  *
- *   node tools/gate.mjs                  full run (L1 + L2 + L3 + L4 if a browser is available)
- *   node tools/gate.mjs --fast           L1 only (static, no unit/contract/browser)
+ *   node tools/gate.mjs                  full run (L0 version, L1 static, L2 unit, L3 contract,
+ *                                        L5 flows, L6 dialogs, L4 browser - the browser layer
+ *                                        runs last and reports SKIP when no Chrome is available)
+ *   node tools/gate.mjs --fast           L0 version + L1 static only (no unit/contract/flows/dialogs/browser)
  *   node tools/gate.mjs --update-manifest  regenerate the precache manifest (after a VERSION bump)
  *   node tools/gate.mjs --json           machine-readable summary
  *
