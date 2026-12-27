@@ -361,5 +361,31 @@ export async function runFlows2() {
     const missing = keys.filter(k => !html.includes(labels[k]));
     return { ok: missing.length === 0 && /pi-table/.test(html), detail: JSON.stringify({ keys: keys.length, missing, table: /pi-table/.test(html), boxLen: html.length }) };
   });
+  /* Muse row 287: الأقسام العشرة بتتعرض دايمًا. اللي مش في الملف بيتعرض بعدد الحالي
+     اللي هيتمسح، مش سطر مخفي ومش صفر. الفحص بينادي باني الصفوف نفسه اللي الدايلوج بيستخدمه. */
+  await runA('I428', 'a backup missing a section shows the current count that will be wiped, not a hidden row and not a zero', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const sb = makeSandbox({ document: rig.doc, toast: () => {} });
+    sb.KTData = { state: seedData(), readAll: async () => seedData(), on: () => {}, off: () => {}, setRestoreMode: () => {} };
+    sb.KTBackup = rig.B;
+    sb.KTAttendance = { hasPending: () => false };
+    sb.KTDB = rig.sb.KTDB;
+    sb.KTRole = { isAdmin: () => true, guardExport: () => true };
+    sb.askDialog = async () => false;
+    sb.KTManager = { requireIfSet: async () => true, isSet: () => false };
+    sb.fmtDateTime = x => String(x || '');
+    sb.esc = x => String(x == null ? '' : x);
+    load(sb, 'settings-ui.js');
+    const cur = { students: 5, servants: 2, meetings: 3, attendance: 9, distributions: 0, settings: 4, auditLog: 7, outreach: 6, rounds: 2, roundItems: 11 };
+    /* ملف فيه خمسة أقسام بس: الأربعة الباقية (والفقرات) مش موجودة */
+    const rows = sb.KTSettings._restoreRows({ students: 1, servants: 1, meetings: 1, attendance: 1, settings: 1 }, cur);
+    const byLabel = Object.fromEntries(rows.map(r => [r[0], r]));
+    const missingLabels = ['جولات الافتقاد', 'بنود الجولات', 'سجلات التواصل والافتقاد', 'سجل العمليات'];
+    const absent = missingLabels.filter(l => byLabel[l] && byLabel[l][3] === false);
+    const keyOf = { 'جولات الافتقاد': 'rounds', 'بنود الجولات': 'roundItems', 'سجلات التواصل والافتقاد': 'outreach', 'سجل العمليات': 'auditLog' };
+    const carriesCurrent = missingLabels.every(l => byLabel[l] && Number(byLabel[l][2]) === cur[keyOf[l]]);
+    return { ok: rows.length === 10 && absent.length === 4 && carriesCurrent, detail: JSON.stringify({ rows: rows.length, absent: absent.length, carriesCurrent }) };
+  });
+
   return r;
 }

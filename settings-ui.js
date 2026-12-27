@@ -168,11 +168,13 @@
     }
     restoreParsed = r;
     const cur = KTBackup.countsOf(KTData.state);
-    const row = (l, a, b) => `<tr><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
+    const row = (l, a, b, inFile) => inFile === false
+      ? `<tr><td>${l}</td><td class="muted">مش في الملف</td><td><b>${b}</b> <span class="muted">هيتمسح</span></td></tr>`
+      : `<tr><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
     box.innerHTML = `
       <div class="pi-file"><b>${esc(f.name)}</b><span>${r.kind === 'legacy' ? 'نسخة قديمة — ستُحوَّل تلقائيًا' : 'نسخة كاملة'} · ${r.info.createdAt ? 'أُنشئت: ' + esc(fmtDateTime(r.info.createdAt)) : ''}${r.info.appVersion ? ' · إصدار التطبيق: ' + esc(String(r.info.appVersion)) : ''}</span></div>
       <table class="pi-table"><thead><tr><th>المحتوى</th><th>في النسخة</th><th>الحالي</th></tr></thead><tbody>
-        ${restoreRows(r.counts, cur).map(x => row(x[0], x[1], x[2])).join('')}
+        ${restoreRows(r.counts, cur).map(x => row(x[0], x[1], x[2], x[3])).join('')}
       </tbody></table>
       ${r.warnings.length ? `<div class="pi-warn"><b>تنبيهات</b><ul>${r.warnings.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
       <p class="muted" style="font-size:12px;margin:10px 0 0">عند الاستعادة تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز تلقائيًا، ويمكنك أيضًا تنزيلها كملف.</p>
@@ -185,9 +187,15 @@
   /* FIX-063: صف لكل قسم في countsOf - الاستعادة بتستبدل كل حاجة، فالدايلوج لازم يسمّي
      كل حاجة. أي قسم جديد يدخل countsOf بيظهر هنا لوحده، ما ينفعش يفضل مخفي. */
   const RESTORE_LABELS = { students: 'المخدومون', servants: 'الخدام', meetings: 'الاجتماعات', attendance: 'سجلات الحضور', distributions: 'فقرات التوزيعات', settings: 'الإعدادات', auditLog: 'سجل العمليات', outreach: 'سجلات التواصل والافتقاد', rounds: 'جولات الافتقاد', roundItems: 'بنود الجولات' };
+  /* FIX-063 (Muse row 287): الاستعادة بتستبدل كل حاجة، فالدايلوج لازم يقول كل حاجة. الأقسام
+     العشرة بتتعرض دايمًا — اللي مش في الملف بيتعرض «مش في الملف» جنب عدد الحالي اللي هيتمسح،
+     بدل ما القسم يختفي من الجدول كأنه مش موجود أصلًا. */
   function restoreRows(backupCounts, currentCounts) {
     const b = backupCounts || {}, c = currentCounts || {};
-    return Object.keys(b).filter(k => RESTORE_LABELS[k]).map(k => [RESTORE_LABELS[k], b[k], c[k]]);
+    return Object.keys(RESTORE_LABELS).map(k => {
+      const inFile = Object.prototype.hasOwnProperty.call(b, k);
+      return [RESTORE_LABELS[k], inFile ? b[k] : null, (c[k] === undefined ? 0 : c[k]), inFile];
+    });
   }
 
   async function applyRestore() {
