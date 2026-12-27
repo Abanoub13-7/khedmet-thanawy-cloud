@@ -282,15 +282,17 @@
     }
     const state = toState(parsed);
     const safetyRec = safety || await createSafetyBackup('before-restore');
+    /* مدخلات سطر السجل: محتاجة في مسار الاسترجاع كمان عشان سطر «اترجعت». */
+    let entryId = '', countsKey = '', actor = '';
     try {
       /* FIX-058: الاستعادة إعادة إنشاء صريحة — عملياتها بتحمل restore=true، وهي
          الوحيدة اللي بتعدّي على صف اتمسح على جهاز تاني وتمسح أثره. */
       const dm = D();
       /* السطر بيتكتب جوّه نفس المعاملة اللي بتكتب البيانات: انهيار بعد الالتزام
          بيسب استعادة حقيقية وسطرها معاها، مش استعادة من غير سطر. */
-      const actor = (root.KTData && root.KTData.me && root.KTData.me() && root.KTData.me().name) || 'أمين الخدمة';
-      const countsKey = ['students', 'servants', 'meetings', 'attendance', 'distributions', 'auditLog', 'outreach', 'rounds', 'roundItems', 'settings'].map(k => k + ':' + ((parsed.counts || {})[k] || 0)).join(',');
-      const entryId = contentId('AU-restore-', ['restore', fileName || '', parsed.info.createdAt || '', countsKey, actor]);
+      actor = (root.KTData && root.KTData.me && root.KTData.me() && root.KTData.me().name) || 'أمين الخدمة';
+      countsKey = ['students', 'servants', 'meetings', 'attendance', 'distributions', 'auditLog', 'outreach', 'rounds', 'roundItems', 'settings'].map(k => k + ':' + ((parsed.counts || {})[k] || 0)).join(',');
+      entryId = contentId('AU-restore-', ['restore', fileName || '', parsed.info.createdAt || '', countsKey, actor]);
       const at = stamp();
       const entry = { id: entryId, eventType: 'restore', source: 'client', timestamp: at, at, actor, fileName: fileName || '', fromBackupAt: parsed.info.createdAt || '', counts: parsed.counts || null };
       if (typeof dm.setRestoreMode === 'function') dm.setRestoreMode(true);
@@ -307,12 +309,30 @@
       if (!__failAfterWrite && logged !== 1) throw new Error('سجل العمليات ما اتسجلش فيه سطر الاستعادة (لقيت ' + logged + ' سطر).');
       return { counts, safetyAt: safetyRec.createdAt, verified: true, contentVerified: STORES.concat(['settings']) };
     } catch (e) {
-      let recovered = false, verified = false;
+      let recovered = false, verified = false, rollbackEntry = null;
       try {
         const exp = safetyRec.backup.data; const target = { ...exp, auditLog: exp.auditLog || [], outreach: exp.outreach || [], rounds: exp.rounds || [], roundItems: exp.roundItems || [], version: exp.version || safetyRec.backup.dataVersion };
         let cur = await D().readAll();
-        if (diffParts(cur, target, { server: true }).length) { await D().replaceAll(JSON.parse(JSON.stringify(target)), {}); cur = await D().readAll(); }
-        recovered = true; verified = diffParts(cur, target, { server: true }).length === 0;
+        /* REV-164: لو سطر الاستعادة اتكتب فعلًا (الكتابة التزمت والتحقق هو اللي فشل)،
+           السطر بيفضل — السجل ملحق — وبنضيف سطر تاني يقول إن البيانات اترجعت. الحدثين
+           حصلوا فعلًا، والسجل بيقول الاتنين. */
+        if ((cur.auditLog || []).some(r => r && r.id === entryId)) {
+          const at2 = stamp();
+          rollbackEntry = {
+            id: contentId('AU-restore-', ['restore-rolled-back', fileName || '', parsed.info.createdAt || '', countsKey, actor, entryId]),
+            eventType: 'restore', source: 'client', timestamp: at2, at: at2, actor,
+            fileName: fileName || '', fromBackupAt: parsed.info.createdAt || '', counts: parsed.counts || null,
+            rolledBack: true, restores: entryId, reason: String((e && e.message) || '').slice(0, 300),
+          };
+        }
+        const needsRollback = diffParts(cur, target, { server: true }).filter(k => k !== 'auditLog').length > 0;
+        /* سطر «اترجعت» بيتكتب حتى لو البيانات ما احتاجتش إعادة كتابة: الحدث حصل، والسجل بيقوله. */
+        if (needsRollback || rollbackEntry) {
+          await D().replaceAll(JSON.parse(JSON.stringify(target)), {}, rollbackEntry ? { restore: { entry: rollbackEntry } } : {});
+          cur = await D().readAll();
+        }
+        /* التحقق من الاسترجاع بيستثني السجل كمان: السجل ملحق، فبيزيد سطرين مش بيطابق الملف. */
+        recovered = true; verified = diffParts(cur, target, { server: true }).filter(k => k !== 'auditLog').length === 0;
       } catch (_) { /* سنبلغ المستخدم بالحقيقة */ }
       const ok = recovered && verified;
       const err = new Error('فشلت الاستعادة. ' + (ok ? 'أُعيدت بياناتك السابقة وتم التحقق من محتواها بالكامل.' : recovered ? 'أُعيدت نسخة الأمان لكن تعذر التحقق الكامل من محتواها؛ استخدم «استرجاع نسخة الأمان» وراجع بياناتك.' : 'تعذر التأكد من حالة البيانات؛ استخدم «استرجاع نسخة الأمان» من الإعدادات.') + ' السبب: ' + (e && e.message || ''));
