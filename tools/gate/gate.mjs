@@ -76,6 +76,10 @@ if (!fast) {
   const { runFlows } = await import('./checks/flows.mjs');
   record(await runFlows());
 
+  /* L6: the dialog and panel states people are shown (backup, storage panel, notifications, offline). */
+  const { runFlows2 } = await import('./checks/flows2.mjs');
+  record(await runFlows2());
+
   const { runBrowser } = await import('./checks/browser.mjs');
   record(await runBrowser());
 }
