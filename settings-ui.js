@@ -174,7 +174,7 @@
     box.innerHTML = `
       <div class="pi-file"><b>${esc(f.name)}</b><span>${r.kind === 'legacy' ? 'نسخة قديمة — ستُحوَّل تلقائيًا' : 'نسخة كاملة'} · ${r.info.createdAt ? 'أُنشئت: ' + esc(fmtDateTime(r.info.createdAt)) : ''}${r.info.appVersion ? ' · إصدار التطبيق: ' + esc(String(r.info.appVersion)) : ''}</span></div>
       <table class="pi-table"><thead><tr><th>المحتوى</th><th>في النسخة</th><th>الحالي</th></tr></thead><tbody>
-        ${restoreRows(r.counts, cur).map(x => row(x[0], x[1], x[2], x[3])).join('')}
+        ${restoreRows(r.counts, cur, r.present).map(x => row(x[0], x[1], x[2], x[3])).join('')}
       </tbody></table>
       ${r.warnings.length ? `<div class="pi-warn"><b>تنبيهات</b><ul>${r.warnings.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
       <p class="muted" style="font-size:12px;margin:10px 0 0">عند الاستعادة تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز تلقائيًا، ويمكنك أيضًا تنزيلها كملف.</p>
@@ -190,10 +190,11 @@
   /* FIX-063 (Muse row 287): الاستعادة بتستبدل كل حاجة، فالدايلوج لازم يقول كل حاجة. الأقسام
      العشرة بتتعرض دايمًا — اللي مش في الملف بيتعرض «مش في الملف» جنب عدد الحالي اللي هيتمسح،
      بدل ما القسم يختفي من الجدول كأنه مش موجود أصلًا. */
-  function restoreRows(backupCounts, currentCounts) {
+  function restoreRows(backupCounts, currentCounts, present) {
     const b = backupCounts || {}, c = currentCounts || {};
     return Object.keys(RESTORE_LABELS).map(k => {
-      const inFile = Object.prototype.hasOwnProperty.call(b, k);
+      /* presence من الملف نفسه، مش من counts اللي اتملت بالافتراضات */
+      const inFile = present ? !!present[k] : Object.prototype.hasOwnProperty.call(b, k);
       return [RESTORE_LABELS[k], inFile ? b[k] : null, (c[k] === undefined ? 0 : c[k]), inFile];
     });
   }

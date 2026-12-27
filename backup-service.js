@@ -201,6 +201,9 @@
       }
     }
     const full = { students: data.students, meetings: data.meetings, attendance: data.attendance, servants: data.servants || [], auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [], settings: data.settings || {} };
+    /* الافتراضات فوق بتملأ الأقسام الغايبة، فالملف بيخرج دايمًا بعشرة أقسام. الدايلوج محتاج
+       يعرف إيه اللي كان موجود فعلًا في الملف عشان يقول «مش في الملف» على اللي مش موجود. */
+    const present = { students: data.students !== undefined, meetings: data.meetings !== undefined, attendance: data.attendance !== undefined, servants: data.servants !== undefined, auditLog: data.auditLog !== undefined, outreach: data.outreach !== undefined, rounds: data.rounds !== undefined, roundItems: data.roundItems !== undefined, settings: data.settings !== undefined };
 
     if (kind === 'v1') {
       const sIds = checkRecords(full.students, 'مخدوم', errors);
@@ -228,7 +231,7 @@
     }
     if (errors.length) return { ok: false, error: 'النسخة الاحتياطية غير صالحة:\n' + errors.slice(0, 15).join('\n') + (errors.length > 15 ? '\n… و' + (errors.length - 15) + ' خطأ آخر' : '') };
 
-    return { ok: true, kind, data: full, info, warnings: [...new Set(warnings)].slice(0, 10), counts: countsOf(full) };
+    return { ok: true, kind, data: full, info, warnings: [...new Set(warnings)].slice(0, 10), counts: countsOf(full), present };
   }
 
   /* تحويل ما قرأناه إلى الحالة النهائية (تطبيع آمن لا يحذف شيئًا، ويزيل تكرار الحضور القديم فقط) */
