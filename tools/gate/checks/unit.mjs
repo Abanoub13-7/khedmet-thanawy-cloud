@@ -2816,6 +2816,46 @@ export async function runUnit() {
         detail: JSON.stringify({ defaultClears: plain.calls.clear, defaultPuts: plain.calls.put, explicitClears: explicit.calls.clear.length }),
       };
     });
+
+    /* REV-164 (condition 1): سجل العمليات ملحق على أي مسار كتابة كاملة — استعادة أو
+       تصفير. ما بيتمسحش وما بتستبدلوش سجلات الملف؛ الاستعادة بتضيف سطر واحد بس. */
+    await runS('I434', 'a full replace never clears or rewrites the audit log, and a restore appends exactly one line', async () => {
+      const sb = makeSandbox({});
+      sb.toast = () => {};
+      load(sb, 'cloud-config.js');
+      load(sb, 'db.js');
+      load(sb, 'data-service.js');
+      const D = sb.KTData;
+      D.setAccountScope('u-1');
+      const mk = () => {
+        const calls = { clear: [], put: [] };
+        const st = {};
+        ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach', 'rounds', 'roundItems', 'settings', 'metadata'].forEach(n => {
+          st[n] = {
+            clear: () => { calls.clear.push(n); const r = {}; Promise.resolve().then(() => { r.result = undefined; if (r.onsuccess) r.onsuccess(); }); return r; },
+            put: rec => { calls.put.push(n + ':' + ((rec && rec.id) || '')); const r = {}; Promise.resolve().then(() => { r.result = rec; if (r.onsuccess) r.onsuccess(); }); return r; },
+          };
+        });
+        return { st, calls };
+      };
+      const d = {
+        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+        servants: [], meetings: [], attendance: [],
+        auditLog: [{ id: 'AU-old-1' }, { id: 'AU-old-2' }], outreach: [], rounds: [], roundItems: [], settings: {},
+      };
+      const entry = { id: 'AU-restore-abc', eventType: 'restore' };
+      const restore = mk();
+      await D.writeFull(restore.st, d, { clearFirst: true, restore: { entry } });
+      const reset = mk();
+      await D.writeFull(reset.st, d, { clearFirst: true });
+      const restoreLogPuts = restore.calls.put.filter(p => p.indexOf('auditLog:') === 0);
+      const resetLogPuts = reset.calls.put.filter(p => p.indexOf('auditLog:') === 0);
+      const ok = restore.calls.clear.indexOf('auditLog') < 0 && reset.calls.clear.indexOf('auditLog') < 0
+        && restore.calls.clear.indexOf('students') >= 0 && reset.calls.clear.indexOf('students') >= 0
+        && restoreLogPuts.length === 1 && restoreLogPuts[0] === 'auditLog:AU-restore-abc'
+        && resetLogPuts.length === 0;
+      return { ok, detail: JSON.stringify({ restoreClearsAudit: restore.calls.clear.indexOf('auditLog') >= 0, resetClearsAudit: reset.calls.clear.indexOf('auditLog') >= 0, restoreLogPuts, resetLogPuts }) };
+    });
   }
 
   {
