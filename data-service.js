@@ -1773,6 +1773,12 @@
        وما بتستبدلوش بسجلات الملف. السطر الوحيد اللي بيتكتب هو سطر الاستعادة نفسه،
        ومُعرّفه من محتواه مش من الثانية اللي حصل فيها. الحارس على السيرفر بيرفض مسح
        السجل أصلًا، فكل كتابة كانت بتحاول تمسحه كانت بتفشل عند الإرسال. */
+    /* سجل الجهاز قبل الكتابة: التحقق بعده بيقارن بيه بدل ما يقارن بعدد سجلات الملف،
+       لأن الكتابة بتحتفظ بالسجل وبتضيف سطر واحد. من غيره كل استعادة ناجحة كانت
+       بتتقال عليها «فشلت الاستعادة». */
+    const logBefore = clearFirst && s.auditLog && typeof s.auditLog.getAll === 'function'
+      ? (await DB.reqP(s.auditLog.getAll())).map(r => r && r.id)
+      : null;
     if (clearFirst) for (const n of ALL_DATA_STORES) { if (n === 'auditLog') continue; await DB.reqP(s[n].clear()); }
     for (const n of ENTITY_STORES) {
       if (clearFirst && n === 'auditLog') continue;
@@ -1781,6 +1787,7 @@
     if (restore && restore.entry) await DB.reqP(s.auditLog.put(restore.entry));
     for (const r of settingsRows(d.settings)) await DB.reqP(s.settings.put(r));
     await DB.reqP(s.metadata.put({ key: 'dataVersion', value: hooks.dataVersion }));
+    return { logBefore };
   }
   const countsOf = d => ({ servants: d.servants.length, students: d.students.length, meetings: d.meetings.length, attendance: d.attendance.length, auditLog: (d.auditLog || []).length, outreach: (d.outreach || []).length, rounds: (d.rounds || []).length, roundItems: (d.roundItems || []).length, settings: Object.keys(d.settings || {}).length });
 
@@ -1788,16 +1795,44 @@
      exact=false: كل صف متوقّع موجود، والزيادة مسموحة — للإقلاع، اللي بقى بيكتب بدون مسح،
      فصفوف قديمة على الجهاز بتفضل مكانها وما تخلّيش الترحيل يفشل. */
   async function verifyAgainst(d, opts) {
-    const exact = !opts || opts.exact !== false;
+    const o = opts || {};
+    const exact = o.exact !== false;
+    /* logBefore: الكتابة دي بتمسح وبتحتفظ بسجل العمليات (REV-164)، فمقارنة السجل بعدد
+       سجلات الملف غلط من الأساس. المقارنة بتبقى دقيقة: السجل بعد الكتابة = سجل الجهاز
+       اللي كان قبلها + سطر الاستعادة وحده، لا أكتر ولا أقل. سطر ضاع أو سطر زاد بيترصد،
+       وهو ده الغرض من التحقق أصلًا. */
+    const logBefore = o.logBefore || null;
+    const logEntry = o.logEntry || null;
     const got = await readAll();
     const exp = countsOf(d), act = countsOf(got);
     for (const k of Object.keys(exp)) {
+      if (logBefore && k === 'auditLog') continue;
       if (exact ? exp[k] !== act[k] : act[k] < exp[k]) return { ok: false, detail: k + ': ' + exp[k] + ' ≠ ' + act[k] };
     }
     /* مطابقة المعرّفات أيضًا وليس الأعداد فقط */
     for (const n of ENTITY_STORES) {
+      if (logBefore && n === 'auditLog') continue;
       const ids = new Set(got[n].map(r => r.id));
       for (const r of (d[n] || [])) if (!ids.has(r.id)) return { ok: false, detail: 'سجل مفقود في ' + n + ': ' + r.id };
+      if (logBefore && exact) {
+        const want = new Set((d[n] || []).map(r => r.id));
+        const extra = [...ids].filter(id => !want.has(id));
+        if (extra.length) return { ok: false, detail: 'سجل زائد بعد المسح في ' + n + ': ' + extra.slice(0, 3).join(', ') };
+      }
+    }
+    if (logBefore) {
+      const expected = new Set(logBefore);
+      if (logEntry && logEntry.id) expected.add(logEntry.id);
+      const stored = got.auditLog || [];
+      const ids = stored.map(r => r.id);
+      const missing = [...expected].filter(id => !ids.includes(id));
+      const extra = ids.filter(id => !expected.has(id));
+      if (missing.length) return { ok: false, detail: 'سجل العمليات: سطر مفقود بعد الكتابة (' + missing.slice(0, 3).join(', ') + ')' };
+      if (extra.length) return { ok: false, detail: 'سجل العمليات: سطر مش متوقع بعد الكتابة (' + extra.slice(0, 3).join(', ') + ')' };
+      if (logEntry && logEntry.id) {
+        const row = stored.find(r => r.id === logEntry.id) || {};
+        if (row.eventType !== logEntry.eventType || row.timestamp !== logEntry.timestamp) return { ok: false, detail: 'سجل العمليات: سطر الاستعادة اتكتب بمحتوى مختلف' };
+      }
     }
     return { ok: true };
   }
@@ -1948,14 +1983,16 @@
 
   /* ---------- استبدال كامل للحالة (الاستعادة / إعادة الضبط) — معاملة واحدة ---------- */
   async function replaceAll(d, extraMeta, opts) {
+    const entry = (opts && opts.restore && opts.restore.entry) || null;
     const run = async () => {
-      await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
-        await writeFull(s, d, { clearFirst: true, restore: (opts && opts.restore) || null });
+      const wrote = await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
+        const w = await writeFull(s, d, { clearFirst: true, restore: (opts && opts.restore) || null });
         const stamp = nowIso();
         await DB.reqP(s.metadata.put({ key: 'lastSave', value: stamp }));
         for (const k of Object.keys(extraMeta || {})) await DB.reqP(s.metadata.put({ key: k, value: extraMeta[k] }));
+        return w;
       });
-      const v = await verifyAgainst(d);
+      const v = await verifyAgainst(d, { logBefore: wrote && wrote.logBefore, logEntry: entry });
       if (!v.ok) throw new Error('فشل التحقق بعد الكتابة: ' + v.detail);
       await reload();
       notifyOthers();

@@ -336,11 +336,20 @@
         const needsRollback = diffParts(cur, target, { server: true }).filter(k => k !== 'auditLog').length > 0;
         /* سطر «اترجعت» بيتكتب حتى لو البيانات ما احتاجتش إعادة كتابة: الحدث حصل، والسجل بيقوله. */
         if (needsRollback || rollbackEntry) {
-          await D().replaceAll(JSON.parse(JSON.stringify(target)), {}, rollbackEntry ? { restore: { entry: rollbackEntry } } : {});
+          /* FIX-058: الكتابة دي استعادة كمان، فلازم تحمل restore=true وإلا السيرفر بيرفض
+             الـput على صف عنده tombstone (اتمسح على جهاز تاني)، والاسترجاع يبقى محليًا
+             كامل وعلى السيرفر ناقص. الالتفاف هنا كان ناقص — كان على الاستعادة بس. */
+          const dmr = D();
+          if (typeof dmr.setRestoreMode === 'function') dmr.setRestoreMode(true);
+          try { await D().replaceAll(JSON.parse(JSON.stringify(target)), {}, rollbackEntry ? { restore: { entry: rollbackEntry } } : {}); }
+          finally { if (typeof dmr.setRestoreMode === 'function') dmr.setRestoreMode(false); }
           cur = await D().readAll();
         }
-        /* التحقق من الاسترجاع بيستثني السجل كمان: السجل ملحق، فبيزيد سطرين مش بيطابق الملف. */
-        recovered = true; verified = diffParts(cur, target, { server: true }).filter(k => k !== 'auditLog').length === 0;
+        /* التحقق من الاسترجاع بيستثني السجل من المقارنة بالملف (السجل ملحق)، وبيتحقق منه
+           بدقة: سطر «اترجعت» لازم يكون موجود مرة واحدة بالظبط، مش بس «المقارنة عدت». */
+        recovered = true;
+        verified = diffParts(cur, target, { server: true }).filter(k => k !== 'auditLog').length === 0
+          && (!rollbackEntry || (cur.auditLog || []).filter(r => r && r.id === rollbackEntry.id).length === 1);
       } catch (_) { /* سنبلغ المستخدم بالحقيقة */ }
       const ok = recovered && verified;
       const err = new Error('فشلت الاستعادة. ' + (ok ? 'أُعيدت بياناتك السابقة وتم التحقق من محتواها بالكامل.' : recovered ? 'أُعيدت نسخة الأمان لكن تعذر التحقق الكامل من محتواها؛ استخدم «استرجاع نسخة الأمان» وراجع بياناتك.' : 'تعذر التأكد من حالة البيانات؛ استخدم «استرجاع نسخة الأمان» من الإعدادات.') + ' السبب: ' + (e && e.message || ''));
