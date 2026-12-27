@@ -2420,5 +2420,29 @@ export function runStatic({ updateManifest = false } = {}) {
     });
     return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'ids ' + ids.join(',') + ' all reachable' };
   });
+  /* I425: العزل بين بيانات الاختبار والبيانات الحقيقية قاعدته جملة واحدة في سياسة القراءة
+     لكل جدول. لو الجملة دي وقعت من جدول واحد، النسخة الاحتياطية اللي بتتعمل على جهاز
+     الأدمن بتحمل صفوف الاختبار، والاستعادة بترجّعها لخدمة حقيقية - من غير أي خطأ.
+     الفحص ده بيمسك كل جدول لوحده، مش وجود النص في ملف الميجريشن بس. */
+  r.check('I425', 'every data table the app backs up excludes marked rows from the admin read policy', () => {
+    const sql = read('supabase/schema.sql');
+    const tables = ['kt_attendance', 'kt_auditlog', 'kt_meetings', 'kt_outreach', 'kt_round_items', 'kt_rounds', 'kt_servants', 'kt_students'];
+    const keyed = ['kt_settings', 'kt_metadata'];
+    const bad = [];
+    for (const t of tables) {
+      const re = new RegExp('create policy "kt_read_admin" on public\\.' + t + '[^;]*;', 's');
+      const m = re.exec(sql);
+      if (!m) { bad.push(t + ': no admin read policy'); continue; }
+      if (!/NOT kt__is_test\s*\(\s*id\s*,\s*data\s*\)/.test(m[0])) bad.push(t + ': the admin read policy does not exclude marked rows');
+    }
+    for (const t of keyed) {
+      const re = new RegExp('create policy "kt_read_admin" on public\\.' + t + '[^;]*;', 's');
+      const m = re.exec(sql);
+      if (!m) { bad.push(t + ': no admin read policy'); continue; }
+      if (!/NOT starts_with\s*\(\s*key\s*,\s*'test:'\s*\)/.test(m[0])) bad.push(t + ': the admin read policy does not exclude test: keys');
+    }
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : tables.length + ' tables and ' + keyed.length + ' keyed stores all exclude test rows' };
+  });
+
   return r;
 }
