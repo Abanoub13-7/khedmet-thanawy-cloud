@@ -16,7 +16,7 @@
   'use strict';
   const FORMAT = 'khedmet-thanawy/backup';
   const BACKUP_SCHEMA_VERSION = 3;
-  const APP_VERSION = '2.11.49';
+  const APP_VERSION = '2.11.50';
   const STATUSES = ['present', 'absent', 'excused'];
 
   const D = () => root.KTData;
@@ -181,6 +181,15 @@
     if (data.rounds !== undefined && !isArr(data.rounds)) errors.push('القسم «rounds» ليس قائمة.');
     if (data.roundItems !== undefined && !isArr(data.roundItems)) errors.push('القسم «roundItems» ليس قائمة.');
     if (errors.length) return { ok: false, error: errors.join(' ') };
+    /* FIX-063: التطبيق بيكتب كل الأقسام حتى لو فاضية، فملف حديث ناقص قسم معناه ملف
+       ناقص أو مش من التطبيق - والاستعادة كانت بتقرا النقص كأنه «فاضي» وتمسح القسم.
+       الملفات القديمة (legacy، أو إصدار 1) ما كانتش بتشيل الأقسام دي أصلًا، فما تتغيرش. */
+    if (kind === 'v1' && info.backupSchemaVersion >= 2) {
+      const absent = ['auditLog', 'outreach', 'rounds', 'roundItems'].filter(k => data[k] === undefined);
+      if (absent.length) {
+        return { ok: false, error: 'الملف ناقص أقسام: ' + absent.join('، ') + '.\nالنسخ اللي بيعملها التطبيق بتحتوي كل الأقسام حتى لو فاضية، فغيابها معناه إن الملف ناقص أو مش من التطبيق. لم يتم تغيير أي بيانات.' };
+      }
+    }
     const full = { students: data.students, meetings: data.meetings, attendance: data.attendance, servants: data.servants || [], auditLog: data.auditLog || [], outreach: data.outreach || [], rounds: data.rounds || [], roundItems: data.roundItems || [], settings: data.settings || {} };
 
     if (kind === 'v1') {
