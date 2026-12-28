@@ -20,21 +20,30 @@ const DOC_MARK = (/const DOC_MARK = '([^']+)'/.exec(SRC) || [])[1] || '';
 const HTML = '<html><body>' + DOC_MARK + '</body></html>';
 
 const attempts = [];
-const store = new Map();
+/* Caches are keyed by name, the way the browser keys them. A fake whose open() ignores the name
+   lets install write into a cache that activate deletes and still pass, which is the class of
+   assertion this file exists to avoid. */
+const cachesByName = new Map();
 const key = u => { const s = String((u && u.url) || u); try { return new URL(s, ORIGIN + '/').href; } catch (_) { return s; } };
 const fakeRes = () => ({ ok: true, status: 200, type: 'basic', clone() { return this; }, text: async () => HTML });
-const cache = {
-  match: async u => store.get(key(u)),
-  put: async (u, res) => { store.set(key(u), res); },
-  add: async u => {
-    const k = key(u);
-    attempts.push(k.replace(ORIGIN, ''));
-    if (/index\.html|^\.\/$/.test(k)) store.set(k, fakeRes());
-    else store.set(k, fakeRes());
-  },
-  keys: async () => [...store.keys()],
-  addAll: async list => { for (const u of list || []) await cache.add(u); },
+const makeCache = (name) => {
+  const store = new Map();
+  return {
+    name,
+    store,
+    match: async u => store.get(key(u)),
+    put: async (u, res) => { store.set(key(u), res); },
+    add: async u => {
+      const k = key(u);
+      attempts.push(k.replace(ORIGIN, ''));
+      store.set(k, fakeRes());
+    },
+    keys: async () => [...store.keys()],
+    addAll: async list => { for (const u of list || []) await cache.add(u); },
+  };
 };
+const cache = makeCache('khedmet-thanawy-cloud-shell-test');
+cachesByName.set(cache.name, cache);
 
 const handlers = {};
 const self = {
@@ -46,7 +55,12 @@ const self = {
 };
 const sandbox = {
   self,
-  caches: { open: async () => cache, keys: async () => ['khedmet-thanawy-cloud-shell-old'], delete: async () => true, match: async () => null },
+  caches: {
+    open: async (name) => { if (!cachesByName.has(name)) cachesByName.set(name, makeCache(name)); return cachesByName.get(name); },
+    keys: async () => [...cachesByName.keys()],
+    delete: async (name) => { cachesByName.delete(name); return true; },
+    match: async () => null,
+  },
   fetch: async () => fakeRes(),
   Response, URL, TextEncoder, console, setTimeout, clearTimeout, AbortController, AbortSignal,
   /* the worker builds Request('./file'); a browser resolves that against the worker's own URL,
@@ -89,6 +103,15 @@ check('the requested set equals SHELL exactly (nothing dropped, nothing extra)',
   JSON.stringify({ missing, extra, requested: requested.length, shell: shellSet.size }));
 check('no lazy view file was requested at install', leaked.length === 0, leaked.join(',') || 'none');
 check('the page itself was requested', requested.includes('index.html'), requested.slice(0, 3).join(','));
+/* The files must land in the CACHE the worker names, not in some other cache that activate would
+   delete. The fake keys caches by name, so writing to the wrong one now shows up as an empty CACHE. */
+const cacheName = ((/const CACHE = '([^']+)'/.exec(SRC) || [])[1] || '') + ((/const VERSION = '([^']+)'/.exec(SRC) || [])[1] || '');
+const landed = cachesByName.get(cacheName);
+const landedKeys = landed ? [...landed.store.keys()].map(k => k.replace(ORIGIN, '').replace(/^\//, '')) : [];
+const landedShell = [...shellSet].filter(u => landedKeys.includes(u));
+check('every shell file landed in the CACHE cache, not a temporary one',
+  landedShell.length === shellSet.size && landedKeys.length === shellSet.size,
+  JSON.stringify({ cache: cacheName, landed: landedKeys.length, shell: shellSet.size, missing: [...shellSet].filter(u => !landedKeys.includes(u)) }));
 
 let failed = 0;
 for (const r of results) { if (!r.ok) failed++; console.log((r.ok ? 'ok   ' : 'FAIL ') + r.name + ' — ' + r.detail); }
