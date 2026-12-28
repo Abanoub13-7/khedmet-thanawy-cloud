@@ -104,15 +104,54 @@
     });
   }
 
+  /* ---------- خلّي الشاشة اللي اتفتحت دائمة على الجهاز ----------
+     الصفحة مش مسيطر عليها العامل في أول ثواني الجلسة، فالملفات اللي بتتحمّل في الثواني
+     دي ما بتوصلش للعامل أصلًا وما بتتخزّنش: شاشة تقيلة كانت بتفتح أونلاين وبتقول
+     «مش على الجهاز» أول ما النت يقطع. بنطلب من العامل بنفسنا إنه يخزّن ملفات كل شاشة
+     اتفتحت، أول ما يبقى فيه مسيطر — الشاشة الحالية واللي اتفتحت قبله في نفس الجلسة.
+
+     مفيش علامة «اتبعتت» هنا بقصد: العلامة كانت بتتحط قبل ما العامل يرد، فلو الطلب فشل
+     أو خد timeout أو النت قطع في نص الكتابة، الشاشة كانت تفضل معلّمة «خلصت» وما تتجربش
+     تاني غير بعد reload — يعني الضمانة تفشل في نفس الحالة اللي اتعملت عشانها. العامل
+     أصلًا بيتخطى اللي متخزّن بـcache.match، فالتكلفة فحص واحد، والعلامة اللي بتكدب
+     أغلى من الفحص. */
+  var openedViews = [];
+
+  function markOpened(view) {
+    if (openedViews.indexOf(view) < 0) openedViews.push(view);
+    flushDurable();
+  }
+
+  function flushDurable() {
+    try {
+      var sw = root.navigator && root.navigator.serviceWorker;
+      var c = sw && sw.controller;
+      if (!c) return;
+      for (var i = 0; i < openedViews.length; i++) {
+        var v = openedViews[i];
+        var list = (MAP[v] || []).map(function (f) { return base + f; });
+        if (!list.length) continue;
+        c.postMessage({ type: 'kt-cache-view', urls: list });
+      }
+    } catch (_) { }
+  }
+
+  try {
+    if (root.navigator && root.navigator.serviceWorker) {
+      root.navigator.serviceWorker.addEventListener('controllerchange', flushDurable);
+    }
+  } catch (_) { }
+
   function need(view) {
     var files = filesOf(view);
-    if (!files.length) return Promise.resolve(view);
+    if (!files.length) { markOpened(view); return Promise.resolve(view); }
     if (inflight[view]) return inflight[view];
     /* بالترتيب، ملف ورا ملف: نفس ترتيب index.html القديم، عشان الاعتماد بينهم يفضل زي ما كان */
     inflight[view] = files.reduce(function (p, f) {
       return p.then(function () { return one(f); }).then(function () { loaded[f] = true; });
     }, Promise.resolve()).then(function () {
       delete inflight[view];
+      markOpened(view);
       return view;
     }, function (e) {
       delete inflight[view];

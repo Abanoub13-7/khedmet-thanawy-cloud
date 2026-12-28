@@ -5,6 +5,7 @@
  */
 import { read, exists, sha256, createRun, eq, truthy, falsy, contains, ROOT } from '../lib/harness.mjs';
 import * as nodeFs from 'node:fs';
+import vm from 'node:vm';
 import * as nodePath from 'node:path';
 import * as nodeCrypto from 'node:crypto';
 import path from 'node:path';
@@ -219,7 +220,130 @@ export function runStatic({ updateManifest = false } = {}) {
       if (nul !== -1) { bad.push(w.path + ': NUL byte at offset ' + nul); continue; }
       try { decoder.decode(buf); } catch (_) { bad.push(w.path + ': invalid UTF-8'); }
     }
-    return { ok: bad.length === 0, detail: bad.slice(0, 8).join(' | ') || ('every committed text blob is clean (' + want.length + ' files)') };
+
+    /* A zero-filled PNG, font or icon has no text to fail on, so the text check above would
+       wave it through. Two rules for everything else: a blob that is nothing but NUL is
+       corrupt whatever its type, and an asset small enough to hash is compared against the
+       file on disk, which is where the zero window shows first. */
+    const all = [];
+    for (const entry of listing.split('\0')) {
+      if (!entry) continue;
+      const tab = entry.indexOf('\t');
+      if (tab < 0) continue;
+      const meta = entry.slice(0, tab).split(' ');
+      if (meta[1] !== 'blob') continue;
+      all.push({ path: entry.slice(tab + 1), sha: meta[2] });
+    }
+    const rest = all.filter(w => !want.some(x => x.sha === w.sha));
+    let raw2;
+    try {
+      raw2 = rest.length ? execFileSync('git', ['-C', ROOT, 'cat-file', '--batch'], {
+        input: rest.map(w => w.sha).join('\n') + '\n', maxBuffer: 512 * 1024 * 1024,
+      }) : Buffer.alloc(0);
+    } catch (e) { return { ok: false, detail: 'git cat-file --batch (assets) failed: ' + String(e.message || e).slice(0, 120) }; }
+    const blobs2 = new Map();
+    let off2 = 0;
+    while (off2 < raw2.length) {
+      const nl = raw2.indexOf(10, off2);
+      if (nl < 0) break;
+      const header = raw2.slice(off2, nl).toString('utf8').split(' ');
+      if (header.length < 3) break;
+      const size = Number(header[2]);
+      blobs2.set(header[0], raw2.slice(nl + 1, nl + 1 + size));
+      off2 = nl + 1 + size + 1;
+    }
+    let assets = 0;
+    for (const w of rest) {
+      const buf = blobs2.get(w.sha);
+      if (!buf) continue;
+      assets++;
+      if (buf.length && buf.every(b => b === 0)) { bad.push(w.path + ': blob is entirely NUL'); continue; }
+      if (buf.length && buf.length <= 512 * 1024) {
+        let onDisk = null;
+        try { onDisk = nodeFs.statSync(nodePath.join(ROOT, w.path)); } catch (_) { onDisk = null; }
+        if (onDisk && onDisk.size !== buf.length) bad.push(w.path + ': blob ' + buf.length + ' bytes, file on disk ' + onDisk.size);
+      }
+    }
+    return { ok: bad.length === 0, detail: bad.slice(0, 8).join(' | ') || ('every committed blob is clean (' + want.length + ' text files, ' + assets + ' other files)') };
+  });
+
+  /* I453: in the first seconds of a session the page is not yet controlled by the service
+     worker, so the modules a view fetches then never reach the worker's cache. Measured:
+     controller false and 18 cache entries at app-ready, 61 entries four seconds later, and a
+     failing heavy view's cache count that never grew. The page now asks the worker to make a
+     view's files durable once it has opened. Delete either half and this goes red. */
+  /* I454: the worker only accepts a cache request for a file the app declares as a view
+     module. The list lives in two places (lazy.js's map and the worker's VIEW_FILES), so this
+     fails the moment they drift — the same shape as I444 for index.html. */
+  /* I455: the cache-request handler, driven for real, in a child process so the check stays
+     synchronous. I454 only proves the list matches lazy.js and that the guard words are present
+     — the reviewer put `false && …` in front of both guards and I454 stayed green, because it
+     asserts on source text. tools/gate/sw-cache-view.test.mjs loads the worker with a fake self,
+     posts what a hostile or buggy page could post, and looks at what reached the cache. */
+  r.check('I455', 'the worker refuses /data/, undeclared files and other origins, and stops writing when superseded (behavioural)', () => {
+    let out = '';
+    try {
+      out = execFileSync(process.execPath, [nodePath.join(ROOT, 'tools/gate/sw-cache-view.test.mjs')], { encoding: 'utf8', timeout: 30000 });
+    } catch (e) {
+      return { ok: false, detail: String((e && (e.stdout || e.message)) || e).slice(0, 300) };
+    }
+    return { ok: /ALL PASS/.test(out), detail: out.trim().split('\n').slice(-1)[0] };
+  });
+
+  /* I456: no per-view "already sent" flag. The first version of this fix marked a view as
+     durable BEFORE postMessage, so a failed send, a timeout or a dropped network left the view
+     marked done for the rest of the session and it was never retried until a reload — the
+     guarantee failing silently in exactly the flaky case it was built for. The worker already
+     skips what it has cached, so the flag bought a lookup and cost the promise. This fails if
+     any such flag comes back in front of the send. */
+  /* I457: the class, not the spelling. I456 looks for the name `durable` and for a flag set
+     before the send; a flag called `sent`, set after the send and read before the next one,
+     walks straight past it. This runs lazy.js against a fake controller: open a view, fire
+     controllerchange twice, and require a post every time. Any "already done" state fails it. */
+  r.check('I457', 'lazy.js re-sends on every controllerchange and every open (behavioural)', () => {
+    let out = '';
+    try {
+      out = execFileSync(process.execPath, [nodePath.join(ROOT, 'tools/gate/lazy-durable.test.mjs')], { encoding: 'utf8', timeout: 30000 });
+    } catch (e) {
+      return { ok: false, detail: String((e && (e.stdout || e.message)) || e).slice(0, 300) };
+    }
+    return { ok: /ALL PASS/.test(out), detail: out.trim().split('\n').slice(-1)[0] };
+  });
+
+  r.check('I456', 'the page keeps no per-view sent-flag: every open re-sends, so a failed send is retried in the same session', () => {
+    const lazy = read('lazy.js');
+    const flagBeforeSend = /\w+\s*\[[^\]]*\]\s*=\s*true\s*;[\s\S]{0,200}?postMessage\(\{\s*type:\s*'kt-cache-view'/.test(lazy)
+      || /if\s*\(\s*durable\[/.test(lazy)
+      || /\bdurable\s*\[/.test(lazy);
+    const resend = /addEventListener\('controllerchange',\s*flushDurable\)/.test(lazy)
+      && /markOpened\(view\)/.test(lazy)
+      && /postMessage\(\{\s*type:\s*'kt-cache-view'/.test(lazy);
+    return { ok: !flagBeforeSend && resend, detail: JSON.stringify({ flagBeforeSend, resend }) };
+  });
+
+  r.check('I454', 'the worker accepts only declared view files, and its list matches lazy.js', () => {
+    const sw = read('service-worker.js');
+    const lazy = read('lazy.js');
+    const block = /const VIEW_FILES = \[([\s\S]*?)\];/.exec(sw);
+    if (!block) return { ok: false, detail: 'VIEW_FILES is gone: the handler would trust whatever it is sent' };
+    const declared = [...block[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+    const mapBlock = /var MAP = \{([\s\S]*?)\n  \};/.exec(lazy);
+    if (!mapBlock) return { ok: false, detail: 'lazy.js MAP not parseable' };
+    const mapped = [...new Set([...mapBlock[1].matchAll(/'([^']+\.(?:js|css))'/g)].map(m => m[1]))];
+    const missing = mapped.filter(f => !declared.includes(f));
+    const extra = declared.filter(f => !mapped.includes(f));
+    const guarded = /VIEW_FILES\.includes\(name\)/.test(sw) && /\/data\//.test(sw);
+    return { ok: missing.length === 0 && extra.length === 0 && guarded,
+      detail: JSON.stringify({ missing, extra, guarded, declared: declared.length, mapped: mapped.length }) };
+  });
+
+  r.check('I453', 'an opened view asks the worker to cache its files, so the first session does not depend on who controlled the page', () => {
+    const sw = read('service-worker.js');
+    const lazy = read('lazy.js');
+    const handler = /'kt-cache-view'/.test(sw) && /cache\.put\(/.test(sw);
+    const poster = /postMessage\(\{\s*type:\s*'kt-cache-view'/.test(lazy);
+    const onOpen = /markOpened\(view\)/.test(lazy) && /function\s+flushDurable/.test(lazy);
+    return { ok: handler && poster && onOpen, detail: JSON.stringify({ handler, poster, onOpen }) };
   });
 
   r.check('I449', 'no view-switch lazy load swallows its failure', () => {

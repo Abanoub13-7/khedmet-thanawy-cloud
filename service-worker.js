@@ -12,7 +12,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.11.63-cloud';
+const VERSION = 'v1-2.11.64-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 6000;               // ميزانية الصفحة من الشبكة لما مفيش نسخة محفوظة (هيدرز + جسم)
@@ -38,6 +38,46 @@ const SHELL = [
 
 /* ملفات بتتحمل عند الحاجة (مش وقت التثبيت) — بنحسبها في فحص «جاهز للعمل بدون نت» بس */
 const OPTIONAL = ['./pdf-assets.js'];
+
+/* ملفات الشاشات اللي بتتحمّل وقت الحاجة: العامل بيقبل يخزّنها لما الصفحة تطلب.
+   القائمة دي نسخة من خريطة lazy.js، وفي فحص في البوابة (I454) بيفشل لو اختلفوا. */
+const VIEW_FILES = [
+  'students-ui.js',
+  'xlsx-export.js',
+  'xlsx-import.js',
+  'cards-render.js',
+  'qr-gen.js',
+  'jsqr.js',
+  'qr-attendance.js',
+  'exam-ui.js',
+  'meetings-ui.js',
+  'meetings-pro.js',
+  'rounds-ui.js',
+  'plan.js',
+  'pdf-loader.js',
+  'pdf.js',
+  'reports-pdf.js',
+  'team-ui.js',
+  'pico.js',
+  'face-crop.js',
+  'regularity-ui.js',
+  'followup.js',
+  'birthday-ui.js',
+  'birthday-pro.js',
+  'outreach-ui.js',
+  'contest-service.js',
+  'contest-cert.js',
+  'contest-ui.js',
+  'data-hub.js',
+  'drive-backup.js',
+  'promotion-service.js',
+  'promotion-ui.js',
+  'weekly-dashboard.js',
+  'synaxarium/synaxarium-index.js',
+  'coptic-calendar.js',
+  'synaxarium.js',
+  'coptic-ui.js',
+];
 
 /* هل الصفحة المحفوظة كاملة؟ (وجود علامة النهاية في آخر الملف) */
 async function docIsComplete(res) {
@@ -252,6 +292,46 @@ self.addEventListener('message', e => {
 });
 
 
+
+/* الصفحة بتطلب من العامل إنه يخلّي ملفات شاشة اتفتحت دائمة على الجهاز.
+   السبب المقاس: في أول ثواني الجلسة الصفحة مش مسيطر عليها العامل، فملفات الشاشات
+   اللي بتتحمّل في الثواني دي ما بتوصلش للعامل أصلًا وما بتتخزّنش — شاشة تقيلة كانت
+   تفتح أونلاين وتقول «مش على الجهاز» أول ما النت يقطع. الطلب ده بيسدّ الفجوة. */
+self.addEventListener('message', e => {
+  const d = e.data || {};
+  if (d.type !== 'kt-cache-view' || !Array.isArray(d.urls)) return;
+  /* مش بنثق في اللي جاي: بنقبل بس ملفات الشاشات اللي التطبيق بيعلنها (VIEW_FILES)،
+     بنفس أصل الصفحة، وبنفس استثناء /data/ اللي في معالج الطلبات — البيانات الأولية
+     عمرها ما تدخل الكاش. */
+  const urls = [];
+  for (const u of d.urls) {
+    if (typeof u !== 'string' || urls.length >= 80) continue;
+    let parsed;
+    try { parsed = new URL(u); } catch (_) { continue; }
+    if (parsed.origin !== self.location.origin) continue;
+    if (/\/data\//.test(parsed.pathname)) continue;
+    const name = parsed.pathname.split('/').pop();
+    if (!VIEW_FILES.includes(name)) continue;
+    /* المسار الكامل مش نسبي: new Request('/x.js') بيرمي في المتصفح، وطلب الشبكة لازم يبقى مطلق */
+    if (!urls.includes(parsed.href)) urls.push(parsed.href);
+  }
+  if (!urls.length) return;
+  e.waitUntil((async () => {
+    try {
+      const cache = await caches.open(CACHE);
+      for (const u of urls) {
+        /* الفحص جوه اللوب زي مسار الطلبات: عامل اتبدّل في نص الكتابة ما يكمّلش يكتب
+           في كاش بايظ */
+        if (await isSuperseded()) return;
+        try {
+          if (await cache.match(u, { ignoreSearch: true })) continue;
+          const res = await fetchBounded(new Request(u, { credentials: 'same-origin' }), SUB_TIMEOUT);
+          if (res && res.ok && res.type === 'basic') await cache.put(u, res.clone());
+        } catch (_) { }
+      }
+    } catch (_) { }
+  })());
+});
 
 /* ---------- Web Push (باتش 1.2.0): تنبيه حقيقي حتى والتطبيق مقفول ---------- */
 self.addEventListener('push', e => {
