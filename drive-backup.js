@@ -135,6 +135,7 @@
     M.finalize = function () { const r = orig.apply(this, arguments); if (r && r.ok && configured()) { const x = cfg(); x.pending = true; put(x); setTimeout(() => auto('meeting'), 4000); } return r; };
   }
   hookMeeting(); window.addEventListener('kt:ready', hookMeeting);
+  if (window.__ktAppReady) hookMeeting();   /* اتحمّل بعد ما التطبيق بقى جاهز */
   window.addEventListener('kt:ready', () => { render(); setTimeout(() => { if (dueOnOpen()) auto('open'); }, 7000); });
   window.addEventListener('online', () => { if (AUTO_UPLOAD_DISABLED) return; const c = cfg(); if (configured() && c.pending && c.auto !== false) setTimeout(() => auto('online'), 3000); });
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-view="settings"]')) setTimeout(render, 90); });

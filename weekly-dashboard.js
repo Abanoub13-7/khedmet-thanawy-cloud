@@ -59,5 +59,6 @@
   root.KTWeekly = { compute, html, render };
   const prev = root.renderDashboard; if (typeof prev === 'function' && !prev._wk) { const w = function () { const r = prev.apply(this, arguments); try { render(); } catch (_) { } return r; }; w._wk = true; root.renderDashboard = w; }
   window.addEventListener('kt:ready', render);
+  if (window.__ktAppReady) render();   /* اتحمّل بعد ما التطبيق بقى جاهز */
 })(window);
 

@@ -740,5 +740,7 @@
   function open(id) { if (id) { sel = id; tab = R().isAdmin && R().isAdmin() ? 'report' : 'list'; } render(); }
 
   root.KTRoundsUI = { render, refresh: render, open, tick, reportData, counts, units, _mark: markItem, _closeRound: closeRound, fillUnit, focus, focusRound, clearFocus, markFromOutreach, deleteRound, saveAssignments, fromMeeting, absenteesOf, planUnits };
-  root.addEventListener('kt:ready', () => setTimeout(() => { wire(); render(); }, 400));
+  const onReady = () => setTimeout(() => { wire(); render(); }, 400);
+  root.addEventListener('kt:ready', onReady);
+  if (window.__ktAppReady) onReady();   /* اتحمّل بعد ما التطبيق بقى جاهز */
 })(window);

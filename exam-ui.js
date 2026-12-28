@@ -509,7 +509,10 @@
     const b = $('examsBtn'); if (b) { if (!isAdmin()) b.hidden = true; b.addEventListener('click', open); }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
-  window.addEventListener('kt:ready', () => { const b = $('examsBtn'); if (b) b.hidden = !isAdmin(); });
+  /* الملف ده بيتحمّل وقت الحاجة، فممكن يكون اتأخر عن kt:ready: لازم ينفّذ نفسه برضه. */
+  const revealExams = () => { const b = $('examsBtn'); if (b) b.hidden = !isAdmin(); };
+  window.addEventListener('kt:ready', revealExams);
+  if (window.__ktAppReady) revealExams();
 
   root.KTExamUI = { open, parsePaste };
 })(window);

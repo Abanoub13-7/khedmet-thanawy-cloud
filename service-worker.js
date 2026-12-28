@@ -12,7 +12,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.11.61-cloud';
+const VERSION = 'v1-2.11.62-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 6000;               // ميزانية الصفحة من الشبكة لما مفيش نسخة محفوظة (هيدرز + جسم)
@@ -20,23 +20,20 @@ const SUB_TIMEOUT = 6000;               // ميزانية أي ملف: بعده�
 const INSTALL_BATCH = 6;                // التثبيت على دفعات صغيرة، عشان ما يزنقش أول فتح على نت بطيء
 const SHELL_PREFIX = 'khedmet-thanawy-cloud-shell-';
 const SHELL = [
-  './index.html', './supabase.min.js', './cloud-config.js', './cloud-auth.js', './invite.js', './roles.js', './links.js', './notifications.js', './team-ui.js', './style.css', './redesign.css', './meetings.css', './identity.css', './students.css', './meetings-pro.css', './meetings-pro.js', './birthday-pro.css', './outreach-pro.css', './contest.css', './contest-service.js', './contest-ui.js', './contest-cert.js', './exam.css', './exam-ui.js', './app-lock.js', './drive-backup.js', './drive-backup.css', './app-lock.css', './weekly-dashboard.js', './followup.js', './followup.css', './rounds-ui.js', './rounds.css', './synaxarium/synaxarium-index.js', './synaxarium.js', './synaxarium.css', './ux-pass.css', './coptic-calendar.js', './coptic-ui.js', './coptic.css', './birthday-pro.js', './motion.js',
-  './db.js', './data-service.js', './drafts.js', './contacts.js', './contacts-ui.js', './people-service.js', './xlsx-export.js', './xlsx-import.js', './outreach-service.js', './outreach-ui.js', './outreach.css', './birthday-service.js', './birthday-ui.js', './birthday.css', './design-system.css', './shell.js', './backup-service.js',
-  './app.js', './attendance.js', './jsqr.js', './qr-gen.js', './pico.js', './resume.js', './face-crop.js', './cards-render.js', './qr-attendance.js', './students-ui.js', './plan.js', './settings-ui.js', './pw-eye.js', './pw-eye.css', './data-hub.js', './data-hub.css', './save-state.js', './pdf-loader.js', './ui.js', './main.js',
-  './dialogs.js', './manager-pin.js', './meeting-service.js', './meetings-ui.js', './regularity-ui.js', './reports-pdf.js',
-  './promotion-service.js', './promotion-ui.js',
-  './pdf.js', './offline-ui.js', './manifest.webmanifest',
-  /* ملفات نص السنكسار لكل شهر (synaxarium/synaxarium-mNN.js) مش في القايمة عن قصد: بتتحمّل أول مرة يتفتح فيها
-     يوم من الشهر، وبعدها بتتخزّن في الكاش تلقائيًا (نفس سياسة الملفات التانية). كده تثبيت التطبيق ما بيستناش 1.7 ميجا. */
+  /* ملفات الفتح: اللي التطبيق محتاجها عشان يفتح ويرسم أول شاشة. أي ملف مش هنا
+     بيتحمّل أول مرة يحتاجه (شاشة تتفتح، زرار يتضغط) وبيتخزّن وقتها في الكاش
+     تلقائيًا، لأن كل طلب GET من نفس الموقع بيتخزّن (شوف fetch تحت).
+     سبب التقسيم: ٦٧ سكربت كانت بتتحمّل مع أول فتح (٦٦١ ك.ب) قبل أي رسم. */
+  './index.html',
+  './dialogs.js', './supabase.min.js', './cloud-config.js', './db.js', './data-service.js', './drafts.js', './cloud-auth.js', './invite.js', './roles.js', './contacts.js', './people-service.js', './outreach-service.js', './birthday-service.js', './meeting-service.js', './manager-pin.js', './backup-service.js', './contacts-ui.js', './lazy.js', './app.js', './attendance.js', './settings-ui.js', './offline-ui.js', './app-lock.js', './links.js', './notifications.js', './ui.js', './shell.js', './pw-eye.js', './save-state.js', './main.js', './motion.js', './resume.js',
+  './style.css', './redesign.css', './meetings.css', './outreach.css', './birthday.css', './design-system.css', './identity.css', './students.css', './meetings-pro.css', './birthday-pro.css', './outreach-pro.css', './contest.css', './exam.css', './app-lock.css', './drive-backup.css', './pw-eye.css', './data-hub.css', './followup.css', './rounds.css', './coptic.css', './synaxarium.css', './ux-pass.css',
+  './manifest.webmanifest',
   './assets/fonts/cairo-arabic.woff2', './assets/fonts/cairo-latin.woff2',
   './assets/logo-khedmet-thanawy.png', './assets/logo-khedmet-thanawy-sm.png',
   './assets/icon-192.png'
-  /* أصول مش محتاجة عشان التطبيق يفتح، وشيلناها من التثبيت المسبق (كانت ~440 ك.ب بتتنزّل مع أول فتح):
-     facefinder.bin (قص الوش، 240 ك.ب)، وأيقونات 512/512-maskable/192-pwa (بتتحمّل وقت التثبيت من المتصفح)،
-     وبتتخزّن تلقائيًا في الكاش أول مرة تُستخدم. */
-  
-  /* صفحة المخدوم (student.html/student.js/student.css) مش في الكاش عن قصد: دي صفحة عامة بتتفتح على موبايل المخدوم
-     (مش بتسجّل الـ SW أصلًا)، وسيبها خارج الكاش يضمن إنها دايمًا بآخر نسخة من الشبكة على أجهزة الخدام. */
+  /* أصول مش محتاجة عشان التطبيق يفتح: facefinder.bin (قص الوش، ٢٤٠ ك.ب)،
+     وأيقونات 512/512-maskable/192-pwa، وملفات نص السنكسار لكل شهر، وصفحة المخدوم
+     (student.html/student.js/student.css) — كلها بتتخزّن تلقائيًا أول مرة تُستخدم. */
 ];
 
 /* ملفات بتتحمل عند الحاجة (مش وقت التثبيت) — بنحسبها في فحص «جاهز للعمل بدون نت» بس */
