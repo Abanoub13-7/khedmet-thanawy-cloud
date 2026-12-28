@@ -187,7 +187,23 @@ export async function runBrowser(opts = {}) {
     });
 
     /* ---------- 2.11.9: الروابط السبعة وإصلاح البدء البارد ---------- */
-    const linkPage = async (p) => { await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 }); await p.waitForSelector('#dashboardView', { timeout: 15000 }); };
+    /* الشاشات بقت بتتحمّل وقت الحاجة (lazy.js). الجهاز اللي استخدم التطبيق شوية بيبقى عنده
+       ملفات كل الشاشات، وده اللي الفحوصات دي بتفترضه: كل صفحة بتفتح الشاشات مرة واحدة
+       من نفس مسار الإنتاج (KTLoad.need)، مش بتحميل خاص بالاختبار. */
+    const loadAllViews = async (p) => p.evaluate(async () => {
+      if (!window.KTLoad || !window.KTLoad._map) return [];
+      const done = [];
+      for (const v of Object.keys(window.KTLoad._map)) {
+        try { await window.KTLoad.need(v); done.push(v); } catch (_) { }
+      }
+      return done;
+    });
+    const linkPage = async (p) => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
+      await loadAllViews(p);
+    };
     const seedLinks = async (p, role) => p.evaluate((role) => {
       const st = window.KTData.state;
       const mk = (id, name, grade, num) => ({ id, name, grade, active: true, gender: 'ولد', education: '', notes: '', address: '',

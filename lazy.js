@@ -58,12 +58,27 @@
 
   function isPost(view) { return !!POST[view]; }
 
-  /* بعد ما التطبيق يفتح: بنجيب ملفات الشاشة الأولى في وقت فراغ المتصفح،
-     فالكروت بتكمّل من غير ما توقف الفتح. */
+  /* بعد ما التطبيق يفتح: بنكمّل ملفات الشاشات في وقت فراغ المتصفح.
+     الأول شاشة الرئيسية (كروتها بتكمّل)، وبعدين الباقي واحد ورا التاني.
+     الفرق عن الأول إن ده بيحصل *بعد* أول رسم، مش قبله: التطبيق بيبقى شغال
+     والملفات بتوصل في الخلفية، فلما المستخدم يدوس شاشة بتفتح فورًا.
+     ولو النت مقطوع أو المستخدم طالب توفير بيانات، ما بنجيبش حاجة. */
   function afterBoot() {
-    var go = function () { need('dashboard').catch(function () {}); };
-    if (root.requestIdleCallback) root.requestIdleCallback(go, { timeout: 3000 });
-    else setTimeout(go, 1200);
+    var net = root.navigator || {};
+    if (net.onLine === false) return;
+    try { if (net.connection && net.connection.saveData) return; } catch (_) {}
+    var rest = Object.keys(MAP).filter(function (v) { return v !== 'dashboard'; });
+    var queue = ['dashboard'].concat(rest);
+    var next = function () {
+      var v = queue.shift();
+      if (!v) return;
+      need(v).catch(function () {}).then(function () {
+        if (root.requestIdleCallback) root.requestIdleCallback(next, { timeout: 4000 });
+        else setTimeout(next, 600);
+      });
+    };
+    if (root.requestIdleCallback) root.requestIdleCallback(next, { timeout: 3000 });
+    else setTimeout(next, 1200);
   }
 
   function one(file) {

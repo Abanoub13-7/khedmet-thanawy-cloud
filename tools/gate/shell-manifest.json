@@ -19,7 +19,7 @@
     "manager-pin.js": "a607ee039d27ba786d0df55f911e3aeadf116700deaaef223f55d968a3575e57",
     "backup-service.js": "98354b09133f516cb2a5ac34d1861aeb76f664ecb6812bb24b61bab9b39dbb97",
     "contacts-ui.js": "6b2a3831e5c452cdc2427590bdfdf695f7ba52cc04f0f065aa6d04600122d666",
-    "lazy.js": "14ab484676c17cdccf4105d4a29bef32e302413bad91762438a25ad06a495cce",
+    "lazy.js": "2ca9616cc2de67126d210a37cfaefc32c78ec117a846f6033b52ea0ef0cb0fd6",
     "app.js": "f612f84ce1deac50a65cde73b427e39ce3bf5d5873edfc4bbaf05fde92aec37f",
     "attendance.js": "134a7249cad71eafca40a177444acf34c27912219ee4d988ec4b65a807947f67",
     "settings-ui.js": "841884318608f6039727adfc27fda57c52f3e104658005a6d76784a1ccaeb97f",
