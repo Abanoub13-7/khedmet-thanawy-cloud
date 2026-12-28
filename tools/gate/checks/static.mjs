@@ -93,19 +93,19 @@ export function runStatic({ updateManifest = false } = {}) {
   const lazySrc = read('lazy.js');
   const mapBlock = (/var MAP = \{([\s\S]*?)\n  \};/.exec(lazySrc) || [])[1] || '';
   const lazyFiles = [...new Set([...mapBlock.matchAll(/'([^']+\.(?:js|css))'/g)].map(m => m[1]))];
-  r.check('I442', 'the lazy map is readable and names real files', () =>
+  r.check('I443', 'the lazy map is readable and names real files', () =>
     ({ ok: lazyFiles.length > 0 && lazyFiles.every(f => exists(f)), detail: lazyFiles.length + ' files, missing: ' + lazyFiles.filter(f => !exists(f)).join(', ') }));
-  r.check('I442', 'no lazily loaded file is also loaded eagerly by index.html', () =>
+  r.check('I444', 'no lazily loaded file is also loaded eagerly by index.html', () =>
     eq(lazyFiles.filter(f => htmlScripts.includes(f)).join(', '), '', 'loaded twice'));
-  r.check('I442', 'every eager script exists on disk', () =>
+  r.check('I445', 'every eager script exists on disk', () =>
     eq(htmlScripts.filter(f => !exists(f)).join(', '), '', 'missing'));
-  r.check('I442', 'the service worker precaches every eager script and nothing lazy', () => {
+  r.check('I446', 'the service worker precaches every eager script and nothing lazy', () => {
     const shell = SHELL.map(f => f.replace(/^\.\//, ''));
     const notCached = htmlScripts.filter(f => !shell.includes(f));
     const leaked = lazyFiles.filter(f => shell.includes(f));
     return { ok: notCached.length === 0 && leaked.length === 0, detail: JSON.stringify({ notCached, leaked }) };
   });
-  r.check('I442', 'a lazily loaded module that waits for kt:ready also runs when it arrives late', () => {
+  r.check('I447', 'a lazily loaded module that waits for kt:ready also runs when it arrives late', () => {
     /* التطبيق بيبعت kt:ready مرة واحدة. أي ملف بيتحمّل بعد كده وبيستنى الحدث ده بس
        كان بيبقى ميت: مستمع مسجّل على حدث فات. لازم يبص على __ktAppReady وينفّذ نفسه. */
     const late = lazyFiles.filter(f => /\.js$/.test(f) && exists(f))
