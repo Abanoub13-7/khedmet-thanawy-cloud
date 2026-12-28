@@ -321,6 +321,11 @@ not. What follows from that:
 - **I452 (L1) refuses any committed text file whose blob contains a NUL byte or is not valid UTF-8.**
   Red proof: run against `01c681d` it fails on `docs/INVARIANTS.md` (NUL at offset 0); against the
   fixed tree it passes over every tracked text file.
+- **Frequency, measured:** within an hour of I452 being written, an ordinary commit on 28 Dec 2026
+  recorded `tools/gate/shell-manifest.json` zero-filled (5,605 bytes, every byte NUL) with no
+  unusual step involved, and I452 failed on it before CI ran. This is not a rare accident that
+  needs a special cause: it happens during normal work on this machine, which is why the check
+  earns its place rather than being a precaution.
 - **Reproduction note.** A writer that makes the final length visible before the bytes land
   (`ftruncate` to the full size, then fill) reproduces the class: the file reports its full size
   with zeros behind it. Plain write-then-read did not reproduce it in 40 tries, so the trigger is
