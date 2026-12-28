@@ -1,0 +1,1980 @@
+{
+ "generatedAt": "2026-12-28T10:46:55.949Z",
+ "baseUrl": "https://khedmet-thanawy-cloud.vercel.app/",
+ "account": {
+  "email": "test-admin@khedmet.test",
+  "uid": "9f809640-975e-40b9-b027-875e9dd60039",
+  "role": "test_admin"
+ },
+ "chrome": "159.0.8154.58",
+ "quietWindowMs": 400,
+ "profiles": {
+  "cold": {
+   "label": "cold: first open, nothing cached, no service worker",
+   "down": 51200,
+   "up": 51200,
+   "latency": 150,
+   "cpu": 4,
+   "cacheDisabled": true
+  },
+  "warm": {
+   "label": "warm: service worker + IndexedDB already populated",
+   "down": 209715,
+   "up": 102400,
+   "latency": 100,
+   "cpu": 4,
+   "cacheDisabled": false
+  }
+ },
+ "viewports": {
+  "phone": {
+   "width": 360,
+   "height": 640,
+   "dpr": 2,
+   "isMobile": true,
+   "hasTouch": true,
+   "ua": "Mozilla/5.0 (Linux; Android 13; Pixel 6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+  },
+  "tablet": {
+   "width": 768,
+   "height": 1024,
+   "dpr": 1,
+   "isMobile": false,
+   "hasTouch": true,
+   "ua": "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+  },
+  "desktop": {
+   "width": 1280,
+   "height": 800,
+   "dpr": 1,
+   "isMobile": false,
+   "hasTouch": false,
+   "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+  }
+ },
+ "loads": [
+  {
+   "viewport": "phone",
+   "profile": "cold",
+   "run": 1,
+   "wallMs": 20285,
+   "marks": {
+    "ktReady": 20240.79999999999
+   },
+   "lastMutation": 20969,
+   "settledAt": 21410,
+   "dcl": 18978,
+   "loadEvent": 19030,
+   "resources": 99,
+   "transferKB": 858,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 93
+    },
+    "img": {
+     "n": 2,
+     "kb": 23
+    },
+    "script": {
+     "n": 67,
+     "kb": 661
+    },
+    "css": {
+     "n": 2,
+     "kb": 63
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 18
+    }
+   },
+   "longTasks": [
+    151,
+    71,
+    110,
+    139
+   ],
+   "longTaskCount": 4,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "phone",
+   "profile": "cold",
+   "run": 2,
+   "wallMs": 20226,
+   "marks": {
+    "ktReady": 20179.300000000047
+   },
+   "lastMutation": 20897,
+   "settledAt": 21341,
+   "dcl": 19091,
+   "loadEvent": 19146,
+   "resources": 99,
+   "transferKB": 858,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 93
+    },
+    "img": {
+     "n": 2,
+     "kb": 23
+    },
+    "script": {
+     "n": 67,
+     "kb": 661
+    },
+    "css": {
+     "n": 2,
+     "kb": 63
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 18
+    }
+   },
+   "longTasks": [
+    70,
+    220
+   ],
+   "longTaskCount": 2,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "phone",
+   "profile": "cold",
+   "run": 3,
+   "wallMs": 19674,
+   "marks": {
+    "ktReady": 19587
+   },
+   "lastMutation": 20391,
+   "settledAt": 20832,
+   "dcl": 18883,
+   "loadEvent": 18936,
+   "resources": 99,
+   "transferKB": 876,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 93
+    },
+    "img": {
+     "n": 2,
+     "kb": 23
+    },
+    "script": {
+     "n": 67,
+     "kb": 661
+    },
+    "css": {
+     "n": 2,
+     "kb": 63
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 36
+    }
+   },
+   "longTasks": [
+    55,
+    59,
+    314
+   ],
+   "longTaskCount": 3,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "phone",
+   "profile": "warm",
+   "run": 1,
+   "wallMs": 2062,
+   "marks": {
+    "ktReady": 2012.899999999965
+   },
+   "lastMutation": 2717,
+   "settledAt": 3162,
+   "dcl": 1150,
+   "loadEvent": 1200,
+   "resources": 99,
+   "transferKB": 0,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 0
+    },
+    "img": {
+     "n": 2,
+     "kb": 0
+    },
+    "script": {
+     "n": 67,
+     "kb": 0
+    },
+    "css": {
+     "n": 2,
+     "kb": 0
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 0
+    }
+   },
+   "longTasks": [
+    68,
+    62,
+    95
+   ],
+   "longTaskCount": 3,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "phone",
+   "profile": "warm",
+   "run": 2,
+   "wallMs": 1636,
+   "marks": {
+    "ktReady": 1609.4000000000233
+   },
+   "lastMutation": 2323,
+   "settledAt": 2770,
+   "dcl": 1184,
+   "loadEvent": 1237,
+   "resources": 99,
+   "transferKB": 0,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 0
+    },
+    "img": {
+     "n": 2,
+     "kb": 0
+    },
+    "script": {
+     "n": 67,
+     "kb": 0
+    },
+    "css": {
+     "n": 2,
+     "kb": 0
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 0
+    }
+   },
+   "longTasks": [
+    74,
+    64,
+    85
+   ],
+   "longTaskCount": 3,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "phone",
+   "profile": "warm",
+   "run": 3,
+   "wallMs": 1645,
+   "marks": {
+    "ktReady": 1618.2999999999884
+   },
+   "lastMutation": 2331,
+   "settledAt": 2771,
+   "dcl": 1200,
+   "loadEvent": 1264,
+   "resources": 99,
+   "transferKB": 0,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 0
+    },
+    "img": {
+     "n": 2,
+     "kb": 0
+    },
+    "script": {
+     "n": 67,
+     "kb": 0
+    },
+    "css": {
+     "n": 2,
+     "kb": 0
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 0
+    }
+   },
+   "longTasks": [
+    72,
+    79,
+    91,
+    84
+   ],
+   "longTaskCount": 4,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "tablet",
+   "profile": "cold",
+   "run": 1,
+   "wallMs": 20361,
+   "marks": {
+    "ktReady": 20318.599999999977
+   },
+   "lastMutation": 21303,
+   "settledAt": 21708,
+   "dcl": 18973,
+   "loadEvent": 19036,
+   "resources": 99,
+   "transferKB": 858,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 93
+    },
+    "img": {
+     "n": 2,
+     "kb": 23
+    },
+    "script": {
+     "n": 67,
+     "kb": 661
+    },
+    "css": {
+     "n": 2,
+     "kb": 63
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 18
+    }
+   },
+   "longTasks": [
+    86,
+    134,
+    162
+   ],
+   "longTaskCount": 3,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "tablet",
+   "profile": "cold",
+   "run": 2,
+   "wallMs": 19695,
+   "marks": {
+    "ktReady": 19616
+   },
+   "lastMutation": 20420,
+   "settledAt": 20870,
+   "dcl": 18971,
+   "loadEvent": 19026,
+   "resources": 99,
+   "transferKB": 876,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 93
+    },
+    "img": {
+     "n": 2,
+     "kb": 23
+    },
+    "script": {
+     "n": 67,
+     "kb": 661
+    },
+    "css": {
+     "n": 2,
+     "kb": 63
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 36
+    }
+   },
+   "longTasks": [
+    68,
+    65,
+    314
+   ],
+   "longTaskCount": 3,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "tablet",
+   "profile": "cold",
+   "run": 3,
+   "wallMs": 20206,
+   "marks": {
+    "ktReady": 20152.29999999999
+   },
+   "lastMutation": 20923,
+   "settledAt": 21324,
+   "dcl": 19046,
+   "loadEvent": 19093,
+   "resources": 99,
+   "transferKB": 858,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 93
+    },
+    "img": {
+     "n": 2,
+     "kb": 23
+    },
+    "script": {
+     "n": 67,
+     "kb": 661
+    },
+    "css": {
+     "n": 2,
+     "kb": 63
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 18
+    }
+   },
+   "longTasks": [
+    52,
+    55,
+    231
+   ],
+   "longTaskCount": 3,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "tablet",
+   "profile": "warm",
+   "run": 1,
+   "wallMs": 1792,
+   "marks": {
+    "ktReady": 1745.6999999999534
+   },
+   "lastMutation": 2728,
+   "settledAt": 3136,
+   "dcl": 1126,
+   "loadEvent": 1186,
+   "resources": 99,
+   "transferKB": 0,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 0
+    },
+    "img": {
+     "n": 2,
+     "kb": 0
+    },
+    "script": {
+     "n": 67,
+     "kb": 0
+    },
+    "css": {
+     "n": 2,
+     "kb": 0
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 0
+    }
+   },
+   "longTasks": [
+    77,
+    74,
+    119
+   ],
+   "longTaskCount": 3,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "tablet",
+   "profile": "warm",
+   "run": 2,
+   "wallMs": 2099,
+   "marks": {
+    "ktReady": 2050.899999999965
+   },
+   "lastMutation": 2817,
+   "settledAt": 3265,
+   "dcl": 1445,
+   "loadEvent": 1512,
+   "resources": 99,
+   "transferKB": 0,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 0
+    },
+    "img": {
+     "n": 2,
+     "kb": 0
+    },
+    "script": {
+     "n": 67,
+     "kb": 0
+    },
+    "css": {
+     "n": 2,
+     "kb": 0
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 0
+    }
+   },
+   "longTasks": [
+    50,
+    76,
+    133
+   ],
+   "longTaskCount": 3,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "tablet",
+   "profile": "warm",
+   "run": 3,
+   "wallMs": 2270,
+   "marks": {
+    "ktReady": 2225.2999999999884
+   },
+   "lastMutation": 2972,
+   "settledAt": 3375,
+   "dcl": 1498,
+   "loadEvent": 1572,
+   "resources": 99,
+   "transferKB": 0,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 0
+    },
+    "img": {
+     "n": 2,
+     "kb": 0
+    },
+    "script": {
+     "n": 67,
+     "kb": 0
+    },
+    "css": {
+     "n": 2,
+     "kb": 0
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 0
+    }
+   },
+   "longTasks": [
+    54,
+    59,
+    94,
+    132,
+    57
+   ],
+   "longTaskCount": 5,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "desktop",
+   "profile": "cold",
+   "run": 1,
+   "wallMs": 20284,
+   "marks": {
+    "ktReady": 20240.29999999999
+   },
+   "lastMutation": 20970,
+   "settledAt": 21392,
+   "dcl": 18991,
+   "loadEvent": 19065,
+   "resources": 99,
+   "transferKB": 858,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 93
+    },
+    "img": {
+     "n": 2,
+     "kb": 23
+    },
+    "script": {
+     "n": 67,
+     "kb": 661
+    },
+    "css": {
+     "n": 2,
+     "kb": 63
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 18
+    }
+   },
+   "longTasks": [
+    88,
+    85,
+    162,
+    335
+   ],
+   "longTaskCount": 4,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "desktop",
+   "profile": "cold",
+   "run": 2,
+   "wallMs": 19939,
+   "marks": {
+    "ktReady": 19846.300000000047
+   },
+   "lastMutation": 20658,
+   "settledAt": 21067,
+   "dcl": 18857,
+   "loadEvent": 18913,
+   "resources": 99,
+   "transferKB": 876,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 93
+    },
+    "img": {
+     "n": 2,
+     "kb": 23
+    },
+    "script": {
+     "n": 67,
+     "kb": 661
+    },
+    "css": {
+     "n": 2,
+     "kb": 63
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 36
+    }
+   },
+   "longTasks": [
+    52,
+    73,
+    415,
+    57
+   ],
+   "longTaskCount": 4,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "desktop",
+   "profile": "cold",
+   "run": 3,
+   "wallMs": 20164,
+   "marks": {
+    "ktReady": 20123.300000000047
+   },
+   "lastMutation": 20872,
+   "settledAt": 21322,
+   "dcl": 18926,
+   "loadEvent": 18972,
+   "resources": 99,
+   "transferKB": 858,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 93
+    },
+    "img": {
+     "n": 2,
+     "kb": 23
+    },
+    "script": {
+     "n": 67,
+     "kb": 661
+    },
+    "css": {
+     "n": 2,
+     "kb": 63
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 18
+    }
+   },
+   "longTasks": [
+    59,
+    57,
+    65,
+    185
+   ],
+   "longTaskCount": 4,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "desktop",
+   "profile": "warm",
+   "run": 1,
+   "wallMs": 2175,
+   "marks": {
+    "ktReady": 2133.70000000007
+   },
+   "lastMutation": 3148,
+   "settledAt": 3560,
+   "dcl": 1213,
+   "loadEvent": 1275,
+   "resources": 99,
+   "transferKB": 0,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 0
+    },
+    "img": {
+     "n": 2,
+     "kb": 0
+    },
+    "script": {
+     "n": 67,
+     "kb": 0
+    },
+    "css": {
+     "n": 2,
+     "kb": 0
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 0
+    }
+   },
+   "longTasks": [
+    66,
+    74,
+    114
+   ],
+   "longTaskCount": 3,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "desktop",
+   "profile": "warm",
+   "run": 2,
+   "wallMs": 2096,
+   "marks": {
+    "ktReady": 2047.9000000000233
+   },
+   "lastMutation": 2798,
+   "settledAt": 3210,
+   "dcl": 1455,
+   "loadEvent": 1507,
+   "resources": 99,
+   "transferKB": 0,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 0
+    },
+    "img": {
+     "n": 2,
+     "kb": 0
+    },
+    "script": {
+     "n": 67,
+     "kb": 0
+    },
+    "css": {
+     "n": 2,
+     "kb": 0
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 0
+    }
+   },
+   "longTasks": [
+    147,
+    63,
+    129
+   ],
+   "longTaskCount": 3,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  },
+  {
+   "viewport": "desktop",
+   "profile": "warm",
+   "run": 3,
+   "wallMs": 2262,
+   "marks": {
+    "ktReady": 2228.100000000093
+   },
+   "lastMutation": 2969,
+   "settledAt": 3395,
+   "dcl": 1645,
+   "loadEvent": 1716,
+   "resources": 99,
+   "transferKB": 0,
+   "byType": {
+    "link": {
+     "n": 22,
+     "kb": 0
+    },
+    "img": {
+     "n": 2,
+     "kb": 0
+    },
+    "script": {
+     "n": 67,
+     "kb": 0
+    },
+    "css": {
+     "n": 2,
+     "kb": 0
+    },
+    "fetch": {
+     "n": 4,
+     "kb": 0
+    },
+    "other": {
+     "n": 2,
+     "kb": 0
+    }
+   },
+   "longTasks": [
+    75,
+    78,
+    99,
+    58
+   ],
+   "longTaskCount": 4,
+   "swControlled": true,
+   "gate": false,
+   "watchdogError": false,
+   "activeView": "dashboardView",
+   "version": "v1-2.11.61-cloud",
+   "pageErrors": []
+  }
+ ],
+ "views": [
+  {
+   "viewport": "phone",
+   "view": "dashboard",
+   "renderMs": 18.7,
+   "active": "dashboardView"
+  },
+  {
+   "viewport": "phone",
+   "view": "students",
+   "renderMs": 34.1,
+   "active": "studentsView"
+  },
+  {
+   "viewport": "phone",
+   "view": "attendance",
+   "renderMs": 37.9,
+   "active": "attendanceView"
+  },
+  {
+   "viewport": "phone",
+   "view": "plans",
+   "renderMs": 27.5,
+   "active": "plansView"
+  },
+  {
+   "viewport": "phone",
+   "view": "servants",
+   "renderMs": 31.1,
+   "active": "servantsView"
+  },
+  {
+   "viewport": "phone",
+   "view": "regularity",
+   "renderMs": 25.8,
+   "active": "regularityView"
+  },
+  {
+   "viewport": "phone",
+   "view": "outreach",
+   "renderMs": 31.5,
+   "active": "outreachView"
+  },
+  {
+   "viewport": "phone",
+   "view": "contests",
+   "renderMs": 30.1,
+   "active": "contestsView"
+  },
+  {
+   "viewport": "phone",
+   "view": "reports",
+   "renderMs": 53.8,
+   "active": "reportsView"
+  },
+  {
+   "viewport": "phone",
+   "view": "settings",
+   "renderMs": 30.8,
+   "active": "settingsView"
+  },
+  {
+   "viewport": "phone",
+   "view": "promotion",
+   "renderMs": 27.7,
+   "active": "promotionView"
+  },
+  {
+   "viewport": "phone",
+   "view": "dashboard",
+   "renderMs": 22.3,
+   "active": "dashboardView",
+   "reopen": true
+  },
+  {
+   "viewport": "phone",
+   "view": "students",
+   "renderMs": 42.2,
+   "active": "studentsView",
+   "reopen": true
+  },
+  {
+   "viewport": "phone",
+   "view": "attendance",
+   "renderMs": 33.8,
+   "active": "attendanceView",
+   "reopen": true
+  },
+  {
+   "viewport": "phone",
+   "view": "plans",
+   "renderMs": 29,
+   "active": "plansView",
+   "reopen": true
+  },
+  {
+   "viewport": "phone",
+   "view": "servants",
+   "renderMs": 26.2,
+   "active": "servantsView",
+   "reopen": true
+  },
+  {
+   "viewport": "phone",
+   "view": "regularity",
+   "renderMs": 31.5,
+   "active": "regularityView",
+   "reopen": true
+  },
+  {
+   "viewport": "phone",
+   "view": "outreach",
+   "renderMs": 30.6,
+   "active": "outreachView",
+   "reopen": true
+  },
+  {
+   "viewport": "phone",
+   "view": "contests",
+   "renderMs": 31.3,
+   "active": "contestsView",
+   "reopen": true
+  },
+  {
+   "viewport": "phone",
+   "view": "reports",
+   "renderMs": 30.4,
+   "active": "reportsView",
+   "reopen": true
+  },
+  {
+   "viewport": "phone",
+   "view": "settings",
+   "renderMs": 57.9,
+   "active": "settingsView",
+   "reopen": true
+  },
+  {
+   "viewport": "phone",
+   "view": "promotion",
+   "renderMs": 17.7,
+   "active": "promotionView",
+   "reopen": true
+  },
+  {
+   "viewport": "tablet",
+   "view": "dashboard",
+   "renderMs": 19.2,
+   "active": "dashboardView"
+  },
+  {
+   "viewport": "tablet",
+   "view": "students",
+   "renderMs": 42.6,
+   "active": "studentsView"
+  },
+  {
+   "viewport": "tablet",
+   "view": "attendance",
+   "renderMs": 22.7,
+   "active": "attendanceView"
+  },
+  {
+   "viewport": "tablet",
+   "view": "plans",
+   "renderMs": 33.6,
+   "active": "plansView"
+  },
+  {
+   "viewport": "tablet",
+   "view": "servants",
+   "renderMs": 37.3,
+   "active": "servantsView"
+  },
+  {
+   "viewport": "tablet",
+   "view": "regularity",
+   "renderMs": 37,
+   "active": "regularityView"
+  },
+  {
+   "viewport": "tablet",
+   "view": "outreach",
+   "renderMs": 33.6,
+   "active": "outreachView"
+  },
+  {
+   "viewport": "tablet",
+   "view": "contests",
+   "renderMs": 24.8,
+   "active": "contestsView"
+  },
+  {
+   "viewport": "tablet",
+   "view": "reports",
+   "renderMs": 29.6,
+   "active": "reportsView"
+  },
+  {
+   "viewport": "tablet",
+   "view": "settings",
+   "renderMs": 32.2,
+   "active": "settingsView"
+  },
+  {
+   "viewport": "tablet",
+   "view": "promotion",
+   "renderMs": 57.1,
+   "active": "promotionView"
+  },
+  {
+   "viewport": "tablet",
+   "view": "dashboard",
+   "renderMs": 28.8,
+   "active": "dashboardView",
+   "reopen": true
+  },
+  {
+   "viewport": "tablet",
+   "view": "students",
+   "renderMs": 31.2,
+   "active": "studentsView",
+   "reopen": true
+  },
+  {
+   "viewport": "tablet",
+   "view": "attendance",
+   "renderMs": 30.4,
+   "active": "attendanceView",
+   "reopen": true
+  },
+  {
+   "viewport": "tablet",
+   "view": "plans",
+   "renderMs": 33.7,
+   "active": "plansView",
+   "reopen": true
+  },
+  {
+   "viewport": "tablet",
+   "view": "servants",
+   "renderMs": 26.6,
+   "active": "servantsView",
+   "reopen": true
+  },
+  {
+   "viewport": "tablet",
+   "view": "regularity",
+   "renderMs": 30.4,
+   "active": "regularityView",
+   "reopen": true
+  },
+  {
+   "viewport": "tablet",
+   "view": "outreach",
+   "renderMs": 30.3,
+   "active": "outreachView",
+   "reopen": true
+  },
+  {
+   "viewport": "tablet",
+   "view": "contests",
+   "renderMs": 30.6,
+   "active": "contestsView",
+   "reopen": true
+  },
+  {
+   "viewport": "tablet",
+   "view": "reports",
+   "renderMs": 32.1,
+   "active": "reportsView",
+   "reopen": true
+  },
+  {
+   "viewport": "tablet",
+   "view": "settings",
+   "renderMs": 38.9,
+   "active": "settingsView",
+   "reopen": true
+  },
+  {
+   "viewport": "tablet",
+   "view": "promotion",
+   "renderMs": 25.1,
+   "active": "promotionView",
+   "reopen": true
+  },
+  {
+   "viewport": "desktop",
+   "view": "dashboard",
+   "renderMs": 21.6,
+   "active": "dashboardView"
+  },
+  {
+   "viewport": "desktop",
+   "view": "students",
+   "renderMs": 55.4,
+   "active": "studentsView"
+  },
+  {
+   "viewport": "desktop",
+   "view": "attendance",
+   "renderMs": 28.2,
+   "active": "attendanceView"
+  },
+  {
+   "viewport": "desktop",
+   "view": "plans",
+   "renderMs": 29.6,
+   "active": "plansView"
+  },
+  {
+   "viewport": "desktop",
+   "view": "servants",
+   "renderMs": 27.8,
+   "active": "servantsView"
+  },
+  {
+   "viewport": "desktop",
+   "view": "regularity",
+   "renderMs": 38.2,
+   "active": "regularityView"
+  },
+  {
+   "viewport": "desktop",
+   "view": "outreach",
+   "renderMs": 24.1,
+   "active": "outreachView"
+  },
+  {
+   "viewport": "desktop",
+   "view": "contests",
+   "renderMs": 32.4,
+   "active": "contestsView"
+  },
+  {
+   "viewport": "desktop",
+   "view": "reports",
+   "renderMs": 30.3,
+   "active": "reportsView"
+  },
+  {
+   "viewport": "desktop",
+   "view": "settings",
+   "renderMs": 28.7,
+   "active": "settingsView"
+  },
+  {
+   "viewport": "desktop",
+   "view": "promotion",
+   "renderMs": 28.1,
+   "active": "promotionView"
+  },
+  {
+   "viewport": "desktop",
+   "view": "dashboard",
+   "renderMs": 30.2,
+   "active": "dashboardView",
+   "reopen": true
+  },
+  {
+   "viewport": "desktop",
+   "view": "students",
+   "renderMs": 29.3,
+   "active": "studentsView",
+   "reopen": true
+  },
+  {
+   "viewport": "desktop",
+   "view": "attendance",
+   "renderMs": 35.3,
+   "active": "attendanceView",
+   "reopen": true
+  },
+  {
+   "viewport": "desktop",
+   "view": "plans",
+   "renderMs": 33.7,
+   "active": "plansView",
+   "reopen": true
+  },
+  {
+   "viewport": "desktop",
+   "view": "servants",
+   "renderMs": 32.8,
+   "active": "servantsView",
+   "reopen": true
+  },
+  {
+   "viewport": "desktop",
+   "view": "regularity",
+   "renderMs": 33.7,
+   "active": "regularityView",
+   "reopen": true
+  },
+  {
+   "viewport": "desktop",
+   "view": "outreach",
+   "renderMs": 36.7,
+   "active": "outreachView",
+   "reopen": true
+  },
+  {
+   "viewport": "desktop",
+   "view": "contests",
+   "renderMs": 30.4,
+   "active": "contestsView",
+   "reopen": true
+  },
+  {
+   "viewport": "desktop",
+   "view": "reports",
+   "renderMs": 37.2,
+   "active": "reportsView",
+   "reopen": true
+  },
+  {
+   "viewport": "desktop",
+   "view": "settings",
+   "renderMs": 36.3,
+   "active": "settingsView",
+   "reopen": true
+  },
+  {
+   "viewport": "desktop",
+   "view": "promotion",
+   "renderMs": 26.1,
+   "active": "promotionView",
+   "reopen": true
+  }
+ ],
+ "shots": [
+  {
+   "viewport": "phone",
+   "view": "dashboard",
+   "file": "shots/phone/dashboard.png",
+   "bytes": 396696,
+   "active": "dashboardView",
+   "signals": {
+    "heading": "كنيسة الملكة والأنبا إبرام · التحدي خدمة ثانوي",
+    "textLen": 1708,
+    "rows": 0,
+    "cards": 3,
+    "buttons": 15,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "phone",
+   "view": "students",
+   "file": "shots/phone/students.png",
+   "bytes": 280330,
+   "active": "studentsView",
+   "signals": {
+    "heading": "قاعدة بيانات الخدمة المخدومون ابدأ بإضافة أول مخدوم",
+    "textLen": 510,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 22,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "phone",
+   "view": "attendance",
+   "file": "shots/phone/attendance.png",
+   "bytes": 209834,
+   "active": "attendanceView",
+   "signals": {
+    "heading": "الاجتماعات تسجيل الحضور اضغط حالة المخدوم مباشرة، أو",
+    "textLen": 715,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 20,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "phone",
+   "view": "plans",
+   "file": "shots/phone/plans.png",
+   "bytes": 103773,
+   "active": "plansView",
+   "signals": {
+    "heading": "تنظيم الاجتماعات الاجتماعات الاجتماع كيان واحد: بياناته وتوزيعة",
+    "textLen": 1321,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 32,
+    "emptyState": false,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "phone",
+   "view": "servants",
+   "file": "shots/phone/servants.png",
+   "bytes": 101659,
+   "active": "servantsView",
+   "signals": {
+    "heading": "فريق الخدمة إدارة الخدام سجّل الخدام ليظهروا في",
+    "textLen": 261,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 1,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "phone",
+   "view": "regularity",
+   "file": "shots/phone/regularity.png",
+   "bytes": 90847,
+   "active": "regularityView",
+   "signals": {
+    "heading": "تحليل الحضور متابعة الانتظام يعتمد فقط على الاجتماعات",
+    "textLen": 550,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 8,
+    "emptyState": false,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "phone",
+   "view": "outreach",
+   "file": "shots/phone/outreach.png",
+   "bytes": 271701,
+   "active": "outreachView",
+   "signals": {
+    "heading": "رسائل فردية خاصة التواصل والافتقاد اختر المخدومين واكتب",
+    "textLen": 1678,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 17,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "phone",
+   "view": "contests",
+   "file": "shots/phone/contests.png",
+   "bytes": 271875,
+   "active": "contestsView",
+   "signals": {
+    "heading": "منافسة بين المخدومين المسابقات نقط المخدومين بتتحسب من",
+    "textLen": 241,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 1,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "phone",
+   "view": "reports",
+   "file": "shots/phone/reports.png",
+   "bytes": 95979,
+   "active": "reportsView",
+   "signals": {
+    "heading": "متابعة الانتظام التقارير ملخص الحضور والغياب حسب الفترة،",
+    "textLen": 796,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 5,
+    "emptyState": false,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "phone",
+   "view": "settings",
+   "file": "shots/phone/settings.png",
+   "bytes": 97292,
+   "active": "settingsView",
+   "signals": {
+    "heading": "إعدادات التطبيق الإعدادات الحساب الحساب مسجل دخول: test-admin@khedmet.test",
+    "textLen": 2466,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 25,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "phone",
+   "view": "promotion",
+   "file": "shots/phone/promotion.png",
+   "bytes": 93070,
+   "active": "promotionView",
+   "signals": {
+    "heading": "مرة واحدة في السنة ترقية السنة الترقية بتنفّذ",
+    "textLen": 1243,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 1,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "tablet",
+   "view": "dashboard",
+   "file": "shots/tablet/dashboard.png",
+   "bytes": 324758,
+   "active": "dashboardView",
+   "signals": {
+    "heading": "كنيسة الملكة والأنبا إبرام · التحدي خدمة ثانوي",
+    "textLen": 1708,
+    "rows": 0,
+    "cards": 3,
+    "buttons": 15,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "tablet",
+   "view": "students",
+   "file": "shots/tablet/students.png",
+   "bytes": 140970,
+   "active": "studentsView",
+   "signals": {
+    "heading": "قاعدة بيانات الخدمة المخدومون ابدأ بإضافة أول مخدوم",
+    "textLen": 518,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 22,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "tablet",
+   "view": "attendance",
+   "file": "shots/tablet/attendance.png",
+   "bytes": 152303,
+   "active": "attendanceView",
+   "signals": {
+    "heading": "الاجتماعات تسجيل الحضور اضغط حالة المخدوم مباشرة، أو",
+    "textLen": 715,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 20,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "tablet",
+   "view": "plans",
+   "file": "shots/tablet/plans.png",
+   "bytes": 81234,
+   "active": "plansView",
+   "signals": {
+    "heading": "تنظيم الاجتماعات الاجتماعات الاجتماع كيان واحد: بياناته وتوزيعة",
+    "textLen": 1321,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 32,
+    "emptyState": false,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "tablet",
+   "view": "servants",
+   "file": "shots/tablet/servants.png",
+   "bytes": 53030,
+   "active": "servantsView",
+   "signals": {
+    "heading": "فريق الخدمة إدارة الخدام سجّل الخدام ليظهروا في",
+    "textLen": 261,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 1,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "tablet",
+   "view": "regularity",
+   "file": "shots/tablet/regularity.png",
+   "bytes": 72374,
+   "active": "regularityView",
+   "signals": {
+    "heading": "تحليل الحضور متابعة الانتظام يعتمد فقط على الاجتماعات",
+    "textLen": 550,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 8,
+    "emptyState": false,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "tablet",
+   "view": "outreach",
+   "file": "shots/tablet/outreach.png",
+   "bytes": 177376,
+   "active": "outreachView",
+   "signals": {
+    "heading": "رسائل فردية خاصة التواصل والافتقاد اختر المخدومين واكتب",
+    "textLen": 1678,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 17,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "tablet",
+   "view": "contests",
+   "file": "shots/tablet/contests.png",
+   "bytes": 123404,
+   "active": "contestsView",
+   "signals": {
+    "heading": "منافسة بين المخدومين المسابقات نقط المخدومين بتتحسب من",
+    "textLen": 241,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 1,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "tablet",
+   "view": "reports",
+   "file": "shots/tablet/reports.png",
+   "bytes": 70201,
+   "active": "reportsView",
+   "signals": {
+    "heading": "متابعة الانتظام التقارير ملخص الحضور والغياب حسب الفترة،",
+    "textLen": 796,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 5,
+    "emptyState": false,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "tablet",
+   "view": "settings",
+   "file": "shots/tablet/settings.png",
+   "bytes": 77281,
+   "active": "settingsView",
+   "signals": {
+    "heading": "إعدادات التطبيق الإعدادات الحساب الحساب مسجل دخول: test-admin@khedmet.test",
+    "textLen": 2466,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 25,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "tablet",
+   "view": "promotion",
+   "file": "shots/tablet/promotion.png",
+   "bytes": 72421,
+   "active": "promotionView",
+   "signals": {
+    "heading": "مرة واحدة في السنة ترقية السنة الترقية بتنفّذ",
+    "textLen": 1243,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 1,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "desktop",
+   "view": "dashboard",
+   "file": "shots/desktop-nobanner/dashboard.png",
+   "bytes": 416076,
+   "active": "dashboardView",
+   "signals": {
+    "heading": "كنيسة الملكة والأنبا إبرام · التحدي خدمة ثانوي",
+    "textLen": 1724,
+    "rows": 0,
+    "cards": 3,
+    "buttons": 15,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "desktop",
+   "view": "students",
+   "file": "shots/desktop-nobanner/students.png",
+   "bytes": 173730,
+   "active": "studentsView",
+   "signals": {
+    "heading": "قاعدة بيانات الخدمة المخدومون ابدأ بإضافة أول مخدوم",
+    "textLen": 518,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 22,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "desktop",
+   "view": "attendance",
+   "file": "shots/desktop-nobanner/attendance.png",
+   "bytes": 170910,
+   "active": "attendanceView",
+   "signals": {
+    "heading": "الاجتماعات تسجيل الحضور اضغط حالة المخدوم مباشرة، أو",
+    "textLen": 715,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 20,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "desktop",
+   "view": "plans",
+   "file": "shots/desktop-nobanner/plans.png",
+   "bytes": 98948,
+   "active": "plansView",
+   "signals": {
+    "heading": "تنظيم الاجتماعات الاجتماعات الاجتماع كيان واحد: بياناته وتوزيعة",
+    "textLen": 1321,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 32,
+    "emptyState": false,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "desktop",
+   "view": "servants",
+   "file": "shots/desktop-nobanner/servants.png",
+   "bytes": 77538,
+   "active": "servantsView",
+   "signals": {
+    "heading": "فريق الخدمة إدارة الخدام سجّل الخدام ليظهروا في",
+    "textLen": 261,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 1,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "desktop",
+   "view": "regularity",
+   "file": "shots/desktop-nobanner/regularity.png",
+   "bytes": 94648,
+   "active": "regularityView",
+   "signals": {
+    "heading": "تحليل الحضور متابعة الانتظام يعتمد فقط على الاجتماعات",
+    "textLen": 550,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 8,
+    "emptyState": false,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "desktop",
+   "view": "outreach",
+   "file": "shots/desktop-nobanner/outreach.png",
+   "bytes": 208014,
+   "active": "outreachView",
+   "signals": {
+    "heading": "رسائل فردية خاصة التواصل والافتقاد اختر المخدومين واكتب",
+    "textLen": 1678,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 17,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "desktop",
+   "view": "contests",
+   "file": "shots/desktop-nobanner/contests.png",
+   "bytes": 165599,
+   "active": "contestsView",
+   "signals": {
+    "heading": "منافسة بين المخدومين المسابقات نقط المخدومين بتتحسب من",
+    "textLen": 241,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 1,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "desktop",
+   "view": "reports",
+   "file": "shots/desktop-nobanner/reports.png",
+   "bytes": 93543,
+   "active": "reportsView",
+   "signals": {
+    "heading": "متابعة الانتظام التقارير ملخص الحضور والغياب حسب الفترة،",
+    "textLen": 796,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 5,
+    "emptyState": false,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "desktop",
+   "view": "settings",
+   "file": "shots/desktop-nobanner/settings.png",
+   "bytes": 88343,
+   "active": "settingsView",
+   "signals": {
+    "heading": "إعدادات التطبيق الإعدادات الحساب الحساب مسجل دخول: test-admin@khedmet.test",
+    "textLen": 2466,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 25,
+    "emptyState": true,
+    "visible": true
+   }
+  },
+  {
+   "viewport": "desktop",
+   "view": "promotion",
+   "file": "shots/desktop-nobanner/promotion.png",
+   "bytes": 91464,
+   "active": "promotionView",
+   "signals": {
+    "heading": "مرة واحدة في السنة ترقية السنة الترقية بتنفّذ",
+    "textLen": 1243,
+    "rows": 0,
+    "cards": 0,
+    "buttons": 1,
+    "emptyState": true,
+    "visible": true
+   }
+  }
+ ],
+ "failures": []
+}
