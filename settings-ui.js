@@ -367,8 +367,12 @@
     const DIAG_ROWS = ['نوع التخزين', 'إصدار بيانات التطبيق', 'حالة الترحيل', 'حجم القاعدة التقريبي'];
     const rest = (noNet || unknown) ? restAll.filter(r => !DIAG_ROWS.includes(r[0])) : restAll;
     const infoRow = r => `<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`;
+    /* اللي فتح «تفاصيل» يلاقيها مفتوحة بعد إعادة الرسم: الرد المتأخر كان بيقفلها تحته */
+    const wasOpen = box.querySelector('details.set-more') ? box.querySelector('details.set-more').open : null;
+    /* اللي فتح «تفاصيل» يلاقيها مفتوحة بعد إعادة الرسم: الرد المتأخر كان بيقفلها تحته */
     box.innerHTML = head.map(infoRow).join('') +
       '<details class="set-more"><summary>تفاصيل</summary><dl class="info-list">' + rest.map(infoRow).join('') + '</dl></details>';
+    if (wasOpen !== null) { const det = box.querySelector('details.set-more'); if (det) det.open = wasOpen; }
     if (root.KTOffline) {
       if (sw) root.KTOffline.fill($('offStatus'));
       /* المساحة ونتيجة طلب التخزين الدائم: الرقم من المتصفح، والرفض بيتقال زي ما هو */
