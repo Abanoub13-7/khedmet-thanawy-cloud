@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.11.65-cloud",
+  "version": "v1-2.11.66-cloud",
   "files": {
-    "index.html": "1a0cb6c9bd8975706286f5e7e76234527401d4823467e0d6c8f2e4806a5abd10",
+    "index.html": "2c07c5ed8c312c20369769e5188befd02939db7330e3c2b11c58048afbad19e7",
     "dialogs.js": "06ca373c7e5f345a604f5e9e18a52552ca07b44ce6fffe1cf8be4d4416213b0d",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
@@ -17,12 +17,12 @@
     "birthday-service.js": "2a59f3e713797d43f0395d04d2af6253782386a0b1e14a7a450856419873d30e",
     "meeting-service.js": "55a44b9dd2a9932119eba7ddbb7a6aa71022371e33d9aa6763b1ed39726459fe",
     "manager-pin.js": "a607ee039d27ba786d0df55f911e3aeadf116700deaaef223f55d968a3575e57",
-    "backup-service.js": "2527beb2b10200e51345a5fe42a1b5e55200c773f1a7754bb70f93735670aece",
+    "backup-service.js": "e50e6799f6acb0c88964ca7404184b3a6398e77b7f69cadd234198fd4eea4fb1",
     "contacts-ui.js": "6b2a3831e5c452cdc2427590bdfdf695f7ba52cc04f0f065aa6d04600122d666",
     "lazy.js": "dee78e7256d609dcdf41390faac135eb7cc524ea0f28a465777d591d83967804",
     "app.js": "5413f3f3794354b82d6bdd5fda4e0034ac6a361fd9e73b9a8cfe69961c6fc9b8",
     "attendance.js": "134a7249cad71eafca40a177444acf34c27912219ee4d988ec4b65a807947f67",
-    "settings-ui.js": "7bd652a7216a9a24db2dc5c7ea499c8e2be1d9e536e116eca9a6ccdbbf417035",
+    "settings-ui.js": "8c2959beda87f7314cad28cf0e13ac7877c1534e4aa5dca0baf1de584a54f347",
     "offline-ui.js": "78022e377b48fc18f795dc1466ae7a54a71dfe09a8a1cf117ab785d4f90cb4f8",
     "app-lock.js": "39a990dac26741e5983d041c648183d7908b9ff8cb1e39e3cf2ebaaf927558e3",
     "links.js": "0120c5558d7f61b8a70bb01beb0dd3337cd599ddbec72dc8bf6ff40218604d42",
@@ -62,6 +62,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "95867e0090e7c591646d41a655fdcc69103f9a885a78e7d34a732efd660aaae9"
+    "service-worker.js": "03478ad3147078e116e94d2d7404c5183d0703faabd57af9515941bc6a7f2fd7"
   }
 }

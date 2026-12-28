@@ -304,21 +304,31 @@
      بدل ما يقول الحقيقة. بنسابق الوعد بمؤقت، ولو عدّى بنقولها صريحة ونعرض اللي معانا من الجهاز. */
   /* بيرجّع {state, d}: state = 'offline' (المتصفح عارف إن مفيش نت)، أو 'unknown' (فيه نت بس
      السحابة ما ردّتش في الوقت)، أو 'ok'. الفرق مهم: «مش متاح بدون نت» على جهاز عنده نت كذبة. */
-  async function diagnosticsBounded(ms) {
+  let lastDiag = null;                       // آخر نتيجة وصلت، عشان إعادة الرسم ما تستناش تاني
+  async function diagnosticsBounded(ms, onLate) {
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return { state: 'offline', d: {} };
+    if (lastDiag) return { state: 'ok', d: lastDiag };
     let timer;
+    const real = Promise.resolve(KTData.diagnostics());
     const late = new Promise(res => { timer = setTimeout(() => res(undefined), ms); });
     try {
-      const d = await Promise.race([Promise.resolve(KTData.diagnostics()), late]);
-      if (d === undefined) return { state: 'unknown', d: {} };
-      return { state: 'ok', d: d || {} };
+      const d = await Promise.race([real, late]);
+      if (d === undefined) {
+        /* الوعد الحقيقي لسه شغال: الكارت بيقول «مش معروف» دلوقتي، ولما يوصل بنرسمه فورًا.
+           الجملة كانت بتوعد بتحديث ما بيجيش — دلوقتي بيجي. */
+        real.then(r => { lastDiag = r || {}; try { if (onLate) onLate(); } catch (_) { } })
+            .catch(() => { });
+        return { state: 'unknown', d: {} };
+      }
+      lastDiag = d || {};
+      return { state: 'ok', d: lastDiag };
     } catch (_) { return { state: 'unknown', d: {} }; }
     finally { clearTimeout(timer); }
   }
 
   async function renderStorageInfo() {
     const box = $('storageInfo'); if (!box) return;
-    const diag = await diagnosticsBounded(2500);
+    const diag = await diagnosticsBounded(2500, () => { if ($('storageInfo')) renderStorageInfo(); });
     const noNet = diag.state === 'offline';
     const unknown = diag.state === 'unknown';
     const d = diag.d || {};
@@ -378,7 +388,7 @@
         const el = $('appVersion');
         if (el && e.data.version && e.data.version !== shellVersion()) el.textContent = shellVersion() + ' · العامل: ' + e.data.version;
       };
-      navigator.serviceWorker.addEventListener('message', onMsg);
+      if (!renderStorageInfo.swBound) { renderStorageInfo.swBound = true; navigator.serviceWorker.addEventListener('message', onMsg); }
       try { navigator.serviceWorker.controller.postMessage({ type: 'kt-status' }); } catch (_) { }
     }
     const safety = d.safetyBackup;
