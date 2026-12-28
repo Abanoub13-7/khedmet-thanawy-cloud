@@ -100,20 +100,28 @@ export function runStatic({ updateManifest = false } = {}) {
     eq(lazyFiles.filter(f => htmlScripts.includes(f)).join(', '), '', 'loaded twice'));
   r.check('I445', 'every eager script exists on disk', () =>
     eq(htmlScripts.filter(f => !exists(f)).join(', '), '', 'missing'));
-  r.check('I446', 'the service worker precaches every eager script and nothing lazy', () => {
+  r.check('I446', 'the worker actually requests every shell file at install and no lazy file (behavioural, plus the list)', () => {
     const shell = SHELL.map(f => f.replace(/^\.\//, ''));
     const notCached = htmlScripts.filter(f => !shell.includes(f));
     const leaked = lazyFiles.filter(f => shell.includes(f));
-    return { ok: notCached.length === 0 && leaked.length === 0, detail: JSON.stringify({ notCached, leaked }) };
+    let out = '';
+    try {
+      out = execFileSync(process.execPath, [nodePath.join(ROOT, 'tools/gate/sw-install.test.mjs')], { encoding: 'utf8', timeout: 60000 });
+    } catch (e) {
+      return { ok: false, detail: 'install behaviour: ' + String((e && (e.stdout || e.message)) || e).slice(0, 300) };
+    }
+    const behavioural = /ALL PASS/.test(out);
+    return { ok: notCached.length === 0 && leaked.length === 0 && behavioural,
+      detail: JSON.stringify({ notCached, leaked, behavioural }) };
   });
-  r.check('I447', 'a lazily loaded module that waits for kt:ready also runs when it arrives late', () => {
+  r.check('I447', 'each late kt:ready module also names __ktAppReady (source text: the pattern, not a run)', () => {
     /* التطبيق بيبعت kt:ready مرة واحدة. أي ملف بيتحمّل بعد كده وبيستنى الحدث ده بس
        كان بيبقى ميت: مستمع مسجّل على حدث فات. لازم يبص على __ktAppReady وينفّذ نفسه. */
     const late = lazyFiles.filter(f => /\.js$/.test(f) && exists(f))
       .filter(f => /addEventListener\(\s*['"]kt:ready/.test(read(f)) && !/__ktAppReady/.test(read(f)));
     return { ok: late.length === 0, detail: late.join(', ') || 'every late module re-runs itself' };
   });
-  r.check('I442', 'lazy.js itself is eager (the loader has to exist before go() asks for anything)', () =>
+  r.check('I442', 'index.html lists lazy.js as an eager script (source text: presence, not load order)', () =>
     truthy(htmlScripts.includes('lazy.js'), 'lazy.js in index.html'));
 
   /* ---- I448/I449: the offline promise is a branch, not a comment ----
@@ -141,7 +149,7 @@ export function runStatic({ updateManifest = false } = {}) {
     return out.filter(x => x.trim());
   };
 
-  r.check('I448', 'every openPlanLazy call site passes a fallback, and the loader itself calls it', () => {
+  r.check('I448', 'every openPlanLazy call site passes a fallback and the catch calls it (source text: arguments, not what the fallback does)', () => {
     const src = read('app.js');
     const def = /const\s+openPlanLazy\s*=\s*\(([^)]*)\)\s*=>/.exec(src);
     if (!def) return { ok: false, detail: 'openPlanLazy is gone: the plans button has no single owner' };
@@ -310,7 +318,7 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: /ALL PASS/.test(out), detail: out.trim().split('\n').slice(-1)[0] };
   });
 
-  r.check('I456', 'the page keeps no per-view sent-flag: every open re-sends, so a failed send is retried in the same session', () => {
+  r.check('I456', 'lazy.js contains no per-view sent-flag and still calls markOpened (source text: the class is I457)', () => {
     const lazy = read('lazy.js');
     const flagBeforeSend = /\w+\s*\[[^\]]*\]\s*=\s*true\s*;[\s\S]{0,200}?postMessage\(\{\s*type:\s*'kt-cache-view'/.test(lazy)
       || /if\s*\(\s*durable\[/.test(lazy)
@@ -337,7 +345,7 @@ export function runStatic({ updateManifest = false } = {}) {
       detail: JSON.stringify({ missing, extra, guarded, declared: declared.length, mapped: mapped.length }) };
   });
 
-  r.check('I453', 'an opened view asks the worker to cache its files, so the first session does not depend on who controlled the page', () => {
+  r.check('I453', 'lazy.js posts kt-cache-view on open and the worker has a handler (source text: wiring; the behaviour is I457)', () => {
     const sw = read('service-worker.js');
     const lazy = read('lazy.js');
     const handler = /'kt-cache-view'/.test(sw) && /cache\.put\(/.test(sw);
@@ -346,7 +354,7 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: handler && poster && onOpen, detail: JSON.stringify({ handler, poster, onOpen }) };
   });
 
-  r.check('I449', 'no view-switch lazy load swallows its failure', () => {
+  r.check('I449', 'every KTLoad.need catch calls showOffline (source text: the call, not what showOffline shows)', () => {
     const src = read('app.js');
     const bad = [];
     let idx = src.indexOf('KTLoad.need(view)');
