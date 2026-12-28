@@ -150,6 +150,18 @@ export async function runBrowser(opts = {}) {
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(e.message));
 
+    /* الشاشات بقت بتتحمّل وقت الحاجة (lazy.js). الجهاز اللي استخدم التطبيق شوية بيبقى عنده
+       ملفات كل الشاشات، وده اللي الفحوصات دي بتفترضه: كل صفحة بتفتح الشاشات مرة واحدة
+       من نفس مسار الإنتاج (KTLoad.need)، مش بتحميل خاص بالاختبار. */
+    const loadAllViews = async (p) => p.evaluate(async () => {
+      if (!window.KTLoad || !window.KTLoad._map) return [];
+      const done = [];
+      for (const v of Object.keys(window.KTLoad._map)) {
+        try { await window.KTLoad.need(v); done.push(v); } catch (_) { }
+      }
+      return done;
+    });
+
     const step = async (id, label, fn) => {
       if (only && !only.has(id)) return true;
       /* نبضة قبل وبعد كل فحص: الطبقة دي ماتت مرتين من غير فحص فاشل ومن غير ملخص، والملخص
@@ -165,8 +177,6 @@ export async function runBrowser(opts = {}) {
     };
 
     await step('I11', 'the app reaches a usable screen at /', async p => {
-      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
-      await loadAllViews(p);
       await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
       await p.waitForSelector('#dashboardView', { timeout: 15000 });
       const hasGate = await p.evaluate(() => !!document.getElementById('ktCloudGate'));
@@ -189,17 +199,6 @@ export async function runBrowser(opts = {}) {
     });
 
     /* ---------- 2.11.9: الروابط السبعة وإصلاح البدء البارد ---------- */
-    /* الشاشات بقت بتتحمّل وقت الحاجة (lazy.js). الجهاز اللي استخدم التطبيق شوية بيبقى عنده
-       ملفات كل الشاشات، وده اللي الفحوصات دي بتفترضه: كل صفحة بتفتح الشاشات مرة واحدة
-       من نفس مسار الإنتاج (KTLoad.need)، مش بتحميل خاص بالاختبار. */
-    const loadAllViews = async (p) => p.evaluate(async () => {
-      if (!window.KTLoad || !window.KTLoad._map) return [];
-      const done = [];
-      for (const v of Object.keys(window.KTLoad._map)) {
-        try { await window.KTLoad.need(v); done.push(v); } catch (_) { }
-      }
-      return done;
-    });
     const linkPage = async (p) => {
       await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
       await p.waitForSelector('#dashboardView', { timeout: 15000 });

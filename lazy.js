@@ -28,7 +28,7 @@
     regularity: ['regularity-ui.js'],
     /* outreach-ui آخر واحد: هو اللي بيعيد بناء حاويات الشاشة، فلازم الوحدات اللي بتحقن
        فيها (الجولات/أعياد الميلاد) تكون اتحمّلت قبله. */
-    outreach: ['followup.js', 'rounds-ui.js', 'birthday-ui.js', 'birthday-pro.js', 'outreach-ui.js'],
+    outreach: ['followup.js', 'rounds-ui.js', 'birthday-ui.js', 'birthday-pro.js', 'pdf-loader.js', 'pdf.js', 'reports-pdf.js', 'outreach-ui.js'],
     contests: ['contest-service.js', 'contest-cert.js', 'contest-ui.js', 'exam-ui.js'],
     reports: ['reports-pdf.js', 'pdf-loader.js', 'pdf.js', 'xlsx-export.js'],
     settings: ['team-ui.js', 'data-hub.js', 'drive-backup.js'],
