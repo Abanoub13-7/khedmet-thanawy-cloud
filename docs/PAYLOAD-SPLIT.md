@@ -58,11 +58,11 @@ of button labels, and the rendered screenshot.
 Identical: dashboard, students (including the admin-only «الامتحانات» button), plans, servants,
 regularity, outreach (including the rounds tab's buttons), contests, reports, settings, promotion.
 
-**One view differs and is not yet explained: attendance.** With the same empty test account the
-pre-split build shows «0% · تم التسجيل · لا يوجد مخدومون في هذا الكشف», and the split build shows
-the roster toolbar («كشف أولى ثانوي · ابدأ جولة من الغائبين · الكل حاضر»). The view is rendered
-twice (once at boot, once after its modules arrive) and the second pass lands in a different state.
-That must be resolved before this is a PR.
+**Attendance was the one view that differed, and it is fixed.** It first came out showing the
+roster toolbar instead of «0% · تم التسجيل · لا يوجد مخدومون في هذا الكشف», because the ring and
+that empty state are drawn by `meetings-pro.js`, which was on the plans map only. With it added to
+the attendance map the view is identical to the pre-split build, and the whole eleven-view DOM
+comparison comes back with no differences.
 
 ## Not done yet
 
