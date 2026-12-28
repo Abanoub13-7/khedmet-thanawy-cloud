@@ -302,19 +302,26 @@
   /* ===================== حالة التخزين ===================== */
   /* diagnostics() بيقرا من السحابة. من غير نت الوعد ما بيخلصش خالص، فالكارت كان بيفضل فاضي
      بدل ما يقول الحقيقة. بنسابق الوعد بمؤقت، ولو عدّى بنقولها صريحة ونعرض اللي معانا من الجهاز. */
+  /* بيرجّع {state, d}: state = 'offline' (المتصفح عارف إن مفيش نت)، أو 'unknown' (فيه نت بس
+     السحابة ما ردّتش في الوقت)، أو 'ok'. الفرق مهم: «مش متاح بدون نت» على جهاز عنده نت كذبة. */
   async function diagnosticsBounded(ms) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return { state: 'offline', d: {} };
     let timer;
-    const late = new Promise(res => { timer = setTimeout(() => res(null), ms); });
-    try { return await Promise.race([Promise.resolve(KTData.diagnostics()), late]); }
-    catch (_) { return null; }
+    const late = new Promise(res => { timer = setTimeout(() => res(undefined), ms); });
+    try {
+      const d = await Promise.race([Promise.resolve(KTData.diagnostics()), late]);
+      if (d === undefined) return { state: 'unknown', d: {} };
+      return { state: 'ok', d: d || {} };
+    } catch (_) { return { state: 'unknown', d: {} }; }
     finally { clearTimeout(timer); }
   }
 
   async function renderStorageInfo() {
     const box = $('storageInfo'); if (!box) return;
-    const d0 = await diagnosticsBounded(2500);
-    const noNet = d0 === null;
-    const d = d0 || {};
+    const diag = await diagnosticsBounded(2500);
+    const noNet = diag.state === 'offline';
+    const unknown = diag.state === 'unknown';
+    const d = diag.d || {};
     const mig = d.migration || {};
     const migText = { complete: 'اكتمل (من البيانات القديمة)', 'fresh-install': 'تثبيت جديد', 'skipped-existing-db': 'لم يلزم (القاعدة تحتوي بيانات)', 'legacy-invalid': 'تعذر — حُفظت نسخة من القديمة', 'verification-failed': 'فشل التحقق', 'in-progress': 'غير مكتمل' }[mig.status] || 'غير معروف';
     const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
@@ -322,6 +329,8 @@
     const cur = KTData.state;
     const head = noNet ? [
       ['حالة السحابة', '<span class="bad-dot">● مش متاح بدون نت</span> — تفاصيل المزامنة بترجع أول ما النت يرجع'],
+    ] : unknown ? [
+      ['حالة السحابة', '<span class="bad-dot">● مش معروف دلوقتي</span> — السحابة ما ردّتش، والتفاصيل هتظهر لوحدها لما ترد'],
     ] : [
       /* «السحابة» مش «مخزن الجهاز»: الاتصال بيتقاس بجلسة حقيقية وبآخر محاولة إرسال، مش بفتح
          قاعدة الجهاز. الكارت كان بيقول «متصلة» والشريط تحته بيقول «مستني النت» في نفس اللحظة. */
@@ -346,7 +355,7 @@
     ];
     /* من غير نت، الصفوف اللي بتيجي من diagnostics بتتشال بدل ما تعرض «غير معروف» كأنه قيمة */
     const DIAG_ROWS = ['نوع التخزين', 'إصدار بيانات التطبيق', 'حالة الترحيل', 'حجم القاعدة التقريبي'];
-    const rest = noNet ? restAll.filter(r => !DIAG_ROWS.includes(r[0])) : restAll;
+    const rest = (noNet || unknown) ? restAll.filter(r => !DIAG_ROWS.includes(r[0])) : restAll;
     const infoRow = r => `<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`;
     box.innerHTML = head.map(infoRow).join('') +
       '<details class="set-more"><summary>تفاصيل</summary><dl class="info-list">' + rest.map(infoRow).join('') + '</dl></details>';
