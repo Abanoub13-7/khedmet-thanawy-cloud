@@ -246,6 +246,23 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: /ALL PASS/.test(out), detail: out.trim().split('\n').slice(-1)[0] };
   });
 
+  /* I456: no per-view "already sent" flag. The first version of this fix marked a view as
+     durable BEFORE postMessage, so a failed send, a timeout or a dropped network left the view
+     marked done for the rest of the session and it was never retried until a reload — the
+     guarantee failing silently in exactly the flaky case it was built for. The worker already
+     skips what it has cached, so the flag bought a lookup and cost the promise. This fails if
+     any such flag comes back in front of the send. */
+  r.check('I456', 'the page keeps no per-view sent-flag: every open re-sends, so a failed send is retried in the same session', () => {
+    const lazy = read('lazy.js');
+    const flagBeforeSend = /\w+\s*\[[^\]]*\]\s*=\s*true\s*;[\s\S]{0,200}?postMessage\(\{\s*type:\s*'kt-cache-view'/.test(lazy)
+      || /if\s*\(\s*durable\[/.test(lazy)
+      || /\bdurable\s*\[/.test(lazy);
+    const resend = /addEventListener\('controllerchange',\s*flushDurable\)/.test(lazy)
+      && /markOpened\(view\)/.test(lazy)
+      && /postMessage\(\{\s*type:\s*'kt-cache-view'/.test(lazy);
+    return { ok: !flagBeforeSend && resend, detail: JSON.stringify({ flagBeforeSend, resend }) };
+  });
+
   r.check('I454', 'the worker accepts only declared view files, and its list matches lazy.js', () => {
     const sw = read('service-worker.js');
     const lazy = read('lazy.js');
