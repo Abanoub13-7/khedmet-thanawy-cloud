@@ -179,6 +179,37 @@ async function offlineNoteCase(browser, base) {
   } finally { try { await ctx.close(); } catch (_) { } }
 }
 
+/* I458: offline, the settings storage card must say so at once. The card used to await
+   KTData.diagnostics(), which reads the cloud and never settles without a network, so it drew
+   nothing at all. With the fix it reads navigator.onLine and paints one honest line immediately;
+   the 2.5 s bound is only for a slow cloud. The timing matters: a card that appears after a
+   timeout has still failed the person looking at it. */
+async function offlineSettingsCase(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+  const p = await ctx.newPage();
+  try {
+    await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 });
+    await p.evaluate(async () => { try { await navigator.serviceWorker.ready; } catch (_) { } });
+    await p.evaluate(async () => { await window.go('settings'); });
+    await p.waitForTimeout(1200);
+    await ctx.setOffline(true);
+    await p.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 });
+    const t0 = Date.now();
+    await p.evaluate(async () => { await window.go('settings'); });
+    let text = '';
+    let ms = 0;
+    for (let i = 0; i < 40; i++) {
+      text = await p.evaluate(() => { const b = document.getElementById('storageInfo'); return b ? (b.innerText || '').trim() : ''; });
+      if (text.includes('\u0645\u0634 \u0645\u062a\u0627\u062d \u0628\u062f\u0648\u0646 \u0646\u062a')) { ms = Date.now() - t0; break; }
+      await p.waitForTimeout(100);
+    }
+    const details = await p.evaluate(() => { const b = document.getElementById('storageInfo'); const d = b && b.querySelector('details'); return d ? (d.textContent || '') : ''; });
+    return { said: text.includes('\u0645\u0634 \u0645\u062a\u0627\u062d \u0628\u062f\u0648\u0646 \u0646\u062a'), ms, hasVersion: /\d+\.\d+\.\d+/.test(details), card: text.replace(/\s+/g, ' ').slice(0, 140) };
+  } finally { try { await ctx.close(); } catch (_) { } }
+}
+
 /* opts.only: قائمة IDs لتشغيل جزء من الطبقة محليًا أثناء التطوير.
    السكربت في CI بينادي من غير أي باراميتر، فبتشتغل كلها. */
 export async function runBrowser(opts = {}) {
@@ -1822,6 +1853,10 @@ export async function runBrowser(opts = {}) {
       const r = await offlineNote();
       const said = /\u0644\u0633\u0647 \u0645\u0627 \u0646\u0632\u0644\u062a\u0634|\u062c\u0627\u0631\u064a \u062a\u062d\u0645\u064a\u0644/.test(r.dashNote);
       return { ok: said, detail: JSON.stringify(r) };
+    });
+    await step('I458', 'offline, the settings storage card says so at once instead of staying empty', async () => {
+      const r = await offlineSettingsCase(browser, base);
+      return { ok: r.said && r.ms > 0 && r.ms < 1500 && r.hasVersion, detail: JSON.stringify(r) };
     });
 
     /* I248 (FIX-049): a successful open must clear any error card painted before it. The session
