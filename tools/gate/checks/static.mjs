@@ -76,7 +76,7 @@ export function runStatic({ updateManifest = false } = {}) {
 
   /* ---- script order: the dependency graph ---- */
   const order = ['supabase.min.js', 'cloud-config.js', 'db.js', 'data-service.js', 'cloud-auth.js', 'roles.js',
-    'app.js', 'qr-attendance.js', 'ui.js', 'main.js'];
+    'app.js', 'ui.js', 'main.js'];
   const idx = f => htmlScripts.indexOf(f);
   const badOrder = [];
   for (let i = 1; i < order.length; i++) if (idx(order[i]) < idx(order[i - 1])) badOrder.push(order[i - 1] + ' → ' + order[i]);
@@ -86,6 +86,35 @@ export function runStatic({ updateManifest = false } = {}) {
     const bad = need.filter(f => idx(f) > idx('main.js'));
     return { ok: bad.length === 0, detail: 'after main.js: ' + bad.join(', ') };
   });
+  /* ---- I442: the payload split stays a split ----
+     lazy.js owns which view loads which file; index.html owns what is fetched on first paint.
+     If the two drift apart, either a file downloads twice or the install set quietly grows back
+     to 2.5 MB and nobody notices until a slow phone does. */
+  const lazySrc = read('lazy.js');
+  const mapBlock = (/var MAP = \{([\s\S]*?)\n  \};/.exec(lazySrc) || [])[1] || '';
+  const lazyFiles = [...new Set([...mapBlock.matchAll(/'([^']+\.(?:js|css))'/g)].map(m => m[1]))];
+  r.check('I443', 'the lazy map is readable and names real files', () =>
+    ({ ok: lazyFiles.length > 0 && lazyFiles.every(f => exists(f)), detail: lazyFiles.length + ' files, missing: ' + lazyFiles.filter(f => !exists(f)).join(', ') }));
+  r.check('I444', 'no lazily loaded file is also loaded eagerly by index.html', () =>
+    eq(lazyFiles.filter(f => htmlScripts.includes(f)).join(', '), '', 'loaded twice'));
+  r.check('I445', 'every eager script exists on disk', () =>
+    eq(htmlScripts.filter(f => !exists(f)).join(', '), '', 'missing'));
+  r.check('I446', 'the service worker precaches every eager script and nothing lazy', () => {
+    const shell = SHELL.map(f => f.replace(/^\.\//, ''));
+    const notCached = htmlScripts.filter(f => !shell.includes(f));
+    const leaked = lazyFiles.filter(f => shell.includes(f));
+    return { ok: notCached.length === 0 && leaked.length === 0, detail: JSON.stringify({ notCached, leaked }) };
+  });
+  r.check('I447', 'a lazily loaded module that waits for kt:ready also runs when it arrives late', () => {
+    /* التطبيق بيبعت kt:ready مرة واحدة. أي ملف بيتحمّل بعد كده وبيستنى الحدث ده بس
+       كان بيبقى ميت: مستمع مسجّل على حدث فات. لازم يبص على __ktAppReady وينفّذ نفسه. */
+    const late = lazyFiles.filter(f => /\.js$/.test(f) && exists(f))
+      .filter(f => /addEventListener\(\s*['"]kt:ready/.test(read(f)) && !/__ktAppReady/.test(read(f)));
+    return { ok: late.length === 0, detail: late.join(', ') || 'every late module re-runs itself' };
+  });
+  r.check('I442', 'lazy.js itself is eager (the loader has to exist before go() asks for anything)', () =>
+    truthy(htmlScripts.includes('lazy.js'), 'lazy.js in index.html'));
+
   r.check('I26', 'only display-only scripts load after main.js', () => {
     const tail = htmlScripts.slice(htmlScripts.indexOf('main.js') + 1);
     const allowed = ['motion.js', 'resume.js'];
@@ -1475,7 +1504,10 @@ export function runStatic({ updateManifest = false } = {}) {
     r.check('I53', 'every download/share/fetch/print sink is guarded or explicitly excepted (FIX-011)', () => {
       const problems = [];
       const used = new Map();
-      for (const file of htmlScripts.filter(f => !VENDOR.has(f))) {
+      /* كل سكربتات التطبيق، سواء اتلّقت مع الفتح أو وقت الحاجة: السطح اللي بيصدّر
+         بيانات هو الملف نفسه، مش طريقة تحميله. */
+      const sinkFiles = [...new Set([...htmlScripts, ...lazyFiles])].filter(f => !VENDOR.has(f));
+      for (const file of sinkFiles) {
         if (!exists(file)) continue;
         const src = read(file);
         for (const [kind, re] of SINKS) {

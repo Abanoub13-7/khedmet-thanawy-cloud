@@ -252,7 +252,9 @@
 
   function renderAll() { renderAccounts(); renderActivity(); }
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-view="settings"]')) setTimeout(renderAll, 160); });
-  window.addEventListener('kt:ready', () => setTimeout(renderAll, 500));
+  const onReady = () => setTimeout(renderAll, 500);
+  window.addEventListener('kt:ready', onReady);
+  if (window.__ktAppReady) onReady();   /* اتحمّل بعد ما التطبيق بقى جاهز */
 
   root.KTTeamUI = { renderAccounts, renderActivity, renderAll, accountRow };
 })(window);

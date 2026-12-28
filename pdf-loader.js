@@ -44,10 +44,12 @@
   }, true);
 
   /* تحميل هادي بعد ما التطبيق يفتح: أول تصدير يبقى جاهز من غير ما نعطّل الفتح نفسه */
-  root.addEventListener('kt:ready', () => {
+  const warmPdf = () => {
     const idle = root.requestIdleCallback || (f => setTimeout(f, 1200));
     idle(() => { if (navigator.onLine !== false) ensurePDF().catch(() => { }); });
-  });
+  };
+  root.addEventListener('kt:ready', warmPdf);
+  if (window.__ktAppReady) warmPdf();   /* اتحمّل بعد ما التطبيق بقى جاهز */
 
   root.KTEnsurePDF = ensurePDF;
 })(window);

@@ -5626,8 +5626,13 @@ export async function runUnit() {
           })();
           /* والرابط القديم بيفضل يفتح: العرض موجود في VALID_VIEWS (الراوتر بيقرا منه) */
           const hashRoute = /const value=params\.get\('view'\) \|\| raw;\s*\n\s*if\(VALID_VIEWS\.has\(value\)\)/.test(app);
-          const scripts = /promotion-service\.js/.test(html) && /promotion-ui\.js/.test(html);
-          const precached = /'\.\/promotion-service\.js', '\.\/promotion-ui\.js'/.test(sw);
+          /* من B2 الملفين بيتحمّلوا مع الشاشة (lazy.js) مش مع فتح التطبيق:
+             المطلوب إنهم في خريطة الشاشة، ومش في index.html ولا في التثبيت المسبق.
+             لو رجعوا للصفحة أو للـ SHELL يبقى التقسيم اتكسر من غير ما حد ياخد باله. */
+          const lazySrc = read('lazy.js');
+          const inMap = /promotion:\s*\[[^\]]*promotion-service\.js[^\]]*promotion-ui\.js/.test(lazySrc);
+          const scripts = inMap && !/promotion-service\.js/.test(html) && !/promotion-ui\.js/.test(html);
+          const precached = !/'(\.\/)?promotion-(service|ui)\.js'/.test(sw);
           return { ok: inViews && view && noSideItem && noSheetItem && card && insideSettings && hashRoute && scripts && precached,
             detail: JSON.stringify({ inViews, view, noSideItem, noSheetItem, card, insideSettings, hashRoute, scripts, precached }) };
         });

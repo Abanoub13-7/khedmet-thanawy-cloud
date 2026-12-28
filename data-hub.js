@@ -115,7 +115,9 @@
   }
 
   function wire() {
-    window.addEventListener('kt:ready', () => { render().catch(() => { }); });
+    const onReady = () => { render().catch(() => { }); };
+    window.addEventListener('kt:ready', onReady);
+    if (window.__ktAppReady) onReady();   /* اتحمّل بعد ما التطبيق بقى جاهز */
     document.addEventListener('click', e => {
       if (e.target.closest && e.target.closest('[data-view="settings"]')) setTimeout(() => render().catch(() => { }), 120);
     });

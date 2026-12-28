@@ -335,3 +335,10 @@ input[type=checkbox],input[type=radio]{accent-color:#14305F}
   #outTabs{flex-wrap:wrap;overflow-x:visible}
   #outTabs .tab{flex:1 1 calc(50% - 4px);text-align:center}
 }
+
+/* ---------- الشاشات اللي بتتحمّل وقت الحاجة (lazy.js) ---------- */
+.kt-lazy-note{margin:18px auto;max-width:520px;padding:16px 18px;border-radius:16px;
+  background:rgba(20,48,95,.06);border:1px solid rgba(20,48,95,.14);color:#14305F;
+  font-family:'Cairo',system-ui,sans-serif;font-size:15px;line-height:1.9;text-align:center}
+.kt-lazy-note.kt-lazy-off{background:#FFF4E5;border-color:#F0B429;color:#7A4A00}
+.kt-lazy-note strong{display:inline-block;margin-bottom:4px}

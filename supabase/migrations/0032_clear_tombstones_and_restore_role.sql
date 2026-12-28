@@ -3,6 +3,11 @@
 -- Date: 2026-12-27 (recorded in INVARIANTS §5 BEFORE applying; applied on main's instruction,
 --   NOT on an owner approval - the owner never saw 0032 and no owner word covers it, which is
 --   what §5 says and what this header now matches. Two blocking defects found by Muse in 0031).
+--   Correction, 28 Dec 2026 12:51 Cairo: the owner approved 0032 after the fact - «موافق»,
+--   ingressevent-01MAY4DE4KFH8A028TDES0YGZN, answering a message that asked only whether to
+--   approve it or remove it. Two days after the apply, not before. The process failed: applied
+--   without approval, approval obtained afterwards; he approved the migration, not the way it
+--   was made. The line above stands as written.
 -- Statement: three changes to the two functions, no table/column/policy/grant/data change and no
 --   client change: (1) kt__apply's clear branch inserts a tombstone per row it deletes, in the
 --   same transaction; (2) kt__apply's put branch clears the tombstone for the row it writes,

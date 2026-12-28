@@ -162,7 +162,10 @@ const VIEW_RENDER={
   outreach:()=>{if(window.KTOutreachUI)(KTOutreachUI.refresh||KTOutreachUI.render).call(KTOutreachUI);},
   contests:()=>{if(window.KTContestUI)KTContestUI.render();},
   regularity:()=>{if(window.KTRegularityUI)KTRegularityUI.render();},
-  promotion:()=>{if(window.KTPromotionUI)KTPromotionUI.render();}
+  promotion:()=>{if(window.KTPromotionUI)KTPromotionUI.render();},
+  /* الإعدادات ما كانتش في الخريطة: كانت بتترسم مرة واحدة وقت الفتح، فلو ملفاتها
+     (الفريق/مركز البيانات/النسخ على Drive) وصلت بعد كده ما كانش فيه حاجة تعيد رسمها. */
+  settings:()=>{if(window.KTSettings&&KTSettings.render)KTSettings.render();}
 };
 function renderViewNow(view,force){
   if(!force&&!dirtyViews.has(view))return;
@@ -214,8 +217,21 @@ function go(view,options={}){
   }
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===view+'View'));
   document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===(view==='attendance'?'plans':view)));
+  /* الشاشة اللي ملفاتها لسه ما نزلتش على الجهاز: بنجيبها الأول وبعدين نرسم.
+     «الرئيسية» استثناء: بترسم باللي موجود فورًا، وملفاتها (التقويم والسنكسار) بتكمّل بعدها. */
+  let lazyWaiting=false;
+  if(window.KTLoad){
+    if(KTLoad.isPost(view)){
+      KTLoad.need(view).then(()=>{dirtyViews.add(view);if(activeView===view){KTLoad.clear(view);renderViewNow(view,true);}}).catch(()=>{ });
+    }else if(KTLoad.missing(view).length){
+      lazyWaiting=true;
+      KTLoad.showLoading(view);
+      KTLoad.need(view).then(()=>{dirtyViews.add(view);if(activeView===view){KTLoad.clear(view);renderViewNow(view,true);}})
+        .catch(()=>{if(activeView===view)KTLoad.showOffline(view);});
+    }
+  }
   /* الشاشة بتترسم لو متسخة (أو أول مرة)، جوه حارسها: شاشة تفشل ما تمنعش التنقل */
-  renderViewNow(view,false);
+  if(!lazyWaiting)renderViewNow(view,false); else dirtyViews.add(view);
   if(options.restorePosition){
     const saved=readNavigationState();
     const y=saved&&saved.view===view&&Number.isFinite(Number(saved.scrollY))?Math.max(0,Number(saved.scrollY)):0;
@@ -255,12 +271,15 @@ function renderDashboard(){
   const next=todayM||weekly.filter(m=>m.date>t&&m.status!=='cancelled').sort((a,b)=>a.date.localeCompare(b.date))[0];
   if(cancelledToday){
     $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">اجتماع اليوم</span><strong>${WEEKLY_NAME}</strong><small>ملغي · ${esc(cancelledToday.cancelledReason||'—')}${cancelledToday.cancelledBy?' · '+esc(cancelledToday.cancelledBy):''}</small></div><div class="next-actions"><button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button></div>`;
-    $('openNextPlan').addEventListener('click',()=>{if(typeof openPlan==='function'){go('plans');openPlan(cancelledToday.id);}});
+    $('openNextPlan').addEventListener('click',()=>{openPlanLazy(cancelledToday.id);});
   } else if(next){
     const n=entriesOf(next.id).length;
     $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">${todayM?'اجتماع اليوم':'الاجتماع القادم'}</span><strong>${WEEKLY_NAME}</strong><small>${weekdayName(next.date)} ${fmtDate(next.date)}${n?` · ${n} حالة مسجلة`:' · جاهز لتسجيل الحضور'}</small></div><div class="next-actions"><button class="primary-btn" id="openNextMeeting">${todayM?'سجّل الحضور':'فتح الاجتماع'}</button><button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button></div>`;
-    $('openNextMeeting').addEventListener('click',()=>{if(!todayM&&typeof openPlan==='function'){go('plans');openPlan(next.id);}else{KTAttendance.setMeeting(next.id);go('attendance');}});
-    $('openNextPlan').addEventListener('click',()=>{if(typeof openPlan==='function'){go('plans');openPlan(next.id);}});
+    /* plan.js بقى بيتحمّل وقت الحاجة: بنجيبه الأول، ولو ما جاش (نت مقطوع) بنرجع لطريق الحضور
+     بدل ما الزرار ما يعملش حاجة خالص. */
+  const openPlanLazy=(id,fallback)=>{if(window.KTLoad){KTLoad.need('plans').then(()=>{go('plans');if(typeof openPlan==='function')openPlan(id);}).catch(()=>{if(fallback)fallback();});return;}if(typeof openPlan==='function'){go('plans');openPlan(id);}else if(fallback)fallback();};
+  $('openNextMeeting').addEventListener('click',()=>{if(!todayM)openPlanLazy(next.id,()=>{KTAttendance.setMeeting(next.id);go('attendance');});else{KTAttendance.setMeeting(next.id);go('attendance');}});
+    $('openNextPlan').addEventListener('click',()=>{openPlanLazy(next.id);});
   } else $('nextMeetingCard').innerHTML='';
   /* زرار «تسجيل حضور» بياخد الاجتماع اللي البطاقة بتسمّيه، مش الافتراضي بتاع شاشة الحضور.
      كان فيه مُنتقيين مختلفين: البطاقة بتقرا آخر اجتماع مسجّل، والزرار بيروح لشاشة الحضور
@@ -609,6 +628,7 @@ async function bootApp(){
     refreshAll();
     // استعادة آخر صفحة من عنوان الموقع بعد اكتمال تحميل IndexedDB.
     try{go(routeViewFromHash(),{restorePosition:true});}catch(routeErr){console.error('route failed',routeErr);try{go('dashboard');}catch(_){ }}
+    try{if(window.KTLoad&&KTLoad.afterBoot)KTLoad.afterBoot();}catch(_){}
     window.dispatchEvent(new CustomEvent('kt:ready',{detail:info}));
     const m=info.migration||{};
     if(m.status==='complete'&&m.at&&Date.now()-Date.parse(m.at)<15000)toast('تم نقل بياناتك القديمة إلى قاعدة البيانات الجديدة بنجاح');

@@ -150,6 +150,18 @@ export async function runBrowser(opts = {}) {
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(e.message));
 
+    /* الشاشات بقت بتتحمّل وقت الحاجة (lazy.js). الجهاز اللي استخدم التطبيق شوية بيبقى عنده
+       ملفات كل الشاشات، وده اللي الفحوصات دي بتفترضه: كل صفحة بتفتح الشاشات مرة واحدة
+       من نفس مسار الإنتاج (KTLoad.need)، مش بتحميل خاص بالاختبار. */
+    const loadAllViews = async (p) => p.evaluate(async () => {
+      if (!window.KTLoad || !window.KTLoad._map) return [];
+      const done = [];
+      for (const v of Object.keys(window.KTLoad._map)) {
+        try { await window.KTLoad.need(v); done.push(v); } catch (_) { }
+      }
+      return done;
+    });
+
     const step = async (id, label, fn) => {
       if (only && !only.has(id)) return true;
       /* نبضة قبل وبعد كل فحص: الطبقة دي ماتت مرتين من غير فحص فاشل ومن غير ملخص، والملخص
@@ -187,7 +199,12 @@ export async function runBrowser(opts = {}) {
     });
 
     /* ---------- 2.11.9: الروابط السبعة وإصلاح البدء البارد ---------- */
-    const linkPage = async (p) => { await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 }); await p.waitForSelector('#dashboardView', { timeout: 15000 }); };
+    const linkPage = async (p) => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
+      await loadAllViews(p);
+    };
     const seedLinks = async (p, role) => p.evaluate((role) => {
       const st = window.KTData.state;
       const mk = (id, name, grade, num) => ({ id, name, grade, active: true, gender: 'ولد', education: '', notes: '', address: '',
@@ -672,6 +689,8 @@ export async function runBrowser(opts = {}) {
     /* I193/I194: الكارنيه المرفوض من السيرفر لازم يظهر رفضًا على الشاشة، والمسحة تفضل
        «بنتحقق» لحد ما السيرفر يرد — مش علامة صح قبل التأكيد. */
     await step('I193', 'a card the server refuses is refused on the screen with the server\'s own words', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const today = (() => { const d = new Date(); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })();
         const rec = {
@@ -721,6 +740,8 @@ export async function runBrowser(opts = {}) {
     });
 
     await step('I194', 'a scan shows as pending until the server confirms, then as recorded', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const KEY = 'kt-rejected-writes-v1';
         localStorage.removeItem(KEY);
@@ -784,6 +805,8 @@ export async function runBrowser(opts = {}) {
     /* I199: مسودة الامتحان ما تتمسحش على حفظ مرفوض. الحالة اللي Muse سماها الأسوأ في المرحلة:
        الطالب بيكتب إجابات، السيرفر يرفض الحفظ، والتطبيق يمسح المسودة ويقول «اتحفظ». */
     await step('I199', 'a rejected save keeps the exam draft, a saved one clears it', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const keys = () => Object.keys(localStorage).filter(k => /draft/i.test(k));
@@ -840,6 +863,8 @@ export async function runBrowser(opts = {}) {
 
     /* I224: درجات المسابقة سطح كتابة تاني: اللي اتكتب ولسه ما اتحفظش بيرجع بعد إعادة الرسم */
     await step('I224', 'contest marks typed but not saved come back from the device draft', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         window.KTData.setAccountScope('gate-account');
@@ -882,6 +907,8 @@ export async function runBrowser(opts = {}) {
 
     /* I223: من غير pendingInfo ما نعرفش إذا كانت المسحة اتحفظت — إجابة ناقصة مش نجاح */
     await step('I223', 'a scan with no pending answer is not reported as saved', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const real = { pend: window.KTData.pendingInfo, commit: window.KTData.commitQueued, has: window.KTData.pendingHas, rej: window.KTData.rejectionFor };
         window.KTData.commitQueued = async () => ({ ok: false, kind: 'permanent', rejected: 1 });
@@ -907,6 +934,8 @@ export async function runBrowser(opts = {}) {
     /* I206: المسحة اللي اتحفظت على الجهاز بس (الرد false، والعملية لسه في الطابور) لازم تقول
        «اتسجل على الجهاز». الفرع ده كان بيقرا متغير مش في نطاقه، فكان بيرمي ReferenceError. */
     await step('I206', 'a scan saved on the device only says so instead of throwing', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const real = { commit: window.KTData.commitQueued, pend: window.KTData.pendingHas, rej: window.KTData.rejectionFor };
@@ -972,6 +1001,8 @@ export async function runBrowser(opts = {}) {
     /* I209: مسحة اتقبلت في دفعة فيها عملية تانية اترفضت — الحكم على المسحة نفسها: مقبولة،
        مش فاشلة. (البصمة بتتشال أول ما العملية تخرج من الطابور، فغيابها مش دليل فشل.) */
     await step('I209', 'a scan accepted in a batch where another op was rejected is not reported as failed', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const real = { commit: window.KTData.commitQueued, pend: window.KTData.pendingHas, rej: window.KTData.rejectionFor };
@@ -1040,6 +1071,8 @@ export async function runBrowser(opts = {}) {
 
     /* I210: «تراجع عن الأخير» بحفظ فاشل ما تقولش «تم التراجع» وما تسيبش الحالة متقدّمة */
     await step('I210', 'undo does not announce an undo that was not saved', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const guard = new Promise(r => setTimeout(() => r({ timeout: true }), 8000));
@@ -1112,6 +1145,8 @@ export async function runBrowser(opts = {}) {
 
     /* I32 runs after I31 on purpose: it injects bad records and expects NO banner. */
     await step('I32', 'one bad record does not break any screen', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const res = await p.evaluate(() => {
         const x = document.getElementById('ktRenderErrorX'); if (x) x.click();
         const st = window.KTData && window.KTData.state;
@@ -1147,7 +1182,11 @@ export async function runBrowser(opts = {}) {
     await step('I74', 'the outreach page initialises on first open: four tabs and a member list', async p => {
       await p.evaluate(() => { try { location.hash = '#view=outreach'; } catch (_) { } });
       await p.reload({ waitUntil: 'domcontentloaded' }).catch(() => { });
-      await new Promise(r => setTimeout(r, 1500));
+      /* أول فتح حقيقي: الشاشة بتتفتح من مسار التطبيق نفسه (نفس اللي بيحصل لما المستخدم
+         يدوس «التواصل والافتقاد»)، والملفات بتيجي معاها. من غير ما نفترض إن التطبيق
+         خلص فتح بالكامل — الفحص ده عن الشاشة، مش عن الإقلاع. */
+      await p.evaluate(async () => { try { await window.KTLoad.need('outreach'); } catch (_) { } window.go('outreach'); });
+      await p.waitForFunction(() => !!document.querySelector('#outTabs .tab.active'), null, { timeout: 20000 }).catch(() => { });
       const res = await p.evaluate(() => {
         try { window.KTDiag && window.KTDiag.go('outreach'); } catch (_) { }
         const tabs = [...document.querySelectorAll('#outTabs .tab')];
@@ -1170,6 +1209,8 @@ export async function runBrowser(opts = {}) {
     /* I78: the cards dialog searches by name, and the selection lives outside the rendered
        rows — filtering or searching must not wipe what was already picked. */
     await step('I78', 'the cards dialog searches by name and keeps the selection across filters', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const res = await p.evaluate(async () => {
         const st = window.KTData.state;
         const seed = [
@@ -1425,6 +1466,8 @@ export async function runBrowser(opts = {}) {
     /* I53 in a real DOM: servant export/photo block, scoped-complete wording,
        and select-my-classes staying inside the assigned scope. */
     await step('I53', 'servant sees no export buttons and guardExport refuses; admin keeps both', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       await reqSetup(p);
       const r = await p.evaluate(async () => {
         const disp = id => { const e = document.getElementById(id); return e ? getComputedStyle(e).display : 'missing'; };
@@ -1853,6 +1896,8 @@ export async function runBrowser(opts = {}) {
     /* I225: المسودة بتحمل الفرق بس — مسح درجة محفوظة يفضل ممسوح بعد إعادة الرسم،
        والخانة اللي المستخدم ما لمسهاش ما تدخلش المسودة أصلًا */
     await step('I225', 'a cleared contest mark stays cleared, and an untouched mark never enters the draft', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         window.KTData.setAccountScope('gate-account');
@@ -1900,6 +1945,8 @@ export async function runBrowser(opts = {}) {
     /* I228: علامة حضور معلّقة (لسه ما اتحفظتش) ترجع بعد إعادة فتح الاجتماع، والشاشة تقول إنها
        رجعت من مسودة — مش ترجع في الخفاء */
     await step('I228', 'attendance marks not yet saved come back from the draft, and the screen says so', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         window.KTData.setAccountScope('gate-account');
@@ -1984,6 +2031,8 @@ export async function runBrowser(opts = {}) {
     /* I230: مسودة الحضور تتمسح من كل طريق بيخرج من الشاشة، مش من زرار «تجاهل» اللي جوه الشاشة بس.
        لكل طريق: نزرع مسودة + علامة معلّقة، نعمل الطريق، ونسأل: فيه مسودة فاضلة؟ */
     await step('I230', 'every exit from the attendance screen clears its draft', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         window.KTData.setAccountScope('gate-account');
@@ -2135,6 +2184,8 @@ export async function runBrowser(opts = {}) {
     /* I234: إعادة تحميل على شاشة الحضور — الشاشة بتختار الاجتماع الافتراضي بنفسها، والمسار
        ده ما كانش بيمر على setMeeting، فالمسودة ما كانتش ترجع إلا لو المستخدم غيّر الاجتماع. */
     await step('I234', 'reloading onto the attendance screen restores the draft of the meeting it opens on', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         window.KTData.setAccountScope('gate-account');
@@ -2428,6 +2479,8 @@ export async function runBrowser(opts = {}) {
     await step('I249', 'rounds live in the outreach tab, and its report button previews the real PDF before the export downloads it', async p => {
       await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
       await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const seeded = await p.evaluate(() => {
         const st = window.KTData.state;
         st.servants = [{ id: 'V1', name: 'خادم أول', active: true }];
@@ -2580,6 +2633,8 @@ export async function runBrowser(opts = {}) {
 
     await step('I251', 'a visitation record shows which round it belongs to', async p => {
       await freshRoundPage(p);
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       await seedRound(p, { items: 2 });
       await p.evaluate(() => {
         const st = window.KTData.state;
