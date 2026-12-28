@@ -62,6 +62,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "81af5803f0301147cb75abe73f41ddf9ae739e625302a061815d899b578dfa0c"
+    "service-worker.js": "df836776043a7b88f6ce9510f2ac68ad04c97ca296ef5b13b54b1c7533f89c80"
   }
 }
