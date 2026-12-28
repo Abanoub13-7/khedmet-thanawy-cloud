@@ -222,6 +222,20 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: bad.length === 0, detail: bad.slice(0, 8).join(' | ') || ('every committed text blob is clean (' + want.length + ' files)') };
   });
 
+  /* I453: in the first seconds of a session the page is not yet controlled by the service
+     worker, so the modules a view fetches then never reach the worker's cache. Measured:
+     controller false and 18 cache entries at app-ready, 61 entries four seconds later, and a
+     failing heavy view's cache count that never grew. The page now asks the worker to make a
+     view's files durable once it has opened. Delete either half and this goes red. */
+  r.check('I453', 'an opened view asks the worker to cache its files, so the first session does not depend on who controlled the page', () => {
+    const sw = read('service-worker.js');
+    const lazy = read('lazy.js');
+    const handler = /'kt-cache-view'/.test(sw) && /cache\.put\(/.test(sw);
+    const poster = /postMessage\(\{\s*type:\s*'kt-cache-view'/.test(lazy);
+    const onOpen = /markOpened\(view\)/.test(lazy) && /function\s+flushDurable/.test(lazy);
+    return { ok: handler && poster && onOpen, detail: JSON.stringify({ handler, poster, onOpen }) };
+  });
+
   r.check('I449', 'no view-switch lazy load swallows its failure', () => {
     const src = read('app.js');
     const bad = [];

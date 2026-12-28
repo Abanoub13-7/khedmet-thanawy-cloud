@@ -12,7 +12,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.11.63-cloud';
+const VERSION = 'v1-2.11.64-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 6000;               // ميزانية الصفحة من الشبكة لما مفيش نسخة محفوظة (هيدرز + جسم)
@@ -252,6 +252,32 @@ self.addEventListener('message', e => {
 });
 
 
+
+/* الصفحة بتطلب من العامل إنه يخلّي ملفات شاشة اتفتحت دائمة على الجهاز.
+   السبب المقاس: في أول ثواني الجلسة الصفحة مش مسيطر عليها العامل، فملفات الشاشات
+   اللي بتتحمّل في الثواني دي ما بتوصلش للعامل أصلًا وما بتتخزّنش — شاشة تقيلة كانت
+   تفتح أونلاين وتقول «مش على الجهاز» أول ما النت يقطع. الطلب ده بيسدّ الفجوة. */
+self.addEventListener('message', e => {
+  const d = e.data || {};
+  if (d.type !== 'kt-cache-view' || !Array.isArray(d.urls)) return;
+  const urls = d.urls
+    .filter(u => typeof u === 'string' && u.indexOf(self.location.origin) === 0)
+    .slice(0, 80);
+  if (!urls.length) return;
+  e.waitUntil((async () => {
+    try {
+      if (await isSuperseded()) return;
+      const cache = await caches.open(CACHE);
+      for (const u of urls) {
+        try {
+          if (await cache.match(u, { ignoreSearch: true })) continue;
+          const res = await fetchBounded(new Request(u, { credentials: 'same-origin' }), SUB_TIMEOUT);
+          if (res && res.ok && res.type === 'basic') await cache.put(u, res.clone());
+        } catch (_) { }
+      }
+    } catch (_) { }
+  })());
+});
 
 /* ---------- Web Push (باتش 1.2.0): تنبيه حقيقي حتى والتطبيق مقفول ---------- */
 self.addEventListener('push', e => {

@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.11.63-cloud",
+  "version": "v1-2.11.64-cloud",
   "files": {
-    "index.html": "4a638d943b65980cfa7ec14a9941607a09ac561c42b89c852f29624f745ada48",
+    "index.html": "e0bc6fc93680d7d2432bb664ae709ab460e8ec00fd36cec287c8b8fec98a0af0",
     "dialogs.js": "06ca373c7e5f345a604f5e9e18a52552ca07b44ce6fffe1cf8be4d4416213b0d",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
@@ -17,9 +17,9 @@
     "birthday-service.js": "2a59f3e713797d43f0395d04d2af6253782386a0b1e14a7a450856419873d30e",
     "meeting-service.js": "55a44b9dd2a9932119eba7ddbb7a6aa71022371e33d9aa6763b1ed39726459fe",
     "manager-pin.js": "a607ee039d27ba786d0df55f911e3aeadf116700deaaef223f55d968a3575e57",
-    "backup-service.js": "ad122b6329a36476d21030340a5f6b74eaabcacf3f7b53c2e17a6a24d80bca24",
+    "backup-service.js": "a63918adceb461aea8fba61a36413135d2e5ac3df9425eaf114c3bb354328a48",
     "contacts-ui.js": "6b2a3831e5c452cdc2427590bdfdf695f7ba52cc04f0f065aa6d04600122d666",
-    "lazy.js": "867d9b465fb84ecf31f99981c6bf9128797ff822e4e6c9412fe472b3bca6a1c2",
+    "lazy.js": "0e56761ac12c08260d568e3eafdd09a0ab3d5a79288d0a278fd5b54b0eea7ad7",
     "app.js": "5413f3f3794354b82d6bdd5fda4e0034ac6a361fd9e73b9a8cfe69961c6fc9b8",
     "attendance.js": "134a7249cad71eafca40a177444acf34c27912219ee4d988ec4b65a807947f67",
     "settings-ui.js": "841884318608f6039727adfc27fda57c52f3e104658005a6d76784a1ccaeb97f",
@@ -62,6 +62,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "d99f2335b2546ba7ed0e620ce6683f872e1b98becb36446a8a21332ad5c3be13"
+    "service-worker.js": "3387f24fcf9d5bba1c791e5e431388227083d76b9b3f6b69a07bc167dee0f882"
   }
 }
