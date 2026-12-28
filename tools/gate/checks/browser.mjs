@@ -125,6 +125,60 @@ async function coldOpenCase(browser, base, o) {
   } finally { try { await ctx.close(); } catch (_) { } }
 }
 
+/* A device that has never opened a screen, with the network cut for that screen's files.
+   Two silent paths shipped in 2.11.62 and neither said anything: the plans button on the
+   dashboard did nothing, and the dashboard's own late cards never arrived. This case drives
+   both through the real buttons and requires a note the user can read. */
+async function offlineNoteCase(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+  await ctx.route('**/*.supabase.co/**', r => r.abort());
+  await ctx.route('**/supabase.co/**', r => r.abort());
+  /* never downloaded on this device */
+  await ctx.route('**/plan.js*', r => r.abort());
+  await ctx.route('**/weekly-dashboard.js*', r => r.abort());
+  const p = await ctx.newPage();
+  try {
+    await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await p.waitForSelector('#dashboardView', { timeout: 20000 });
+    await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
+    const seeded = await p.evaluate(() => {
+      const st = window.KTData.state;
+      const t = new Date();
+      const friday = new Date(t.getTime() + 7 * 86400000);
+      /* «اليوم» عند التطبيق بتوقيت القاهرة، مش UTC (I319): التاريخ من toISOString كان
+         بيختلف يوم بين ٢٢:٠٠ و٢٤:٠٠ UTC. */
+      const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(friday);
+      st.meetings = [{ id: 'M-OFF', name: 'اجتماع', date: iso, type: 'weekly', status: 'upcoming', grade: '' }];
+      if (window.KTRole && window.KTRole.set) window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+      try { window.markAllDirty(); } catch (_) { }
+      window.go('dashboard');
+      return { meetings: st.meetings.length, date: iso };
+    });
+    await p.waitForTimeout(900);
+    const dashNote = await p.evaluate(() => {
+      const n = document.querySelector('#dashboardView .kt-lazy-note');
+      return n ? (n.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+    });
+    const clicked = await p.evaluate(() => {
+      const b = document.getElementById('openNextPlan');
+      if (!b) return false;
+      b.click();
+      return true;
+    });
+    await p.waitForTimeout(1400);
+    const after = await p.evaluate(() => {
+      const n = document.querySelector('#plansView .kt-lazy-note') || document.getElementById('ktLazyNote-plans');
+      const active = document.querySelector('.view.active');
+      return {
+        planNote: n ? (n.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 140) : '',
+        active: active ? active.id : '',
+        body: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 200),
+      };
+    });
+    return { seeded, clicked, dashNote, ...after };
+  } finally { try { await ctx.close(); } catch (_) { } }
+}
+
 /* opts.only: قائمة IDs لتشغيل جزء من الطبقة محليًا أثناء التطوير.
    السكربت في CI بينادي من غير أي باراميتر، فبتشتغل كلها. */
 export async function runBrowser(opts = {}) {
@@ -1753,6 +1807,21 @@ export async function runBrowser(opts = {}) {
       const r = await coldOpenCase(browser, base, { session: 'hang', identity: false, snap: false });
       const said = r.seen.gate && /\u0645\u0641\u064a\u0634 \u0627\u062a\u0635\u0627\u0644/.test(r.seen.gateText) && !/\u0643\u0644\u0645\u0629 \u0627\u0644\u0633\u0631/.test(r.seen.gateText);
       return { ok: r.cached > 0 && r.seen.gate && said && r.seen.rows === 0, detail: JSON.stringify(r) };
+    });
+
+    /* I450/I451: a screen that was never downloaded says so, on both silent paths of 2.11.62.
+       One boot serves both checks: each boot is a full app start and CI pays for it. */
+    let offlineNoteRun = null;
+    const offlineNote = () => (offlineNoteRun ||= offlineNoteCase(browser, base));
+    await step('I450', 'the plans button on the dashboard tells the user the screen is not on this device', async () => {
+      const r = await offlineNote();
+      const said = /\u0644\u0633\u0647 \u0645\u0627 \u0646\u0632\u0644\u062a\u0634|\u062c\u0627\u0631\u064a \u062a\u062d\u0645\u064a\u0644/.test(r.planNote);
+      return { ok: r.clicked && r.active === 'plansView' && said, detail: JSON.stringify(r) };
+    });
+    await step('I451', 'the dashboard cards that arrive late say so instead of silently staying empty', async () => {
+      const r = await offlineNote();
+      const said = /\u0644\u0633\u0647 \u0645\u0627 \u0646\u0632\u0644\u062a\u0634|\u062c\u0627\u0631\u064a \u062a\u062d\u0645\u064a\u0644/.test(r.dashNote);
+      return { ok: said, detail: JSON.stringify(r) };
     });
 
     /* I248 (FIX-049): a successful open must clear any error card painted before it. The session

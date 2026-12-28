@@ -222,7 +222,9 @@ function go(view,options={}){
   let lazyWaiting=false;
   if(window.KTLoad){
     if(KTLoad.isPost(view)){
-      KTLoad.need(view).then(()=>{dirtyViews.add(view);if(activeView===view){KTLoad.clear(view);renderViewNow(view,true);}}).catch(()=>{ });
+      /* لو ملفات «الرئيسية» ما جتش (جهاز جديد والنت مقطوع) الكروت بتكمّل ناقصة من غير ما
+         تقول ليه. نفس كلام الشاشات التانية لازم يظهر هنا كمان. */
+      KTLoad.need(view).then(()=>{dirtyViews.add(view);if(activeView===view){KTLoad.clear(view);renderViewNow(view,true);}}).catch(()=>{if(activeView===view)KTLoad.showOffline(view);});
     }else if(KTLoad.missing(view).length){
       lazyWaiting=true;
       KTLoad.showLoading(view);
@@ -269,17 +271,21 @@ function renderDashboard(){
   const cancelledToday=todayAll&&todayAll.status==='cancelled'?todayAll:null;
   const todayM=cancelledToday?null:todayAll;
   const next=todayM||weekly.filter(m=>m.date>t&&m.status!=='cancelled').sort((a,b)=>a.date.localeCompare(b.date))[0];
+  /* «توزيعة الفقرات» شاشتها (plan.js) بتتحمّل وقت الحاجة، فكل نداء لازم يكون معاه بديل.
+     التعريف هنا فوق الفرعين: كان معرّف جوه فرع «الاجتماع القادم» بس، وفرع «اجتماع ملغي»
+     كان بينادي اسم مش موجود في نطاقه أصلًا — فالزرار كان بيرمي خطأ وما بيعملش حاجة. */
+  const planFallback=()=>{go('plans');};
+  const openPlanLazy=(id,fallback)=>{if(window.KTLoad){KTLoad.need('plans').then(()=>{go('plans');if(typeof openPlan==='function')openPlan(id);}).catch(()=>{if(fallback)fallback();});return;}if(typeof openPlan==='function'){go('plans');openPlan(id);}else if(fallback)fallback();};
   if(cancelledToday){
     $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">اجتماع اليوم</span><strong>${WEEKLY_NAME}</strong><small>ملغي · ${esc(cancelledToday.cancelledReason||'—')}${cancelledToday.cancelledBy?' · '+esc(cancelledToday.cancelledBy):''}</small></div><div class="next-actions"><button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button></div>`;
-    $('openNextPlan').addEventListener('click',()=>{openPlanLazy(cancelledToday.id);});
+    $('openNextPlan').addEventListener('click',()=>{openPlanLazy(cancelledToday.id,planFallback);});
   } else if(next){
     const n=entriesOf(next.id).length;
     $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">${todayM?'اجتماع اليوم':'الاجتماع القادم'}</span><strong>${WEEKLY_NAME}</strong><small>${weekdayName(next.date)} ${fmtDate(next.date)}${n?` · ${n} حالة مسجلة`:' · جاهز لتسجيل الحضور'}</small></div><div class="next-actions"><button class="primary-btn" id="openNextMeeting">${todayM?'سجّل الحضور':'فتح الاجتماع'}</button><button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button></div>`;
     /* plan.js بقى بيتحمّل وقت الحاجة: بنجيبه الأول، ولو ما جاش (نت مقطوع) بنرجع لطريق الحضور
      بدل ما الزرار ما يعملش حاجة خالص. */
-  const openPlanLazy=(id,fallback)=>{if(window.KTLoad){KTLoad.need('plans').then(()=>{go('plans');if(typeof openPlan==='function')openPlan(id);}).catch(()=>{if(fallback)fallback();});return;}if(typeof openPlan==='function'){go('plans');openPlan(id);}else if(fallback)fallback();};
   $('openNextMeeting').addEventListener('click',()=>{if(!todayM)openPlanLazy(next.id,()=>{KTAttendance.setMeeting(next.id);go('attendance');});else{KTAttendance.setMeeting(next.id);go('attendance');}});
-    $('openNextPlan').addEventListener('click',()=>{openPlanLazy(next.id);});
+    $('openNextPlan').addEventListener('click',()=>{openPlanLazy(next.id,planFallback);});
   } else $('nextMeetingCard').innerHTML='';
   /* زرار «تسجيل حضور» بياخد الاجتماع اللي البطاقة بتسمّيه، مش الافتراضي بتاع شاشة الحضور.
      كان فيه مُنتقيين مختلفين: البطاقة بتقرا آخر اجتماع مسجّل، والزرار بيروح لشاشة الحضور

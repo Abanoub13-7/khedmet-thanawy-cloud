@@ -115,6 +115,129 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I442', 'lazy.js itself is eager (the loader has to exist before go() asks for anything)', () =>
     truthy(htmlScripts.includes('lazy.js'), 'lazy.js in index.html'));
 
+  /* ---- I448/I449: the offline promise is a branch, not a comment ----
+     A view that has never been downloaded has exactly one honest outcome: tell the user.
+     These two checks fail if a call site loses its fallback or a catch goes back to
+     swallowing the failure — the mutation that shipped green once already. */
+  const argsAt = (src, open) => {
+    let depth = 0, i = open;
+    for (; i < src.length; i++) {
+      const c = src[i];
+      if (c === '(') depth++;
+      else if (c === ')') { depth--; if (depth === 0) return src.slice(open + 1, i); }
+    }
+    return null;
+  };
+  const topLevelArgs = (argstr) => {
+    const out = [];
+    let depth = 0, buf = '';
+    for (const c of argstr || '') {
+      if ('([{'.includes(c)) depth++;
+      if (')]}'.includes(c)) depth--;
+      if (c === ',' && depth === 0) { out.push(buf); buf = ''; } else buf += c;
+    }
+    if (buf.trim()) out.push(buf);
+    return out.filter(x => x.trim());
+  };
+
+  r.check('I448', 'every openPlanLazy call site passes a fallback, and the loader itself calls it', () => {
+    const src = read('app.js');
+    const def = /const\s+openPlanLazy\s*=\s*\(([^)]*)\)\s*=>/.exec(src);
+    if (!def) return { ok: false, detail: 'openPlanLazy is gone: the plans button has no single owner' };
+    if (topLevelArgs(def[1]).length < 2) return { ok: false, detail: 'openPlanLazy takes no fallback parameter' };
+    /* the loader body must actually call it, otherwise the parameter is decoration */
+    const bodyOpen = src.indexOf('{', def.index + def[0].length - 1);
+    let depth = 0, end = bodyOpen;
+    for (; end < src.length; end++) {
+      if (src[end] === '{') depth++;
+      else if (src[end] === '}') { depth--; if (depth === 0) break; }
+    }
+    const body = src.slice(bodyOpen, end + 1);
+    /* the production path is the KTLoad one: its catch is the branch that has to call the
+       fallback. A parameter used only on the no-KTLoad path is decoration. */
+    const catchAt = body.indexOf('.catch(');
+    if (catchAt === -1) return { ok: false, detail: 'the loader has no catch on its lazy path' };
+    const catchArgs = argsAt(body, catchAt + '.catch'.length);
+    if (!/fallback/.test(catchArgs || '')) return { ok: false, detail: 'the loader catch does not call the fallback' };
+    const bad = [];
+    const re = /openPlanLazy\s*\(/g;
+    let m;
+    while ((m = re.exec(src))) {
+      if (/const\s+$/.test(src.slice(Math.max(0, m.index - 8), m.index))) continue;
+      const args = topLevelArgs(argsAt(src, m.index + m[0].length - 1));
+      if (args.length < 2) bad.push(src.slice(m.index, m.index + 55).replace(/\s+/g, ' '));
+    }
+    return { ok: bad.length === 0, detail: bad.join(' | ') || 'all call sites pass a fallback' };
+  });
+
+  /* I452: the working tree can show a file's length before its bytes have landed. On this
+     machine that produced a commit whose blob for docs/INVARIANTS.md was 193,651 bytes with
+     the first 131,072 of them zeros — the size was there, the data was not. The blob is what
+     ships, so the blob is what gets checked: no NUL bytes and valid UTF-8, for every tracked
+     text file at HEAD. */
+  r.check('I452', 'no committed text file is zero-filled or invalid UTF-8 (the working tree can lie; the blob cannot)', () => {
+    const TEXTY = /\.(js|mjs|css|html|json|md|sql|txt|yml|yaml|sh|svg|webmanifest)$/i;
+    let listing = '';
+    try { listing = execFileSync('git', ['-C', ROOT, 'ls-tree', '-r', '-z', 'HEAD'], { maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' }); }
+    catch (e) { return { ok: false, detail: 'git ls-tree HEAD failed: ' + String(e.message || e).slice(0, 120) }; }
+    const want = [];
+    for (const entry of listing.split('\0')) {
+      if (!entry) continue;
+      const tab = entry.indexOf('\t');
+      if (tab < 0) continue;
+      const meta = entry.slice(0, tab).split(' ');
+      const path = entry.slice(tab + 1);
+      if (meta[1] !== 'blob' || !TEXTY.test(path)) continue;
+      want.push({ path, sha: meta[2] });
+    }
+    /* one git process, not one per file: the static layer has to stay cheap */
+    let raw;
+    try {
+      raw = execFileSync('git', ['-C', ROOT, 'cat-file', '--batch'], {
+        input: want.map(w => w.sha).join('\n') + '\n', maxBuffer: 256 * 1024 * 1024,
+      });
+    } catch (e) { return { ok: false, detail: 'git cat-file --batch failed: ' + String(e.message || e).slice(0, 120) }; }
+    const blobs = new Map();
+    let off = 0;
+    while (off < raw.length) {
+      const nl = raw.indexOf(10, off);
+      if (nl < 0) break;
+      const header = raw.slice(off, nl).toString('utf8');
+      const parts = header.split(' ');
+      if (parts.length < 3) break;
+      const size = Number(parts[2]);
+      const bodyStart = nl + 1;
+      blobs.set(parts[0], raw.slice(bodyStart, bodyStart + size));
+      off = bodyStart + size + 1;
+    }
+    const bad = [];
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    for (const w of want) {
+      const buf = blobs.get(w.sha);
+      if (!buf) { bad.push(w.path + ': blob missing from cat-file output'); continue; }
+      const nul = buf.indexOf(0);
+      if (nul !== -1) { bad.push(w.path + ': NUL byte at offset ' + nul); continue; }
+      try { decoder.decode(buf); } catch (_) { bad.push(w.path + ': invalid UTF-8'); }
+    }
+    return { ok: bad.length === 0, detail: bad.slice(0, 8).join(' | ') || ('every committed text blob is clean (' + want.length + ' files)') };
+  });
+
+  r.check('I449', 'no view-switch lazy load swallows its failure', () => {
+    const src = read('app.js');
+    const bad = [];
+    let idx = src.indexOf('KTLoad.need(view)');
+    while (idx !== -1) {
+      const catchAt = src.indexOf('.catch(', idx);
+      if (catchAt === -1 || catchAt - idx > 400) { bad.push(src.slice(idx, idx + 40) + ' … no catch'); }
+      else {
+        const args = argsAt(src, catchAt + '.catch'.length);
+        if (!/showOffline/.test(args || '')) bad.push(src.slice(idx, idx + 40).replace(/\s+/g, ' ') + ' → catch without showOffline');
+      }
+      idx = src.indexOf('KTLoad.need(view)', idx + 1);
+    }
+    return { ok: bad.length === 0, detail: bad.join(' | ') || 'every view-switch catch says something' };
+  });
+
   r.check('I26', 'only display-only scripts load after main.js', () => {
     const tail = htmlScripts.slice(htmlScripts.indexOf('main.js') + 1);
     const allowed = ['motion.js', 'resume.js'];

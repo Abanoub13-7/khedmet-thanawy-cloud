@@ -300,6 +300,32 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Breaks if:* the format is bumped without keeping a reader for the previous version.
 - *Checked by:* round-trip unit test on a fixture backup of each schema version.
 
+**The stale-stat trap (measured, 28 Dec 2026).** On this machine a version bump done with
+`sed` did not appear in `git status`: the four version files still read as unmodified while
+their contents were already on the new version. This is the same filesystem stat-cache problem
+the version gate was built for. A commit made from "what `git status` says" therefore ships
+without the bump, silently. Rule: after a bump, `touch` the version files (or `git add` them by
+name) and confirm they show in `git diff --stat` before committing. The gate's V1/V2 read the
+files themselves, not the index — that is why they catch what `git status` does not.
+
+**The working tree can lie; the blob cannot (measured, 28 Dec 2026).** A commit recorded a blob for
+`docs/INVARIANTS.md` whose first 131,072 bytes were zeros: the file's length was visible before its
+data had landed, and git read it in that window. The working copy read back correctly; the blob did
+not. What follows from that:
+
+- **Verify objects, not paths.** `git show HEAD:<path> | sha256sum`, or `git cat-file blob <sha>` —
+  never the file you just wrote. The blob is the only thing that ships and the only thing that is
+  stable.
+- **Anything that verifies a deploy, a manifest or a version string should read the object**, not the
+  working file, for the same reason.
+- **I452 (L1) refuses any committed text file whose blob contains a NUL byte or is not valid UTF-8.**
+  Red proof: run against `01c681d` it fails on `docs/INVARIANTS.md` (NUL at offset 0); against the
+  fixed tree it passes over every tracked text file.
+- **Reproduction note.** A writer that makes the final length visible before the bytes land
+  (`ftruncate` to the full size, then fill) reproduces the class: the file reports its full size
+  with zeros behind it. Plain write-then-read did not reproduce it in 40 tries, so the trigger is
+  the exposed-length window, not ordinary writing.
+
 ### H. Authority, secrets, and the audit trail
 
 **I39 — Reopening a closed meeting is the admin's role, not a second secret.**
@@ -470,6 +496,26 @@ Five layers, cheapest first. Each layer maps to invariants, so a failure names t
 3. L4 sign-out/queue/SW-navigation tests — the exact things the owner named.
 4. L3 contract tests, then L5 deploy verification.
 5. CI, last, because it needs his GitHub approval.
+
+### 4.5 What the gate is for — the case that proves it
+
+On 28 December 2026 a new browser check (I450) was written for the offline defect fixed in the
+same batch. Its author built the meeting date with `new Date().toISOString().slice(0, 10)` — UTC —
+while the app decides «today» in Africa/Cairo. On its first CI run the gate went red on L2/I319, a
+check written months earlier, for exactly that two-hours-a-night flake. Nothing in the author's own
+testing could see it: the check passed locally, in Cairo, in the afternoon.
+
+That is the argument for the gate, and it is stronger than any count of checks: it caught new code,
+on its first run, on a class of bug its author could not see, and the fix was one line. A gate that
+only re-tests old code is a museum; this one tests what was just written.
+
+### 4.6 The deploy sweep is evidence, not paperwork
+
+`tools/evidence/offline-proof.mjs` opens all eleven views offline and checks the never-visited
+case. Measured cost: **49 s for two views plus the never-visited probe**, so roughly 2.5–3 minutes
+for all eleven. It is deliberately not in CI — I450/I451 cover the two paths that broke, in 5 s —
+but it runs against the served build before any deploy is reported as verified. If it has not run,
+the report says that instead of implying it did.
 
 ---
 
