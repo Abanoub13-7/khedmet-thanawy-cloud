@@ -39,6 +39,46 @@ const SHELL = [
 /* ملفات بتتحمل عند الحاجة (مش وقت التثبيت) — بنحسبها في فحص «جاهز للعمل بدون نت» بس */
 const OPTIONAL = ['./pdf-assets.js'];
 
+/* ملفات الشاشات اللي بتتحمّل وقت الحاجة: العامل بيقبل يخزّنها لما الصفحة تطلب.
+   القائمة دي نسخة من خريطة lazy.js، وفي فحص في البوابة (I454) بيفشل لو اختلفوا. */
+const VIEW_FILES = [
+  'students-ui.js',
+  'xlsx-export.js',
+  'xlsx-import.js',
+  'cards-render.js',
+  'qr-gen.js',
+  'jsqr.js',
+  'qr-attendance.js',
+  'exam-ui.js',
+  'meetings-ui.js',
+  'meetings-pro.js',
+  'rounds-ui.js',
+  'plan.js',
+  'pdf-loader.js',
+  'pdf.js',
+  'reports-pdf.js',
+  'team-ui.js',
+  'pico.js',
+  'face-crop.js',
+  'regularity-ui.js',
+  'followup.js',
+  'birthday-ui.js',
+  'birthday-pro.js',
+  'outreach-ui.js',
+  'contest-service.js',
+  'contest-cert.js',
+  'contest-ui.js',
+  'data-hub.js',
+  'drive-backup.js',
+  'promotion-service.js',
+  'promotion-ui.js',
+  'weekly-dashboard.js',
+  'synaxarium/synaxarium-index.js',
+  'coptic-calendar.js',
+  'synaxarium.js',
+  'coptic-ui.js',
+];
+
 /* هل الصفحة المحفوظة كاملة؟ (وجود علامة النهاية في آخر الملف) */
 async function docIsComplete(res) {
   if (!res || !res.ok) return false;
@@ -260,15 +300,28 @@ self.addEventListener('message', e => {
 self.addEventListener('message', e => {
   const d = e.data || {};
   if (d.type !== 'kt-cache-view' || !Array.isArray(d.urls)) return;
-  const urls = d.urls
-    .filter(u => typeof u === 'string' && u.indexOf(self.location.origin) === 0)
-    .slice(0, 80);
+  /* مش بنثق في اللي جاي: بنقبل بس ملفات الشاشات اللي التطبيق بيعلنها (VIEW_FILES)،
+     بنفس أصل الصفحة، وبنفس استثناء /data/ اللي في معالج الطلبات — البيانات الأولية
+     عمرها ما تدخل الكاش. */
+  const urls = [];
+  for (const u of d.urls) {
+    if (typeof u !== 'string' || urls.length >= 80) continue;
+    let parsed;
+    try { parsed = new URL(u); } catch (_) { continue; }
+    if (parsed.origin !== self.location.origin) continue;
+    if (/\/data\//.test(parsed.pathname)) continue;
+    const name = parsed.pathname.split('/').pop();
+    if (!VIEW_FILES.includes(name)) continue;
+    if (!urls.includes(parsed.pathname)) urls.push(parsed.pathname);
+  }
   if (!urls.length) return;
   e.waitUntil((async () => {
     try {
-      if (await isSuperseded()) return;
       const cache = await caches.open(CACHE);
       for (const u of urls) {
+        /* الفحص جوه اللوب زي مسار الطلبات: عامل اتبدّل في نص الكتابة ما يكمّلش يكتب
+           في كاش بايظ */
+        if (await isSuperseded()) return;
         try {
           if (await cache.match(u, { ignoreSearch: true })) continue;
           const res = await fetchBounded(new Request(u, { credentials: 'same-origin' }), SUB_TIMEOUT);

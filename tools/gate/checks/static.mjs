@@ -227,6 +227,25 @@ export function runStatic({ updateManifest = false } = {}) {
      controller false and 18 cache entries at app-ready, 61 entries four seconds later, and a
      failing heavy view's cache count that never grew. The page now asks the worker to make a
      view's files durable once it has opened. Delete either half and this goes red. */
+  /* I454: the worker only accepts a cache request for a file the app declares as a view
+     module. The list lives in two places (lazy.js's map and the worker's VIEW_FILES), so this
+     fails the moment they drift — the same shape as I444 for index.html. */
+  r.check('I454', 'the worker accepts only declared view files, and its list matches lazy.js', () => {
+    const sw = read('service-worker.js');
+    const lazy = read('lazy.js');
+    const block = /const VIEW_FILES = \[([\s\S]*?)\];/.exec(sw);
+    if (!block) return { ok: false, detail: 'VIEW_FILES is gone: the handler would trust whatever it is sent' };
+    const declared = [...block[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+    const mapBlock = /var MAP = \{([\s\S]*?)\n  \};/.exec(lazy);
+    if (!mapBlock) return { ok: false, detail: 'lazy.js MAP not parseable' };
+    const mapped = [...new Set([...mapBlock[1].matchAll(/'([^']+\.(?:js|css))'/g)].map(m => m[1]))];
+    const missing = mapped.filter(f => !declared.includes(f));
+    const extra = declared.filter(f => !mapped.includes(f));
+    const guarded = /VIEW_FILES\.includes\(name\)/.test(sw) && /\/data\//.test(sw);
+    return { ok: missing.length === 0 && extra.length === 0 && guarded,
+      detail: JSON.stringify({ missing, extra, guarded, declared: declared.length, mapped: mapped.length }) };
+  });
+
   r.check('I453', 'an opened view asks the worker to cache its files, so the first session does not depend on who controlled the page', () => {
     const sw = read('service-worker.js');
     const lazy = read('lazy.js');
