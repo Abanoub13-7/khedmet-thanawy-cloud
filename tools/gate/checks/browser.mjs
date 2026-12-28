@@ -1182,9 +1182,10 @@ export async function runBrowser(opts = {}) {
     await step('I74', 'the outreach page initialises on first open: four tabs and a member list', async p => {
       await p.evaluate(() => { try { location.hash = '#view=outreach'; } catch (_) { } });
       await p.reload({ waitUntil: 'domcontentloaded' }).catch(() => { });
-      /* أول فتح حقيقي: الملفات بتيجي مع فتح الشاشة، فبنستنى الشاشة تجهز
-         بدل ما نستنى مدة ثابتة ونتمنى. */
-      await p.waitForFunction(() => window.KTLoad && !window.KTLoad.missing('outreach').length, null, { timeout: 20000 }).catch(() => { });
+      /* أول فتح حقيقي: الشاشة بتتفتح من مسار التطبيق نفسه (نفس اللي بيحصل لما المستخدم
+         يدوس «التواصل والافتقاد»)، والملفات بتيجي معاها. من غير ما نفترض إن التطبيق
+         خلص فتح بالكامل — الفحص ده عن الشاشة، مش عن الإقلاع. */
+      await p.evaluate(async () => { try { await window.KTLoad.need('outreach'); } catch (_) { } window.go('outreach'); });
       await p.waitForFunction(() => !!document.querySelector('#outTabs .tab.active'), null, { timeout: 20000 }).catch(() => { });
       const res = await p.evaluate(() => {
         try { window.KTDiag && window.KTDiag.go('outreach'); } catch (_) { }
@@ -2476,10 +2477,10 @@ export async function runBrowser(opts = {}) {
     });
 
     await step('I249', 'rounds live in the outreach tab, and its report button previews the real PDF before the export downloads it', async p => {
-      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
-      await loadAllViews(p);
       await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
       await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const seeded = await p.evaluate(() => {
         const st = window.KTData.state;
         st.servants = [{ id: 'V1', name: 'خادم أول', active: true }];
@@ -2631,9 +2632,9 @@ export async function runBrowser(opts = {}) {
     });
 
     await step('I251', 'a visitation record shows which round it belongs to', async p => {
+      await freshRoundPage(p);
       /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
       await loadAllViews(p);
-      await freshRoundPage(p);
       await seedRound(p, { items: 2 });
       await p.evaluate(() => {
         const st = window.KTData.state;
