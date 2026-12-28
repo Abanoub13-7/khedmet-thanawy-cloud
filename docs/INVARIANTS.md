@@ -308,6 +308,24 @@ without the bump, silently. Rule: after a bump, `touch` the version files (or `g
 name) and confirm they show in `git diff --stat` before committing. The gate's V1/V2 read the
 files themselves, not the index — that is why they catch what `git status` does not.
 
+**The working tree can lie; the blob cannot (measured, 28 Dec 2026).** A commit recorded a blob for
+`docs/INVARIANTS.md` whose first 131,072 bytes were zeros: the file's length was visible before its
+data had landed, and git read it in that window. The working copy read back correctly; the blob did
+not. What follows from that:
+
+- **Verify objects, not paths.** `git show HEAD:<path> | sha256sum`, or `git cat-file blob <sha>` —
+  never the file you just wrote. The blob is the only thing that ships and the only thing that is
+  stable.
+- **Anything that verifies a deploy, a manifest or a version string should read the object**, not the
+  working file, for the same reason.
+- **I452 (L1) refuses any committed text file whose blob contains a NUL byte or is not valid UTF-8.**
+  Red proof: run against `01c681d` it fails on `docs/INVARIANTS.md` (NUL at offset 0); against the
+  fixed tree it passes over every tracked text file.
+- **Reproduction note.** A writer that makes the final length visible before the bytes land
+  (`ftruncate` to the full size, then fill) reproduces the class: the file reports its full size
+  with zeros behind it. Plain write-then-read did not reproduce it in 40 tries, so the trigger is
+  the exposed-length window, not ordinary writing.
+
 ### H. Authority, secrets, and the audit trail
 
 **I39 — Reopening a closed meeting is the admin's role, not a second secret.**

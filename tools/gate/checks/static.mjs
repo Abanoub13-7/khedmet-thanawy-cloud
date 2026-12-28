@@ -170,6 +170,58 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: bad.length === 0, detail: bad.join(' | ') || 'all call sites pass a fallback' };
   });
 
+  /* I452: the working tree can show a file's length before its bytes have landed. On this
+     machine that produced a commit whose blob for docs/INVARIANTS.md was 193,651 bytes with
+     the first 131,072 of them zeros — the size was there, the data was not. The blob is what
+     ships, so the blob is what gets checked: no NUL bytes and valid UTF-8, for every tracked
+     text file at HEAD. */
+  r.check('I452', 'no committed text file is zero-filled or invalid UTF-8 (the working tree can lie; the blob cannot)', () => {
+    const TEXTY = /\.(js|mjs|css|html|json|md|sql|txt|yml|yaml|sh|svg|webmanifest)$/i;
+    let listing = '';
+    try { listing = execFileSync('git', ['-C', ROOT, 'ls-tree', '-r', '-z', 'HEAD'], { maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' }); }
+    catch (e) { return { ok: false, detail: 'git ls-tree HEAD failed: ' + String(e.message || e).slice(0, 120) }; }
+    const want = [];
+    for (const entry of listing.split('\0')) {
+      if (!entry) continue;
+      const tab = entry.indexOf('\t');
+      if (tab < 0) continue;
+      const meta = entry.slice(0, tab).split(' ');
+      const path = entry.slice(tab + 1);
+      if (meta[1] !== 'blob' || !TEXTY.test(path)) continue;
+      want.push({ path, sha: meta[2] });
+    }
+    /* one git process, not one per file: the static layer has to stay cheap */
+    let raw;
+    try {
+      raw = execFileSync('git', ['-C', ROOT, 'cat-file', '--batch'], {
+        input: want.map(w => w.sha).join('\n') + '\n', maxBuffer: 256 * 1024 * 1024,
+      });
+    } catch (e) { return { ok: false, detail: 'git cat-file --batch failed: ' + String(e.message || e).slice(0, 120) }; }
+    const blobs = new Map();
+    let off = 0;
+    while (off < raw.length) {
+      const nl = raw.indexOf(10, off);
+      if (nl < 0) break;
+      const header = raw.slice(off, nl).toString('utf8');
+      const parts = header.split(' ');
+      if (parts.length < 3) break;
+      const size = Number(parts[2]);
+      const bodyStart = nl + 1;
+      blobs.set(parts[0], raw.slice(bodyStart, bodyStart + size));
+      off = bodyStart + size + 1;
+    }
+    const bad = [];
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    for (const w of want) {
+      const buf = blobs.get(w.sha);
+      if (!buf) { bad.push(w.path + ': blob missing from cat-file output'); continue; }
+      const nul = buf.indexOf(0);
+      if (nul !== -1) { bad.push(w.path + ': NUL byte at offset ' + nul); continue; }
+      try { decoder.decode(buf); } catch (_) { bad.push(w.path + ': invalid UTF-8'); }
+    }
+    return { ok: bad.length === 0, detail: bad.slice(0, 8).join(' | ') || ('every committed text blob is clean (' + want.length + ' files)') };
+  });
+
   r.check('I449', 'no view-switch lazy load swallows its failure', () => {
     const src = read('app.js');
     const bad = [];
