@@ -18,15 +18,29 @@ function git(args, input) {
   return execFileSync('git', args, { input, maxBuffer: 512 * 1024 * 1024 });
 }
 
+/* A damaged object makes git itself throw. That is the failure this step exists to catch, so it
+   has to read as a verdict, not as a stack trace. */
+function die(what, e) {
+  const msg = String((e && (e.stderr || e.message)) || e).split('\n').filter(Boolean).slice(0, 8);
+  console.error('verify-blobs: ' + what + ' failed — the repository objects are damaged:');
+  for (const l of msg) console.error('  ' + l);
+  console.error('Clone fresh and re-apply the delta; do not keep committing into this clone.');
+  process.exit(1);
+}
+
 const entries = [];
 if (mode === 'index') {
-  for (const line of git(['ls-files', '-s', '-z']).toString('utf8').split('\0')) {
+  let ls;
+  try { ls = git(['ls-files', '-s', '-z']).toString('utf8'); } catch (e) { die('git ls-files', e); }
+  for (const line of ls.split('\0')) {
     if (!line) continue;
     const m = line.match(/^\d+ ([0-9a-f]{40,64}) \d\t(.*)$/s);
     if (m) entries.push({ sha: m[1], path: m[2] });
   }
 } else {
-  for (const line of git(['ls-tree', '-r', '-z', 'HEAD']).toString('utf8').split('\0')) {
+  let ls;
+  try { ls = git(['ls-tree', '-r', '-z', 'HEAD']).toString('utf8'); } catch (e) { die('git ls-tree HEAD', e); }
+  for (const line of ls.split('\0')) {
     if (!line) continue;
     const tab = line.indexOf('\t');
     if (tab < 0) continue;
@@ -37,7 +51,8 @@ if (mode === 'index') {
 
 if (!entries.length) { console.log('verify-blobs: nothing to check (' + mode + ')'); process.exit(0); }
 
-const raw = git(['cat-file', '--batch'], entries.map(e => e.sha).join('\n') + '\n');
+let raw;
+try { raw = git(['cat-file', '--batch'], entries.map(e => e.sha).join('\n') + '\n'); } catch (e) { die('git cat-file --batch', e); }
 const blobs = new Map();
 let off = 0;
 while (off < raw.length) {
