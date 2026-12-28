@@ -149,7 +149,7 @@ export function runStatic({ updateManifest = false } = {}) {
     return out.filter(x => x.trim());
   };
 
-  r.check('I448', 'every openPlanLazy call site passes a fallback and the catch calls it (source text: arguments, not what the fallback does)', () => {
+  r.check('I448', 'every openPlanLazy call site passes a fallback and the catch calls it (source text: arguments; I450/I451 are the behavioural pair that clicks the button and requires the note)', () => {
     const src = read('app.js');
     const def = /const\s+openPlanLazy\s*=\s*\(([^)]*)\)\s*=>/.exec(src);
     if (!def) return { ok: false, detail: 'openPlanLazy is gone: the plans button has no single owner' };
@@ -354,7 +354,7 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: handler && poster && onOpen, detail: JSON.stringify({ handler, poster, onOpen }) };
   });
 
-  r.check('I449', 'every KTLoad.need catch calls showOffline (source text: the call, not what showOffline shows)', () => {
+  r.check('I449', 'every KTLoad.need catch calls showOffline (source text: the call; I450/I451 are the behavioural pair that requires the note on screen)', () => {
     const src = read('app.js');
     const bad = [];
     let idx = src.indexOf('KTLoad.need(view)');
