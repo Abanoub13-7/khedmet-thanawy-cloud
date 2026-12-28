@@ -102,6 +102,30 @@ that empty state are drawn by `meetings-pro.js`, which was on the plans map only
 the attendance map the view is identical to the pre-split build, and the whole eleven-view DOM
 comparison comes back with no differences.
 
+
+## Does the background sweep slow the first minute of use?
+
+`lazy.js` fetches the rest of the map in idle time after the app is ready. On a slow connection that
+is a download the servant did not ask for, so it was measured rather than assumed
+(`tools/evidence/interaction-cost.mjs`). Same profile as everything else (400 kbps, 150 ms RTT, CPU
+4x, cache off), 60 students seeded in memory, the tap made **2.5 s after the app is ready** — the
+moment the sweep is mid-flight. Sweep suppressed through `navigator.connection.saveData`, which is
+the switch the product itself honours, not a test-only flag.
+
+| | sweep running | sweep suppressed |
+|---|---|---|
+| open «المخدومون» (tap to rendered) | **510 ms / 559 ms** | **1,159 ms / 1,255 ms** |
+| type in the member search (key to painted) | 372 / 302 ms | 282 / 318 ms |
+| lazy files fetched before the tap | 29 | 5 |
+
+Two runs each, both shown. The sweep **halves the cost of the first view open** (about 0.5 s instead
+of 1.2 s) because the screen's files are already there when the servant taps; the search keystroke is
+the same within noise. The cost of the sweep is bandwidth, not responsiveness — and that bandwidth is
+what makes the app work offline afterwards.
+
+Decision: the sweep stays on. It is skipped when the device reports save-data, and it runs in idle
+time so it never delays first paint.
+
 ## Not done in this batch
 
 - The full gate: the static layer is green here (230 checks plus the 5 new I442 ones); the browser
