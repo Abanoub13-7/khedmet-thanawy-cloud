@@ -326,6 +326,21 @@ not. What follows from that:
   unusual step involved, and I452 failed on it before CI ran. This is not a rare accident that
   needs a special cause: it happens during normal work on this machine, which is why the check
   earns its place rather than being a precaution.
+- **Two failure modes, not one.** Bad content is a wrong commit: a blob that is all NUL, or a text
+  file with NUL bytes in it. Damaged objects are worse: on 28 Dec 2026 a throwaway commit wrote a
+  tree object that `git cat-file` could not unpack, and deleting it left the clone unable to read
+  `HEAD` at all — a local repository rotting under the working copy, invisible until something
+  needed the object. I452 and `verify-blobs.mjs` see the first; only `git fsck` sees the second.
+- **A commit is not finished until the committed blob has been read back.** `tools/gate/verify-blobs.mjs`
+  reads the blob (`git cat-file --batch` over `HEAD` or the index), refuses anything entirely NUL
+  whatever its type, refuses NUL or invalid UTF-8 in text files, and on `head` also runs `git fsck`
+  so object damage fails the same step as content damage. `tools/gate/install-hooks.sh` wires it as
+  `pre-commit` (index) and `post-commit` (HEAD + fsck); a `post-commit` failure means amend before
+  pushing. Red proof: a zero-filled `assets/icon-192.png` committed on a throwaway branch makes I452
+  fail (static 242/244, ids I9,I452), and staging a zero-filled file makes `verify-blobs.mjs index`
+  exit 1.
+- **If object damage recurs, clone fresh per session.** A minute of cloning is cheaper than a
+  damaged object sitting unnoticed inside a long-lived clone until a push or a gate needs it.
 - **Reproduction note.** A writer that makes the final length visible before the bytes land
   (`ftruncate` to the full size, then fill) reproduces the class: the file reports its full size
   with zeros behind it. Plain write-then-read did not reproduce it in 40 tries, so the trigger is

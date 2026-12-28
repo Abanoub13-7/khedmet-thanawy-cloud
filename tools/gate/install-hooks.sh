@@ -9,4 +9,18 @@ cat > .git/hooks/pre-push <<'HOOK'
 exec node tools/gate/check-version-unified.mjs
 HOOK
 chmod +x .git/hooks/pre-push
-echo "pre-push installed"
+# كوميت مش خلصان غير لما البلوب المتحفظ يتقرا تاني. pre-commit بيقرا الـindex،
+# و post-commit بيقرا HEAD وبيشغّل git fsck: التلف في المحتوى حاجة، وتلف الأوبجكت حاجة تانية.
+cat > .git/hooks/pre-commit <<'HOOK'
+#!/bin/sh
+exec node tools/gate/verify-blobs.mjs index
+HOOK
+cat > .git/hooks/post-commit <<'HOOK'
+#!/bin/sh
+node tools/gate/verify-blobs.mjs head || {
+  echo "post-commit: البلوب المتحفظ مش سليم — اعمل amend قبل أي push" >&2
+  exit 1
+}
+HOOK
+chmod +x .git/hooks/pre-commit .git/hooks/post-commit
+echo "pre-push, pre-commit, post-commit installed"
