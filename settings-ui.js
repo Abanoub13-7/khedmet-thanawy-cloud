@@ -300,15 +300,29 @@
   }
 
   /* ===================== حالة التخزين ===================== */
+  /* diagnostics() بيقرا من السحابة. من غير نت الوعد ما بيخلصش خالص، فالكارت كان بيفضل فاضي
+     بدل ما يقول الحقيقة. بنسابق الوعد بمؤقت، ولو عدّى بنقولها صريحة ونعرض اللي معانا من الجهاز. */
+  async function diagnosticsBounded(ms) {
+    let timer;
+    const late = new Promise(res => { timer = setTimeout(() => res(null), ms); });
+    try { return await Promise.race([Promise.resolve(KTData.diagnostics()), late]); }
+    catch (_) { return null; }
+    finally { clearTimeout(timer); }
+  }
+
   async function renderStorageInfo() {
     const box = $('storageInfo'); if (!box) return;
-    const d = await KTData.diagnostics();
+    const d0 = await diagnosticsBounded(2500);
+    const noNet = d0 === null;
+    const d = d0 || {};
     const mig = d.migration || {};
     const migText = { complete: 'اكتمل (من البيانات القديمة)', 'fresh-install': 'تثبيت جديد', 'skipped-existing-db': 'لم يلزم (القاعدة تحتوي بيانات)', 'legacy-invalid': 'تعذر — حُفظت نسخة من القديمة', 'verification-failed': 'فشل التحقق', 'in-progress': 'غير مكتمل' }[mig.status] || 'غير معروف';
     const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
     const c = d.counts || {};
     const cur = KTData.state;
-    const head = [
+    const head = noNet ? [
+      ['حالة السحابة', '<span class="bad-dot">● مش متاح بدون نت</span> — تفاصيل المزامنة بترجع أول ما النت يرجع'],
+    ] : [
       /* «السحابة» مش «مخزن الجهاز»: الاتصال بيتقاس بجلسة حقيقية وبآخر محاولة إرسال، مش بفتح
          قاعدة الجهاز. الكارت كان بيقول «متصلة» والشريط تحته بيقول «مستني النت» في نفس اللحظة. */
       ['حالة السحابة', (d.session && !d.lastErrorText)
@@ -319,7 +333,7 @@
       ['آخر حفظ', esc(fmtDateTime(d.lastSave))],
       ['آخر نسخة احتياطية', d.lastBackup ? esc(fmtDateTime(d.lastBackup.at)) : 'لم تُنشأ بعد']
     ];
-    const rest = [
+    const restAll = [
       ['نوع التخزين', 'سحابي (Supabase): مشترك بين كل الخدام'],
       ['إصدار بيانات التطبيق', d.dataVersion],
       ['حالة الترحيل', esc(migText) + (mig.at ? ' · ' + esc(fmtDateTime(mig.at)) : '')],
@@ -330,6 +344,9 @@
       ['وضع التطبيق', (root.ktIsStandalone && root.ktIsStandalone()) ? 'مثبّت' : 'متصفح'],
       ['العمل بدون إنترنت', '<span id="offStatus">' + (sw ? 'جارٍ الفحص…' : 'مش جاهز') + '</span>']
     ];
+    /* من غير نت، الصفوف اللي بتيجي من diagnostics بتتشال بدل ما تعرض «غير معروف» كأنه قيمة */
+    const DIAG_ROWS = ['نوع التخزين', 'إصدار بيانات التطبيق', 'حالة الترحيل', 'حجم القاعدة التقريبي'];
+    const rest = noNet ? restAll.filter(r => !DIAG_ROWS.includes(r[0])) : restAll;
     const infoRow = r => `<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`;
     box.innerHTML = head.map(infoRow).join('') +
       '<details class="set-more"><summary>تفاصيل</summary><dl class="info-list">' + rest.map(infoRow).join('') + '</dl></details>';
