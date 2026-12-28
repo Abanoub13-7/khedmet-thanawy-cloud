@@ -36,19 +36,57 @@ of showing an empty screen:
 ## Measured, same profile on both sides
 
 Both sides served from a local static server under the identical devtools profile
-(**400 kbps down/up, 150 ms RTT, CPU 4x, browser cache disabled, no service worker**), three runs
-each, medians of one run per side recorded here. Same account (`test-admin@khedmet.test`), same
-harness (`tools/evidence/harness.mjs`, the B1 instrument), same viewport (360×640, dpr 2).
+(**400 kbps down/up, 150 ms RTT, CPU 4x, browser cache disabled, no service worker**),
+360×640 at dpr 2, same account (`test-admin@khedmet.test`), same harness
+(`tools/evidence/harness.mjs`, the B1 instrument). Two cold and two warm runs on the new side,
+one of each on the old side.
 
 | | before (`c15c60a`) | after (this branch) |
 |---|---|---|
-| cold: app ready | **53.9 s** | **30.5 s** |
-| cold: settled | 55.1 s | 31.9 s |
-| cold: bytes over the network | **2,474 KB** | **1,313 KB** |
-| warm: app ready (service worker) | 2.14 s | 1.38–2.24 s |
+| cold: app ready | **53.9 s** | **30.4 s** (30.11, 30.64) |
+| cold: bytes over the network | **2,474 KB** | **1,313 KB** (1,313, 1,313) |
+| warm: app ready (service worker) | 2.14 s | **1.06 s** (0.87, 1.25) |
+| warm: bytes over the network | 0 KB | 0 KB |
 
 The local server does not compress, so both columns are uncompressed: compare the two, not either
-one against the Vercel figure in `docs/evidence/2026-12-28/`.
+one against the Vercel figures in `docs/evidence/2026-12-28/`.
+
+## Offline, proven per view
+
+`tools/evidence/offline-proof.mjs`. For each view: a fresh browser profile, open the app online,
+open the view once (that is when its files reach the cache), then **cut the network entirely**
+(devtools offline, not a throttle), reload the app, and open the view again.
+
+Result: **11 of 11 views opened offline with the same content they had online** — dashboard,
+students, attendance, plans, servants, regularity, outreach, contests, reports, settings,
+promotion. Text lengths matched run for run (e.g. dashboard 1208 online and 1208 offline, plans
+1323/1323, outreach 1691/1691).
+
+**The case that would have been a blank screen**: a view never opened before the connection went
+away. Proven twice, with two different views (contests, then students), in a profile where only the
+dashboard had ever loaded: the view shows the Arabic note telling the servant to open it once with
+a connection, and shows nothing else. No blank screen, no silent failure.
+
+## Update path, proven
+
+`tools/evidence/update-proof.mjs`. Two builds of the same tree are staged, `2.11.62` and `2.11.63`,
+each carrying a marker inside `lazy.js` (`KT_BUILD`). The old build is served, the app is opened
+until the service worker is installed and the cache is full, then the server starts serving the new
+build on the same origin and the page is reloaded three times. Each load records the document's
+version and the modules' marker:
+
+| load | document | modules | caches |
+|---|---|---|---|
+| 1. old version, first open | 2.11.62 | build-62 | 1 |
+| 2. old version, second open | 2.11.62 | build-62 | 1 |
+| 3. new version, first reload | 2.11.62 | build-62 | 2 |
+| 4. new version, second reload | **2.11.63** | **build-63** | 1 |
+| 5. new version, third reload | 2.11.63 | build-63 | 1 |
+
+**No load ever mixed a page from one version with modules from another**, which is the failure the
+old cache could have caused. The device runs the old version for exactly one load after a bump —
+that is the service worker's deliberate "an old copy draws better than a blank screen" rule — and
+then runs the new version, with the old cache gone.
 
 ## View-by-view equivalence
 
@@ -64,8 +102,9 @@ that empty state are drawn by `meetings-pro.js`, which was on the plans map only
 the attendance map the view is identical to the pre-split build, and the whole eleven-view DOM
 comparison comes back with no differences.
 
-## Not done yet
+## Not done in this batch
 
-- The offline proof per view (visited once online, then opened with no network) — built, not yet run.
-- The update-path proof (old cache + new version) — not built.
-- PR: not opened. Nothing merged.
+- The full gate: the static layer is green here (230 checks plus the 5 new I442 ones); the browser
+  layer runs last and does not fit inside this sandbox's 120 s command limit, so its verdict comes
+  from CI on the PR.
+- Nothing merged, no deploy. That decision is the owner's.
