@@ -67,15 +67,28 @@ const shell = shellBlock ? [...shellBlock[1].matchAll(/'([^']+)'/g)].map(m => m[
 const lazyBlock = /var MAP = \{([\s\S]*?)\n  \};/.exec(fs.readFileSync(join(ROOT, 'lazy.js'), 'utf8'));
 const lazyFiles = lazyBlock ? [...new Set([...lazyBlock[1].matchAll(/'([^']+\.(?:js|css))'/g)].map(m => m[1]))] : [];
 
+/* Both sides normalised the same way, and compared as SETS. The first version compared an
+   absolute '/students-ui.js' against a bare 'students-ui.js', and a count against a count: a lazy
+   file could be precached and a shell file dropped in the same run and it still read 61 of 61,
+   ALL PASS. A comparison between two things that are never equal in the same format is
+   decoration, not an assertion. */
+const norm = u => String(u).replace(/^\.\//, '').replace(/^\//, '');
+const requested = attempts.map(norm);
+const shellSet = new Set(shell.map(norm));
+const lazySet = new Set(lazyFiles.map(norm));
+const missing = [...shellSet].filter(u => !requested.includes(u));
+const extra = requested.filter(u => !shellSet.has(u));
+const leaked = [...new Set(requested.filter(u => lazySet.has(u)))];
+
 const results = [];
 const check = (name, ok, detail) => results.push({ name, ok, detail });
 
 check('install completed without throwing', threw === null, threw || 'no error');
-check('every SHELL entry was requested, none dropped by the batching',
-  attempts.length === shell.length, 'requested ' + attempts.length + ' of ' + shell.length);
-check('the page itself was requested', attempts.includes('/index.html') || attempts.includes('./index.html'), attempts.slice(0, 3).join(','));
-check('lazy view files were not requested at install',
-  !attempts.some(u => lazyFiles.includes(u.replace(/^\.\//, '')) || lazyFiles.includes(u)), attempts.filter(u => lazyFiles.includes(u)).join(',') || 'none');
+check('the requested set equals SHELL exactly (nothing dropped, nothing extra)',
+  missing.length === 0 && extra.length === 0,
+  JSON.stringify({ missing, extra, requested: requested.length, shell: shellSet.size }));
+check('no lazy view file was requested at install', leaked.length === 0, leaked.join(',') || 'none');
+check('the page itself was requested', requested.includes('index.html'), requested.slice(0, 3).join(','));
 
 let failed = 0;
 for (const r of results) { if (!r.ok) failed++; console.log((r.ok ? 'ok   ' : 'FAIL ') + r.name + ' — ' + r.detail); }

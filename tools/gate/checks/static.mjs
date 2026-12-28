@@ -329,7 +329,7 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: !flagBeforeSend && resend, detail: JSON.stringify({ flagBeforeSend, resend }) };
   });
 
-  r.check('I454', 'the worker accepts only declared view files, and its list matches lazy.js', () => {
+  r.check('I454', 'VIEW_FILES matches lazy.js MAP and the handler names it (source text: the refusals are I455, behavioural)', () => {
     const sw = read('service-worker.js');
     const lazy = read('lazy.js');
     const block = /const VIEW_FILES = \[([\s\S]*?)\];/.exec(sw);
