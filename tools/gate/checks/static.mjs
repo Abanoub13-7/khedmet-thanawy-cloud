@@ -220,7 +220,51 @@ export function runStatic({ updateManifest = false } = {}) {
       if (nul !== -1) { bad.push(w.path + ': NUL byte at offset ' + nul); continue; }
       try { decoder.decode(buf); } catch (_) { bad.push(w.path + ': invalid UTF-8'); }
     }
-    return { ok: bad.length === 0, detail: bad.slice(0, 8).join(' | ') || ('every committed text blob is clean (' + want.length + ' files)') };
+
+    /* A zero-filled PNG, font or icon has no text to fail on, so the text check above would
+       wave it through. Two rules for everything else: a blob that is nothing but NUL is
+       corrupt whatever its type, and an asset small enough to hash is compared against the
+       file on disk, which is where the zero window shows first. */
+    const all = [];
+    for (const entry of listing.split('\0')) {
+      if (!entry) continue;
+      const tab = entry.indexOf('\t');
+      if (tab < 0) continue;
+      const meta = entry.slice(0, tab).split(' ');
+      if (meta[1] !== 'blob') continue;
+      all.push({ path: entry.slice(tab + 1), sha: meta[2] });
+    }
+    const rest = all.filter(w => !want.some(x => x.sha === w.sha));
+    let raw2;
+    try {
+      raw2 = rest.length ? execFileSync('git', ['-C', ROOT, 'cat-file', '--batch'], {
+        input: rest.map(w => w.sha).join('\n') + '\n', maxBuffer: 512 * 1024 * 1024,
+      }) : Buffer.alloc(0);
+    } catch (e) { return { ok: false, detail: 'git cat-file --batch (assets) failed: ' + String(e.message || e).slice(0, 120) }; }
+    const blobs2 = new Map();
+    let off2 = 0;
+    while (off2 < raw2.length) {
+      const nl = raw2.indexOf(10, off2);
+      if (nl < 0) break;
+      const header = raw2.slice(off2, nl).toString('utf8').split(' ');
+      if (header.length < 3) break;
+      const size = Number(header[2]);
+      blobs2.set(header[0], raw2.slice(nl + 1, nl + 1 + size));
+      off2 = nl + 1 + size + 1;
+    }
+    let assets = 0;
+    for (const w of rest) {
+      const buf = blobs2.get(w.sha);
+      if (!buf) continue;
+      assets++;
+      if (buf.length && buf.every(b => b === 0)) { bad.push(w.path + ': blob is entirely NUL'); continue; }
+      if (buf.length && buf.length <= 512 * 1024) {
+        let onDisk = null;
+        try { onDisk = nodeFs.statSync(nodePath.join(ROOT, w.path)); } catch (_) { onDisk = null; }
+        if (onDisk && onDisk.size !== buf.length) bad.push(w.path + ': blob ' + buf.length + ' bytes, file on disk ' + onDisk.size);
+      }
+    }
+    return { ok: bad.length === 0, detail: bad.slice(0, 8).join(' | ') || ('every committed blob is clean (' + want.length + ' text files, ' + assets + ' other files)') };
   });
 
   /* I453: in the first seconds of a session the page is not yet controlled by the service
@@ -252,6 +296,20 @@ export function runStatic({ updateManifest = false } = {}) {
      guarantee failing silently in exactly the flaky case it was built for. The worker already
      skips what it has cached, so the flag bought a lookup and cost the promise. This fails if
      any such flag comes back in front of the send. */
+  /* I457: the class, not the spelling. I456 looks for the name `durable` and for a flag set
+     before the send; a flag called `sent`, set after the send and read before the next one,
+     walks straight past it. This runs lazy.js against a fake controller: open a view, fire
+     controllerchange twice, and require a post every time. Any "already done" state fails it. */
+  r.check('I457', 'lazy.js re-sends on every controllerchange and every open (behavioural)', () => {
+    let out = '';
+    try {
+      out = execFileSync(process.execPath, [nodePath.join(ROOT, 'tools/gate/lazy-durable.test.mjs')], { encoding: 'utf8', timeout: 30000 });
+    } catch (e) {
+      return { ok: false, detail: String((e && (e.stdout || e.message)) || e).slice(0, 300) };
+    }
+    return { ok: /ALL PASS/.test(out), detail: out.trim().split('\n').slice(-1)[0] };
+  });
+
   r.check('I456', 'the page keeps no per-view sent-flag: every open re-sends, so a failed send is retried in the same session', () => {
     const lazy = read('lazy.js');
     const flagBeforeSend = /\w+\s*\[[^\]]*\]\s*=\s*true\s*;[\s\S]{0,200}?postMessage\(\{\s*type:\s*'kt-cache-view'/.test(lazy)
