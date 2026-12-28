@@ -43,10 +43,14 @@ one of each on the old side.
 
 | | before (`c15c60a`) | after (this branch) |
 |---|---|---|
-| cold: app ready | **53.9 s** | **30.4 s** (30.11, 30.64) |
-| cold: bytes over the network | **2,474 KB** | **1,313 KB** (1,313, 1,313) |
-| warm: app ready (service worker) | 2.14 s | **1.06 s** (0.87, 1.25) |
+| cold: app ready | **53.8 s** | **30.6 s** (30.67, 30.47) |
+| cold: bytes over the network | **2,474 KB** | **1,314 KB** (1,314, 1,314) |
+| cold: requests | 100 | 100 |
+| warm: app ready (service worker) | 1.95 s | **1.38–1.90 s** |
 | warm: bytes over the network | 0 KB | 0 KB |
+
+Cold is **43% less time and 47% fewer bytes**; warm is unchanged within noise, which is what it
+should be — the service worker already had everything.
 
 The local server does not compress, so both columns are uncompressed: compare the two, not either
 one against the Vercel figures in `docs/evidence/2026-12-28/`.
