@@ -5632,7 +5632,12 @@ export async function runUnit() {
           const lazySrc = read('lazy.js');
           const inMap = /promotion:\s*\[[^\]]*promotion-service\.js[^\]]*promotion-ui\.js/.test(lazySrc);
           const scripts = inMap && !/promotion-service\.js/.test(html) && !/promotion-ui\.js/.test(html);
-          const precached = !/'(\.\/)?promotion-(service|ui)\.js'/.test(sw);
+          /* الفحص كان بيقرا الملف كله: أي ذكر للأسماء في العامل كان بيتحسب «مثبَّت مسبقًا».
+             من 2.11.64 الأسماء موجودة في VIEW_FILES (قايمة الملفات المسموح تخزينها وقت
+             الطلب) — وهي مش تثبيت مسبق. المطلوب هو إنهم مش في SHELL. */
+          const shellBlock = /const SHELL = \[([\s\S]*?)\];/.exec(sw);
+          const shellSrc = shellBlock ? shellBlock[1] : sw;
+          const precached = !/'(\.\/)?promotion-(service|ui)\.js'/.test(shellSrc);
           return { ok: inViews && view && noSideItem && noSheetItem && card && insideSettings && hashRoute && scripts && precached,
             detail: JSON.stringify({ inViews, view, noSideItem, noSheetItem, card, insideSettings, hashRoute, scripts, precached }) };
         });
