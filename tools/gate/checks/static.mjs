@@ -5,6 +5,7 @@
  */
 import { read, exists, sha256, createRun, eq, truthy, falsy, contains, ROOT } from '../lib/harness.mjs';
 import * as nodeFs from 'node:fs';
+import vm from 'node:vm';
 import * as nodePath from 'node:path';
 import * as nodeCrypto from 'node:crypto';
 import path from 'node:path';
@@ -230,6 +231,21 @@ export function runStatic({ updateManifest = false } = {}) {
   /* I454: the worker only accepts a cache request for a file the app declares as a view
      module. The list lives in two places (lazy.js's map and the worker's VIEW_FILES), so this
      fails the moment they drift — the same shape as I444 for index.html. */
+  /* I455: the cache-request handler, driven for real, in a child process so the check stays
+     synchronous. I454 only proves the list matches lazy.js and that the guard words are present
+     — the reviewer put `false && …` in front of both guards and I454 stayed green, because it
+     asserts on source text. tools/gate/sw-cache-view.test.mjs loads the worker with a fake self,
+     posts what a hostile or buggy page could post, and looks at what reached the cache. */
+  r.check('I455', 'the worker refuses /data/, undeclared files and other origins, and stops writing when superseded (behavioural)', () => {
+    let out = '';
+    try {
+      out = execFileSync(process.execPath, [nodePath.join(ROOT, 'tools/gate/sw-cache-view.test.mjs')], { encoding: 'utf8', timeout: 30000 });
+    } catch (e) {
+      return { ok: false, detail: String((e && (e.stdout || e.message)) || e).slice(0, 300) };
+    }
+    return { ok: /ALL PASS/.test(out), detail: out.trim().split('\n').slice(-1)[0] };
+  });
+
   r.check('I454', 'the worker accepts only declared view files, and its list matches lazy.js', () => {
     const sw = read('service-worker.js');
     const lazy = read('lazy.js');

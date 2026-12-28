@@ -312,7 +312,8 @@ self.addEventListener('message', e => {
     if (/\/data\//.test(parsed.pathname)) continue;
     const name = parsed.pathname.split('/').pop();
     if (!VIEW_FILES.includes(name)) continue;
-    if (!urls.includes(parsed.pathname)) urls.push(parsed.pathname);
+    /* المسار الكامل مش نسبي: new Request('/x.js') بيرمي في المتصفح، وطلب الشبكة لازم يبقى مطلق */
+    if (!urls.includes(parsed.href)) urls.push(parsed.href);
   }
   if (!urls.length) return;
   e.waitUntil((async () => {

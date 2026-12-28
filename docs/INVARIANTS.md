@@ -330,6 +330,11 @@ not. What follows from that:
   (`ftruncate` to the full size, then fill) reproduces the class: the file reports its full size
   with zeros behind it. Plain write-then-read did not reproduce it in 40 tries, so the trigger is
   the exposed-length window, not ordinary writing.
+- **A gate can go red because it ran during a rewrite.** Measured 28 Dec 2026: `--fast
+  --update-manifest` followed immediately by `--fast` reported GATE RED while the static layer was
+  241/241 and the version layer 3/3; the next run was green with no change to the tree. If a red
+  names only the manifest or a hash check and the tree was just rewritten, re-run once before
+  investigating — and if it repeats, it is real.
 
 ### H. Authority, secrets, and the audit trail
 
