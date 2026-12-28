@@ -8,6 +8,12 @@ This batch splits the payload in two: a **boot set** that is fetched on first pa
 modules** that are fetched the first time their view is opened. Nothing is removed and nothing is
 rewritten — every file still ships, it just stops being on the critical path.
 
+**What this buys is time to first paint, not bytes.** `KTLoad.afterBoot()` fetches every view's
+files in idle time *after* the first paint, so a session still downloads the same app; the device
+ends up with everything, later. Every byte figure below is bytes before first paint, and should be
+read that way. The honest one-line summary is: the same download, reordered so the first screen
+does not wait for the other ten.
+
 ## Mechanism
 
 - `lazy.js` (new, eager, ~4 KB) holds the map: view → files. `KTLoad.need(view)` loads them in
@@ -44,13 +50,14 @@ one of each on the old side.
 | | before (`c15c60a`) | after (this branch) |
 |---|---|---|
 | cold: app ready | **53.8 s** | **30.6 s** (30.67, 30.47) |
-| cold: bytes over the network | **2,474 KB** | **1,314 KB** (1,314, 1,314) |
+| cold: bytes before first paint | **2,474 KB** | **1,314 KB** (1,314, 1,314) |
 | cold: requests | 100 | 100 |
 | warm: app ready (service worker) | 1.95 s | **1.38–1.90 s** |
 | warm: bytes over the network | 0 KB | 0 KB |
 
-Cold is **43% less time and 47% fewer bytes**; warm is unchanged within noise, which is what it
-should be — the service worker already had everything.
+Cold is **43% less time to first paint and 47% fewer bytes before first paint**; warm is
+unchanged within noise, which is what it should be — the service worker already had everything.
+The rest of the files are fetched after paint, so the session total is the same app, later.
 
 The local server does not compress, so both columns are uncompressed: compare the two, not either
 one against the Vercel figures in `docs/evidence/2026-12-28/`.
