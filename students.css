@@ -159,3 +159,21 @@ button.sd-kpi{cursor:pointer}
 @media (max-width: 899px) {
   #studentsView .sd-seg button { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
 }
+
+/* ---------- المخدومون: كارت مصغّر وشبكة أعمدة ---------- */
+/* الحرف الأول مش بديل عن الصورة عند الخادم — السيرفر بيشيل الصورة منه، فالحرف هو الحالة
+   الوحيدة اللي هيشوفها. عشان كده بياخد نفس ثقل الصورة: دايرة أكبر وخط أعرض، والصورة لما
+   توجد عند الأمين بتحل مكانه بنفس المقاس. */
+#studentsView .sd-card{padding:12px;gap:9px}
+#studentsView .sd-card .sd-top{gap:11px;align-items:center}
+#studentsView .sd-card .sd-av{font-weight:800}
+#studentsView .sd-tel{display:block;margin-top:2px;font-size:12px;color:var(--muted);letter-spacing:.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#studentsView .sd-card .sd-chips{margin-top:3px}
+#studentsView .sd-card .sd-actions{gap:8px}
+#studentsView .sd-card .sd-btn.main{flex:1 1 auto}
+/* أرضية الخط: مفيش نص أصغر من ١٢px جوه الصفحة */
+#studentsView .sd-card small,#studentsView .sd-card .chip,#studentsView .sd-badge,#studentsView .sd-gh span{font-size:12px}
+/* الشبكة: عمود واحد أقل من ٦٨٠، عمودان من ٦٨٠، ثلاثة من ١١٠٠ */
+#studentsView .sd-grid{grid-template-columns:1fr;gap:10px}
+@media (min-width:680px){#studentsView .sd-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:1100px){#studentsView .sd-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
