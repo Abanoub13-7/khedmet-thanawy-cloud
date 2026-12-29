@@ -259,3 +259,7 @@ button.sd-kpi{cursor:pointer}
   #studentsView .sd-adv-panel .filter-row{grid-template-columns:1fr 1fr;gap:8px}
   #studentsView .sd-adv-panel .sd-tools{flex-wrap:wrap;gap:8px}
 }
+/* حقول اللوحة بعناوين ظاهرة: «نشط» لوحدها مش بتقول بتفلتر إيه */
+#studentsView .sd-field{display:grid;gap:4px;min-width:0}
+#studentsView .sd-field>span{font-size:12px;font-weight:700;color:var(--muted)}
+#studentsView .sd-field>select{min-height:44px;border-radius:var(--r-md);border:1px solid var(--line);background:#fff;padding:0 10px;font:inherit;font-size:13px;color:var(--navy);min-width:0;width:100%}
