@@ -86,6 +86,13 @@
   const catLabel = c => (root.KTMeeting && root.KTMeeting.CATEGORIES && root.KTMeeting.CATEGORIES[c]) || 'لا توجد بيانات';
   const initial = s => esc((String(s.name || '').trim().split(/\s+/)[0] || '؟').slice(0, 1));
   const avInner = s => s.photo && /^data:image\//.test(s.photo) ? '<img alt="" src="' + esc(s.photo) + '">' : initial(s);
+  /* الصورة بتتفتح بالضغط بس لو فيه صورة فعلاً: المدير عنده الصورة في السجل، والخادم بيعرف
+     الأسماء من kt_pull وبيجيب الصورة عند الضغط. اللي مش ليه صورة مالوش أي حاجة شكلها قابل للضغط. */
+  const canView = s => !!(s.photo && /^data:image\//.test(s.photo))
+    || !!(root.KTDB && typeof root.KTDB.hasPhoto === 'function' && root.KTDB.hasPhoto(s.id));
+  const photoAttrs = s => canView(s)
+    ? ' data-photo-open="' + esc(s.id) + '" role="button" tabindex="0" aria-label="عرض صورة ' + esc(KTText.name(s)) + '"'
+    : '';
   const gClass = s => s.gender === 'ولد' ? 'boy' : s.gender === 'بنت' ? 'girl' : '';
   const ico = (id, cls) => '<svg class="ico ' + (cls || 'ico-sm') + '" aria-hidden="true" focusable="false"><use href="#' + id + '"/></svg>';
 
@@ -96,7 +103,7 @@
   }
   function ring(s, i, anim) {
     const off = i.pct == null ? RING : RING * (1 - i.pct / 100); const none = !i.pct;
-    return '<span class="sd-ring' + (anim ? ' go' : '') + '"><svg viewBox="0 0 48 48" aria-hidden="true"><circle class="trk" cx="24" cy="24" r="21"/><circle class="arc" cx="24" cy="24" r="21" style="stroke-dasharray:' + RING + ';stroke-dashoffset:' + off.toFixed(1) + (none ? ';opacity:0' : '') + '"/></svg><span class="sd-av ' + gClass(s) + (s.photo ? ' has-photo' : '') + '">' + avInner(s) + '</span></span>';
+    return '<span class="sd-ring' + (anim ? ' go' : '') + '"><svg viewBox="0 0 48 48" aria-hidden="true"><circle class="trk" cx="24" cy="24" r="21"/><circle class="arc" cx="24" cy="24" r="21" style="stroke-dasharray:' + RING + ';stroke-dashoffset:' + off.toFixed(1) + (none ? ';opacity:0' : '') + '"/></svg><span class="sd-av ' + gClass(s) + (s.photo ? ' has-photo' : '') + (canView(s) ? ' tappable' : '') + '"' + photoAttrs(s) + '>' + avInner(s) + '</span></span>';
   }
   function chips(s) {
     return '<span class="chip navy">' + esc(s.grade || 'بلا صف') + '</span>'
@@ -132,7 +139,7 @@
   function trow(s, n, fresh) {
     const i = info(s); const pct = i.pct == null ? null : Math.round(i.pct);
     return '<tr class="sd-row t-' + i.cat + (s.active === false ? ' inactive' : '') + (fresh ? ' sd-new' : '') + '" tabindex="0" data-act="profile" data-id="' + esc(s.id) + '" style="--i:' + n + '">'
-      + '<th scope="row"><div class="sd-nm"><span class="sd-av sm ' + gClass(s) + (s.photo ? ' has-photo' : '') + '">' + avInner(s) + '</span><strong>' + esc(KTText.name(s)) + '</strong>' + (KTText.badName(s) ? '<span class="chip orange">اسم غير صالح</span>' : '') + '</div></th>'
+      + '<th scope="row"><div class="sd-nm"><span class="sd-av sm ' + gClass(s) + (s.photo ? ' has-photo' : '') + (canView(s) ? ' tappable' : '') + '"' + photoAttrs(s) + '>' + avInner(s) + '</span><strong>' + esc(KTText.name(s)) + '</strong>' + (KTText.badName(s) ? '<span class="chip orange">اسم غير صالح</span>' : '') + '</div></th>'
       + '<td>' + esc(s.grade || '—') + (s.education ? '<small>' + esc(s.education) + '</small>' : '') + '</td>'
       + '<td><div class="sd-mini"><span class="sd-minibar"><i style="width:' + (pct == null ? 0 : pct) + '%"></i></span><b>' + (pct == null ? '—' : pct + '%') + '</b></div></td>'
       + '<td><span class="sd-badge">' + esc(catLabel(i.cat)) + '</span></td>'

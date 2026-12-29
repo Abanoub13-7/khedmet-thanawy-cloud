@@ -1413,8 +1413,13 @@ export function runStatic({ updateManifest = false } = {}) {
   });
 
   /* ---- every RPC the client calls exists in a repo SQL file (with the known drift allowlisted) ---- */
+  /* الجرد بقى يقرا الهجرات كمان: الدوال اللي بتتولد في supabase/migrations مش لازم تتحط في
+     قايمة السماح، لأن القايمة دي للحاجات اللي في قاعدة البيانات ومش في الريبو — مش العكس. */
+  const migDir = path.join(ROOT, 'supabase/migrations');
+  const migSql = (nodeFs.existsSync(migDir) ? readdirSync(migDir).filter(f => f.endsWith('.sql')) : [])
+    .map(f => read(path.join('supabase/migrations', f))).join('\n');
   const sqlAll = ['supabase-setup.sql', 'supabase-patch-1.0.4.sql', 'supabase-patch-1.1.0.sql', 'supabase-patch-2.0.0.sql']
-    .map(f => read(f)).join('\n');
+    .map(f => read(f)).join('\n') + '\n' + migSql;
   const defined = new Set([...sqlAll.matchAll(/function public\.([a-z_]+)/g)].map(m => m[1]));
   const jsFiles = ['db.js', 'student.js', 'qr-attendance.js', 'cloud-auth.js', 'notifications.js', 'team-ui.js', 'exam-ui.js'];
   const used = new Set();

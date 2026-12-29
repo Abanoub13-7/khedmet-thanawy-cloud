@@ -12,7 +12,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.11.75-cloud';
+const VERSION = 'v1-2.11.76-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 6000;               // ميزانية الصفحة من الشبكة لما مفيش نسخة محفوظة (هيدرز + جسم)
@@ -47,6 +47,7 @@ const OPTIONAL = ['./pdf-assets.js'];
    القائمة دي نسخة من خريطة lazy.js، وفي فحص في البوابة (I454) بيفشل لو اختلفوا. */
 const VIEW_FILES = [
   'students-ui.js',
+  'face-view.js',
   'xlsx-export.js',
   'xlsx-import.js',
   'cards-render.js',

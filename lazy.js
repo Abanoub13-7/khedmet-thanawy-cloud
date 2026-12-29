@@ -20,7 +20,7 @@
   /* خريطة الشاشة → ملفاتها. كل ملف هنا ممنوع يكون في index.html (فيه فحص في البوابة
      بيتأكد من ده، عشان الخريطة والصفحة ما يختلفوش مع الوقت). */
   var MAP = {
-    students: ['students-ui.js', 'xlsx-export.js', 'xlsx-import.js', 'cards-render.js', 'qr-gen.js', 'jsqr.js', 'qr-attendance.js', 'exam-ui.js'],
+    students: ['students-ui.js', 'face-view.js', 'xlsx-export.js', 'xlsx-import.js', 'cards-render.js', 'qr-gen.js', 'jsqr.js', 'qr-attendance.js', 'exam-ui.js'],
     /* شاشة الحضور بترسم شريط الاجتماع من meetings-ui، وبتعرض جولات الافتقاد من rounds-ui */
     attendance: ['jsqr.js', 'qr-gen.js', 'qr-attendance.js', 'cards-render.js', 'meetings-ui.js', 'meetings-pro.js', 'rounds-ui.js'],
     plans: ['plan.js', 'meetings-ui.js', 'meetings-pro.js', 'pdf-loader.js', 'pdf.js', 'reports-pdf.js'],
