@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.11.75-cloud">
+  <meta name="kt-version" content="v1-2.11.76-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -442,6 +442,7 @@
         </div>
         <button type="button" class="soft-btn extra-btn" id="openExtraMeetingBtn" style="display:none" hidden><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg><span>إنشاء اجتماع إضافي</span></button>
         <div id="attSummary" class="att-summary" aria-live="polite"></div>
+        <div id="attUnrecStrip" class="att-unrec-strip" hidden aria-live="polite"></div>
         <div id="attScopeNote" class="plan-banner" hidden role="status"></div>
         <div id="attDraftNote" class="plan-banner" hidden role="status"></div>
         <label class="search-box att-search"><span class="search-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></span><input id="attendanceSearch" type="search" placeholder="ابحث باسم المخدوم" autocomplete="off"></label>
@@ -673,7 +674,7 @@
         <div><h3>نسخة التطبيق</h3><p>الرقم ده هو اللي بيتقال لو حصلت مشكلة: <b id="appVersionText" dir="ltr">—</b></p></div>
         <button type="button" class="secondary-btn" id="appVersionCheck">تحقق من التحديث</button>
       </div>
-      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.75 · Supabase + PWA</div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.76 · Supabase + PWA</div>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>

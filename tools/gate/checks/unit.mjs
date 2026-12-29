@@ -336,6 +336,72 @@ export async function runUnit() {
     });
   }
 
+  /* ============================================================ لوحة «مين لسه ما سجّلش»
+     اللوحة بتقرأ من attendanceStats زي شاشة الاجتماعات. الحالة اللي الفحص بيحميها:
+     خادم مش متوزّع على فصل في الاجتماع نطاقه فاضي (expected = 0)، و«صفر متوقع» ده
+     ما ينفعش يتقري «الكل مسجّل». لازم يقول «مش متوزّع على فصل». */
+  {
+    const mkBoard = (st, role) => {
+      const sb = makeSandbox({ KTData: { state: st }, KTText: { name: s => (s && s.name) || '' } });
+      load(sb, 'meeting-service.js');
+      sb.KTRole = role;
+      load(sb, 'attendance-board.js');
+      return sb.KTAttBoard;
+    };
+    const servant = grades => ({
+      get: () => ({ role: 'servant', servantId: 'V1' }),
+      isAdmin: () => false,
+      isServant: () => true,
+      servantId: () => 'V1',
+      scopeGrades: () => grades,
+      canSee: (m, s) => grades.indexOf(s.grade) >= 0,
+    });
+    const admin = { get: () => ({ role: 'admin' }), isAdmin: () => true, isServant: () => false, servantId: () => '', scopeGrades: () => GRADES.slice(), canSee: () => true };
+    const started = baseState({
+      meetings: [meeting({ id: 'M1', date: past, lifecycle: 'in_progress' })],
+      attendance: [{ id: 'A1', meetingId: 'M1', studentId: 'S1', status: 'present' }],
+    });
+
+    r.check('I350', 'the «مين لسه ما سجّلش» board never says «الكل مسجّل» to a servant who is not distributed on a class: it says «مش متوزّع على فصل»', () => {
+      const B = mkBoard(started, servant([]));
+      const d = B.compute(started), h = B.html(d);
+      return {
+        ok: d.state === 'unassigned' && d.expected === 0 && h.indexOf('مش متوزّع على فصل') >= 0 && h.indexOf('الكل مسجّل') < 0 && h.indexOf('مفيش مخدومين') < 0,
+        detail: JSON.stringify({ state: d.state, expected: d.expected, saysUnassigned: h.indexOf('مش متوزّع على فصل') >= 0, saysAll: h.indexOf('الكل مسجّل') >= 0 }),
+      };
+    });
+
+    r.check('I350', 'the board counts only members with no record: a recorded one leaves the list, and the list is empty only when everyone has a status', () => {
+      const B1 = mkBoard(twoInClass, servant(['أولى ثانوي']));
+      const open = B1.compute(twoInClass), hOpen = B1.html(open);
+      const allDone = baseState({
+        meetings: [meeting({ id: 'M1', date: past, lifecycle: 'in_progress' })],
+        attendance: [{ id: 'A1', meetingId: 'M1', studentId: 'S1', status: 'present' }],
+        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }, { id: 'S3', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+      });
+      const B2 = mkBoard(allDone, servant(['أولى ثانوي']));
+      const done = B2.compute(allDone), hDone = B2.html(done);
+      const absentOnly = baseState({
+        meetings: [meeting({ id: 'M1', date: past, lifecycle: 'in_progress' })],
+        attendance: [{ id: 'A1', meetingId: 'M1', studentId: 'S1', status: 'absent' }],
+        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+      });
+      const B3 = mkBoard(absentOnly, servant(['أولى ثانوي']));
+      const abs = B3.compute(absentOnly);
+      const ok = open.state === 'open' && open.unrecorded.length === 1 && open.unrecorded[0].name === 'أحمد' && open.expected === 2
+        && hOpen.indexOf('الكل مسجّل') < 0 && done.state === 'all' && hDone.indexOf('الكل مسجّل') >= 0
+        && abs.state === 'all';
+      return { ok, detail: JSON.stringify({ openState: open.state, unrecorded: open.unrecorded.map(x => x.name), expected: open.expected, doneState: done.state, absentState: abs.state }) };
+    });
+
+    r.check('I350', 'with no meeting started the board says so and points at the next one, and it never renders a count it does not have', () => {
+      const st = baseState({ meetings: [meeting({ id: 'M2', date: future, lifecycle: 'preparing' })] });
+      const B = mkBoard(st, admin);
+      const d = B.compute(st), h = B.html(d);
+      return { ok: d.state === 'idle' && d.next && d.next.id === 'M2' && h.indexOf('مفيش اجتماع بدأ لسه') >= 0 && h.indexOf('الكل مسجّل') < 0, detail: JSON.stringify({ state: d.state, next: d.next && d.next.id, saysIdle: h.indexOf('مفيش اجتماع بدأ لسه') >= 0 }) };
+    });
+  }
+
   /* ============================================================ cancel a Friday service */
   {
     const start = '2026-12-25', end = '2027-02-12';

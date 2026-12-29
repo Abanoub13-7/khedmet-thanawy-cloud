@@ -122,3 +122,8 @@
 #attendanceView .quick-actions .soft-btn { min-height: 44px; }
 /* كان 36: meetings-pro.css:69 */
 #attendanceView input[type="checkbox"], #outreachView input[type="checkbox"] { width: 24px; height: 24px; }
+
+/* شريط «لسه ما سجّلش» في شاشة الحضور: أسماء اللي بلا حالة في الكشف كله، عرض فقط */
+.att-unrec-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 2px;font-size:var(--fs-xs)}
+.att-unrec-strip b{color:var(--navy);font-size:var(--fs-xs)}
+.att-unrec-strip .unrec-name{background:#EEF0F4;border-radius:99px;padding:3px 9px;color:var(--navy)}

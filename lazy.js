@@ -34,7 +34,7 @@
     settings: ['team-ui.js', 'data-hub.js', 'drive-backup.js'],
     promotion: ['promotion-service.js', 'promotion-ui.js'],
     /* الشاشة الأولى: بتترسم فورًا، وملفاتها بتيجي بعدها وبتضيف كروتها بنفسها */
-    dashboard: ['weekly-dashboard.js', 'synaxarium/synaxarium-index.js', 'coptic-calendar.js', 'synaxarium.js', 'coptic-ui.js']
+    dashboard: ['weekly-dashboard.js', 'attendance-board.js', 'synaxarium/synaxarium-index.js', 'coptic-calendar.js', 'synaxarium.js', 'coptic-ui.js']
   };
 
   /* الشاشات اللي ملفاتها ما تستناش: بترسم باللي موجود، وبعدين تتكمّل */
