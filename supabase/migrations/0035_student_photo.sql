@@ -43,7 +43,10 @@ begin
       sid := public.kt__sid();
       if sid is null then return jsonb_build_object('ok', false, 'reason', 'scope'); end if;
       g := public.kt__my_grades(sid);
-      if not ((d->>'grade') = any(g) or public.kt__round_has(p_id, sid)) then
+      /* coalesce مقصود: صف بلا صف دراسي، أو مصفوفة صفوف فيها null، بتخلّي = any(g) بـNULL
+         مش false، و«not NULL» بـNULL، وIF بتعتبر NULL مش متحققة — فالبوابة كانت بتتفتح
+         لخادم بره فصوله. التحقق لازم يبقى true صريح، مش «مش false». */
+      if not (coalesce((d->>'grade') = any(g), false) or coalesce(public.kt__round_has(p_id, sid), false)) then
         return jsonb_build_object('ok', false, 'reason', 'scope');
       end if;
     end if;

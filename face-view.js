@@ -63,7 +63,13 @@
       else if (root.KTDB && typeof root.KTDB.fetchPhoto === 'function') src = await root.KTDB.fetchPhoto(id);
     } catch (_) { src = ''; }
     busy = false;
-    if (!src) return;                       /* فشل أو مفيش صورة: الشاشة ما بتتغيرش */
+    if (!src) {
+      /* الضغطة اللي ما بتعملش حاجة هي الصمت اللي بيضايق: لو مفيش نت، بنقول السبب. */
+      if (root.navigator && root.navigator.onLine === false && typeof root.toast === 'function') {
+        try { root.toast('محتاج نت عشان تفتح الصورة'); } catch (_) { }
+      }
+      return;
+    }
     const ov = build();
     const img = ov.querySelector('.pv-img');
     img.src = src;

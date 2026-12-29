@@ -1427,6 +1427,20 @@ export function runStatic({ updateManifest = false } = {}) {
   const unknown = [...used].filter(n => !defined.has(n) && !RPC_DRIFT_ALLOWLIST.includes(n));
   r.check('I23', 'every RPC the client calls exists in a repo SQL file', () => eq(unknown.length, 0, 'undefined: ' + unknown.join(', ')));
 
+  /* ---- I480: the photo gate must fail closed on NULL, not only on false ----
+     `= any(array)` is NULL when the value or an element is NULL; `not NULL` is NULL; a PL/pgSQL
+     IF treats NULL as not satisfied, so a bare `if not ((d->>'grade') = any(g) ...)` lets a
+     servant outside his grades through for a member with no grade. The guard has to be an
+     explicit true, which coalesce makes plain. Checked in the migration AND the mirror, because
+     the drift gate compares signatures, not bodies. */
+  r.check('I480', 'the member-photo scope guard treats a NULL grade as out of scope, in the migration and in the mirror', () => {
+    const mig = read('supabase/migrations/0035_student_photo.sql');
+    const mirror = read('supabase/schema.sql');
+    const guard = s2 => /if not \(coalesce\(\(d->>'grade'\) = any\(g\), false\) or coalesce\(public\.kt__round_has\(p_id, sid\), false\)\) then/.test(s2);
+    const bare = s2 => /if not \(\(d->>'grade'\) = any\(g\)/.test(s2);
+    return { ok: guard(mig) && guard(mirror) && !bare(mig) && !bare(mirror), detail: JSON.stringify({ migrationGuard: guard(mig), mirrorGuard: guard(mirror), migrationBare: bare(mig), mirrorBare: bare(mirror) }) };
+  });
+
   /* ---- every JS file parses ---- */
   const jsFilesAll = SHELL.filter(f => f.endsWith('.js') && !f.startsWith('assets/'));
   const syntax = [];
