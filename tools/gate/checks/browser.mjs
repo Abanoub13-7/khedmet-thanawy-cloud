@@ -3854,6 +3854,34 @@ export async function runBrowser(opts = {}) {
         && res.return.flushedMs >= 0 && carried && res.return.pending === 0 && res.return.bar === '';
       return { ok, detail: JSON.stringify({ boot: res.boot, edit: res.edit, beforeReturn: res.beforeReturn, offline: res.sentWhileOffline, flushedMs: res.return.flushedMs, nextTimerMs, windowMs: res.windowMs, pending: res.return.pending, bar: res.return.bar, carried }) };
     });
+
+    /* شريط وضع الاختبار (test-lab / staging) هو أول عنصر في body، وbody عند 900px
+       بقى display:flex صف واحد. flex:0 0 100% عليه معناه إنه واخد سطر كامل لوحده،
+       ولو الصف مش بيلف (flex-wrap:nowrap) السايدبار والعمود الرئيسي بيتزقوا برّه
+       الشاشة: 2.11.73 كانت بتطلع الصفحة أوسع من الشاشة بـ308px على كل عرض.
+       الفحص بيقيس العرض نفسه، مش قاعدة CSS: scrollWidth لازم يساوي clientWidth. */
+    await step('I351', 'the test-lab banner never widens the page: scrollWidth equals clientWidth at 1280, 1440, 1585 and 1920', async p => {
+      const rows = [];
+      for (const w of [1280, 1440, 1585, 1920]) {
+        await p.setViewportSize({ width: w, height: 900 });
+        await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await p.waitForSelector('#dashboardView', { timeout: 15000 });
+        const m = await p.evaluate(async () => {
+          try { window.KTRole.set({ role: 'test_admin', name: 'gate' }); } catch (_) { }
+          await new Promise(r => setTimeout(r, 250));
+          const de = document.documentElement;
+          const b = document.getElementById('ktStagingBanner');
+          const br = b ? b.getBoundingClientRect() : null;
+          return { vw: de.clientWidth, sw: de.scrollWidth, bannerLeft: br ? Math.round(br.left) : null, bannerW: br ? Math.round(br.width) : 0, bannerH: br ? Math.round(br.height) : 0 };
+        });
+        rows.push({ w, ...m });
+      }
+      /* الشريط لازم يكون موجود فعلًا، وإلا الفحص بيمر على صفحة مفيهاش الشريط */
+      const bannerPresent = rows.every(x => x.bannerW > 0 && x.bannerH > 0);
+      const overflow = rows.filter(x => x.sw !== x.vw).map(x => ({ w: x.w, over: x.sw - x.vw }));
+      const bannerAtEdge = rows.every(x => x.bannerLeft === 0 && x.bannerW === x.vw);
+      return { ok: bannerPresent && overflow.length === 0 && bannerAtEdge, detail: JSON.stringify({ rows, overflow, bannerPresent, bannerAtEdge }) };
+    });
   } finally {
     try { if (ctx) await ctx.close(); } catch { /* ignore */ }
     try { await browser.close(); } catch { /* ignore */ }
