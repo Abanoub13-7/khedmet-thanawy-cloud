@@ -1434,12 +1434,15 @@ export function runStatic({ updateManifest = false } = {}) {
     r.check('I483', 'the page is complete and readable before any animation: motion is scoped to a class added after the first paint', () => {
       /* الحركة مش مسموح تخبّي حاجة: مفيش opacity:0 على كارت قبل الكلاس، فالصفحة مقروءة
          سواء الـrAF اشتغل أو لأ (تبويب في الخلفية الـrAF فيه مش بيشتغل). */
-      const noHiding = !/\.stu-anim[^{]*\{[^}]*opacity\s*:\s*0/.test(stuCss);
+      /* فخ الاختفاء مش .stu-anim بس: ملف معاينة Abn كان فيه .anim و.reveal بـopacity:0
+         مستنيين كلاس تاني يظهرهم، واتشالوا. الفحص بيمنع رجوعهم بأي اسم. */
+      const hidingRules = [...stuCss.matchAll(/\.(anim|reveal|fade-in|js-hide)[^{]*\{[^}]*opacity\s*:\s*0/g)].map(m => m[0]);
+      const noHiding = hidingRules.length === 0;
       const scoped = /\.stu-anim \.lift\{[^}]*transform:translateY\(/.test(stuCss) && /\.stu-anim\.stu-in \.lift\{[^}]*transform:none/.test(stuCss);
       const reducedGuard = /@media \(prefers-reduced-motion: no-preference\)\{[\s\S]*\.stu-anim \.lift/.test(stuCss);
       const afterPaint = /requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => rootEl\.classList\.add\('stu-in'\)\)\)/.test(stu);
       const classAddedInJs = /classList\.add\('stu-anim'\)/.test(stu);
-      return { ok: noHiding && scoped && reducedGuard && afterPaint && classAddedInJs, detail: JSON.stringify({ noHiding, scoped, reducedGuard, afterPaint, classAddedInJs }) };
+      return { ok: noHiding && scoped && reducedGuard && afterPaint && classAddedInJs, detail: JSON.stringify({ noHiding, hidingRules: hidingRules.slice(0, 3), scoped, reducedGuard, afterPaint, classAddedInJs }) };
     });
 
     r.check('I484', 'the 3D tilt is off for reduced motion and for a low-end device, and the page still renders without it', () => {
@@ -1458,8 +1461,8 @@ export function runStatic({ updateManifest = false } = {}) {
       const at = sql.indexOf("'exams', coalesce((");
       const payload = at < 0 ? '' : sql.slice(at, at + 900);
       const keys = new Set([...payload.matchAll(/(?<!->)'([a-zA-Z]+)',/g)].map(m => m[1]));
-      const tpl = (stu.match(/\$\{open\.map\(x => `[\s\S]*?`\)\.join\(''\)\}/) || [''])[0];
-      const reads = [...new Set([...tpl.matchAll(/\bx\.([a-zA-Z]+)/g)].map(m => m[1]))];
+      const tpl = (stu.match(/const exx = \(st\.k === 'open' && open\[0\]\) \? open\[0\] : null;[\s\S]{0,400}/) || [''])[0];
+      const reads = [...new Set([...tpl.matchAll(/\b(?:exx|x)\.([a-zA-Z]+)/g)].map(m => m[1]))];
       const missing = reads.filter(k => !keys.has(k));
       return { ok: reads.length > 0 && missing.length === 0, detail: JSON.stringify({ reads, keys: [...keys], missing }) };
     });
@@ -1491,6 +1494,88 @@ export function runStatic({ updateManifest = false } = {}) {
       const a = shape(mig), b = shape(sql);
       const ok = a.lifecycle && a.timeGuard && b.lifecycle && b.timeGuard;
       return { ok, detail: JSON.stringify({ migration: a, mirror: b }) };
+    });
+
+    r.check('I488', 'the exam card has the four approved states, its exact copy, and no button in the empty state', () => {
+      const copy = {
+        empty: /مفيش امتحان متاح دلوقتي — هنعرفك هنا أول ما ينزل امتحان جديد/.test(stu),
+        running: /الامتحان مفتوح، وفاضل على قفله/.test(stu),
+        closing: /خد بالك، فاضل على قفل الامتحان/.test(stu),
+        soon: /الامتحان هيفتح /.test(stu)
+      };
+      const soonNoStart = /هيبدأ قريب/.test(stu) && !/ذكّرني لما يبدأ|ذكرني لما يبدأ/.test(stu);
+      const threshold = /const SOON_S = 300/.test(stu);
+      /* الحالة الفاضية بقت بتشيل الزرار من الكارت بدل ما ترسم بلوك من غيره */
+      /* في ماركب Abn الزرار موجود وبيتشال قبل الرسم في حالة «مفيش امتحان».
+         فالضمان بقى «اتشال قبل الرسم» — والفحص بيطلب الحالتين: الزرار بيتشال،
+         ونص الحالة الفاضية بيتكتب في نفس الفرع. */
+      const emptyNoButton = /if \(st\.k === 'none'\) btn\.remove\(\);/.test(stu)
+        && /if \(st\.k === 'none'\) \{\s*if \(line\) line\.textContent = 'مفيش امتحان متاح دلوقتي/.test(stu);
+      const ok = copy.empty && copy.running && copy.closing && copy.soon && soonNoStart && threshold && emptyNoButton;
+      return { ok, detail: JSON.stringify({ copy, soonNoStart, threshold, emptyNoButton }) };
+    });
+
+    r.check('I489', 'a missing or failed photo falls back to the name initial: the letter is always behind, and a broken image is removed', () => {
+      const guard = stu.indexOf('^data:image\\/') >= 0;
+      /* «الحرف دايمًا تحت الصورة» — بنعدّ خانات الصورة في التمبليت وبنطلب إن
+         كل واحدة ليها بديل بالحرف وإزالة للصورة المكسورة، مش نص واحد بيظهر مرة. */
+      const slots = (stu.match(/class="student-photo"/g) || []).length;
+      /* خانة واحدة بس في التمبليت، والكود بيملاها بـq(). لو ظهرت خانة تانية الفحص لازم
+         يحمر لحد ما الكود يملا الاتنين — وإلا الخانة الجديدة بتفضل من غير بديل والفحص أخضر. */
+      const slotsOk = slots === 1;
+      const letterBehind = slotsOk
+        && /else medal\.innerHTML = `<b class="init">\$\{esc\(initial\)\}<\/b>`/.test(stu);
+      const onError = slots > 0
+        && /if \(photo\) medal\.innerHTML = `<img alt="" src="\$\{esc\(photo\)\}" onerror="this\.remove\(\)">`/.test(stu);
+      const noEmptySrc = !/<img alt="" src="\$\{esc\(photo\)\}">/.test(stu);
+      const ok = slotsOk && guard && letterBehind && onError && noEmptySrc;
+      return { ok, detail: JSON.stringify({ slots, guard, letterBehind, onError, noEmptySrc }) };
+    });
+
+    r.check('I490', 'starting an exam is always two steps: the first press opens a confirmation and only its button starts', () => {
+      const confirm = /className = 'stu-confirm'/.test(stu) && /data-go="1"/.test(stu) && /data-back="1"/.test(stu);
+      const guarded = /if \(q\('\.stu-confirm'\)\) return;/.test(stu);
+      const startOnlyFromConfirm = /c\.querySelector\('\[data-go\]'\)\.addEventListener\('click', \(\) => startExam\(rb\.getAttribute\('data-exam'\)\)\)/.test(stu);
+      const firstPressDoesNotStart = !/addEventListener\('click', \(\) => startExam\(b\.getAttribute\('data-exam'\)\)\)/.test(stu);
+      const ok = confirm && guarded && startOnlyFromConfirm && firstPressDoesNotStart;
+      return { ok, detail: JSON.stringify({ confirm, guarded, startOnlyFromConfirm, firstPressDoesNotStart }) };
+    });
+
+    r.check('I491', 'the page exposes no way to record attendance or send a reminder: the two buttons the owner removed are gone', () => {
+      const words = !/أنا جاي|ذكّرني قبلها|ذكرني قبلها/.test(stu);
+      const paths = !/rsvp|remind|notifyMe/i.test(stu);
+      const calls = [...stu.matchAll(/call\(\s*['"]([a-z_]+)['"]/g)].map(m => m[1]);
+      const allowed = new Set(['kt_student_home', 'kt_exam_active', 'kt_exam_start', 'kt_exam_save', 'kt_exam_submit', 'kt_exam_resume', 'kt_exam_review', 'kt_exam_rank']);
+      const extra = [...new Set(calls.filter(x => !allowed.has(x)))];
+      const ok = words && paths && extra.length === 0;
+      return { ok, detail: JSON.stringify({ words, paths, extra }) };
+    });
+
+    r.check('I492', 'the entry gate never stands between the member and the page: it exists only when motion is allowed, and opens on its own', () => {
+      const gate = /className = 'stu-gate'/.test(stu);
+      const guard = /if \(!reduce && !weak && !seen\) \{/.test(stu);
+      const autoOpen = /setTimeout\(open, 6000\)/.test(stu);
+      const clickOpen = /g\.addEventListener\('click', open\)/.test(stu);
+      const nothingHidden = !/(\.stu-card|\.lift)[^{]*\{[^}]*opacity\s*:\s*0/.test(stuCss);
+      const ok = gate && guard && autoOpen && clickOpen && nothingHidden;
+      return { ok, detail: JSON.stringify({ gate, guard, autoOpen, clickOpen, nothingHidden }) };
+    });
+
+    r.check('I493', 'the next-meeting counter runs only on a real time, and states the date alone when the meeting has none', () => {
+      const timeGate = /cd\.setAttribute\('data-time', nx\.startTime \|\| ''\)/.test(stu);
+      const cellsOnlyWithTime = /if \(!nxTime\) \{\s*const grid = q\('\.count-grid'\);/.test(stu);
+      const dateOnly = /count-box wide"><b>\$\{esc\(whenAr\(nx\.date\)\)\}/.test(stu);
+      const tickGuard = /if \(cdc && cdc\.getAttribute\('data-time'\)\) \{/.test(stu);
+      const ok = timeGate && cellsOnlyWithTime && dateOnly && tickGuard;
+      return { ok, detail: JSON.stringify({ timeGate, cellsOnlyWithTime, dateOnly, tickGuard }) };
+    });
+
+    r.check('I494', 'the month calendar is built from the date: weekday names come from one list and the days from the month itself', () => {
+      const wd = /const WD = \['أحد', 'اتنين', 'تلات', 'أربع', 'خميس', 'جمعة', 'سبت'\]/.test(stu);
+      const built = /new Date\(y, mo \+ 1, 0\)\.getDate\(\)/.test(stu) && /new Date\(y, mo, 1\)\.getDay\(\)/.test(stu);
+      const loop = /for \(let day = 1; day <= dim; day\+\+\)/.test(stu);
+      const ok = wd && built && loop;
+      return { ok, detail: JSON.stringify({ wd, built, loop }) };
     });
   }
 
