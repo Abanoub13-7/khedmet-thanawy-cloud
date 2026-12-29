@@ -446,7 +446,7 @@
         const jr2 = q('#journey'); if (!jr2) return;
         const wide = (jr2.getBoundingClientRect().width || 300) >= 520;
         const list = wide ? allSt : allSt.slice(-4);
-        qa('#journey .jnode').forEach(n => n.remove());
+        qa('#journey .jnode, #journey .jmonth').forEach(n => n.remove());
         const n = list.length || 1;
         const xs = list.map((_, i) => (wide && n > 1) ? 6 + (88 * i) / (n - 1) : HIS_J.xy[Math.min(i, 3)][0]);
         const ys = list.map((_, i) => (wide && n > 1) ? 62 - (26 * i) / (n - 1) + 7 * Math.sin(i * 1.6) : HIS_J.xy[Math.min(i, 3)][1]);
@@ -454,12 +454,23 @@
           const el = document.createElement('div');
           el.className = 'jnode ' + s.cls;
           el.style.left = xs[i].toFixed(1) + '%'; el.style.top = ys[i].toFixed(1) + '%';
-          /* على العرض الواسع اسم الشهر بيتكتب مرة واحدة عند أول محطة فيه،
-             وإلا تسع محطات في صف واحد بيزحمون التواريخ على بعض. */
-          const lbl = (wide && i > 0 && list[i - 1].mo && list[i - 1].mo === s.mo) ? s.pin : s.lbl;
+          /* على العرض الواسع المحطة بتحمل اليوم بس، والشهر بيتكتب مرة واحدة فوق
+             المسار عند أول محطة فيه — تسع محطات في صف واحد مش بتحمل تسع تواريخ كاملة. */
+          const lbl = wide ? s.pin : s.lbl;
           el.innerHTML = `<div class="pin">${esc(s.pin)}</div><small>${esc(lbl)}</small>`;
           jr2.appendChild(el);
         });
+        if (wide) {
+          list.forEach((s, i) => {
+            if (!s.mo) return;
+            if (i > 0 && list[i - 1].mo === s.mo) return;
+            const m = document.createElement('span');
+            m.className = 'jmonth';
+            m.style.left = xs[i].toFixed(1) + '%';
+            m.textContent = s.mo;
+            jr2.appendChild(m);
+          });
+        }
         let d = HIS_J.d;
         if (wide && n > 1) {
           const px = xs.map(x => x * 3.4), py = ys.map(y => y * 1.96);
