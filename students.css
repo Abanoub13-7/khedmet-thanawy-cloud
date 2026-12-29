@@ -230,3 +230,32 @@ button.sd-kpi{cursor:pointer}
   #studentsView .sd-results #studentsCount{display:none}
   #studentsView .sd-results .sd-reset{margin-inline-start:auto}
 }
+
+/* ---------- إصلاحات الشريط: سطح مكتب حقيقي، عدّاد له مسافة، شريحة بلا قصّ ---------- */
+/* على ١٢٨٠ الشريط بقى صف واحد: بحث، شريحة، صف، وزر خيارات — واللوحة تطفو تحته بدل ما تدفع
+   الصفحة وتخلي زر الخيارات وحده في سطر. */
+@media (min-width:680px){
+  #studentsView .sd-bar{display:grid;grid-template-columns:minmax(220px,1fr) auto auto auto;align-items:center;gap:10px}
+  #studentsView .sd-bar .sd-search{grid-column:auto}
+  #studentsView .sd-adv{position:relative;justify-self:end;grid-column:auto}
+  #studentsView .sd-adv>.sd-adv-panel{position:absolute;inset-inline-end:0;top:calc(100% + 8px);width:min(560px,86vw);display:grid;gap:10px;padding:14px;background:#fff;border:1px solid var(--line);border-radius:var(--r-md);box-shadow:0 18px 40px rgba(20,48,95,.18);z-index:30}
+}
+/* الشرائح جوه اللوحة تلتف بدل ما تتقص عند حافة الشاشة أو حافة اللوحة */
+#studentsView .sd-adv-panel .sd-quick{flex-wrap:wrap;overflow:visible}
+/* العدّاد له مسافة عن كلمته في كل مكان: الشريحة العلوية وشرائح اللوحة */
+#studentsView .sd-chip b,#studentsView .sd-quick button b{display:inline-block;margin-inline-start:7px;font-variant-numeric:tabular-nums}
+/* «لا سجل»: الشرطة تهدى والكلمة هي اللي تتقري */
+#studentsView .sd-pctbox b.none{font-size:15px;color:var(--muted);opacity:.45}
+#studentsView .sd-pctbox b.none+small{color:var(--navy);font-weight:800}
+/* المسافة بين الشريط وأول كارت */
+#studentsView .sd-results{padding-block:4px 0;margin-bottom:2px}
+/* على الموبايل اللوحة بتاخد صف كامل لما تتفتح؛ من غير كده بتورث عرض زر الأيقونة (٤١px)
+   والمحتوى بيطلع منها. */
+@media (max-width:679px){
+  #studentsView .sd-adv[open]{flex:1 1 100%;order:99;margin-top:2px}
+  #studentsView .sd-adv-panel{width:100%;min-width:0;display:grid;gap:10px;padding:12px;background:#fff;border:1px solid var(--line);border-radius:var(--r-md)}
+  #studentsView .sd-adv-panel>*{min-width:0;max-width:100%}
+  #studentsView .sd-adv-panel .sd-tabs{flex-wrap:wrap}
+  #studentsView .sd-adv-panel .filter-row{grid-template-columns:1fr 1fr;gap:8px}
+  #studentsView .sd-adv-panel .sd-tools{flex-wrap:wrap;gap:8px}
+}

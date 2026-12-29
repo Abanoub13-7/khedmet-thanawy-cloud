@@ -1,7 +1,7 @@
 {
   "version": "v1-2.11.72-cloud",
   "files": {
-    "index.html": "5f5d652ad7ddd2cdac85e376c7dce54a8d86fb06aa80f42fbedec23f10611840",
+    "index.html": "5587b8f51ef4fa19e492ec32800b4ac0624aea09f5aafea8f85896afa6c19976",
     "dialogs.js": "06ca373c7e5f345a604f5e9e18a52552ca07b44ce6fffe1cf8be4d4416213b0d",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
@@ -37,7 +37,7 @@
     "base.css": "f7fdafe13c2f40eb91ce8c8aadc9032c102bfaa03f67e2bda5215999ec0f2c75",
     "attendance.css": "60bc31e38e6befcef66f9432207097823ff9818e4aa01e3cccfa59417d152b2a",
     "dashboard.css": "94b8af835bb2b182c35a8b93d1e5883f6819d579718a89e9f4ca7e9969724f97",
-    "students.css": "12f4aeb607f6b84dc13782e127b3ecc66d483812309c0e8a3f0335549d02e7f8",
+    "students.css": "fa8d950f09d49c6fd73174372c342ccca8f419433718d24c4e47b0a499d6f17d",
     "manifest.webmanifest": "22d48a3db972b03a8093779008a509110054b115a8f091b30499aceabae1f36c",
     "assets/fonts/cairo-arabic.woff2": "f8c2790bba35c6ff34816a2b0cd737f545f23fbf509c1538433e8e8e81d70d6c",
     "assets/fonts/cairo-latin.woff2": "ff64b48b1b800fb2ced52df32d9c8b1a1275893297179dbf403f2aa997751601",
