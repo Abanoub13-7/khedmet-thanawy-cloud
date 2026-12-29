@@ -1431,18 +1431,19 @@ export function runStatic({ updateManifest = false } = {}) {
       return { ok: parse && writes, detail: JSON.stringify({ parse, writes }) };
     });
 
-    r.check('I483', 'the page is complete and readable before any animation: motion is scoped to a class added after the first paint', () => {
+    r.check('I483', 'the page is complete and readable before any animation: no hiding rules, no stu-anim mechanism, reduced-motion guard present', () => {
       /* الحركة مش مسموح تخبّي حاجة: مفيش opacity:0 على كارت قبل الكلاس، فالصفحة مقروءة
          سواء الـrAF اشتغل أو لأ (تبويب في الخلفية الـrAF فيه مش بيشتغل). */
       /* فخ الاختفاء مش .stu-anim بس: ملف معاينة Abn كان فيه .anim و.reveal بـopacity:0
          مستنيين كلاس تاني يظهرهم، واتشالوا. الفحص بيمنع رجوعهم بأي اسم. */
       const hidingRules = [...stuCss.matchAll(/\.(anim|reveal|fade-in|js-hide)[^{]*\{[^}]*opacity\s*:\s*0/g)].map(m => m[0]);
       const noHiding = hidingRules.length === 0;
-      const scoped = /\.stu-anim \.lift\{[^}]*transform:translateY\(/.test(stuCss) && /\.stu-anim\.stu-in \.lift\{[^}]*transform:none/.test(stuCss);
-      const reducedGuard = /@media \(prefers-reduced-motion: no-preference\)\{[\s\S]*\.stu-anim \.lift/.test(stuCss);
-      const afterPaint = /requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => rootEl\.classList\.add\('stu-in'\)\)\)/.test(stu);
-      const classAddedInJs = /classList\.add\('stu-anim'\)/.test(stu);
-      return { ok: noHiding && scoped && reducedGuard && afterPaint && classAddedInJs, detail: JSON.stringify({ noHiding, hidingRules: hidingRules.slice(0, 3), scoped, reducedGuard, afterPaint, classAddedInJs }) };
+      /* آلية stu-anim/lift اتشالت مع إعادة كتابة تنسيق Muse (2.11.80): الصفحة
+         ما عادتش بتخبي ولا بتحرك كروت قبل أول رسم أصلًا، فالضمان هو غياب
+         الإخفاء وغياب الآلية نفسها، مع بقاء حارس تقليل الحركة في الـCSS. */
+      const mechanismGone = !/stu-anim|stu-in|\.lift/.test(stuCss) && !/stu-anim|stu-in/.test(stu);
+      const reducedGuard = /@media \(prefers-reduced-motion:reduce\)/.test(stuCss);
+      return { ok: noHiding && mechanismGone && reducedGuard, detail: JSON.stringify({ noHiding, hidingRules: hidingRules.slice(0, 3), mechanismGone, reducedGuard }) };
     });
 
     r.check('I484', 'the 3D tilt is off for reduced motion and for a low-end device, and the page still renders without it', () => {

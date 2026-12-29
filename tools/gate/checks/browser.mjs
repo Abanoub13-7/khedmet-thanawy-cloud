@@ -258,8 +258,13 @@ function studentExamCase(browser, base, o) {
       await page.waitForSelector('[data-exam="E-1"]', { timeout: 10000 });
       seen.home = true;
       await page.click('[data-exam="E-1"]');
-      /* بدء الامتحان بقى خطوتين: الدوسة الأولى بتفتح تأكيد، والتانية هي اللي بتبدأ */
+      /* الظرف مقفول لحد الدوسة: الدوسة الأولى بتفتح الكارت (exam-card.open) وبتغيّر
+         نص الزر لـ«ابدأ الامتحان»، والدوسة التانية على نفس الزر بتطلع تأكيد البدء،
+         والتالتة على [data-go] هي اللي بتبدأ فعلًا. */
+      await page.waitForSelector('.exam-card.open', { timeout: 10000 });
+      await page.click('#examBtn');
       await page.waitForSelector('.stu-confirm [data-go]', { timeout: 10000 });
+      seen.startLabel = await page.evaluate(() => { const b = document.getElementById('examBtn'); return b ? (b.textContent || '').trim() : ''; });
       await page.click('.stu-confirm [data-go]');
       await page.waitForSelector('.ex-q', { timeout: 10000 });
       seen.questions = await page.$$eval('.ex-q', els => els.length);
@@ -4129,17 +4134,19 @@ export async function runBrowser(opts = {}) {
       return { ok, detail: JSON.stringify(res) };
     });
 
-    await step('I497', 'الصفحة مبتطلعش لبره الشاشة على أي عرض، والكارت بيفضل بعرض ملفه، والشرائط بعرض الشاشة', async p => {
+    await step('I497', 'الصفحة مبتطلعش لبره الشاشة على أي عرض، والكارنيه بحجم كارنيه، والشرائط بعرض الشاشة والشريط السفلي ثابت', async p => {
       const res = await responsiveCase(browser, base);
       const overflow = res.rows.filter(r => r.over !== 0).map(r => r.w + ':' + r.over);
       const phone = res.rows.filter(r => r.w < 600);
-      const cardOk = phone.length > 0 && phone.every(r => r.cardW === r.w - 80);
+      /* تنسيق Muse: الكارت بياخد عرض المحتوى على الموبايل (مش w-80 من إطار المعاينة)،
+         وعلى الواسع بيقف عند حجم كارنيه بدل بانر ممتد بعرض الصفحة. */
+      const cardOk = phone.length > 0 && phone.every(r => r.cardW >= r.w - 32 && r.cardW <= 560);
       const wide = res.rows.filter(r => r.w >= 600);
-      const barsOk = wide.length > 0 && wide.every(r => r.topLeft === 0 && r.topRight === r.vw && r.navLeft === 0 && r.navRight === r.vw);
-      const navOk = wide.filter(r => r.w >= 1024).every(r => r.navPos === 'static')
-        && phone.every(r => r.navPos === 'fixed');
-      /* البانر بياخد الصف كامل، وكل صف مليان من حد لحد — مفيش كارت لوحده بفراغ جنبه */
-      const bannerOk = wide.every(r => r.cardW === r.inner);
+      const barsOk = res.rows.length > 0 && res.rows.every(r => r.topLeft === 0 && r.topRight === r.vw && r.navLeft === 0 && r.navRight === r.vw);
+      /* الشريط السفلي في student.css بيفضل fixed لحد 900px وبعدها بيتحوّل sticky (media min-width:900px)،
+         فالتوقّع لازم يتبع نفس الـbreakpoint — مش 600 اللي بيقسّم باقي الفحوصات. */
+      const navOk = res.rows.length > 0 && res.rows.every(r => r.w >= 900 ? r.navPos === 'sticky' : r.navPos === 'fixed');
+      const bannerOk = wide.every(r => r.cardW <= 560);
       const rowsOk = wide.every(r => r.rowsFull);
       return { ok: !res.error && !res.errs.length && overflow.length === 0 && cardOk && barsOk && navOk && bannerOk && rowsOk,
         detail: JSON.stringify({ overflow, cardOk, barsOk, navOk, bannerOk, rowsOk, error: res.error, rows: res.rows }) };
@@ -4496,14 +4503,17 @@ function responsiveCase(browser, base) {
           const ccs = getComputedStyle(cont), ccr = cont.getBoundingClientRect();
           const innerL = ccr.left + parseFloat(ccs.paddingLeft), innerR = ccr.right - parseFloat(ccs.paddingRight);
           const items = [...cont.children].filter(e => /(^|\s)(card|flip-wrap|msg-strip)(\s|$)/.test(e.className || ''));
-          const byTop = {};
-          for (const e of items) { const r = e.getBoundingClientRect(); const k = Math.round(r.top); (byTop[k] = byTop[k] || []).push(r); }
-          const rowsFull = Object.values(byTop).every(rs => {
-            rs.sort((a, b) => a.left - b.left);
-            if (Math.abs(rs[0].left - innerL) > 1 || Math.abs(rs[rs.length - 1].right - innerR) > 1) return false;
-            for (let i = 1; i < rs.length; i++) if (rs[i].left - rs[i - 1].right > 17) return false;
-            return true;
-          });
+          /* شبكة Muse على الواسع فيها كارنيه ممتد صفين، فتجميع الصفوف بالـtop
+             بيكسر. الثابت الحقيقي: كل كارت جوه حدود المحتوى ومفيش كارتين
+             بيتقاطعوا. */
+          const rs = items.map(e => e.getBoundingClientRect());
+          const inside = rs.every(r => r.left >= innerL - 1 && r.right <= innerR + 1);
+          let overlap = false;
+          for (let i = 0; i < rs.length; i++) for (let k = i + 1; k < rs.length; k++) {
+            const a = rs[i], c = rs[k];
+            if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) overlap = true;
+          }
+          const rowsFull = inside && !overlap;
               return rowsFull;
             })() };
         }));
