@@ -120,26 +120,24 @@
     ENTITY_STORES.forEach(n => (diff.dels[n] || []).forEach(id => delIntents.delete(intentKey(n, id))));
     (diff.dels.settings || []).forEach(k => delIntents.delete(intentKey('settings', k)));
   }
-  /* ---------- صفوف مستنية قرار المستخدم ----------
-     العملية اللي السيرفر رفضها بتتشال من الطابور، وقيمتها بتفضل على الجهاز. من غير ما نحجز
-     الصف، الفرق بيرجع يبعتها في أي حفظ تاني — وده اللي بيخلي تعديل حد تاني يتمسح من غير ما
-     المستخدم يختار، أو يخلي قيمة على الجهاز والسيرفر ما شفهاش والتطبيق يقول «اتحفظ».
-     الحجز مش تخزين جديد: مصدره قايمة المرفوض، فبيفضل بعد إعادة التحميل زيها. */
-  function heldByKey() {
+  /* ---------- كروت التعارض ----------
+     من لحظة التعارض، الصف في الذاكرة هو نسخة السيرفر بالحرف (adoptServer تحت)، وقيمة المستخدم
+     المرفوضة عايشة في الكارت بس — مصدر واحد، مش نسختين بيتنافسوا على الذاكرة. فمفيش حاجة
+     «متحجزة» في الفرق، ومفيش قيمة تتبعت لوحدها في حفظ تاني، ومفيش حاجة تضيع مع إعادة فتح.
+     اللي بنحتاجه من الكارت وقت أي تعديل جديد على نفس الصف: رقم نسخته (يبقى أساس التعديل
+     الجديد) ومعرّفه (يتشال في نفس الحفظة). */
+  function cardsByKey() {
     const map = new Map();
     readRejected().forEach(r => {
       const c = (r && r.kind === 'conflict') ? r.conflict : null;
       if (!c || !c.store || c.id == null) return;
-      map.set(String(c.store) + '|' + String(c.id), {
-        id: r.id, store: String(c.store), recId: String(c.id),
-        rec: (r.op && r.op.rec) || null, rev: c.rev,
-      });
+      map.set(String(c.store) + '|' + String(c.id), { id: r.id, conflict: { store: String(c.store), id: String(c.id), rev: c.rev } });
     });
     return map;
   }
   function computeDiff() {
-    const diff = { puts: {}, dels: {}, count: 0, next: freshSnap(), skipped: 0, held: 0, replaced: [] };
-    const held = heldByKey();
+    const diff = { puts: {}, dels: {}, count: 0, next: freshSnap(), skipped: 0, replaced: [] };
+    const cards = cardsByKey();
     ENTITY_STORES.forEach(n => {
       const cur = diff.next[n]; const puts = []; const dels = [];
       state[n].forEach(r => {
@@ -148,18 +146,18 @@
         if (!r || r.id == null) { diff.skipped++; try { console.warn('سجل بلا معرّف في ' + n + ' — اتخطى في الحفظ'); } catch (_) { } return; }
         if (cur.has(r.id)) throw new Error('معرّف مكرر في ' + n + ': ' + r.id);
         const j = ser(r); cur.set(r.id, j);
-        /* صف مستني قرار: قيمته المرفوضة ما تتبعتش تاني مهما حاولنا. تعديل جديد عليه (قيمة
-           مختلفة عن اللي اترفضت) بياخد مكان المرفوض — المستخدم شاف الكارت وعدّل بقراره. */
-        const h = held.get(n + '|' + String(r.id));
-        if (h) {
-          if (!h.rec || ser(r) === ser(h.rec)) { diff.held++; return; }
-          diff.replaced.push(h);
+        /* الصف اللي عليه كارت: أي فرق فيه بعد كده هو تعديل جديد بقرار المستخدم — بيتبعت على
+           نسخة التعارض والكارت بيتشال معاه. القيمة المرفوضة نفسها مش في الذاكرة أصلًا. */
+        if (snap[n].get(r.id) !== j) {
+          const card = cards.get(n + '|' + String(r.id));
+          if (card) diff.replaced.push(card);
+          puts.push(structuredClone(r));
         }
-        if (snap[n].get(r.id) !== j) puts.push(structuredClone(r));
       });
       snap[n].forEach((_, id) => {
         if (cur.has(id) || !hasIntent(n, id)) return;
-        if (held.has(n + '|' + String(id))) { diff.held++; return; }
+        const card = cards.get(n + '|' + String(id));
+        if (card) diff.replaced.push(card);
         dels.push(id);
       });
       diff.puts[n] = puts; diff.dels[n] = dels; diff.count += puts.length + dels.length;
@@ -1052,6 +1050,19 @@
     arr[i] = Object.assign({}, arr[i], c.theirs);
     markPersisted([{ n, k: 'put', rec: arr[i], id: arr[i].id }]);
   }
+  /* قيمة الكارت ترجع للذاكرة زي ما كانت وقت الرفض (نسخة المستخدم كاملة) */
+  function setRow(n, rec) {
+    const arr = state[n];
+    if (!Array.isArray(arr) || !rec || rec.id == null) return;
+    const i = arr.findIndex(r => r && String(r.id) === String(rec.id));
+    if (i >= 0) arr[i] = structuredClone(rec); else arr.push(structuredClone(rec));
+  }
+  function dropRow(n, id) {
+    const arr = state[n];
+    if (!Array.isArray(arr)) return;
+    const i = arr.findIndex(r => r && String(r.id) === String(id));
+    if (i >= 0) arr.splice(i, 1);
+  }
   /* keepMine: الصف بيتشال من القايمة بس، من غير ما نسحب قيم السيرفر فوق تعديل المستخدم —
      ده مسار «تعديل جديد على صف مستني قرار»، وقيمته هي اللي المفروض تتبعت. */
   function dropRejected(ids, opts) {
@@ -1076,9 +1087,11 @@
     const queued = [];
     move.forEach(r => {
       if (r && r.kind === 'conflict' && r.conflict) {
-        /* تعارض: الصف يرجع «تعديل مش محفوظ» على أساس نسخة السيرفر */
-        if (r.op && r.op.k === 'del') delIntents.add(intentKey(r.conflict.store, r.conflict.id));
-        else resetSnapshotToServer(r.conflict);
+        const c = r.conflict;
+        /* «خلّي نسختي»: قيمة الكارت ترجع للذاكرة، واللقطة تفضل على نسخة السيرفر — فالفرق يبان
+           ويتبعت على نسخة التعارض، ولو السيرفر رفضها تاني بيتعمل كارت جديد بنفس القيمة. */
+        if (r.op && r.op.k === 'del') { delIntents.add(intentKey(c.store, c.id)); dropRow(c.store, c.id); }
+        else if (r.op && r.op.rec) { setRow(c.store, r.op.rec); }
         return;
       }
       /* رفض صلاحية: مفيش نسخة سيرفر تتناقش، فالعملية ترجع للطابور زي الأول */
@@ -1294,6 +1307,10 @@
       },
     });
     writeRejected(list);
+    /* الذاكرة تاخد نسخة السيرفر في الحقول المتنازع عليها من لحظة الرفض: هي الحقيقة اللي على
+       السيرفر، ونسخة المستخدم محفوظة في الكارت. من غير كده الصف يفضل شايل قيمة ما اتحفظتش،
+       وأي إعادة فتح أو سحب بيمسحها في صمت. */
+    adoptServer({ store: (entry && entry.store) || (op && op.n) || '', id: String((entry && entry.id != null) ? entry.id : (op && op.id)), theirs: server });
     return true;
   }
   /* أسماء الحقول بالعربي لصف التعارض: المستخدم لازم يشوف «العنوان» مش «address» */
@@ -1554,7 +1571,14 @@
     const diff = computeDiff();
     /* المستخدم عدّل صف مستني قرار: تعديله الجديد بياخد مكان المرفوض — صف الرفض بيتشال (وبيسجّل
        نسخة السيرفر اللي جت مع التعارض)، فالعملية الجديدة تتبعت على الأساس الصح مش على القديم. */
-    if (diff.replaced && diff.replaced.length) dropRejected(diff.replaced.map(h => h.id), { keepMine: true });
+    if (diff.replaced && diff.replaced.length) {
+      /* الأساس من الكارت (نسخة السيرفر اللي جت مع التعارض) والكارت بيتشال في نفس الحفظة،
+         فمفيش كارت بيفضل بيتهم المستخدم بعد ما تعديله اتحفظ. */
+      noteConflictRevs(diff.replaced);
+      /* keepMine: الذاكرة فيها تعديل المستخدم الجديد، والكارت بيتشال بس — لو سحبنا قيم السيرفر
+         فوقه هنا، الفرق يختفي قبل الإرسال والتعديل الجديد يضيع في صمت. */
+      dropRejected(diff.replaced.map(h => h.id), { keepMine: true });
+    }
     if (diff.count) {
       const cur = readPending();
       writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], diffToOps(diff)), error: null, tries: cur ? (cur.tries || 0) : 0 });
@@ -1576,7 +1600,7 @@
       /* الطابور ما اتكتبش على الجهاز (مساحة/منع): ده مش حفظ، حتى لو السيرفر خد الدفعة */
       if (pendingStoreFailed) return { ok: false, notStored: true, kind: 'storage', written: (r && r.written) || 0, pending: left, conflicts: rec.conflicts };
       /* التعارض مش نجاح: العملية اللي اتعارضت اترفضت على السيرفر لحد ما المستخدم يختار */
-      return { ok: (rec.conflicts || 0) === 0, kind: (rec.conflicts || 0) ? 'conflict' : '', written: (r && r.written) || 0, pending: left, conflicts: rec.conflicts, held: diff.held || 0 };
+      return { ok: (rec.conflicts || 0) === 0, kind: (rec.conflicts || 0) ? 'conflict' : '', written: (r && r.written) || 0, pending: left, conflicts: rec.conflicts };
     } catch (e) {
       lastSaveError = e;
       const kind = classifySaveError(e);

@@ -908,39 +908,63 @@ export async function runBrowser(opts = {}) {
       return { bodies, firstSave, rev };
     };
 
-    await step('I470', 'a conflicted row is held: the next save does not report success and the refused value never rides out on another write', async p => {
+    await step('I470', 'a refused edit leaves memory on the server value, survives an unrelated save, the foreground autosave, and a reopen, and never rides out', async p => {
       const h = await conflictHarness(p);
-      const after = await p.evaluate(async () => {
-        /* حفظ تاني من غير أي تعديل جديد: الفرق فاضي، والصف المرفوض لسه على الجهاز.
-           قبل الإصلاح النداء ده كان بيرجع true («اتحفظ») والسيرفر ما شافش حاجة. */
-        const ok = await window.trySave();
-        const toast = (document.getElementById('toast') || {}).textContent || '';
-        const bar = (document.getElementById('saveState') || {}).textContent || '';
+      const adopted = await p.evaluate(() => {
+        const s1 = window.KTData.state.students.find(x => x.id === 'S1');
+        return { photo: (s1 && s1.photo) || '', rejected: window.KTData.pendingInfo().rejected };
+      });
+      const unrelated = await p.evaluate(async () => {
         const st = window.KTData.state;
-        const s1 = st.students.find(x => x.id === 'S1');
-        return { ok, toast, bar, photoStillHere: s1 && /^data:image\//.test(s1.photo || ''), rejected: window.KTData.pendingInfo().rejected };
+        st.students.find(x => x.id === 'S2').name = 'مريم بعد التعديل';
+        const ok = await window.trySave();
+        document.dispatchEvent(new Event('visibilitychange'));
+        await new Promise(r => setTimeout(r, 400));
+        const ok2 = await window.trySave();
+        return { ok, ok2, rejected: window.KTData.pendingInfo().rejected, bar: (document.getElementById('saveState') || {}).textContent || '' };
+      });
+      /* إعادة فتح: نسخة محفوظة على الجهاز، والكارت في التخزين — الصف في الذاكرة هو نسخة السيرفر،
+         فأول حفظ بعد الفتح ما يمسحش الكارت ولا يبعت حاجة عنه. */
+      const reopen = await p.evaluate(async () => {
+        try { await window.KTData.saveSnapshot('gate'); } catch (_) { }
+        return true;
+      });
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const after = await p.evaluate(async () => {
+        const before = window.KTData.pendingInfo().rejected;
+        const st = window.KTData.state;
+        /* تعديل على صف تاني خالص — الصف اللي عليه الكارت ما يتلمسش */
+        let s2 = st.students.find(x => x.id === 'S2');
+        if (!s2) { s2 = { id: 'S2', name: 'مريم', grade: 'أولى ثانوي', active: true }; st.students.push(s2); }
+        s2.name = 'اسم بعد الفتح';
+        const ok = await window.trySave();
+        return { before, ok, rejected: window.KTData.pendingInfo().rejected };
       });
       const leaked = h.bodies.slice(1).some(b => {
         try { const j = JSON.parse(b); return (j.ops || []).some(o => o && o.s === 'students' && String(o.id) === 'S1'); } catch (_) { return false; }
       });
       return {
         ok: h.firstSave.conflicts === 1 && h.firstSave.rejected === 1
-          && after.ok === false && /مستني قرارك/.test(after.toast) && /رفض/.test(after.bar)
-          && after.rejected === 1 && !leaked,
-        detail: JSON.stringify({ first: h.firstSave, after, leaked, bodies: h.bodies.length }),
+          && adopted.photo === '' && adopted.rejected === 1
+          && unrelated.ok === true && unrelated.rejected === 1 && /رفض/.test(unrelated.bar)
+          && reopen === true && after.before === 1 && after.rejected === 1
+          && !leaked,
+        detail: JSON.stringify({ first: h.firstSave, adopted, unrelated, after, leaked, bodies: h.bodies.length }),
       };
     });
 
-    await step('I471', '«خلّي نسختي» sends the held value on the revision the server reported, and «خلّي نسخته» takes the server value without writing', async p => {
+    await step('I471', 'after a reopen «خلّي نسختي» sends the card value on the card revision, and «خلّي نسخته» keeps the server value and writes nothing', async p => {
       const h = await conflictHarness(p);
+      await p.evaluate(async () => { try { await window.KTData.saveSnapshot('gate'); } catch (_) { } });
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
       const mine = await p.evaluate(async () => {
         const id = window.KTData.rejectedInfo()[0].id;
-        /* السلوك المطلوب: ضغطة واحدة تبعته. الواجهة القديمة كانت خطوتين، فالفحص بيجرّب
-           اللي موجود — والسلوك هو اللي بيتحكم، مش اسم الدالة. */
         const retry = window.KTData.retryRejected
           || (async (ids) => { window.KTData.requeueRejected(ids); return window.KTData.flushPending(); });
         const r = await retry([id]);
-        return { ok: !!(r && r.ok), rejected: window.KTData.pendingInfo().rejected, pending: (r && r.pending) || 0, moved: (r && r.moved) || 0 };
+        return { ok: !!(r && r.ok), rejected: window.KTData.pendingInfo().rejected, pending: (r && r.pending) || 0, photo: (window.KTData.state.students.find(x => x.id === 'S1') || {}).photo || '' };
       });
       const sentMine = h.bodies.slice(1).map(b => { try { return JSON.parse(b); } catch (_) { return null; } })
         .flatMap(j => (j && Array.isArray(j.ops) ? j.ops : []))
@@ -949,27 +973,25 @@ export async function runBrowser(opts = {}) {
       const theirs = await p.evaluate(async () => {
         const id = window.KTData.rejectedInfo()[0].id;
         window.KTData.dropRejected([id]);
-        const st = window.KTData.state;
-        const s1 = st.students.find(x => x.id === 'S1');
         const ok = await window.trySave();
-        return { photo: (s1 && s1.photo) || '', ok, rejected: window.KTData.pendingInfo().rejected };
+        return { photo: (window.KTData.state.students.find(x => x.id === 'S1') || {}).photo || '', ok, rejected: window.KTData.pendingInfo().rejected };
       });
       const sentTheirs = h2.bodies.slice(1).some(b => { try { const j = JSON.parse(b); return (j.ops || []).some(o => o && o.s === 'students' && String(o.id) === 'S1'); } catch (_) { return false; } });
       return {
-        ok: mine.ok && mine.rejected === 0 && !!sentMine && Number(sentMine.baseRev) === h.rev && /^data:image\//.test(sentMine.d && sentMine.d.photo || '')
+        ok: mine.ok && mine.rejected === 0 && !!sentMine && Number(sentMine.baseRev) === h.rev && /^data:image\//.test((sentMine.d && sentMine.d.photo) || '')
           && theirs.rejected === 0 && theirs.photo === '' && !sentTheirs,
-        detail: JSON.stringify({ mine, sentBaseRev: sentMine && sentMine.baseRev, sentPhoto: !!(sentMine && sentMine.d && /^data:image\//.test(sentMine.d.photo || '')), bodies: h.bodies.length, theirs, sentTheirs }),
+        detail: JSON.stringify({ mine, sentBaseRev: sentMine && sentMine.baseRev, bodies: h.bodies.length, theirs, sentTheirs }),
       };
     });
 
-    await step('I472', 'a fresh edit on a held row lands in one save on the conflict revision and clears its card row', async p => {
+    await step('I472', 'a genuine new edit replaces the refused value on the conflict revision and clears the card in the same save', async p => {
       const h = await conflictHarness(p);
       const out = await p.evaluate(async () => {
-        const st = window.KTData.state;
-        const s1 = st.students.find(x => x.id === 'S1');
+        const s1 = window.KTData.state.students.find(x => x.id === 'S1');
         s1.photo = 'data:image/png;base64,QkJCQg==';
         const ok = await window.trySave();
-        return { ok, rejected: window.KTData.pendingInfo().rejected, pending: window.KTData.pendingInfo().count };
+        const info = window.KTData.pendingInfo();
+        return { ok, rejected: info.rejected, pending: info.count, photo: (window.KTData.state.students.find(x => x.id === 'S1') || {}).photo || '' };
       });
       const sent = h.bodies.slice(1).map(b => { try { return JSON.parse(b); } catch (_) { return null; } })
         .flatMap(j => (j && Array.isArray(j.ops) ? j.ops : []))

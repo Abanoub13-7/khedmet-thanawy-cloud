@@ -260,6 +260,10 @@
     if (!warmPromise && !warmFresh()) {
       warmPromise = rpc('kt_pull').then(d => { warmData = d; warmAt = Date.now(); lastPullMs = warmAt; warmPromise = null; return d; })
         .catch(e => { warmPromise = null; throw e; });
+      /* السحب المبكر بيتنفّذ قبل ما أي حد يستناه، فرفضه كان بيطلع «unhandled rejection» في
+         الشاشة: رسالة التطبيق نفسها بتتحوّل لخطأ سكربت في السجل، واللي بيقرا السجل يفتكر
+         إن فيه عطل في الشاشة. المستهلك الحقيقي (pullAll) لسه شايف الرفض زي ما هو. */
+      warmPromise.catch(() => { });
     }
     return warmPromise || Promise.resolve(warmData);
   }
