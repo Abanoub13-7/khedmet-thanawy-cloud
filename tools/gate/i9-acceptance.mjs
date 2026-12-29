@@ -26,6 +26,10 @@ execFileSync('git', ['clone', '--quiet', SRC, WORK], { stdio: 'inherit' });
 sh(['config', 'user.email', 'acc@test']);
 sh(['config', 'user.name', 'acc']);
 sh(['fetch', '--quiet', 'origin', '+refs/heads/*:refs/remotes/origin/*']);
+const BASE = execFileSync('git', ['-C', SRC, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+const MAIN = execFileSync('git', ['-C', SRC, 'rev-parse', 'origin/main'], { encoding: 'utf8' }).trim();
+sh(['update-ref', 'refs/remotes/origin/main', MAIN]);
+console.log('scenarios start from ' + BASE.slice(0, 8) + ', merge-base is origin/main');
 
 function runI9() {
   const runner = path.join(WORK, '_i9run.mjs');
@@ -59,8 +63,8 @@ function commit(msg) {
 
 const results = [];
 const scenario = (name, expect, fn) => {
-  sh(['checkout', '-q', '-B', 'scen', 'origin/main']);
-  sh(['reset', '-q', '--hard', 'origin/main']);
+  sh(['checkout', '-q', '-B', 'scen', BASE]);
+  sh(['reset', '-q', '--hard', BASE]);
   fn();
   const r = runI9();
   const pass = r.ok === expect;
