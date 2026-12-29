@@ -70,31 +70,43 @@
 
   /* ---------- العرض ---------- */
   const MAX_CHIPS = 8;
+  /* كل حالة ليها جسم واحد بنفس الهيكل: رقم، رسالة/أسماء، وزر لو فيه حاجة تتعمل.
+     الهيكل ده هو اللي بيخلي اللوحة تستخدم عرضها على الشاشة الكبيرة (الشبكة في dashboard.css). */
+  function bodyHtml(cls, num, numSmall, msg, act) {
+    return '<div class="ab-body ' + cls + '">'
+      + '<div class="ab-num">' + num + '<small>' + numSmall + '</small></div>'
+      + '<div class="ab-msg">' + msg + '</div>'
+      + (act ? '<div class="ab-act">' + act + '</div>' : '')
+      + '</div>';
+  }
   function html(d) {
     const m = d.meeting;
-    const head = sub => '<div class="ab-head"><div><h3>مين لسه ما سجّلش</h3><p>' + sub + '</p></div></div>';
-    const acts = m ? '<div class="ab-acts"><button type="button" class="secondary-btn" data-ab-go="1">افتح تسجيل الحضور</button></div>' : '';
+    const badge = (m && d.state !== 'unassigned') ? '<span class="ab-badge">مسجّل ' + d.recorded + ' من ' + d.expected + '</span>' : '';
+    const head = sub => '<div class="ab-head"><div><h3>مين لسه ما سجّلش</h3><p>' + sub + '</p></div>' + badge + '</div>';
+    const go = '<button type="button" class="secondary-btn" data-ab-go="1">افتح تسجيل الحضور</button>';
     const suffix = d.scoped ? ' <span class="ab-scope">(نطاقك)</span>' : '';
     if (d.state === 'idle') {
       const sub = d.next ? 'الاجتماع الجاي: ' + esc(when(d.next)) : 'مفيش اجتماعات متسجّلة';
-      return head(esc(sub)) + '<div class="ab-body"><div class="ab-num">—<small>مفيش اجتماع بدأ لسه</small></div><small>أول ما يبدأ الاجتماع هتشوف هنا مين لسه ما سجّلش.</small></div>';
+      return head(esc(sub)) + bodyHtml('', '—', 'مفيش اجتماع بدأ لسه', '<small>أول ما يبدأ الاجتماع هتشوف هنا مين لسه ما سجّلش.</small>', '');
     }
     if (d.state === 'unassigned') {
-      return head(esc(m.name) + ' · ' + esc(when(m))) + '<div class="ab-body"><div class="ab-num">—<small>مش متوزّع على فصل</small></div><small>التوزيعة بيحددها أمين الخدمة. أول ما تتوزّع على فصل هتشوف مخدومينك هنا.</small></div>';
+      return head(esc(m.name) + ' · ' + esc(when(m)))
+        + bodyHtml('', '—', 'مش متوزّع على فصل', '<small>التوزيعة بيحددها أمين الخدمة. أول ما تتوزّع على فصل هتشوف مخدومينك هنا.</small>', '');
     }
     if (d.state === 'nobody') {
-      return head(esc(m.name) + ' · ' + esc(when(m))) + '<div class="ab-body"><div class="ab-num">0<small>مفيش مخدومين في فصل الاجتماع ده</small></div><small>راجع التوزيعة أو أضف مخدومين للفصل.</small></div>';
+      return head(esc(m.name) + ' · ' + esc(when(m)))
+        + bodyHtml('', '0', 'مفيش مخدومين في فصل الاجتماع ده', '<small>راجع التوزيعة أو أضف مخدومين للفصل.</small>', '');
     }
     if (d.state === 'all') {
       const rate = d.rate == null ? '' : ' · نسبة الحضور ' + d.rate + '%';
-      return head(esc(m.name) + ' · ' + esc(when(m))) + '<div class="ab-body done"><div class="ab-num">✓<small>الكل مسجّل' + suffix + '</small></div><small>' + d.recorded + ' من ' + d.expected + ' ليهم حالة' + esc(rate) + '</small></div>';
+      return head(esc(m.name) + ' · ' + esc(when(m)))
+        + bodyHtml('done', '✓', 'الكل مسجّل' + suffix, '<small>' + d.recorded + ' من ' + d.expected + ' ليهم حالة' + esc(rate) + '</small>', '');
     }
     const n = d.unrecorded.length;
-    const chips = d.unrecorded.slice(0, MAX_CHIPS).map(s => '<span class="ab-chip">' + esc(s.name) + '</span>').join('')
-      + (n > MAX_CHIPS ? '<span class="ab-chip more">+' + (n - MAX_CHIPS) + ' كمان</span>' : '');
+    const chips = '<div class="ab-chips">' + d.unrecorded.slice(0, MAX_CHIPS).map(s2 => '<span class="ab-chip">' + esc(s2.name) + '</span>').join('')
+      + (n > MAX_CHIPS ? '<span class="ab-chip more">+' + (n - MAX_CHIPS) + ' كمان</span>' : '') + '</div>';
     return head(esc(m.name) + ' · ' + esc(when(m)))
-      + '<div class="ab-body warn"><div class="ab-num">' + n + '<small>من ' + d.expected + ' لسه ما سجّلوش' + suffix + '</small></div><div class="ab-chips">' + chips + '</div></div>'
-      + acts;
+      + bodyHtml('warn', n, 'من ' + d.expected + ' لسه ما سجّلوش' + suffix, chips, go);
   }
 
   function render() {

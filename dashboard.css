@@ -144,18 +144,27 @@ button.co-sd.syn-open em{font-style:normal;font-size:11.5px;font-weight:800;colo
 
 /* ---------- لوحة «مين لسه ما سجّلش» (attendance-board.js) ---------- */
 .ab-card{order:2!important;background:#fff;border:1px solid var(--line,#E4DAC4);border-radius:20px;padding:14px;box-shadow:0 2px 12px rgba(20,48,95,.07);display:grid;gap:10px;margin:0 0 14px}
-.ab-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
-.ab-head h3{margin:0;color:#14305F;font-size:16px}
+.ab-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.ab-head h3{margin:0;color:var(--navy,#14305F);font-size:16px}
 .ab-head p{margin:0;font-size:12px;color:#6B778B}
-.ab-body{border-radius:16px;padding:12px 14px;background:#F6F1E7;display:grid;gap:6px}
-.ab-body.warn{background:#FFF7F5;border:1px solid #E9C7C0}
+.ab-badge{align-self:center;background:var(--tint,#EEF2F9);color:var(--navy,#14305F);border-radius:99px;padding:4px 12px;font-size:12.5px;font-weight:700}
+/* جسم اللوحة شبكة: الرقم في أول الصف، الرسالة/الأسماء في النص، والزر في آخر الصف —
+   عشان اللوحة تستخدم عرضها بدل ما تسيب نص الشاشة فاضي. */
+.ab-body{border-radius:16px;padding:12px 14px;background:#F6F1E7;display:grid;gap:10px 16px;align-items:center;grid-template-columns:minmax(0,1fr)}
+.ab-body.warn{background:#FFFBF1;border:1px solid #E7C36E}
 .ab-body.done{background:#E3F4EB;border:1px solid #B9E0CB}
-.ab-num{font-size:30px;line-height:1.1;color:#14305F;font-weight:800;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.ab-num{font-size:30px;line-height:1.1;color:var(--navy,#14305F);font-weight:800;display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.ab-body.warn .ab-num{color:var(--gold-d,#8A6212)}
 .ab-num small{font-size:13px;font-weight:600;color:#4A5A70}
-.ab-body>small{font-size:12px;color:#6B778B}
+.ab-msg{display:grid;gap:6px;min-width:0}
+.ab-msg>small{font-size:12px;color:#6B778B}
 .ab-scope{color:#6B778B;font-weight:600}
 .ab-chips{display:flex;flex-wrap:wrap;gap:6px}
-.ab-chip{background:#fff;border:1px solid #E1D7C2;border-radius:99px;padding:4px 10px;font-size:12.5px;color:#14305F}
+.ab-chip{background:#fff;border:1px solid #E1D7C2;border-radius:99px;padding:4px 10px;font-size:12.5px;color:var(--navy,#14305F)}
 .ab-chip.more{background:transparent;border-style:dashed;color:#6B778B}
-.ab-acts{display:flex;gap:8px;flex-wrap:wrap}
+.ab-act{display:flex}
+@media (min-width:680px){
+  .ab-body{grid-template-columns:minmax(140px,auto) minmax(0,1fr) auto}
+  .ab-act{justify-self:end}
+}
 @media (max-width:520px){.ab-num{font-size:26px}}
