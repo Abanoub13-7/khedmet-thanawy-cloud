@@ -177,3 +177,8 @@ button.sd-kpi{cursor:pointer}
 #studentsView .sd-grid{grid-template-columns:1fr;gap:10px}
 @media (min-width:680px){#studentsView .sd-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (min-width:1100px){#studentsView .sd-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* الكتلة الوسطى لازم تقدر تقلّص: الاسم nowrap، فمن غير min-width:0 بتزق خانة الانتظام برة الكارت
+   والكارت بيقصها عند حدوده. الخانة نفسها flex:none عشان الرقم يفضل ظاهر كامل. */
+#studentsView .sd-card .sd-who{min-width:0;flex:1 1 auto}
+#studentsView .sd-card .sd-pctbox{flex:0 0 auto;min-width:58px;padding-inline:2px}
+#studentsView .sd-card .sd-pctbox small{white-space:nowrap}

@@ -124,7 +124,8 @@
       + '<div class="sd-who"><strong>' + nm + '</strong>' + (KTText.badName(s) ? '<span class="chip orange">اسم غير صالح</span>' : '')
       + '<div class="sd-chips">' + chips(s) + '</div>'
       + (i.phone ? '<small class="sd-tel" dir="ltr">' + esc(i.phone) + '</small>' : '') + '</div>'
-      + '<div class="sd-pctbox"><b>' + pct + (i.pct == null ? '' : '<i>%</i>') + '</b><small>انتظام</small></div></div>'
+      /* مخدوم بلا سجل حضور: «— انتظام» بتتقرا كرقم ضايع. الكلمة بتقول الحقيقة. */
+      + '<div class="sd-pctbox"><b>' + pct + (i.pct == null ? '' : '<i>%</i>') + '</b><small>' + (i.pct == null ? 'لا سجل' : 'انتظام') + '</small></div></div>'
       + '<div class="sd-actions"><button type="button" class="sd-btn main" data-act="profile" data-id="' + esc(s.id) + '">' + ico('i-qr') + '<span>الملف و QR</span></button>' + contact + '</div>'
       + '</article>';
   }
