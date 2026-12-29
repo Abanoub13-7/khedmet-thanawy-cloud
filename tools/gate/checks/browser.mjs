@@ -4138,7 +4138,9 @@ export async function runBrowser(opts = {}) {
       const cardOk = phone.length > 0 && phone.every(r => r.cardW >= r.w - 32 && r.cardW <= 560);
       const wide = res.rows.filter(r => r.w >= 600);
       const barsOk = res.rows.length > 0 && res.rows.every(r => r.topLeft === 0 && r.topRight === r.vw && r.navLeft === 0 && r.navRight === r.vw);
-      const navOk = phone.every(r => r.navPos === 'fixed') && wide.every(r => r.navPos === 'sticky');
+      /* الشريط السفلي في student.css بيفضل fixed لحد 900px وبعدها بيتحوّل sticky (media min-width:900px)،
+         فالتوقّع لازم يتبع نفس الـbreakpoint — مش 600 اللي بيقسّم باقي الفحوصات. */
+      const navOk = res.rows.length > 0 && res.rows.every(r => r.w >= 900 ? r.navPos === 'sticky' : r.navPos === 'fixed');
       const bannerOk = wide.every(r => r.cardW <= 560);
       const rowsOk = wide.every(r => r.rowsFull);
       return { ok: !res.error && !res.errs.length && overflow.length === 0 && cardOk && barsOk && navOk && bannerOk && rowsOk,
