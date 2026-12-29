@@ -1031,7 +1031,7 @@ export async function runBrowser(opts = {}) {
         const after = window.KTData.pendingInfo();
         return {
           rowGone: !window.KTData.state.students.find(x => x.id === 'S1'),
-          rejected: info.rejected, cardHasReason: /اتمسح على جهاز تاني/.test(card),
+          rejected: info.rejected, cardHasReason: /اتمسح على جهاز تاني/.test(card), cardNoRoleAsk: !/أمين الخدمة/.test(card),
           cardHasRetry: card.includes('خلّي نسختي'), cardHasDismiss: card.includes('تمام'),
           moved: (retry && retry.moved) || 0, rejectedAfter: after.rejected,
         };
@@ -1039,7 +1039,7 @@ export async function runBrowser(opts = {}) {
       const sentAfter = h.bodies.slice(1).some(b => { try { const j = JSON.parse(b); return (j.ops || []).some(o => o && o.s === 'students' && String(o.id) === 'S1'); } catch (_) { return false; } });
       return {
         ok: h.firstSave.conflicts === 1 && h.firstSave.rejected === 1 && out.rowGone === true
-          && out.cardHasReason && out.cardHasRetry === false && out.cardHasDismiss === true
+          && out.cardHasReason && out.cardNoRoleAsk === true && out.cardHasRetry === false && out.cardHasDismiss === true
           && out.moved === 0 && out.rejectedAfter === 1 && !sentAfter,
         detail: JSON.stringify({ first: h.firstSave, out, sentAfter }),
       };
