@@ -64,9 +64,10 @@
     } catch (_) { src = ''; }
     busy = false;
     if (!src) {
-      /* الضغطة اللي ما بتعملش حاجة هي الصمت اللي بيضايق: لو مفيش نت، بنقول السبب. */
-      if (root.navigator && root.navigator.onLine === false && typeof root.toast === 'function') {
-        try { root.toast('محتاج نت عشان تفتح الصورة'); } catch (_) { }
+      /* أي ضغطة صريحة بتفشل بتقول حاجة. navigator.onLine مش دليل (واي فاي بلا إنترنت
+         بيرجّع true)، فالرسالة عامة وبتغطي الحالتين بدل ما الضغطة تبقى صامتة. */
+      if (typeof root.toast === 'function') {
+        try { root.toast('مش قادر أفتح الصورة دلوقتي — اتأكد من النت وجرّب تاني'); } catch (_) { }
       }
       return;
     }
