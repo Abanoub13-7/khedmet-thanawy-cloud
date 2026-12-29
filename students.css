@@ -182,3 +182,51 @@ button.sd-kpi{cursor:pointer}
 #studentsView .sd-card .sd-who{min-width:0;flex:1 1 auto}
 #studentsView .sd-card .sd-pctbox{flex:0 0 auto;min-width:58px;padding-inline:2px}
 #studentsView .sd-card .sd-pctbox small{white-space:nowrap}
+
+/* ---------- الشريط العلوي: صف واحد بدل أربعة ---------- */
+/* الهيرو والشرائط كانوا بياخدوا ٧١٥px قبل أول كارت على الموبايل. اللي بيتشال هنا زخرفة
+   (السطر التمهيدي، حشو الهيرو) واللي بيتحوّل أيقونات هو أزرار الأمين — الأفعال نفسها موجودة. */
+#studentsView .sd-hero{padding:14px 16px;gap:10px}
+#studentsView .sd-hero .eyebrow{display:none}
+#studentsView .sd-hero h2{font-size:20px;margin:0}
+#studentsView .sd-hero p{margin:2px 0 0;font-size:12px}
+#studentsView .sd-hero-actions{gap:6px}
+#studentsView .sd-hero-actions .sd-ghost span{display:none}
+@media (min-width:680px){#studentsView .sd-hero-actions .sd-ghost span{display:inline}}
+/* لوحة الأرقام: أربع خانات قصيرة بدل أربع كروت عالية */
+#studentsView .sd-kpis{gap:8px}
+#studentsView .sd-kpi{padding:8px 6px;min-height:0}
+#studentsView .sd-kpi strong{font-size:18px}
+#studentsView .sd-kpi small{font-size:12px}
+#studentsView .sd-kpi .sd-kico{width:26px;height:26px}
+#studentsView .sd-bar{gap:8px;padding:10px}
+/* فلتر الصف بقى في نفس صف البحث، والتبويبات المكرّرة بتختفي على الموبايل */
+#studentsView .sd-classsel{min-height:44px;border-radius:var(--r-md);border:1px solid var(--line);background:#fff;padding:0 10px;font:inherit;font-size:13px;color:var(--navy)}
+@media (max-width:679px){
+  #studentsView .sd-tabs{display:none}
+  #studentsView .sd-search{grid-column:1/-1}
+}
+/* الصف العلوي: البحث لوحده، وتحته شريحة واحدة وفلتر الصف وزر الخيارات. كانوا أربع صفوف. */
+@media (max-width:679px){
+  #studentsView .sd-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  #studentsView .sd-bar .sd-search{flex:1 1 100%}
+  #studentsView .sd-classsel{flex:1 1 auto;min-width:0;min-height:44px}
+  #studentsView .sd-follow{flex:0 0 auto;min-height:44px}
+  #studentsView .sd-adv{flex:0 0 auto;margin:0}
+  #studentsView .sd-adv>summary{min-height:44px;padding:0 12px}
+  #studentsView .sd-adv>summary span{display:none}
+}
+/* فوق الكروت: أزرار الأمين في صف واحد، والأرقام قصيرة، وسطر النتائج مش مكرر
+   (#sdSub بيقول نفس العدد أصلًا). الهدف إن أول كارت يبان من غير تمرير على الموبايل. */
+@media (max-width:679px){
+  #studentsView .sd-hero-actions{display:flex;align-items:center;gap:6px}
+  #studentsView .sd-hero-actions .sd-add{flex:1 1 auto;min-height:44px}
+  #studentsView .sd-hero-actions .sd-ghost{flex:0 0 44px;min-width:44px;min-height:44px;padding:0;justify-content:center}
+  #studentsView .sd-kpi{padding:6px 4px;gap:2px}
+  #studentsView .sd-kpi strong{font-size:16px}
+  #studentsView .sd-kpi small{font-size:12px;line-height:1.15}
+  #studentsView .sd-kpi .sd-kico{width:22px;height:22px}
+  #studentsView .sd-results{padding:2px 4px}
+  #studentsView .sd-results #studentsCount{display:none}
+  #studentsView .sd-results .sd-reset{margin-inline-start:auto}
+}

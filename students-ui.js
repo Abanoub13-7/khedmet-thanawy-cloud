@@ -187,7 +187,7 @@
     $('sdTabs').addEventListener('click', e => { const b = e.target.closest('[data-grade]'); if (!b) return; $('gradeFilter').value = b.dataset.grade; root.renderStudents(); });
     $('sdQuick').innerHTML = QUICK.map(q => '<button type="button" data-quick="' + q[0] + '"><span>' + q[1] + '</span><b></b></button>').join('');
     document.addEventListener('click', e => {
-      const q = e.target.closest('#sdQuick [data-quick],#sdKpis [data-quick]'); if (!q) return;
+      const q = e.target.closest('#sdQuick [data-quick],#sdKpis [data-quick],#sdFollowChip'); if (!q) return;
       P.quick = (P.quick === q.dataset.quick && q.dataset.quick) ? '' : q.dataset.quick; savePrefs(); root.renderStudents();
       if (q.closest('#sdKpis')) $('sdQuick').scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
     });
@@ -247,6 +247,9 @@
 
     /* الفلاتر السريعة وعدّاداتها: على نتائج الفلاتر الأخرى بدون الفلتر السريع نفسه */
     S.ignoreQuick = true; let base = []; try { base = root.filteredStudents(); } finally { S.ignoreQuick = false; }
+    /* شريحة الصف العلوي: نفس فلتر «يحتاج افتقاد» اللي في اللوحة، بنفس العدّاد */
+    const fc = $('sdFollowChip');
+    if (fc) { fc.classList.toggle('on', P.quick === 'follow'); fc.setAttribute('aria-pressed', String(P.quick === 'follow')); const b = fc.querySelector('b'); if (b) b.textContent = ar(base.filter(s => quickOk('follow', s, info(s))).length); }
     $('sdQuick').querySelectorAll('[data-quick]').forEach(b => {
       const q = b.dataset.quick; const n = q ? base.filter(s => quickOk(q, s, info(s))).length : base.length;
       b.classList.toggle('on', P.quick === q); b.setAttribute('aria-pressed', String(P.quick === q)); b.querySelector('b').textContent = ar(n);
