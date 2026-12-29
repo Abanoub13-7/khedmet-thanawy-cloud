@@ -1915,24 +1915,29 @@ export async function runBrowser(opts = {}) {
     });
 
     await step('I44', 'one stylesheet missing from the cache still paints on a stalled network', async p => {
+      /* the sheet to delete comes from the page's own <link> list, not from a file name: the first
+         version named './style.css', the split deleted that file, and the check went on deleting
+         nothing while its detail said had:false. */
+      const sheets = [...readFileSync(path.join(ROOT, 'index.html'), 'utf8').matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)].map(m => m[1]);
+      const victim = './' + (sheets[0] || '');
       await p.reload({ waitUntil: 'load', timeout: 30000 }).catch(() => { });
       await p.waitForTimeout(1500);
-      const del = await p.evaluate(async () => {
+      const del = await p.evaluate(async (victim) => {
         const ks = await caches.keys();
         const k = ks.find(x => x.startsWith('khedmet-thanawy-cloud-shell-'));
         if (!k) return { had: false, gone: false };
         const c = await caches.open(k);
-        const had = !!(await c.match('./style.css'));
-        await c.delete('./style.css');
-        return { had, gone: !(await c.match('./style.css')) };
-      });
+        const had = !!(await c.match(victim));
+        await c.delete(victim);
+        return { had, gone: !(await c.match(victim)), victim };
+      }, victim);
       await stall(true);
       p.reload({ waitUntil: 'commit', timeout: 30000 }).catch(() => { });
       await p.waitForTimeout(9000);
       const st = await frame(p);
       await stall(false);
       await p.reload({ waitUntil: 'load', timeout: 30000 }).catch(() => { });   /* refill the cache */
-      return { ok: del.had && del.gone && st.raf === 1 && !!st.text, detail: JSON.stringify({ del, ...st }) };
+      return { ok: sheets.length > 0 && del.had && del.gone && st.raf === 1 && !!st.text, detail: JSON.stringify({ sheets: sheets.length, del, ...st }) };
     });
 
     /* I216: كارت المسودات في الإعدادات بيرسم فعلاً. العيب اللي كان: الدالة موجودة
