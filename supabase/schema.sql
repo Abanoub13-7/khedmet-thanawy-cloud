@@ -2554,8 +2554,8 @@ revoke execute on function public.kt_stage_commit(batch uuid) from public;
 grant execute on function public.kt_stage_commit(batch uuid) to authenticated;
 grant execute on function public.kt_stage_commit(batch uuid) to service_role;
 
--- kt_student_home(p_token text)
-CREATE OR REPLACE FUNCTION public.kt_student_home(p_token text)
+-- kt__student_home_base(p_token text)
+CREATE OR REPLACE FUNCTION public.kt__student_home_base(p_token text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -2621,10 +2621,48 @@ begin
     ), '[]'::jsonb)
   );
 end $function$;
-revoke execute on function public.kt_student_home(p_token text) from public;
-grant execute on function public.kt_student_home(p_token text) to anon;
-grant execute on function public.kt_student_home(p_token text) to authenticated;
-grant execute on function public.kt_student_home(p_token text) to service_role;
+revoke execute on function public.kt__student_home_base(text) from public;
+revoke execute on function public.kt__student_home_base(text) from anon;
+revoke execute on function public.kt__student_home_base(text) from authenticated;
+grant execute on function public.kt__student_home_base(text) to service_role;
+
+-- kt_student_home(p_token text)
+CREATE OR REPLACE FUNCTION public.kt_student_home(p_token text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v jsonb; sid text; g text; nx jsonb;
+begin
+  v := public.kt__student_home_base(p_token);
+  if v is null or v ? 'error' then return v; end if;
+  sid := public.kt__student_by_token(p_token);
+  select s.data->>'grade' into g from public.kt_students s where s.id = sid;
+  select to_jsonb(m) into nx from (
+    select x.data->>'id' as id, x.data->>'date' as date, x.data->>'name' as name,
+           coalesce(x.data->>'startTime', '') as "startTime"
+      from public.kt_meetings x
+     where not public.kt__is_test(x.id, x.data)
+       and coalesce(x.data->>'status', '') <> 'cancelled'
+       and coalesce(x.data->>'lifecycle', '') not in ('completed', 'legacy_review', 'legacy_approved')
+       and (
+         coalesce(x.data->>'date', '') > to_char(now() at time zone 'Africa/Cairo', 'YYYY-MM-DD')
+         or (coalesce(x.data->>'date', '') = to_char(now() at time zone 'Africa/Cairo', 'YYYY-MM-DD')
+             and (coalesce(x.data->>'startTime', '') = ''
+                  or coalesce(x.data->>'startTime', '') >= to_char(now() at time zone 'Africa/Cairo', 'HH24:MI')))
+       )
+       and (coalesce(x.data->>'grade', '') = '' or x.data->>'grade' = g)
+     order by x.data->>'date', coalesce(x.data->>'startTime', ''), x.id
+     limit 1
+  ) m;
+  return v || jsonb_build_object('next', coalesce(nx, 'null'::jsonb));
+end $function$;
+revoke execute on function public.kt_student_home(text) from public;
+grant execute on function public.kt_student_home(text) to anon;
+grant execute on function public.kt_student_home(text) to authenticated;
+grant execute on function public.kt_student_home(text) to service_role;
 
 
 -- ---- الدوال دي كانت في الإنتاج ومش في المرآة — اتضافت في 0027 مع إعادة
