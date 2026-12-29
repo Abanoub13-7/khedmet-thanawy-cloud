@@ -154,6 +154,7 @@
     const bar = (cls, label, n) => `<div class="stu-bar"><i class="${cls}"></i>${label}<span class="t"><u style="width:${tot0 ? Math.round(n / tot0 * 100) : 0}%"></u></span><b>${n}</b></div>`;
     rootEl.innerHTML = `
       <header class="stu-hero">
+        <img class="stu-logo" src="assets/logo-khedmet-thanawy-sm.png" alt="">
         <div class="stu-hero-id">
           <div class="stu-av ${d.gender === 'ولد' ? 'boy' : d.gender === 'بنت' ? 'girl' : ''}">${d.photo ? `<img alt="" src="${esc(d.photo)}">` : esc(fn.slice(0, 1) || '؟')}</div>
           <div class="stu-who">
@@ -178,7 +179,7 @@
 
       ${open.length ? `<section class="stu-card lift"><h2><span class="ic">${ic(IC.exam)}</span> امتحان متاح ليك دلوقتي</h2>
         ${open.map(x => `<div class="stu-exam"><h3>${esc(x.title)}</h3>
-          <p>${x.durationMin ? esc(x.durationMin) + ' دقيقة' : ''}${x.questions && x.questions.length ? ' · ' + x.questions.length + ' سؤال' : ''}</p>
+          <p>${x.durationMin ? esc(x.durationMin) + ' دقيقة' : ''}${x.count ? ' · ' + x.count + ' سؤال' : ''}</p>
           <button type="button" class="stu-btn gold" data-exam="${esc(x.id)}">ابدأ الامتحان</button></div>`).join('')}</section>` : ''}
 
       <section class="stu-card lift"><h2><span class="ic">${ic(IC.church)}</span> حضورك بالتفصيل</h2>

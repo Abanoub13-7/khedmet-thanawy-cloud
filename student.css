@@ -144,6 +144,9 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
    الرقم ما بيتكررش: الدايرة في الترويسة، والتفصيل بيوري الشرائط بس. ---- */
 .stu-hero-id{display:flex;align-items:center;gap:14px;text-align:right}
 .stu-hero-id .stu-av{margin:0;width:76px;height:76px;font-size:30px;flex:0 0 auto}
+/* اللوجو في كورنر الترويسة، مش عنصر في الصف: لو دخل الصف بيتزحلق بين الاسم والحلقة
+   عند 1280 ويبقى علامة تايهة. مثبّت في الطرف المقابل للاسم. */
+.stu-hero>.stu-logo{position:absolute;inset-block-start:14px;inset-inline-end:16px;width:40px;height:40px;border-radius:12px;margin:0}
 .stu-who{min-width:0}
 .stu-hero .stu-name{font-size:clamp(22px,6vw,28px);margin:2px 0 8px}
 .stu-hero .stu-chips{justify-content:flex-start}
@@ -181,8 +184,8 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 }
 /* الحركة: بس لما الجهاز يسمح، وبعد أول رسم. */
 @media (prefers-reduced-motion: no-preference){
-  .stu-anim .lift{opacity:0;transform:translateY(12px)}
-  .stu-anim.stu-in .lift{opacity:1;transform:none;transition:opacity .4s ease,transform .4s cubic-bezier(.2,.7,.2,1)}
+  .stu-anim .lift{transform:translateY(12px)}
+  .stu-anim.stu-in .lift{transform:none;transition:transform .4s cubic-bezier(.2,.7,.2,1)}
   .stu-anim.stu-in .lift:nth-child(2){transition-delay:.06s}
   .stu-anim.stu-in .lift:nth-child(3){transition-delay:.12s}
   .stu-anim.stu-in .lift:nth-child(4){transition-delay:.18s}

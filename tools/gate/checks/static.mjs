@@ -1418,7 +1418,7 @@ export function runStatic({ updateManifest = false } = {}) {
     const stuCss = read('student.css');
 
     r.check('I481', 'the member page reads that member and nothing else: one token call, no roster and no pull', () => {
-      const rpcs = [...stu.matchAll(/call\(\s*'([a-z_]+)'/g)].map(m => m[1]);
+      const rpcs = [...stu.matchAll(/call\(\s*['"]([a-z_]+)['"]/g)].map(m => m[1]);
       const allowed = new Set(['kt_student_home', 'kt_exam_active', 'kt_exam_start', 'kt_exam_save', 'kt_exam_submit', 'kt_exam_resume', 'kt_exam_review', 'kt_exam_rank']);
       const foreign = [...new Set(rpcs.filter(x => !allowed.has(x)))];
       const pulls = /kt_pull|kt_apply|KTData\.state/.test(stu);
@@ -1432,11 +1432,14 @@ export function runStatic({ updateManifest = false } = {}) {
     });
 
     r.check('I483', 'the page is complete and readable before any animation: motion is scoped to a class added after the first paint', () => {
-      const scoped = /\.stu-anim \.lift\{opacity:0/.test(stuCss) && /\.stu-anim\.stu-in \.lift\{/.test(stuCss);
+      /* الحركة مش مسموح تخبّي حاجة: مفيش opacity:0 على كارت قبل الكلاس، فالصفحة مقروءة
+         سواء الـrAF اشتغل أو لأ (تبويب في الخلفية الـrAF فيه مش بيشتغل). */
+      const noHiding = !/\.stu-anim[^{]*\{[^}]*opacity\s*:\s*0/.test(stuCss);
+      const scoped = /\.stu-anim \.lift\{[^}]*transform:translateY\(/.test(stuCss) && /\.stu-anim\.stu-in \.lift\{[^}]*transform:none/.test(stuCss);
       const reducedGuard = /@media \(prefers-reduced-motion: no-preference\)\{[\s\S]*\.stu-anim \.lift/.test(stuCss);
       const afterPaint = /requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => rootEl\.classList\.add\('stu-in'\)\)\)/.test(stu);
       const classAddedInJs = /classList\.add\('stu-anim'\)/.test(stu);
-      return { ok: scoped && reducedGuard && afterPaint && classAddedInJs, detail: JSON.stringify({ scoped, reducedGuard, afterPaint, classAddedInJs }) };
+      return { ok: noHiding && scoped && reducedGuard && afterPaint && classAddedInJs, detail: JSON.stringify({ noHiding, scoped, reducedGuard, afterPaint, classAddedInJs }) };
     });
 
     r.check('I484', 'the 3D tilt is off for reduced motion and for a low-end device, and the page still renders without it', () => {
@@ -1445,6 +1448,49 @@ export function runStatic({ updateManifest = false } = {}) {
       /* الكلمة في تعليق مش كود: بنشوف استدعاء فعلي بس */
       const noWebgl = !/getContext\(\s*['"]webgl|new\s+THREE\.|import\s+.*three/i.test(stu);
       return { ok: guard && tiltOnlyHero && noWebgl, detail: JSON.stringify({ guard, tiltOnlyHero, noWebgl }) };
+    });
+
+    r.check('I485', 'the open-exam line reads only fields the home payload carries: count, title, durationMin, id', () => {
+      /* العيب اللي عدّى: الكلاينت كان بيقرا x.questions.length والـpayload بيحمل count بس،
+         فعدد الأسئلة اختفى من غير ما حد ياخد باله. الفحص بيربط حقول الكلاينت بمفاتيح
+         الـpayload نفسها اللي في جسم الدالة في المرآة. */
+      const sql = read('supabase/schema.sql');
+      const at = sql.indexOf("'exams', coalesce((");
+      const payload = at < 0 ? '' : sql.slice(at, at + 900);
+      const keys = new Set([...payload.matchAll(/(?<!->)'([a-zA-Z]+)',/g)].map(m => m[1]));
+      const tpl = (stu.match(/\$\{open\.map\(x => `[\s\S]*?`\)\.join\(''\)\}/) || [''])[0];
+      const reads = [...new Set([...tpl.matchAll(/\bx\.([a-zA-Z]+)/g)].map(m => m[1]))];
+      const missing = reads.filter(k => !keys.has(k));
+      return { ok: reads.length > 0 && missing.length === 0, detail: JSON.stringify({ reads, keys: [...keys], missing }) };
+    });
+
+    r.check('I486', 'the mirror never grants or revokes a function before it defines it: a fresh restore cannot stop on a function that does not exist yet', () => {
+      const sql = read('supabase/schema.sql');
+      const defined = new Map();
+      for (const m of sql.matchAll(/create\s+or\s+replace\s+function\s+public\.([a-z0-9_]+)\s*\(/gi)) {
+        const k = m[1].toLowerCase();
+        if (!defined.has(k)) defined.set(k, m.index);
+      }
+      const early = [];
+      for (const m of sql.matchAll(/(revoke|grant)\s+execute\s+on\s+function\s+public\.([a-z0-9_]+)\s*\(/gi)) {
+        const k = m[2].toLowerCase();
+        const where = defined.get(k);
+        if (where === undefined) early.push(k + ':never-defined');
+        else if (m.index < where) early.push(k + ':before-def');
+      }
+      return { ok: early.length === 0, detail: JSON.stringify({ early: [...new Set(early)].slice(0, 10), functions: defined.size }) };
+    });
+
+    r.check('I487', "the next-meeting query skips old-record lifecycles and a today meeting whose time has passed, in the migration and the mirror alike", () => {
+      const mig = read('supabase/migrations/0036_student_next_meeting.sql');
+      const sql = read('supabase/schema.sql');
+      const shape = f => ({
+        lifecycle: /lifecycle',\s*''\)\s*not in\s*\(\s*'completed',\s*'legacy_review',\s*'legacy_approved'\s*\)/.test(f),
+        timeGuard: /'HH24:MI'/.test(f) && /startTime',\s*''\)\s*>=/.test(f)
+      });
+      const a = shape(mig), b = shape(sql);
+      const ok = a.lifecycle && a.timeGuard && b.lifecycle && b.timeGuard;
+      return { ok, detail: JSON.stringify({ migration: a, mirror: b }) };
     });
   }
 
