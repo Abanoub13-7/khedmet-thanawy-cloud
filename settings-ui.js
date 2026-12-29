@@ -507,11 +507,12 @@
         /* السبب بيقول شكل التعارض: حقل مختلف، أو نسخة السيرفر فيها حقول مش في نسختك، أو الصف اتغيّر
            بعد ما شفته وقبل ما تمسحه. التلاتة لازم يتقالوا بكلام مختلف، وإلا المستخدم يقرر وهو مش فاهم. */
         const why = c.why || '';
+        const gone = why === 'deleted-on-another-device';
         const note = why === 'missing-keys'
           ? '<p class="cf-empty">الحفظ كان هيشيلها، فاتوقف لحد ما تقرر.</p>'
           : (why === 'edited-after-delete'
               ? '<p class="cf-empty">الصف اتغيّر بعد آخر نسخة عندك، فما اتمسحش.</p>'
-              : '');
+              : (gone ? '<p class="cf-empty">مفيش زرار يرجّعه: استعادة الصف بتتعمل من أمين الخدمة.</p>' : ''));
         /* الحقول اللي اتغيرت بلغتها + الطريق: الزرارين صغيرين، والكارت بيوتر. */
         const lead = (diff.length && why !== 'missing-keys' && why !== 'edited-after-delete')
           ? '<p class="cf-empty">الحقول دي اتغيرت على السيرفر بعد آخر نسخة عندك: ' + esc(diff.map(x => x.label).join('، ')) + '. دوس «خلّي نسختي» لو تعديلك هو الصح.</p>'
@@ -525,8 +526,10 @@
           '<div class="rj-main">' + head + '<p>' + esc(r.reason || 'حد تاني عدّل نفس الحقل.') + '</p>' + table +
           '<span class="rj-at">' + esc(fmtDateTime(r.at)) + '</span></div>' +
           '<div class="rj-actions">' +
-            '<button type="button" class="primary-btn" data-rj-retry="' + esc(r.id) + '">خلّي نسختي</button>' +
-            '<button type="button" class="secondary-btn" data-rj-drop="' + esc(r.id) + '">خلّي نسخته</button>' +
+            (gone
+              ? '<button type="button" class="secondary-btn" data-rj-drop="' + esc(r.id) + '">تمام</button>'
+              : '<button type="button" class="primary-btn" data-rj-retry="' + esc(r.id) + '">خلّي نسختي</button>' +
+                '<button type="button" class="secondary-btn" data-rj-drop="' + esc(r.id) + '">خلّي نسخته</button>') +
           '</div>' +
         '</div>';
       }

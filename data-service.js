@@ -136,7 +136,7 @@
     return map;
   }
   function computeDiff() {
-    const diff = { puts: {}, dels: {}, count: 0, next: freshSnap(), skipped: 0, replaced: [] };
+    const diff = { puts: {}, dels: {}, count: 0, next: freshSnap(), skipped: 0, replaced: [], delRows: {} };
     const cards = cardsByKey();
     ENTITY_STORES.forEach(n => {
       const cur = diff.next[n]; const puts = []; const dels = [];
@@ -159,6 +159,7 @@
         const card = cards.get(n + '|' + String(id));
         if (card) diff.replaced.push(card);
         dels.push(id);
+        try { (diff.delRows[n] = diff.delRows[n] || {})[id] = JSON.parse(snap[n].get(id)); } catch (_) { }
       });
       diff.puts[n] = puts; diff.dels[n] = dels; diff.count += puts.length + dels.length;
     });
@@ -729,7 +730,9 @@
   function diffToOps(diff) {
     const ops = [];
     ALL_DATA_STORES.forEach(n => {
-      (diff.dels[n] || []).forEach(id => ops.push({ n, k: 'del', id }));
+      /* الحذف بياخد نسخة الصف معاه: بعد doCommit اللقطة ما بقتش شايلاه، والكارت محتاج نسخة
+         المستخدم عشان يعرضها وقاعدة الإثبات ما ترفضوش. */
+      (diff.dels[n] || []).forEach(id => ops.push({ n, k: 'del', id, rec: (diff.delRows && diff.delRows[n] && diff.delRows[n][id]) || null }));
       (diff.puts[n] || []).forEach(r => ops.push({ n, k: 'put', rec: r, id: r.id != null ? r.id : r.key }));
     });
     return ops;
@@ -1081,7 +1084,9 @@
   function requeueRejected(ids) {
     const set = new Set(ids || []);
     const list = readRejected();
-    const move = list.filter(r => set.has(r.id));
+    /* «خلّي نسختي» مش موجودة في كارت الصف اللي اتمسح على جهاز تاني: إعادة إنشاء صف محتاجة
+       استعادة صريحة من أمين الخدمة (kt_apply بيرفض restore من غير دوره)، والزرار ما يوعدش بيها. */
+    const move = list.filter(r => set.has(r.id) && !(r && r.conflict && r.conflict.why === 'deleted-on-another-device'));
     if (!move.length) return 0;
     noteConflictRevs(move);
     const queued = [];
@@ -1090,7 +1095,13 @@
         const c = r.conflict;
         /* «خلّي نسختي»: قيمة الكارت ترجع للذاكرة، واللقطة تفضل على نسخة السيرفر — فالفرق يبان
            ويتبعت على نسخة التعارض، ولو السيرفر رفضها تاني بيتعمل كارت جديد بنفس القيمة. */
-        if (r.op && r.op.k === 'del') { delIntents.add(intentKey(c.store, c.id)); dropRow(c.store, c.id); }
+        if (r.op && r.op.k === 'del') {
+          delIntents.add(intentKey(c.store, c.id));
+          dropRow(c.store, c.id);
+          /* الصف اتشال من اللقطة لما الحذف اتنفّذ على الجهاز؛ بنرجّعه للقطة بس (مش للذاكرة)
+             عشان الحذف يتولد تاني من فرق حقيقي — والذاكرة تفضل من غير الصف زي ما المستخدم عايز. */
+          if (r.op.rec && snap[c.store]) snap[c.store].set(String(c.id), ser(r.op.rec));
+        }
         else if (r.op && r.op.rec) { setRow(c.store, r.op.rec); }
         return;
       }
@@ -1284,9 +1295,15 @@
     if (fields.length) return 'نسختك أقدم من نسخة السيرفر.';
     return 'نسختك أقدم من نسخة السيرفر، ومفيش حاجة باينة اتغيرت.';
   }
+  /* صف اللقطة: الحذف مالوش rec، والكارت محتاج نسخة المستخدم عشان يعرضها ويقدر يقرر */
+  function snapshotRow(n, id) {
+    try { const raw = snap[n] && snap[n].get(String(id)); return raw ? JSON.parse(raw) : null; } catch (_) { return null; }
+  }
   function conflictRow(op, entry) {
     const label = opLabel(op);
-    const mine = (op && op.rec) || null;
+    /* الحذف: نسختي هي الصف اللي كان عندي قبل المسح — من غيرها الصف ما كانش بيتسجل أصلًا
+       (قاعدة الإثبات بترفض صف تعارض من غير نسختين)، فحذف اترفض على السيرفر كان بيضيع في صمت. */
+    const mine = (op && op.rec) || (op && op.k === 'del' ? snapshotRow(op.n, op.id) : null);
     const server = (entry && entry.server) || null;
     if (!decide('conflict', { from: 'server-report', server: server, client: mine }, label)) return false;
     const list = readRejected();
@@ -1307,10 +1324,20 @@
       },
     });
     writeRejected(list);
-    /* الذاكرة تاخد نسخة السيرفر في الحقول المتنازع عليها من لحظة الرفض: هي الحقيقة اللي على
-       السيرفر، ونسخة المستخدم محفوظة في الكارت. من غير كده الصف يفضل شايل قيمة ما اتحفظتش،
-       وأي إعادة فتح أو سحب بيمسحها في صمت. */
-    adoptServer({ store: (entry && entry.store) || (op && op.n) || '', id: String((entry && entry.id != null) ? entry.id : (op && op.id)), theirs: server });
+    const st = (entry && entry.store) || (op && op.n) || '';
+    const sid = String((entry && entry.id != null) ? entry.id : (op && op.id));
+    if (entry && entry.why === 'deleted-on-another-device') {
+      /* الصف مش موجود على السيرفر خلاص، ونسخة السيرفر جاية فاضية: مفيش حاجة نتبنّاها.
+         الحقيقة إن الصف مش موجود — فالذاكرة واللقطة الاتنين يشيلوه، وإلا العميل يفضل شايل
+         صف عمره ما هيتحفظ، و«خلّي نسختي» تبقى زرار بيوعد بحاجة مش موجودة. */
+      dropRow(st, sid);
+      markPersisted([{ n: st, k: 'del', id: sid }]);
+    } else {
+      /* الذاكرة تاخد نسخة السيرفر في الحقول المتنازع عليها من لحظة الرفض: هي الحقيقة اللي على
+         السيرفر، ونسخة المستخدم محفوظة في الكارت. من غير كده الصف يفضل شايل قيمة ما اتحفظتش،
+         وأي إعادة فتح أو سحب بيمسحها في صمت. */
+      adoptServer({ store: st, id: sid, theirs: server });
+    }
     return true;
   }
   /* أسماء الحقول بالعربي لصف التعارض: المستخدم لازم يشوف «العنوان» مش «address» */
@@ -1552,6 +1579,7 @@
     return withWriteLock(async () => {
       const t = scopeTicket();
       const diff = computeDiff();
+      takeOverCards(diff);          /* نفس معالجة commitQueued: الأساس من الكارت والكارت يتشال */
       const cur = readPending();
       if (!diff.count) return { ok: !pendingStoreFailed, notStored: pendingStoreFailed, pending: (cur ? cur.ops.length : 0), written: 0 };
       writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], diffToOps(diff)), error: null, tries: cur ? (cur.tries || 0) : 0 });
@@ -1563,6 +1591,18 @@
     });
   }
 
+  /* تعديل جديد على صف عليه كارت: الأساس من الكارت (نسخة السيرفر اللي جت مع التعارض)، والكارت
+     بيتشال في نفس الحفظة — فمفيش كارت بيفضل بيتهم المستخدم بعد ما تعديله اتحفظ.
+     keepMine: الذاكرة فيها تعديل المستخدم الجديد، فما نسحبش قيم السيرفر فوقه قبل الإرسال.
+     كل مسار بيحسب فرق (commitQueued وqueueNow) لازم يعدّي من هنا، وإلا تعديل على صف عليه كارت
+     يتبعت على أساس قديم والكارت يفضل مكانه. */
+  function takeOverCards(diff) {
+    if (!diff || !diff.replaced || !diff.replaced.length) return 0;
+    noteConflictRevs(diff.replaced);
+    dropRejected(diff.replaced.map(h => h.id), { keepMine: true });
+    return diff.replaced.length;
+  }
+
   function commitQueued() { return withQueueLock(commitQueuedInner); }
   async function commitQueuedInner() {
     const t = scopeTicket();
@@ -1571,14 +1611,7 @@
     const diff = computeDiff();
     /* المستخدم عدّل صف مستني قرار: تعديله الجديد بياخد مكان المرفوض — صف الرفض بيتشال (وبيسجّل
        نسخة السيرفر اللي جت مع التعارض)، فالعملية الجديدة تتبعت على الأساس الصح مش على القديم. */
-    if (diff.replaced && diff.replaced.length) {
-      /* الأساس من الكارت (نسخة السيرفر اللي جت مع التعارض) والكارت بيتشال في نفس الحفظة،
-         فمفيش كارت بيفضل بيتهم المستخدم بعد ما تعديله اتحفظ. */
-      noteConflictRevs(diff.replaced);
-      /* keepMine: الذاكرة فيها تعديل المستخدم الجديد، والكارت بيتشال بس — لو سحبنا قيم السيرفر
-         فوقه هنا، الفرق يختفي قبل الإرسال والتعديل الجديد يضيع في صمت. */
-      dropRejected(diff.replaced.map(h => h.id), { keepMine: true });
-    }
+    takeOverCards(diff);
     if (diff.count) {
       const cur = readPending();
       writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], diffToOps(diff)), error: null, tries: cur ? (cur.tries || 0) : 0 });
