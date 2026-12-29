@@ -6,7 +6,8 @@
  * makes the shipped sheets reproducible by anyone with the history:
  *
  *   node tools/css-split/split.mjs --from <rev-before-the-split> --out /tmp/css-split
- *   diff -r /tmp/css-split . | head        # should show only the header line
+ *   diff -r /tmp/css-split .               # nothing: the header is generated from the same
+ *                                          # partition, so the shipped file matches byte for byte
  *
  * partition.json is the recorded partition (rule id -> view). Ids come from the same top-level walk
  * and the same @media flattening that produced it, so they line up exactly.
