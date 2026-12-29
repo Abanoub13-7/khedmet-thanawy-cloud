@@ -309,3 +309,484 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 .stu-av>img,.stu-idcard .medal img{position:relative;z-index:1}
 
 @media (min-width:900px){.stu-tabs{grid-column:1/-1}}
+
+/* ===== his CSS, ported and scoped ===== */
+/* ported from Abn's preview, scoped under .stu-v2 */
+
+.stu-v2 *{box-sizing:border-box;margin:0;padding:0}
+
+.stu-v2{--navy:#14305F;--navy2:#2A4E86;--navy-deep:#0D2147;--gold:#C9973A;--gold-d:#8A6212;--gold-soft:#F3E6C6;--gold2:#E9C46A;--sand:#F6F0E4;--bg:#F6F1E7;--text:#1E2A3D;--muted:#6B6558;--line:#E8DECA;--shadow:0 1px 1px rgba(80,60,20,.04),0 4px 14px rgba(80,60,20,.07)}
+
+.stu-v2{font-family:'Cairo',Tahoma,Arial,sans-serif;background:#E9E4D8;color:var(--text);padding:22px 14px 40px}
+
+.stu-v2 .wrap{max-width:470px;margin:0 auto}
+
+.stu-v2 .page{position:relative;min-height:100%}
+
+.stu-v2 .anim{opacity:0}
+
+.stu-v2 .play .anim{animation:rise .85s cubic-bezier(.2,.9,.25,1.12) both;animation-delay:var(--d,0s)}
+
+@keyframes rise{from{opacity:0;transform:translateY(38px) rotateX(16deg) scale(.95)}to{opacity:1;transform:none}}
+
+.stu-v2 .reveal{opacity:0;transform:translateY(32px) rotateX(10deg);transition:opacity .7s ease,transform .7s cubic-bezier(.2,.9,.3,1.1)}
+
+.stu-v2 .reveal.in{opacity:1;transform:none}
+
+.stu-v2 #confetti{position:fixed;inset:0;pointer-events:none;z-index:90}
+
+.stu-v2 .intro-core{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#fff;text-align:center;transition:opacity .45s,transform .45s;z-index:2;padding:20px}
+
+.stu-v2 .intro-core img{width:118px;height:118px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 4px var(--gold),0 22px 44px rgba(0,0,0,.5);animation:medalFloat 3.6s ease-in-out infinite}
+
+.stu-v2 .intro-core h2{font-size:29px;font-weight:800}
+
+.stu-v2 .intro-core p{color:var(--gold-soft);font-size:14px;font-weight:700}
+
+.stu-v2 .intro-core small{color:#B8C3D8;font-size:11.5px;margin-top:14px;animation:blinkSoft 1.6s ease-in-out infinite}
+
+@keyframes blinkSoft{50%{opacity:.45}}
+
+@keyframes medalFloat{0%,100%{transform:translateY(0) rotate(-1.2deg)}50%{transform:translateY(-9px) rotate(1.2deg)}}
+
+.stu-v2 /* الشريط العلوي والسفلي — نفس الموقع */
+.topbar{position:sticky;top:0;z-index:20;background:var(--navy-deep);border-bottom:3px solid var(--gold);color:#fff;display:flex;align-items:center;gap:11px;padding:10px 16px}
+
+.stu-v2 .brand-mark{width:44px;height:44px;flex:none;border-radius:50%;border:2px solid var(--gold);background:#fff;overflow:hidden}
+
+.stu-v2 .brand-mark img{width:100%;height:100%;object-fit:cover;display:block}
+
+.stu-v2 .brand-copy{flex:1;min-width:0}
+
+.stu-v2 .brand-copy h1{font-size:18px;font-weight:800;line-height:1.25}
+
+.stu-v2 .brand-copy p{color:#D8C79B;font-size:11px}
+
+.stu-v2 .page-pill{flex:none;background:rgba(243,230,198,.14);border:1px solid rgba(201,151,58,.65);color:var(--gold-soft);font-size:11px;font-weight:800;border-radius:999px;padding:5px 12px}
+
+.stu-v2 .content{padding:16px 16px 22px;position:relative}
+
+.stu-v2 .content::before{content:"";position:absolute;inset:0;opacity:.05;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cg fill='none' stroke='%2314305F' stroke-width='1.4'%3E%3Cpath d='M28 12v32M12 28h32'/%3E%3Cpath d='M28 4l5 5-5 5-5-5zM28 42l5 5-5 5-5-5zM4 28l5-5 5 5-5 5zM42 28l5-5 5 5-5 5z'/%3E%3C/g%3E%3C/svg%3E")}
+
+.stu-v2 .bottom-nav{position:sticky;bottom:0;z-index:20;display:flex;background:#fff;border-top:1px solid var(--line);box-shadow:0 -6px 24px rgba(80,60,20,.12);padding:7px 8px 10px}
+
+.stu-v2 .nav-item{flex:1;border:0;background:transparent;color:#7C7565;font:inherit;display:flex;flex-direction:column;align-items:center;gap:2px;padding:3px 0;cursor:pointer}
+
+.stu-v2 .nav-item .ni{width:46px;height:29px;border-radius:10px;display:grid;place-items:center;transition:.25s}
+
+.stu-v2 .nav-item svg{width:20px;height:20px}
+
+.stu-v2 .nav-item small{font-size:10.5px;font-weight:700}
+
+.stu-v2 .nav-item.active{color:var(--navy)}
+
+.stu-v2 .nav-item.active .ni{background:var(--navy);color:var(--gold-soft);box-shadow:0 7px 15px rgba(20,48,95,.35);transform:translateY(-3px)}
+
+.stu-v2 /* بطاقة العضوية اللي بتنقلب */
+.flip-wrap{perspective:1200px;margin-bottom:16px;position:relative;z-index:2}
+
+.stu-v2 .flip-tilt{transition:transform .3s ease;transform-style:preserve-3d}
+
+.stu-v2 .flip{position:relative;height:330px;transform-style:preserve-3d;transition:transform .95s cubic-bezier(.25,.8,.3,1.08);cursor:pointer}
+
+.stu-v2 .flip.flipped{transform:rotateY(180deg)}
+
+.stu-v2 .face{position:absolute;inset:0;border-radius:24px;overflow:hidden;backface-visibility:hidden;-webkit-backface-visibility:hidden;color:#fff;
+background:radial-gradient(120% 95% at 100% 0%,#24457F 0%,var(--navy) 48%,var(--navy-deep) 100%);
+box-shadow:0 22px 44px rgba(13,33,71,.38),inset 0 1px 0 rgba(255,255,255,.25);border:1px solid rgba(233,196,106,.5)}
+
+.stu-v2 .face.back{transform:rotateY(180deg)}
+
+.stu-v2 .face::before{content:"";position:absolute;inset:-24px;opacity:.10;pointer-events:none;animation:patternDrift 24s ease-in-out infinite alternate;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cg fill='none' stroke='%23F3E6C6' stroke-width='1.4'%3E%3Cpath d='M28 12v32M12 28h32'/%3E%3Cpath d='M28 4l5 5-5 5-5-5zM28 42l5 5-5 5-5-5zM4 28l5-5 5 5-5 5zM42 28l5-5 5 5-5 5z'/%3E%3C/g%3E%3C/svg%3E")}
+
+@keyframes patternDrift{from{transform:translate(0,0)}to{transform:translate(-24px,14px)}}
+
+.stu-v2 .face::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(340px 220px at var(--mx,78%) var(--my,12%),rgba(233,196,106,.34),transparent 62%);transition:opacity .3s}
+
+.stu-v2 .skyline{position:absolute;bottom:0;left:0;right:0;height:74px;opacity:.30;pointer-events:none}
+
+.stu-v2 .face-in{position:relative;z-index:2;padding:20px 19px;height:100%;display:flex;flex-direction:column}
+
+.stu-v2 .card-top{display:flex;align-items:center;gap:8px;font-size:11.5px;font-weight:800;color:var(--gold-soft);letter-spacing:.2px}
+
+.stu-v2 .card-top img{width:30px;height:30px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px var(--gold)}
+
+.stu-v2 .card-top .flip-hint{margin-inline-start:auto;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.28);color:#fff;border-radius:999px;padding:4px 11px;font-size:11px;animation:hintNudge 2.2s ease-in-out infinite}
+
+@keyframes hintNudge{0%,100%{transform:translateY(0)}50%{transform:translateY(-3px)}}
+
+.stu-v2 .id-row{display:flex;align-items:center;gap:15px;margin-top:16px}
+
+.stu-v2 .medal-wrap{position:relative;flex:none}
+
+.stu-v2 .medal{width:94px;height:94px;border-radius:50%;background:#fff;padding:3px;overflow:hidden;position:relative;box-shadow:0 0 0 3px var(--gold),0 16px 30px rgba(0,0,0,.45);animation:medalFloat 4.6s ease-in-out infinite}
+
+.stu-v2 .medal::after{content:"";position:absolute;inset:0;border-radius:50%;background:linear-gradient(115deg,transparent 32%,rgba(255,255,255,.55) 50%,transparent 68%);transform:translateX(130%);animation:shine 3.4s ease-in-out infinite;z-index:3}
+
+@keyframes shine{0%,55%{transform:translateX(130%)}90%,100%{transform:translateX(-130%)}}
+
+.stu-v2 .student-photo{position:absolute;inset:3px;border-radius:50%;overflow:hidden;background:linear-gradient(165deg,#DCE9FA,#F3E6C6)}
+
+.stu-v2 .student-photo svg{width:100%;height:100%;display:block}
+
+.stu-v2 .av-badge{position:absolute;bottom:-4px;inset-inline-end:-4px;width:37px;height:37px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#F7E3AC,#D9B45F 60%,#A97F2C);border:2.5px solid #fff;display:grid;place-items:center;font-weight:800;font-size:17px;color:#3A2A05;box-shadow:0 8px 16px rgba(0,0,0,.42);z-index:4}
+
+.stu-v2 .eyebrow{display:block;color:var(--gold-soft);font-size:12px;font-weight:700}
+
+.stu-v2 .id-row h2{font-size:23px;white-space:nowrap;font-weight:800;line-height:1.3;text-shadow:0 3px 14px rgba(0,0,0,.45);margin:2px 0 9px}
+
+.stu-v2 .chips{display:flex;gap:6px;flex-wrap:wrap}
+
+.stu-v2 .chip{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.24);border-radius:99px;padding:3px 12px;font-size:12px;font-weight:700}
+
+.stu-v2 .id-stats{margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;position:relative;z-index:2}
+
+.stu-v2 .id-stat{background:rgba(8,20,45,.48);border:1px solid rgba(243,230,198,.26);border-radius:15px;padding:9px 4px;text-align:center;backdrop-filter:blur(4px)}
+
+.stu-v2 .id-stat b{display:block;font-size:19px;color:var(--gold2);line-height:1.2;direction:ltr}
+
+.stu-v2 .id-stat span{font-size:11px;color:#E3E9F4;font-weight:700}
+
+.stu-v2 .back-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:16px}
+
+.stu-v2 .back-cell{background:rgba(8,20,45,.48);border:1px solid rgba(243,230,198,.24);border-radius:15px;padding:11px 13px}
+
+.stu-v2 .back-cell small{display:block;color:#B8C3D8;font-size:11px;font-weight:700}
+
+.stu-v2 .back-cell b{font-size:16px;color:#fff}
+
+.stu-v2 .back-cell b.gold{color:var(--gold2)}
+
+.stu-v2 .back-foot{margin-top:auto;display:flex;align-items:center;gap:13px;position:relative;z-index:2}
+
+.stu-v2 .fake-qr{width:58px;height:58px;flex:none;background:#fff;border-radius:11px;padding:6px;display:grid;grid-template-columns:repeat(5,1fr);gap:2.5px}
+
+.stu-v2 .fake-qr i{background:var(--navy-deep);border-radius:1.5px}
+
+.stu-v2 .fake-qr i.off{background:#E8DECA}
+
+.stu-v2 .back-foot p{font-size:12px;color:#E3E9F4;line-height:1.8}
+
+.stu-v2 .back-foot b{color:var(--gold2)}
+
+.stu-v2 /* الكروت العامة */
+.card{background:#fff;border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow),0 14px 30px rgba(80,60,20,.08);padding:18px;margin-bottom:14px;position:relative}
+
+.stu-v2 .card h3{font-size:16px;font-weight:800;color:var(--navy);margin-bottom:12px;display:flex;align-items:center;gap:8px}
+
+.stu-v2 .card h3 .ic{width:27px;height:27px;border-radius:9px;background:var(--gold-soft);color:#96651B;display:grid;place-items:center;flex:none}
+
+.stu-v2 .card h3 .ic svg{width:15px;height:15px}
+
+.stu-v2 /* العد التنازلي */
+.count-card{background:linear-gradient(140deg,#fff,#FBF6E9)}
+
+.stu-v2 .count-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+
+.stu-v2 .count-box{background:var(--navy-deep);border-radius:15px;padding:10px 2px 8px;text-align:center;box-shadow:0 10px 20px rgba(13,33,71,.3),inset 0 1px 0 rgba(255,255,255,.22);position:relative;overflow:hidden}
+
+.stu-v2 .count-box::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:rgba(255,255,255,.16)}
+
+.stu-v2 .count-box b{display:block;font-size:25px;color:var(--gold2);line-height:1.15;direction:ltr;font-variant-numeric:tabular-nums}
+
+.stu-v2 .count-box b.tick{animation:tickPop .45s ease}
+
+@keyframes tickPop{35%{transform:translateY(-4px) scale(1.14)}}
+
+.stu-v2 .count-box span{font-size:11px;color:#D8E2F2;font-weight:700}
+
+.stu-v2 .count-note{margin-top:11px;text-align:center;font-size:13px;font-weight:700;color:var(--muted)}
+
+.stu-v2 .count-note b{color:var(--navy)}
+
+.stu-v2 /* رحلة الاجتماعات */
+.journey{position:relative;height:196px;margin-top:4px}
+
+.stu-v2 .journey svg{position:absolute;inset:0;width:100%;height:100%}
+
+.stu-v2 .jpath-bg{fill:none;stroke:#EFE3C4;stroke-width:7;stroke-linecap:round}
+
+.stu-v2 .jpath{fill:none;stroke:url(#goldGrad);stroke-width:4.5;stroke-linecap:round;stroke-dasharray:7 8;animation:dashMove 1.1s linear infinite}
+
+@keyframes dashMove{to{stroke-dashoffset:-15}}
+
+.stu-v2 .jnode{position:absolute;transform:translate(-50%,-50%);text-align:center;z-index:2}
+
+.stu-v2 .jnode .pin{width:34px;height:34px;margin:0 auto;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px;color:#fff;box-shadow:0 8px 16px rgba(13,33,71,.3);border:2.5px solid #fff}
+
+.stu-v2 .jnode.ok .pin{background:#2E8B57}
+
+.stu-v2 .jnode.bad .pin{background:#C0392B}
+
+.stu-v2 .jnode.next .pin{background:radial-gradient(circle at 32% 28%,#F7E3AC,#C9973A 65%,#8A6212);color:#2C1F04;width:42px;height:42px;font-size:17px;animation:nextPulse 1.7s ease-in-out infinite}
+
+@keyframes nextPulse{0%,100%{box-shadow:0 0 0 0 rgba(201,151,58,.55),0 10px 20px rgba(13,33,71,.3)}55%{box-shadow:0 0 0 13px rgba(201,151,58,0),0 10px 20px rgba(13,33,71,.3)}}
+
+.stu-v2 .jnode small{display:block;margin-top:4px;font-size:10.5px;font-weight:800;color:var(--muted);white-space:nowrap}
+
+.stu-v2 .jnode.next small{color:var(--gold-d);transform:translateX(14px)}
+
+.stu-v2 .journey-legend{display:flex;gap:14px;justify-content:center;font-size:11px;font-weight:800;color:var(--muted);margin-top:2px}
+
+.stu-v2 .journey-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:4px}
+
+.stu-v2 .traveler{position:absolute;width:27px;height:27px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#F7E3AC,#D9B45F 60%,#A97F2C);border:2.5px solid #fff;display:grid;place-items:center;font-weight:800;font-size:13px;color:#3A2A05;box-shadow:0 8px 16px rgba(13,33,71,.4);transform:translate(-50%,-130%);z-index:3;pointer-events:none}
+
+.stu-v2 /* الامتحان المغلق */
+.exam-card{overflow:hidden;padding-top:54px}
+
+.stu-v2 .exam-flap{position:absolute;top:0;left:0;right:0;height:64px;background:linear-gradient(180deg,#24457F,var(--navy));clip-path:polygon(0 0,100% 0,50% 100%);transform-origin:top center;transition:transform .85s cubic-bezier(.3,.8,.3,1.1);z-index:3;backface-visibility:hidden}
+
+.stu-v2 .exam-card.open .exam-flap{transform:rotateX(178deg)}
+
+.stu-v2 .exam-seal{position:absolute;top:38px;left:50%;transform:translateX(-50%);width:46px;height:46px;border-radius:50%;background:radial-gradient(circle at 32% 28%,#F7E3AC,#C9973A 62%,#8A6212);display:grid;place-items:center;color:#2C1F04;box-shadow:0 10px 20px rgba(138,98,18,.45);z-index:4;transition:.5s}
+
+.stu-v2 .exam-seal svg{width:20px;height:20px}
+
+.stu-v2 .exam-card.open .exam-seal{opacity:0;transform:translateX(-50%) scale(.4) rotate(50deg)}
+
+.stu-v2 .live-badge{margin-inline-start:auto;display:inline-flex;align-items:center;gap:6px;background:#E4F3E9;color:#1B6B3A;font-size:11px;font-weight:800;border-radius:999px;padding:4px 11px}
+
+.stu-v2 .live-badge i{width:8px;height:8px;border-radius:50%;background:#2E9E5B;animation:livePulse 1.4s ease-in-out infinite}
+
+@keyframes livePulse{0%,100%{box-shadow:0 0 0 0 rgba(46,158,91,.55)}55%{box-shadow:0 0 0 7px rgba(46,158,91,0)}}
+
+.stu-v2 .exam-name{font-size:20px;font-weight:800;color:var(--navy-deep);text-align:center;margin-top:14px}
+
+.stu-v2 .exam-meta{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:9px 0 4px;max-height:0;opacity:0;overflow:hidden;transition:max-height .6s ease,opacity .6s ease,margin .6s ease}
+
+.stu-v2 .exam-card.open .exam-meta{max-height:60px;opacity:1;margin-bottom:14px}
+
+.stu-v2 .exam-meta span{background:#EAF0F8;color:#17356B;border-radius:8px;padding:3px 11px;font-size:11.5px;font-weight:700}
+
+.stu-v2 .btn-gold{display:block;width:100%;border:0;border-radius:13px;padding:14px;font:inherit;font-weight:800;font-size:16px;text-align:center;cursor:pointer;position:relative;overflow:hidden;margin-top:14px;background:linear-gradient(120deg,#C9973A,#E9C46A);color:#142D4E;box-shadow:0 5px 0 var(--gold-d),0 16px 28px rgba(201,151,58,.4);transition:transform .15s,box-shadow .15s}
+
+.stu-v2 .btn-gold:active{transform:translateY(4px);box-shadow:0 1px 0 var(--gold-d)}
+
+.stu-v2 .btn-gold::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.6) 50%,transparent 70%);transform:translateX(130%);animation:shine 2.8s ease-in-out infinite}
+
+.stu-v2 /* الإنجازات */
+.badges{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+
+.stu-v2 .badge{border:1px solid var(--line);background:linear-gradient(180deg,#FFFDF6,#FBF4E2);border-radius:17px;padding:14px 5px 11px;text-align:center;cursor:pointer;font:inherit;transition:transform .2s}
+
+.stu-v2 .badge:active{transform:scale(.94)}
+
+.stu-v2 .badge .medal-b{width:54px;height:54px;margin:0 auto 8px;border-radius:50%;display:grid;place-items:center;color:#fff;box-shadow:0 10px 20px rgba(80,60,20,.3),inset 0 -5px 10px rgba(0,0,0,.22);position:relative}
+
+.stu-v2 .badge .medal-b svg{width:25px;height:25px}
+
+.stu-v2 .badge.gold .medal-b{background:radial-gradient(circle at 32% 28%,#F7E3AC,#C9973A 62%,#8A6212);color:#2C1F04}
+
+.stu-v2 .badge.navy .medal-b{background:radial-gradient(circle at 32% 28%,#2A4E86,#14305F 62%,#0D2147);color:var(--gold2)}
+
+.stu-v2 .badge.green .medal-b{background:radial-gradient(circle at 32% 28%,#3FA96E,#2B7A57 62%,#17684A)}
+
+.stu-v2 .reveal.in .badge{animation:badgePop .7s cubic-bezier(.2,1.4,.4,1) both}
+
+.stu-v2 .reveal.in .badge:nth-child(2){animation-delay:.14s}
+
+.stu-v2 .reveal.in .badge:nth-child(3){animation-delay:.28s}
+
+@keyframes badgePop{from{opacity:0;transform:translateY(24px) scale(.6) rotate(-8deg)}to{opacity:1;transform:none}}
+
+.stu-v2 .badge b{display:block;font-size:12.5px;color:var(--navy);line-height:1.5}
+
+.stu-v2 .badge small{font-size:11px;color:var(--muted);font-weight:700;direction:ltr;display:block}
+
+.stu-v2 .milestone{margin-top:12px;background:#F7F3E8;border:1px solid #EFE3C4;border-radius:13px;padding:10px 12px;font-size:13px;font-weight:700;color:#6B4A00;text-align:center}
+
+.stu-v2 /* النتايج */
+.grade-row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid #F0EBDD}
+
+.stu-v2 .grade-row:last-child{border-bottom:0}
+
+.stu-v2 .grade-row .t{flex:1;min-width:0}
+
+.stu-v2 .grade-row .t b{display:block;font-size:14px}
+
+.stu-v2 .grade-row .t small{color:var(--muted);font-size:11.5px}
+
+.stu-v2 .score{background:var(--navy);color:var(--gold2);font-weight:800;border-radius:11px;padding:6px 13px;font-size:14.5px;white-space:nowrap;direction:ltr;box-shadow:0 6px 14px rgba(20,48,95,.28)}
+
+.stu-v2 .foot{text-align:center;color:#8A93A5;font-size:11.5px;padding:10px 6px 4px;line-height:1.9}
+
+.stu-v2 .foot img{width:44px;height:44px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px var(--gold);display:block;margin:0 auto 7px}
+
+.stu-v2 .foot b{color:var(--navy)}
+
+.stu-v2 .toast{position:sticky;bottom:92px;margin:0 auto;width:fit-content;max-width:92%;text-align:center;background:var(--navy-deep);color:#fff;font-size:12.5px;font-weight:700;padding:9px 18px;border-radius:999px;opacity:0;transform:translateY(10px);transition:.35s;pointer-events:none;z-index:30;box-shadow:0 12px 26px rgba(13,33,71,.4)}
+
+.stu-v2 .toast.show{opacity:1;transform:none}
+
+.stu-v2 .flip{height:362px}
+
+.stu-v2 .exam-pill{display:inline-flex;align-items:center;gap:6px;margin-top:9px;font-size:11.5px;font-weight:800;border-radius:999px;padding:4px 12px;background:rgba(46,158,91,.22);color:#B9F0CD;border:1px solid rgba(46,158,91,.65)}
+
+.stu-v2 .exam-pill i{width:8px;height:8px;border-radius:50%;background:#3ED97E;animation:livePulse 1.4s ease-in-out infinite}
+
+.stu-v2 .exam-pill.st-soon{background:rgba(233,196,106,.18);color:#F7E3AC;border-color:rgba(233,196,106,.7)}
+
+.stu-v2 .exam-pill.st-soon i{background:var(--gold2)}
+
+.stu-v2 .exam-pill.st-ending{background:rgba(217,64,42,.25);color:#FFC9BC;border-color:rgba(255,120,90,.75)}
+
+.stu-v2 .exam-pill.st-ending i{background:#FF7A59}
+
+.stu-v2 .exam-pill.st-none{background:rgba(255,255,255,.10);color:#C7D2E4;border-color:rgba(255,255,255,.3)}
+
+.stu-v2 .exam-pill.st-none i{background:#93A3BC;animation:none}
+
+.stu-v2 .back-rows{margin-top:14px;display:flex;flex-direction:column}
+
+.stu-v2 .back-row{display:flex;align-items:center;gap:10px;padding:8.5px 2px;border-bottom:1px solid rgba(243,230,198,.16)}
+
+.stu-v2 .back-row:last-child{border-bottom:0}
+
+.stu-v2 .back-row .ri{width:30px;height:30px;flex:none;border-radius:10px;background:rgba(201,151,58,.22);color:var(--gold2);display:grid;place-items:center}
+
+.stu-v2 .back-row .ri svg{width:16px;height:16px}
+
+.stu-v2 .back-row small{flex:1;color:#C7D2E4;font-size:12.5px;font-weight:700}
+
+.stu-v2 .back-row b{font-size:14.5px;color:#fff;white-space:nowrap}
+
+.stu-v2 .back-row b.gold{color:var(--gold2)}
+
+.stu-v2 .back-row b .ltr{direction:ltr;display:inline-block;font-variant-numeric:tabular-nums}
+
+.stu-v2 .msg-strip{display:flex;align-items:center;gap:11px;background:linear-gradient(130deg,var(--navy),var(--navy-deep));color:#fff;border-radius:19px;padding:14px 16px;margin-bottom:14px;box-shadow:0 14px 28px rgba(13,33,71,.32);position:relative;overflow:hidden}
+
+.stu-v2 .msg-strip::after{content:"✦";position:absolute;inset-inline-end:12px;top:4px;color:rgba(233,196,106,.35);font-size:26px}
+
+.stu-v2 .msg-strip .mi{width:38px;height:38px;flex:none;border-radius:50%;background:rgba(201,151,58,.28);color:var(--gold2);display:grid;place-items:center}
+
+.stu-v2 .msg-strip .mi svg{width:19px;height:19px}
+
+.stu-v2 .msg-strip p{flex:1;font-size:13.5px;font-weight:700;line-height:1.75}
+
+.stu-v2 .msg-strip p small{display:block;color:var(--gold-soft);font-size:11px;font-weight:800}
+
+.stu-v2 .msg-strip button{flex:none;border:1px solid rgba(243,230,198,.55);background:transparent;color:var(--gold-soft);font:inherit;font-weight:800;font-size:11.5px;border-radius:999px;padding:6px 12px;cursor:pointer;position:relative;z-index:1}
+
+.stu-v2 .rsvp-row{display:flex;gap:8px;margin-top:13px}
+
+.stu-v2 .rsvp-row button{flex:1;font:inherit;font-weight:800;font-size:13px;border-radius:12px;padding:11px 6px;cursor:pointer;transition:.2s}
+
+.stu-v2 #rsvpBtn{border:0;background:linear-gradient(120deg,#2B7A57,#3FA96E);color:#fff;box-shadow:0 4px 0 #17684A}
+
+.stu-v2 #rsvpBtn.on{background:var(--navy);box-shadow:0 4px 0 var(--navy-deep);color:var(--gold-soft)}
+
+.stu-v2 #remindBtn{border:1.5px solid #D9CDB3;background:#fff;color:var(--navy)}
+
+.stu-v2 #remindBtn.on{border-color:var(--gold);background:#FBF4E2;color:var(--gold-d)}
+
+.stu-v2 .exam-status-line{text-align:center;font-size:13.5px;font-weight:800;color:var(--muted);margin-top:8px}
+
+.stu-v2 .exam-status-line b{color:var(--navy);direction:ltr;display:inline-block;font-variant-numeric:tabular-nums}
+
+.stu-v2 .exam-progress{height:9px;border-radius:99px;background:#EFE9D8;overflow:hidden;margin-top:11px}
+
+.stu-v2 .exam-progress i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#2B7A57,#3ED97E);transition:width 1s linear}
+
+.stu-v2 .exam-card[data-state="soon"] .live-badge{background:#FBF0D2;color:#8A6212}
+
+.stu-v2 .exam-card[data-state="soon"] .live-badge i{background:var(--gold);animation:none}
+
+.stu-v2 .exam-card[data-state="soon"] .exam-progress i{background:linear-gradient(90deg,#C9973A,#E9C46A)}
+
+.stu-v2 .exam-card[data-state="ending"] .live-badge{background:#FBE3DC;color:#A9321B}
+
+.stu-v2 .exam-card[data-state="ending"] .live-badge i{background:#D9402A}
+
+.stu-v2 .exam-card[data-state="ending"] .exam-progress i{background:linear-gradient(90deg,#D9402A,#FF7A59)}
+
+.stu-v2 .exam-card[data-state="ending"] .exam-seal{animation:sealUrgent .8s ease-in-out infinite}
+
+@keyframes sealUrgent{50%{transform:translateX(-50%) scale(1.13)}}
+
+.stu-v2 .exam-card[data-state="none"] .live-badge{background:#ECEFF4;color:#66738A}
+
+.stu-v2 .exam-card[data-state="none"] .live-badge i{background:#93A3BC;animation:none}
+
+.stu-v2 .exam-card[data-state="none"] .exam-flap{background:linear-gradient(180deg,#8A93A5,#66738A)}
+
+.stu-v2 .exam-card[data-state="none"] .exam-seal{background:radial-gradient(circle at 32% 28%,#C7D2E4,#93A3BC 62%,#66738A);color:#33405A}
+
+.stu-v2 .exam-card[data-state="none"] .exam-progress{display:none}
+
+.stu-v2 .nav-dot{position:absolute;top:1px;inset-inline-end:calc(50% - 24px);width:10px;height:10px;border-radius:50%;background:#2E9E5B;border:2px solid #fff;z-index:2}
+
+.stu-v2 .nav-item{position:relative}
+
+.stu-v2 .challenge-steps{display:flex;flex-direction:column;gap:9px}
+
+.stu-v2 .step{display:flex;align-items:center;gap:11px;border:1px solid var(--line);border-radius:15px;padding:11px 13px;background:#FFFDF6}
+
+.stu-v2 .step .box{width:27px;height:27px;flex:none;border-radius:9px;border:2px solid #D9CDB3;display:grid;place-items:center;color:#fff}
+
+.stu-v2 .step.done .box{background:#2B7A57;border-color:#2B7A57}
+
+.stu-v2 .step .box svg{width:15px;height:15px}
+
+.stu-v2 .step p{flex:1;font-size:13.5px;font-weight:800;color:var(--navy)}
+
+.stu-v2 .step p small{display:block;color:var(--muted);font-size:11.5px;font-weight:700}
+
+.stu-v2 .step .tag{font-size:11px;font-weight:800;border-radius:999px;padding:3px 10px;background:#E4F3E9;color:#1B6B3A}
+
+.stu-v2 .step .tag.wait{background:#FBF0D2;color:#8A6212}
+
+.stu-v2 .challenge-bar{height:10px;border-radius:99px;background:#EFE9D8;overflow:hidden;margin-top:12px}
+
+.stu-v2 .challenge-bar i{display:block;height:100%;width:33%;border-radius:99px;background:linear-gradient(90deg,#C9973A,#E9C46A);transition:width .8s ease}
+
+.stu-v2 .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:4px}
+
+.stu-v2 .cal-grid .dow{text-align:center;font-size:10.5px;font-weight:800;color:var(--muted);padding-bottom:2px}
+
+.stu-v2 .cal-day{aspect-ratio:1;border-radius:10px;background:#F7F3E8;display:grid;place-items:center;font-size:12px;font-weight:800;color:#8A93A5;position:relative}
+
+.stu-v2 .cal-day.fri{outline:1.5px dashed #D9CDB3;outline-offset:-1.5px}
+
+.stu-v2 .cal-day.ok{background:#2B7A57;color:#fff}
+
+.stu-v2 .cal-day.bad{background:#C0392B;color:#fff}
+
+.stu-v2 .cal-day.next{background:radial-gradient(circle at 32% 28%,#F7E3AC,#C9973A 65%,#8A6212);color:#2C1F04;animation:nextPulse 1.7s ease-in-out infinite}
+
+.stu-v2 .cal-day.today{box-shadow:inset 0 0 0 2.5px var(--navy);color:var(--navy)}
+
+.stu-v2 .cal-legend{display:flex;gap:13px;justify-content:center;font-size:11px;font-weight:800;color:var(--muted);margin-top:11px;flex-wrap:wrap}
+
+.stu-v2 .cal-legend i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-inline-end:4px}
+
+@media (prefers-reduced-motion:reduce){
+.stu-v2 *{animation:none!important;transition:none!important}
+
+.stu-v2 .anim, .stu-v2 .reveal{opacity:1;transform:none}
+}
+
+/* الشريط السفلي بيتثبت على قد الشاشة، والفوتر بيتحط تحته بمساحة، فمش بيغطي آخر كارت */
+@media (max-width:899px){
+  .stu-v2{padding-bottom:96px}
+  .stu-v2 .bottom-nav{position:fixed;inset-inline:0;bottom:0;max-width:430px;margin:0 auto;z-index:30}
+  .stu-v2 .topbar{top:0}
+  .stu-v2 .content{padding-bottom:8px}
+}
+@media (min-width:900px){
+  .stu-v2 .bottom-nav{position:sticky;bottom:0}
+}
+/* البديل لما مفيش صورة: أول حرف من الاسم في نص الميدالية، والصورة لو موجودة بتغطيها */
+.stu-v2 .student-photo{display:grid;place-items:center}
+.stu-v2 .student-photo b.init{font-size:34px;font-weight:800;color:#142D4E;line-height:1}
+.stu-v2 .student-photo img{width:100%;height:100%;object-fit:cover;display:block}
+/* تحت 430px الاسم 23px بـnowrap كان بيخرج بره الكارت: بنصغّره ونقرّب المسافات،
+   والقيم الأصلية بتاعة Abn بتفضل زي ما هي فوق 430. */
+@media (max-width:430px){
+  .stu-v2 .face-in{padding-inline:12px}
+  .stu-v2 .id-row{gap:10px}
+  .stu-v2 .id-row h2{font-size:19.5px}
+  .stu-v2 .medal{width:82px;height:82px}
+  .stu-v2 .av-badge{width:30px;height:30px;font-size:13px}
+}

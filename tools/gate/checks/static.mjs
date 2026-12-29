@@ -1458,8 +1458,8 @@ export function runStatic({ updateManifest = false } = {}) {
       const at = sql.indexOf("'exams', coalesce((");
       const payload = at < 0 ? '' : sql.slice(at, at + 900);
       const keys = new Set([...payload.matchAll(/(?<!->)'([a-zA-Z]+)',/g)].map(m => m[1]));
-      const tpl = (stu.match(/open\.map\(x => `[\s\S]*?`\)\.join\(''\)/) || [''])[0];
-      const reads = [...new Set([...tpl.matchAll(/\bx\.([a-zA-Z]+)/g)].map(m => m[1]))];
+      const tpl = (stu.match(/const exx = \(st\.k === 'open' && open\[0\]\) \? open\[0\] : null;[\s\S]{0,400}/) || [''])[0];
+      const reads = [...new Set([...tpl.matchAll(/\b(?:exx|x)\.([a-zA-Z]+)/g)].map(m => m[1]))];
       const missing = reads.filter(k => !keys.has(k));
       return { ok: reads.length > 0 && missing.length === 0, detail: JSON.stringify({ reads, keys: [...keys], missing }) };
     });
@@ -1502,16 +1502,16 @@ export function runStatic({ updateManifest = false } = {}) {
       };
       const soonNoStart = /هيبدأ قريب/.test(stu) && !/ذكّرني لما يبدأ|ذكرني لما يبدأ/.test(stu);
       const threshold = /const SOON_S = 300/.test(stu);
-      const emptyBlock = (stu.match(/st\.k === 'none' \? `([\s\S]*?)` : ''/) || ['', ''])[1];
-      const emptyNoButton = emptyBlock.length > 0 && !/<button/.test(emptyBlock);
+      /* الحالة الفاضية بقت بتشيل الزرار من الكارت بدل ما ترسم بلوك من غيره */
+      const emptyNoButton = /if \(st\.k === 'none'\) btn\.remove\(\);/.test(stu);
       const ok = copy.empty && copy.running && copy.closing && copy.soon && soonNoStart && threshold && emptyNoButton;
       return { ok, detail: JSON.stringify({ copy, soonNoStart, threshold, emptyNoButton }) };
     });
 
     r.check('I489', 'a missing or failed photo falls back to the name initial: the letter is always behind, and a broken image is removed', () => {
       const guard = stu.indexOf('^data:image\\/') >= 0;
-      const letterBehind = (stu.match(/<b>\$\{esc\(initial\)\}<\/b>/g) || []).length >= 2;
-      const onError = (stu.match(/onerror="this\.remove\(\)"/g) || []).length >= 2;
+      const letterBehind = /<b class="init">\$\{esc\(initial\)\}<\/b>/.test(stu);
+      const onError = /onerror="this\.remove\(\)"/.test(stu);
       const noEmptySrc = !/<img alt="" src="\$\{esc\(photo\)\}">/.test(stu);
       const ok = guard && letterBehind && onError && noEmptySrc;
       return { ok, detail: JSON.stringify({ guard, letterBehind, onError, noEmptySrc }) };
@@ -1519,8 +1519,8 @@ export function runStatic({ updateManifest = false } = {}) {
 
     r.check('I490', 'starting an exam is always two steps: the first press opens a confirmation and only its button starts', () => {
       const confirm = /className = 'stu-confirm'/.test(stu) && /data-go="1"/.test(stu) && /data-back="1"/.test(stu);
-      const guarded = /if \(box\.querySelector\('\.stu-confirm'\)\) return;/.test(stu);
-      const startOnlyFromConfirm = /c\.querySelector\('\[data-go\]'\)\.addEventListener\('click', \(\) => startExam\(id\)\)/.test(stu);
+      const guarded = /if \(q\('\.stu-confirm'\)\) return;/.test(stu);
+      const startOnlyFromConfirm = /c\.querySelector\('\[data-go\]'\)\.addEventListener\('click', \(\) => startExam\(rb\.getAttribute\('data-exam'\)\)\)/.test(stu);
       const firstPressDoesNotStart = !/addEventListener\('click', \(\) => startExam\(b\.getAttribute\('data-exam'\)\)\)/.test(stu);
       const ok = confirm && guarded && startOnlyFromConfirm && firstPressDoesNotStart;
       return { ok, detail: JSON.stringify({ confirm, guarded, startOnlyFromConfirm, firstPressDoesNotStart }) };
@@ -1547,10 +1547,10 @@ export function runStatic({ updateManifest = false } = {}) {
     });
 
     r.check('I493', 'the next-meeting counter runs only on a real time, and states the date alone when the meeting has none', () => {
-      const timeGate = /data-time="\$\{esc\(nx\.startTime \|\| ''\)\}"/.test(stu);
-      const cellsOnlyWithTime = /nxTime\s*\n?\s*\? `<div class="cell"><b id="cdD">/.test(stu);
-      const dateOnly = /class="cell wide"><b>\$\{esc\(whenAr\(nx\.date\)\)\}<\/b>/.test(stu);
-      const tickGuard = /if \(cd && cd\.getAttribute\('data-time'\)\) \{/.test(stu);
+      const timeGate = /cd\.setAttribute\('data-time', nx\.startTime \|\| ''\)/.test(stu);
+      const cellsOnlyWithTime = /if \(!nxTime\) \{\s*const grid = q\('\.count-grid'\);/.test(stu);
+      const dateOnly = /count-box wide"><b>\$\{esc\(whenAr\(nx\.date\)\)\}/.test(stu);
+      const tickGuard = /if \(cdc && cdc\.getAttribute\('data-time'\)\) \{/.test(stu);
       const ok = timeGate && cellsOnlyWithTime && dateOnly && tickGuard;
       return { ok, detail: JSON.stringify({ timeGate, cellsOnlyWithTime, dateOnly, tickGuard }) };
     });

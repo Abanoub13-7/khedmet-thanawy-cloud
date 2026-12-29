@@ -4418,15 +4418,15 @@ function countdownCase(browser, base, startTime) {
     const out = { errs, startTime };
     try {
       await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
-      await page.waitForSelector('.stu-count', { timeout: 10000 });
-      out.cells = await page.$$eval('.stu-count .cell b', els => els.map(e => ({ id: e.id, t: (e.textContent || '').trim() })));
+      await page.waitForSelector('.count-card, .stu-count', { timeout: 10000 });
+      out.cells = await page.$$eval('.count-card .count-box b, .stu-count .cell b', els => els.map(e => ({ id: e.id, t: (e.textContent || '').trim() })));
       out.ids = out.cells.map(c => c.id);
-      out.text = (await page.$eval('.stu-count', e => (e.textContent || '').replace(/\s+/g, ' ').trim()));
+      out.text = (await page.$eval('.count-card, .stu-count', e => (e.textContent || '').replace(/\s+/g, ' ').trim()));
       out.hasSeparator = /(^|\s):|:\s*$/.test(out.text.replace(/\d{2}:\d{2}(:\d{2})?/g, ''));
       if (startTime) {
-        const before = await page.$$eval('.stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
+        const before = await page.$$eval('.count-card .count-box b, .stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
         await page.waitForTimeout(1400);
-        const after = await page.$$eval('.stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
+        const after = await page.$$eval('.count-card .count-box b, .stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
         out.before = before; out.after = after; out.ticked = before !== after;
       }
     } catch (e) { out.error = String(e && e.message || e); }

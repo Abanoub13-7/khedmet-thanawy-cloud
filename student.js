@@ -174,6 +174,179 @@
   ];
   function dayIndex() { return Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000); }
 
+  /* النسخة اللي Abn بعتها، منقولة كما هي: نفس الأسماء ونفس الترتيب ونفس الـSVG. */
+  const V2_TPL = `<header class="topbar">
+<div class="brand-mark"><img src="assets/logo-khedmet-thanawy-sm.png" alt="شعار خدمة ثانوي"></div>
+<div class="brand-copy"><h1>خدمة ثانوي</h1><p>كنيسة الملكة والأنبا إبرام بالتحدي</p></div>
+<span class="page-pill">صفحة المخدوم</span>
+</header>
+
+<main class="content">
+<section class="flip-wrap" id="sec-home" style="--d:.05s">
+<div class="flip-tilt" id="flipTilt">
+<div class="flip" id="flipCard" role="button" aria-label="بطاقة عضوية المخدوم — دوس لقلبها">
+<div class="face front">
+<svg class="skyline" viewBox="0 0 360 74" preserveAspectRatio="none" aria-hidden="true"><path d="M0 74V52h26V38h10v-9h4V18h5v11h4v9h14v14h30V34h9V22h4V10h5v12h4v12h12v18h34V40h26V28h9V16h4V5h5v11h4v12h11v12h30v12h28V38h10v-9h4V18h5v11h4v9h16v36Z" fill="#081A3C"/></svg>
+<div class="face-in">
+<div class="card-top"><img src="assets/logo-khedmet-thanawy-sm.png" alt=""><span>بطاقتك في الخدمة</span><span class="flip-hint">دوس اقلب البطاقة</span></div>
+<div class="id-row">
+<div class="medal-wrap">
+<div class="medal"><div class="student-photo" role="img" aria-label="الصورة الشخصية للمخدوم"><svg viewBox="0 0 200 200" aria-hidden="true">
+<defs><linearGradient id="phBg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#BFD6F2"/><stop offset=".6" stop-color="#EAF0F8"/><stop offset="1" stop-color="#F3E6C6"/></linearGradient>
+<linearGradient id="phShirt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A4E86"/><stop offset="1" stop-color="#0D2147"/></linearGradient></defs>
+<rect width="200" height="200" fill="url(#phBg)"/>
+<circle cx="162" cy="38" r="24" fill="#E9C46A" opacity=".75"/>
+<path d="M18 200c4-42 38-62 82-62s78 20 82 62Z" fill="url(#phShirt)"/>
+<path d="M82 140h36l-18 24Z" fill="#F3E6C6"/>
+<rect x="88" y="112" width="24" height="34" rx="10" fill="#D99E73"/>
+<ellipse cx="58" cy="88" rx="10" ry="14" fill="#E8AC7E"/>
+<ellipse cx="142" cy="88" rx="10" ry="14" fill="#E8AC7E"/>
+<ellipse cx="100" cy="86" rx="44" ry="50" fill="#F0B98A"/>
+<path d="M53 86C49 44 71 24 100 24s51 20 47 62c-3-24-13-36-29-39-15 8-37 8-51-1-8 7-12 20-14 40Z" fill="#2B1D16"/>
+<ellipse cx="82" cy="90" rx="5" ry="6.5" fill="#241812"/>
+<ellipse cx="118" cy="90" rx="5" ry="6.5" fill="#241812"/>
+<circle cx="83.5" cy="87.5" r="1.6" fill="#fff"/><circle cx="119.5" cy="87.5" r="1.6" fill="#fff"/>
+<path d="M72 78q10-6 20-1M108 77q10-5 20 1" stroke="#2B1D16" stroke-width="4" stroke-linecap="round" fill="none"/>
+<path d="M100 94v10q0 5-6 5" stroke="#C9824F" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+<path d="M84 118q16 13 32 0" stroke="#8A4B2A" stroke-width="4.5" stroke-linecap="round" fill="none"/>
+<ellipse cx="70" cy="108" rx="9" ry="5" fill="#E58E6B" opacity=".55"/>
+<ellipse cx="130" cy="108" rx="9" ry="5" fill="#E58E6B" opacity=".55"/>
+</svg></div></div>
+<span class="av-badge">م</span>
+</div>
+<div style="min-width:0">
+<span class="eyebrow">✦ أهلًا بيك في خدمتك</span>
+<h2>مينا سمير فهمي</h2>
+<div class="chips"><span class="chip">تانية ثانوي</span><span class="chip">تعليم لغات</span></div>
+<span class="exam-pill" id="cardExamPill"><i></i><span id="cardExamPillText">امتحان الميلاد شغال دلوقتي</span></span>
+</div>
+</div>
+<div class="id-stats">
+<div class="id-stat"><b><span>75</span><span style="font-family:Arial,sans-serif;font-size:16px">%</span></b><span>نسبة الحضور</span></div>
+<div class="id-stat"><b>12</b><span>من 16 اجتماع</span></div>
+<div class="id-stat"><b>2</b><span>حضور ورا بعض</span></div>
+</div>
+</div>
+</div>
+<div class="face back">
+<div class="face-in">
+<div class="card-top"><img src="assets/logo-khedmet-thanawy-sm.png" alt=""><span>تفاصيلك بسرعة</span><span class="flip-hint">دوس ارجع</span></div>
+<div class="back-rows">
+<div class="back-row"><span class="ri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg></span><small>نسبة الحضور</small><b class="gold"><span class="ltr">12 / 16</span> · 75%</b></div>
+<div class="back-row"><span class="ri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><small>الاجتماع الجاي</small><b>الجمعة 1 يناير · 6:00 م</b></div>
+<div class="back-row"><span class="ri"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c1 4-4 6-4 10a4.5 4.5 0 0 0 9 0c0-2-1-3.5-2-5-.3 1.2-1 2-2 2.5C13.6 6.6 13 4 12 2Z"/></svg></span><small>سلسلة الحضور</small><b class="gold">آخر اجتماعين حاضر</b></div>
+<div class="back-row"><span class="ri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/></svg></span><small>آخر نتيجة</small><b class="gold"><span class="ltr">18 / 20</span></b></div>
+<div class="back-row"><span class="ri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="m3 8 9 6 9-6"/></svg></span><small>الامتحان</small><b id="backExamState">امتحان الميلاد · شغال دلوقتي</b></div>
+</div>
+<div class="back-foot">
+<div class="fake-qr" aria-hidden="true"><i></i><i></i><i class="off"></i><i></i><i></i><i></i><i class="off"></i><i></i><i class="off"></i><i></i><i class="off"></i><i></i><i></i><i></i><i class="off"></i><i></i><i class="off"></i><i class="off"></i><i></i><i></i><i></i><i></i><i class="off"></i><i></i><i></i></div>
+<p><b>دي بطاقتك انت بس</b><br>متشاركش صفحتك أو الكارنيه بتاعك مع حد.</p>
+</div>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+<div class="msg-strip">
+<span class="mi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-4.6-9.5-9A5.5 5.5 0 0 1 12 6.5 5.5 5.5 0 0 1 21.5 12C19 16.4 12 21 12 21Z"/></svg></span>
+<p><small>رسالة ليك النهاردة يا مينا</small><span id="dailyMsg">وجودك في الاجتماع بيفرق، وآخر اجتماعين حضور ورا بعض بداية حلوة — كمّلها الجمعة الجاية.</span></p>
+<button id="msgBtn">رسالة تانية</button>
+</div>
+
+<section class="card count-card">
+<h3><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>فاضل قد إيه على الاجتماع الجاي؟</h3>
+<div class="count-grid">
+<div class="count-box"><b id="cdD">–</b><span>يوم</span></div>
+<div class="count-box"><b id="cdH">–</b><span>ساعة</span></div>
+<div class="count-box"><b id="cdM">–</b><span>دقيقة</span></div>
+<div class="count-box"><b id="cdS">–</b><span>ثانية</span></div>
+</div>
+<p class="count-note">اجتماع الجمعة <b id="cdDate">1 يناير</b> الساعة <b>6:00 م</b> — مستنينك يا مينا</p>
+</section>
+
+<section class="card" id="sec-journey">
+<h3><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19c6 0 4-8 10-8 4 0 3-4 4-6"/><circle cx="5" cy="19" r="2.2"/><path d="M19 2v7M19 2l4 2.5L19 7"/></svg></span>رحلتك في الاجتماعات</h3>
+<div class="journey" id="journey">
+<svg viewBox="0 0 340 196" preserveAspectRatio="none" aria-hidden="true">
+<path class="jpath-bg" d="M34 148 C92 62 132 168 178 96 C214 40 262 34 308 72"/>
+<path class="jpath" id="jpath" d="M34 148 C92 62 132 168 178 96 C214 40 262 34 308 72"/>
+</svg>
+<div class="jnode bad" style="left:10%;top:75%"><div class="pin">11</div><small>11 ديسمبر</small></div>
+<div class="jnode ok" style="left:37%;top:58%"><div class="pin">18</div><small>18 ديسمبر</small></div>
+<div class="jnode ok" style="left:63%;top:40%"><div class="pin">25</div><small>25 ديسمبر</small></div>
+<div class="jnode next" style="left:88%;top:37%"><div class="pin">1</div><small>الجمعة الجاية</small></div>
+<div class="traveler" id="traveler">م</div>
+</div>
+<div class="journey-legend"><span><i style="background:#2E8B57"></i>حاضر</span><span><i style="background:#C0392B"></i>غائب</span><span><i style="background:#C9973A"></i>الاجتماع الجاي</span></div>
+</section>
+
+<section class="card exam-card" id="sec-exam" data-state="live">
+<div class="exam-flap"></div>
+<div class="exam-seal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v18M7 8h10"/></svg></div>
+<h3 style="margin-top:24px"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="m3 8 9 6 9-6"/></svg></span>ليك امتحان مستنيك<span class="live-badge" id="examBadge"><i></i><span id="examBadgeText">شغال دلوقتي</span></span></h3>
+<div class="exam-name" id="examName">امتحان الميلاد</div>
+<p class="exam-status-line" id="examStatusLine">الامتحان مفتوح، وفاضل على قفله <b id="examTimer">14:32</b></p>
+<div class="exam-progress"><i id="examProgressBar"></i></div>
+<div class="exam-meta"><span>20 سؤال</span><span>20 دقيقة</span><span>ركّز وابدأ على مهلك</span></div>
+<button class="btn-gold" id="examBtn">افتح الامتحان</button>
+</section>
+
+<section class="card" id="sec-badges">
+<h3><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="6"/><path d="m8.5 15-2 6 5.5-3 5.5 3-2-6"/></svg></span>إنجازاتك</h3>
+<div class="badges">
+<button class="badge gold" data-msg="سلسلة حضور: حاضر آخر اجتماعين — كمّل كده يا بطل">
+<span class="medal-b"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2c1 4-4 6-4 10a4.5 4.5 0 0 0 9 0c0-2-1-3.5-2-5-.3 1.2-1 2-2 2.5C13.6 6.6 13 4 12 2Z"/></svg></span>
+<b>سلسلة حضور</b><small>اجتماعين ورا بعض</small></button>
+<button class="badge navy" data-msg="أعلى نتيجة ليك: 18 من 20 في امتحان القديس أثناسيوس">
+<span class="medal-b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 3M17 6h3a3 3 0 0 1-3 3"/></svg></span>
+<b>أعلى نتيجة</b><small>18 / 20</small></button>
+<button class="badge green" data-msg="حضورك 75% — 12 اجتماع من 16">
+<span class="medal-b"><svg viewBox="0 0 24 24" fill="currentColor"><path d="m12 2.5 2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4l-5.9 3.1 1.2-6.5L2.5 9.4l6.6-.9z"/></svg></span>
+<b>نجم الحضور</b><small>75% حضور</small></button>
+</div>
+<div class="milestone">هدفك الجاي: 4 اجتماعات حضور ورا بعض وتوصل <b>80%</b></div>
+</section>
+
+<section class="card" id="sec-challenge">
+<h3><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg></span>تحدي الأسبوع ده</h3>
+<div class="challenge-steps">
+<div class="step done"><span class="box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg></span><p>سلسلة حضور اجتماعين<small>خلصتها — برافو يا مينا</small></p><span class="tag">تم</span></div>
+<div class="step"><span class="box"></span><p>امتحان الميلاد<small>20 سؤال في 20 دقيقة</small></p><span class="tag wait">لسه</span></div>
+<div class="step"><span class="box"></span><p>حضور اجتماع الجمعة<small>1 يناير · 6:00 م</small></p><span class="tag wait">لسه</span></div>
+</div>
+<div class="challenge-bar"><i id="challengeBar"></i></div>
+<p class="count-note">خلصت <b>خطوة من 3</b> — فاضل خطوتين وتكمل تحدي الأسبوع</p>
+</section>
+
+<section class="card" id="sec-calendar">
+<h3><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span>تقويم حضورك — ديسمبر</h3>
+<div class="cal-grid" id="calGrid"></div>
+<div class="cal-legend"><span><i style="background:#2B7A57"></i>حاضر</span><span><i style="background:#C0392B"></i>غائب</span><span><i style="background:#C9973A"></i>الاجتماع الجاي</span><span><i style="background:#fff;box-shadow:inset 0 0 0 2px #14305F"></i>النهاردة</span></div>
+</section>
+
+<section class="card" id="sec-results">
+<h3><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13l2 2 4-4"/></svg></span>نتايجك</h3>
+<div class="grade-row"><div class="t"><b>امتحان القديس أثناسيوس</b><small>15 ديسمبر</small></div><span class="score">18 / 20</span></div>
+<div class="grade-row"><div class="t"><b>امتحان الإيمان</b><small>1 ديسمبر</small></div><span class="score">16 / 20</span></div>
+<div class="grade-row"><div class="t"><b>امتحان الكنيسة</b><small>17 نوفمبر</small></div><span class="score">14 / 20</span></div>
+</section>
+
+<div class="foot">
+<img src="assets/logo-khedmet-thanawy-sm.png" alt="">
+<b>خدمة ثانوي</b> · كنيسة الملكة والأنبا إبرام بالتحدي<br>
+الصفحة دي مخصوصة ليك انت بس، متشاركهاش مع حد.
+</div>
+<div class="toast" id="toast"></div>
+</main>
+
+<nav class="bottom-nav">
+<button class="nav-item active" data-go="sec-home"><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg></span><small>صفحتي</small></button>
+<button class="nav-item" data-go="sec-exam"><span class="nav-dot" id="examNavDot"></span><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13l2 2 4-4"/></svg></span><small>امتحاناتي</small></button>
+<button class="nav-item" data-go="sec-results"><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4a3 3 0 0 0 3 3M17 6h3a3 3 0 0 1-3 3"/></svg></span><small>نتايجي</small></button>
+<button class="nav-item" data-go="sec-journey"><span class="ni"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><small>رحلتي</small></button>
+</nav>`;
+
   function renderHome() {
     const d = HOME, a = d.attendance || {};
     const present = a.present || 0, absent = a.absent || 0, excused = a.excused || 0;
@@ -191,7 +364,6 @@
     const nxTime = nx ? time12(nx.startTime) : '';
     const nxWhen = nx ? [whenAr(nx.date), nxTime].filter(Boolean).join(' · ') : '';
 
-    /* محاولة شغالة: من السيرفر لو عنده الباتش، وإلا من نسخة الجهاز */
     let run0 = runFind(), run = null, act = null;
     if (ACTIVE) {
       act = ACTIVE[0] || null;
@@ -206,179 +378,199 @@
     const st = examState(run, open, upcoming);
     const stLbl = EX_LABEL[st.k];
 
-    /* المسار: آخر الاجتماعات محطات، والجاي محطة دهبية نابضة */
-    const stations = rec.slice().reverse().map(m => {
-      const dt = dateAr(m.date), s = STAT[m.status] || ['—', 'warn'];
-      return `<li class="stn ${s[1]}"><i></i><b>${esc(s[0])}</b><span>${esc(dt.d || '')} ${esc(dt.mo || '')}</span></li>`;
-    }).join('') + (nx ? `<li class="stn next"><i></i><b>الجاي</b><span>${esc(whenAr(nx.date))}</span></li>` : '');
+    rootEl.innerHTML = '<div class="stu-v2">' + V2_TPL + '</div>';
+    const q = s => rootEl.querySelector(s);
+    const qa = s => [...rootEl.querySelectorAll(s)];
+    const set = (s, v) => { const el = q(s); if (el) el.textContent = v; };
 
-    /* تقويم الشهر: أيامه وأسماء أيامه مولدة من التاريخ، مش مكتوبة بإيد */
-    const today = new Date();
-    const y = today.getFullYear(), mo = today.getMonth();
-    const WD = ['أحد', 'اتنين', 'تلات', 'أربع', 'خميس', 'جمعة', 'سبت'];
-    const first = new Date(y, mo, 1).getDay(), dim = new Date(y, mo + 1, 0).getDate();
-    const byDate = {};
-    rec.forEach(m => { if (m.date) byDate[m.date] = m.status; });
-    if (nx) byDate[nx.date] = 'next';
-    const pad = n => (n < 10 ? '0' + n : '' + n);
-    const todayIso = y + '-' + pad(mo + 1) + '-' + pad(today.getDate());
-    let cal = WD.map(w => `<span class="wd">${w}</span>`).join('');
-    for (let i = 0; i < first; i++) cal += '<span class="dy blank"></span>';
-    for (let day = 1; day <= dim; day++) {
-      const iso = y + '-' + pad(mo + 1) + '-' + pad(day);
-      const s = byDate[iso];
-      cal += `<span class="dy${s ? ' ' + (s === 'next' ? 'next' : (STAT[s] || ['', 'warn'])[1]) : ''}${iso === todayIso ? ' today' : ''}">${day}</span>`;
+    /* الهوية */
+    set('.id-row h2', d.name || '');
+    set('.av-badge', initial);
+    const chips = qa('.id-row .chip');
+    if (chips[0]) { if (d.grade) chips[0].textContent = d.grade; else chips[0].remove(); }
+    if (chips[1]) { if (d.education && d.education !== 'عام') chips[1].textContent = 'تعليم ' + d.education; else chips[1].remove(); }
+    const medal = q('.student-photo');
+    if (medal) {
+      if (photo) medal.innerHTML = `<img alt="" src="${esc(photo)}" onerror="this.remove()">`;
+      else medal.innerHTML = `<b class="init">${esc(initial)}</b>`;
     }
-    const monthName = MONTHS[mo] + ' ' + y;
+    /* الأرقام على وش الكارنيه */
+    const stats = qa('.id-stat');
+    if (stats[0]) { stats[0].querySelector('b').innerHTML = (pct == null ? '—' : pct) + '<span style="font-family:Arial,sans-serif;font-size:16px">%</span>'; }
+    if (stats[1]) { stats[1].querySelector('b').textContent = present; stats[1].querySelector('span').textContent = 'من ' + tot + ' اجتماع'; }
+    if (stats[2]) { stats[2].querySelector('b').textContent = streak; }
+    /* شارة الامتحان */
+    const pill = q('#cardExamPill'); const pillT = q('#cardExamPillText');
+    if (pillT) pillT.textContent = stLbl[0];
+    if (pill) { pill.className = 'exam-pill ' + stLbl[1]; }
+    /* ظهر الكارنيه */
+    const rows = qa('.back-row b');
+    if (rows[0]) rows[0].innerHTML = (pct == null ? '—' : '<span class="ltr">' + present + ' / ' + tot + '</span> · ' + pct + '%');
+    if (rows[1]) rows[1].textContent = nxWhen || 'مفيش';
+    if (rows[2]) rows[2].textContent = streak ? 'آخر ' + streak + ' اجتماع حاضر' : 'لسه مفيش سلسلة';
+    if (rows[3]) rows[3].innerHTML = best ? '<span class="ltr">' + best.score + ' / ' + best.max + '</span>' : '—';
+    set('#backExamState', (open[0] && open[0].title ? open[0].title + ' · ' : '') + stLbl[0]);
+    /* الرسالة */
+    set('.msg-strip p small', 'رسالة ليك النهاردة يا ' + fn);
+    set('#dailyMsg', CHEERS[dayIndex() % CHEERS.length](fn));
+    /* العدّاد */
+    const cd = q('.count-card');
+    if (cd) {
+      if (!nx) cd.remove();
+      else {
+        cd.setAttribute('data-date', nx.date || '');
+        cd.setAttribute('data-time', nx.startTime || '');
+        set('#cdDate', whenAr(nx.date));
+        const note = q('.count-note');
+        if (note) note.innerHTML = esc([nx.name, whenAr(nx.date)].filter(Boolean).join(' ')) + (nxTime ? ' الساعة <b>' + esc(nxTime) + '</b>' : '') + ' — مستنينك يا ' + esc(fn);
+        if (!nxTime) {
+          const grid = q('.count-grid');
+          if (grid) grid.innerHTML = `<div class="count-box wide"><b>${esc(whenAr(nx.date))}</b><span>${esc(nx.name || '')}</span></div>`;
+        }
+      }
+    }
+    /* المسار */
+    const jr = q('#journey');
+    if (jr) {
+      qa('#journey .jnode').forEach(n => n.remove());
+      const COORDS = [[10, 75], [37, 58], [63, 40], [88, 37]];
+      const allSt = rec.slice().reverse().map(m => {
+        const dt = dateAr(m.date), s = STAT[m.status] || ['—', 'warn'];
+        return { cls: s[1], pin: dt.d || '', lbl: (dt.d || '') + ' ' + (dt.mo || '') };
+      });
+      if (nx) allSt.push({ cls: 'next', pin: (dateAr(nx.date).d || ''), lbl: whenAr(nx.date) });
+      allSt.forEach((s, i) => {
+        const c = COORDS[Math.min(i, COORDS.length - 1)];
+        const el = document.createElement('div');
+        el.className = 'jnode ' + s.cls;
+        el.style.left = c[0] + '%'; el.style.top = c[1] + '%';
+        el.innerHTML = `<div class="pin">${esc(s.pin)}</div><small>${esc(s.lbl)}</small>`;
+        jr.appendChild(el);
+      });
+      const tr = q('#traveler'); if (tr) tr.textContent = initial;
+      const leg = q('.journey-legend');
+      if (leg && !nx) { /* مفيش محطة جاية: نشيل مفتاح اللون بتاعها */ const n = leg.querySelectorAll('span')[2]; if (n) n.remove(); }
+    } else { const sec = q('#sec-journey'); if (sec) sec.remove(); }
+    /* الامتحان */
+    const ex = q('.exam-card');
+    if (ex) {
+      ex.setAttribute('data-state', st.k);
+      set('#examBadgeText', stLbl[0]);
+      const badge = q('#examBadge'); if (badge) badge.className = 'live-badge ' + stLbl[1];
+      const title = (st.k === 'open' && open[0]) ? open[0].title : (run ? run.title : (st.k === 'soon' && upcoming[0] ? (upcoming[0].title || 'امتحان') : ''));
+      set('#examName', title || 'مفيش امتحان متاح دلوقتي');
+      const line = q('#examStatusLine');
+      const timer = q('#examTimer');
+      if (st.k === 'none') {
+        if (line) line.textContent = 'مفيش امتحان متاح دلوقتي — هنعرفك هنا أول ما ينزل امتحان جديد';
+        if (timer) timer.remove();
+      } else if (st.k === 'running' || st.k === 'closing') {
+        if (line) line.innerHTML = (st.k === 'closing' ? 'خد بالك، فاضل على قفل الامتحان ' : 'الامتحان مفتوح، وفاضل على قفله ') + '<b id="examTimer">' + clockTxt(st.left) + '</b>';
+      } else {
+        if (line) line.textContent = st.k === 'soon' ? 'الامتحان هيفتح ' + (whenAr(upcoming[0] && upcoming[0].opensOn) || 'قريب') : 'الامتحان مفتوح النهاردة';
+        if (timer) timer.remove();
+      }
+      const meta = q('.exam-meta');
+      if (meta) {
+        const exx = (st.k === 'open' && open[0]) ? open[0] : null;
+        meta.innerHTML = (exx && exx.count ? `<span>${esc(exx.count)} سؤال</span>` : '') + (exx && exx.durationMin ? `<span>${esc(exx.durationMin)} دقيقة</span>` : '') + '<span>ركّز وابدأ على مهلك</span>';
+      }
+      const btn = q('#examBtn');
+      if (btn) {
+        if (st.k === 'none') btn.remove();
+        else if (st.k === 'running' || st.k === 'closing') { btn.textContent = st.k === 'closing' ? 'افتح بسرعة قبل ما يخلص' : 'افتح الامتحان'; }
+        else if (st.k === 'soon') { btn.remove(); }
+        else { btn.textContent = 'افتح الامتحان'; btn.setAttribute('data-exam', open[0].id); }
+      }
+      const prog = q('#examProgressBar');
+      if (prog) prog.style.width = (st.k === 'running' || st.k === 'closing') ? Math.max(4, Math.min(100, Math.round(st.left / 600 * 100))) + '%' : '0%';
+    }
+    /* الإنجازات */
+    const badges = qa('.badges .badge');
+    const bData = [
+      { cls: 'gold', t: 'سلسلة حضور', s: streak ? streak + ' ورا بعض' : 'لسه مفيش' },
+      { cls: 'navy', t: 'أعلى نتيجة', s: best ? best.score + ' / ' + best.max : '—' },
+      { cls: 'green', t: 'نجم الحضور', s: pct == null ? '—' : pct + '% حضور' }
+    ];
+    badges.forEach((b, i) => { if (bData[i]) { b.className = 'badge ' + bData[i].cls; const bb = b.querySelector('b'); const ss = b.querySelector('small'); if (bb) bb.textContent = bData[i].t; if (ss) ss.textContent = bData[i].s; } });
+    const mile = q('.milestone');
+    if (mile) mile.innerHTML = goal ? `هدفك الجاي: <b>${goal.need}</b> اجتماع كمان وتوصل <b>${goal.target}%</b>` : 'أول اجتماع مسجّل يبدأ منه الحساب';
+    /* التحدي */
+    const steps = qa('.challenge-steps .step');
+    const sData = [
+      { done: streak >= 2, t: 'سلسلة حضور اجتماعين', s: streak >= 2 ? 'خلصتها — برافو يا ' + fn : 'حاضر في اجتماعين ورا بعض' },
+      { done: !!nx, t: 'حضور اجتماع الجمعة', s: nxWhen || 'مفيش اجتماع جاي مسجّل' },
+      { done: results.length > 0, t: 'سلّمت امتحان', s: results.length ? 'راجع إجاباتك' : 'أول امتحان يفتح، ادخل جرّب' }
+    ];
+    steps.forEach((el, i) => {
+      const s = sData[i]; if (!s) return;
+      el.className = 'step' + (s.done ? ' done' : '');
+      const p = el.querySelector('p'); if (p) p.innerHTML = esc(s.t) + '<small>' + esc(s.s) + '</small>';
+      const tag = el.querySelector('.tag'); if (tag) { tag.textContent = s.done ? 'تم' : 'لسه'; tag.className = 'tag' + (s.done ? '' : ' wait'); }
+    });
+    const doneN = sData.filter(x => x.done).length;
+    const cb = q('#challengeBar'); if (cb) cb.style.width = Math.round(doneN / 3 * 100) + '%';
+    const cn = q('#sec-challenge .count-note');
+    if (cn) cn.innerHTML = `خلصت <b>${doneN} خطوة من 3</b>` + (doneN < 3 ? ` — فاضل ${3 - doneN} وتكمل تحدي الأسبوع` : ' — كمّلت التحدي كله');
+    /* التقويم */
+    const grid = q('#calGrid');
+    if (grid) {
+      const today = new Date(), y = today.getFullYear(), mo = today.getMonth();
+      const WD = ['أحد', 'اتنين', 'تلات', 'أربع', 'خميس', 'جمعة', 'سبت'];
+      const first = new Date(y, mo, 1).getDay(), dim = new Date(y, mo + 1, 0).getDate();
+      const pad = n => (n < 10 ? '0' + n : '' + n);
+      const byDate = {};
+      rec.forEach(m => { if (m.date) byDate[m.date] = m.status; });
+      if (nx) byDate[nx.date] = 'next';
+      const todayIso = y + '-' + pad(mo + 1) + '-' + pad(today.getDate());
+      /* أسماء أيام التقويم وخلاياه بأسماء الكلاسات اللي في ملفه: dow و cal-day */
+      let html = WD.map(w => `<span class="dow">${w}</span>`).join('');
+      for (let i = 0; i < first; i++) html += '<span class="cal-day blank" style="background:transparent"></span>';
+      for (let day = 1; day <= dim; day++) {
+        const iso = y + '-' + pad(mo + 1) + '-' + pad(day);
+        const s = byDate[iso];
+        const fri = new Date(y, mo, day).getDay() === 5 ? ' fri' : '';
+        html += `<span class="cal-day${s ? ' ' + (s === 'next' ? 'next' : (STAT[s] || ['', 'warn'])[1]) : ''}${fri}${iso === todayIso ? ' today' : ''}">${day}</span>`;
+      }
+      grid.innerHTML = html;
+      const h3 = q('#sec-calendar h3');
+      if (h3) h3.innerHTML = h3.innerHTML.replace(/—[^<]*$/, '— ' + MONTHS[mo] + ' ' + y);
+    }
+    /* النتايج */
+    const resSec = q('#sec-results');
+    if (resSec) {
+      if (!results.length) resSec.remove();
+      else {
+        qa('#sec-results .grade-row').forEach(n => n.remove());
+        results.forEach(r => {
+          const dt = dateAr(r.at);
+          const el = document.createElement('div');
+          el.className = 'grade-row';
+          el.innerHTML = `<div class="t"><b>${esc(r.title)}</b><small>${esc((dt.d || '') + ' ' + (dt.mo || ''))}</small></div><span class="score" dir="ltr">${esc(r.score)} / ${esc(r.max)}</span>`;
+          if (r.examId) { const b = document.createElement('button'); b.className = 'stu-rv'; b.setAttribute('data-review', r.examId); b.textContent = 'راجع إجاباتك'; el.appendChild(b); }
+          resSec.appendChild(el);
+        });
+      }
+    }
+    /* نقطة الامتحان على الشريط السفلي */
+    const navEx = qa('.bottom-nav .nav-item')[1];
+    if (navEx && st.k !== 'none') { const i = document.createElement('i'); i.className = 'dot ' + EX_DOT[st.k]; navEx.appendChild(i); }
 
-    const goalTxt = goal ? `لو حضرت ${goal.need} اجتماع كمان توصل ${goal.target}%` : 'أول اجتماع مسجّل يبدأ منه الحساب';
-    const bar = (cls, label, n) => `<div class="stu-bar"><i class="${cls}"></i>${label}<span class="t"><u style="width:${tot ? Math.round(n / tot * 100) : 0}%"></u></span><b>${n}</b></div>`;
-
-    rootEl.innerHTML = `
-      <header class="stu-hero" id="top">
-        <img class="stu-logo" src="assets/logo-khedmet-thanawy-sm.png" alt="">
-        <div class="stu-hero-id">
-          <div class="stu-av ${d.gender === 'ولد' ? 'boy' : d.gender === 'بنت' ? 'girl' : ''}"><b>${esc(initial)}</b>${photo ? `<img alt="" src="${esc(photo)}" onerror="this.remove()">` : ''}</div>
-          <div class="stu-who">
-            <div class="stu-hi">أهلاً يا ${esc(fn)} ${ic(IC.sparkle)}</div>
-            <h1 class="stu-name">${esc(d.name)}</h1>
-            <div class="stu-chips">${d.grade ? `<span class="stu-chip">${esc(d.grade)}</span>` : ''}${d.education && d.education !== 'عام' ? `<span class="stu-chip">تعليم ${esc(d.education)}</span>` : ''}<span class="stu-chip ex ${stLbl[1]}">${stLbl[0]}</span></div>
-          </div>
-        </div>
-        ${nx ? `<div class="stu-next"><span class="ic">${ic(IC.calendar)}</span><span class="lbl">الاجتماع الجاي</span><b>${esc([nx.name, nxWhen].filter(Boolean).join(' · '))}</b></div>` : ''}
-        <div class="stu-hero-num">
-          <div class="stu-hero-ring">${ring(pct)}</div>
-          <div class="stu-hero-txt">
-            <strong>حضورك في الاجتماع</strong>
-            <span>حاضر ${present} · غائب ${absent} · بعذر ${excused}<br>من ${tot} اجتماع مسجّل</span>
-          </div>
-        </div>
-      </header>
-
-      <section class="stu-card lift stu-idcard" id="idCard" tabindex="0" role="button" aria-label="كارنيه العضوية — دوس لتقلبه">
-        <div class="flip">
-          <div class="face front">
-            <div class="medal"><b>${esc(initial)}</b>${photo ? `<img alt="" src="${esc(photo)}" onerror="this.remove()">` : ''}</div>
-            <h2>${esc(d.name)}</h2>
-            <p class="sub">${esc([d.grade, d.education && d.education !== 'عام' ? 'تعليم ' + d.education : ''].filter(Boolean).join(' · '))}</p>
-            <span class="badge ${stLbl[1]}">${stLbl[0]}</span>
-            <div class="nums">
-              <div><b>${pct == null ? '—' : pct + '%'}</b><small>حضورك</small></div>
-              <div><b>${present}</b><small>من ${tot}</small></div>
-              <div><b>${streak}</b><small>ورا بعض</small></div>
-            </div>
-          </div>
-          <div class="face back">
-            <div class="row">${ic(IC.church)}<span>نسبة الحضور</span><b>${pct == null ? '—' : present + '/' + tot + ' · ' + pct + '%'}</b></div>
-            <div class="row">${ic(IC.calendar)}<span>الاجتماع الجاي</span><b>${esc(nxWhen || 'مفيش')}</b></div>
-            <div class="row">${ic(IC.sparkle)}<span>سلسلة الحضور</span><b>${streak}</b></div>
-            <div class="row">${ic(IC.trophy)}<span>آخر نتيجة</span><b>${best ? esc(best.score + ' / ' + best.max) : '—'}</b></div>
-            <div class="row">${ic(IC.exam)}<span>حالة الامتحان</span><b>${stLbl[0]}</b></div>
-            <p class="priv">الكارنيه ده ليك انت بس — متشاركهوش مع حد.</p>
-          </div>
-        </div>
-      </section>
-
-      <section class="stu-card lift">
-        <h2><span class="ic">${ic(IC.sparkle)}</span> رسالتك النهاردة</h2>
-        <p class="stu-msg" id="stuMsg">${esc(CHEERS[dayIndex() % CHEERS.length](fn))}</p>
-        <button type="button" class="stu-btn ghost" id="stuNewMsg">رسالة تانية</button>
-      </section>
-
-      ${nx ? `<section class="stu-card lift">
-        <h2><span class="ic">${ic(IC.calendar)}</span> فاضل على الاجتماع الجاي</h2>
-        <div class="stu-count" data-date="${esc(nx.date)}" data-time="${esc(nx.startTime || '')}">
-          ${nxTime
-        ? `<div class="cell"><b id="cdD">—</b><small>يوم</small></div><div class="cell"><b id="cdH">—</b><small>ساعة</small></div><div class="cell"><b id="cdM">—</b><small>دقيقة</small></div><div class="cell"><b id="cdS">—</b><small>ثانية</small></div>`
-        : `<div class="cell wide"><b>${esc(whenAr(nx.date))}</b><small>${esc(nx.name || '')}</small></div>`}
-        </div>
-        <p class="hint">${nxTime ? 'العدّاد بيشتغل على وقت الاجتماع المسجّل.' : 'مفيش ساعة مسجّلة للاجتماع ده، فبنقولك اليوم بس — مفيش عدّاد بيدّعي حاجة مش موجودة.'}</p>
-      </section>` : ''}
-
-      <section class="stu-card lift" id="exams">
-        <h2><span class="ic">${ic(IC.exam)}</span> امتحاناتك</h2>
-        ${st.k === 'none' ? `<div class="stu-empty"><div class="env">${ic(IC.exam)}</div><p>مفيش امتحان متاح دلوقتي — هنعرفك هنا أول ما ينزل امتحان جديد</p></div>` : ''}
-        ${st.k === 'open' ? open.map(x => `<div class="stu-exam"><h3>${esc(x.title)}</h3>
-          <p>${x.durationMin ? esc(x.durationMin) + ' دقيقة' : ''}${x.count ? ' · ' + x.count + ' سؤال' : ''}</p>
-          <button type="button" class="stu-btn gold" data-exam="${esc(x.id)}">افتح الامتحان</button></div>`).join('') : ''}
-        ${st.k === 'running' || st.k === 'closing' ? `<div class="stu-exam"><h3>${esc(run.title)}</h3>
-          <p>${st.k === 'closing' ? 'خد بالك، فاضل على قفل الامتحان ' + clockTxt(st.left) : 'الامتحان مفتوح، وفاضل على قفله ' + clockTxt(st.left)}</p>
-          <button type="button" class="stu-btn gold" id="exResume">${st.k === 'closing' ? 'افتح بسرعة قبل ما يخلص' : 'افتح الامتحان'}</button></div>` : ''}
-        ${st.k === 'soon' ? `<div class="stu-exam"><h3>${esc(upcoming[0].title || 'امتحان')}</h3><p>الامتحان هيفتح ${esc(whenAr(upcoming[0].opensOn || '') || 'قريب')}</p></div>` : ''}
-      </section>
-
-      ${stations ? `<section class="stu-card lift" id="journey">
-        <h2><span class="ic">${ic(IC.church)}</span> رحلة اجتماعاتك</h2>
-        <ul class="stu-rail">${stations}</ul>
-        <div class="legend"><span class="ok">حاضر</span><span class="bad">غائب</span><span class="warn">بعذر</span><span class="next">الجاي</span></div>
-      </section>` : ''}
-
-      <section class="stu-card lift">
-        <h2><span class="ic">${ic(IC.trophy)}</span> إنجازاتك</h2>
-        <div class="stu-ach">
-          <div><b>${streak}</b><small>حضور ورا بعض</small></div>
-          <div><b>${best ? esc(best.score + '/' + best.max) : '—'}</b><small>أعلى نتيجة</small></div>
-          <div><b>${pct == null ? '—' : pct + '%'}</b><small>نسبة الحضور</small></div>
-        </div>
-        <p class="hint">هدفك الجاي: ${esc(goalTxt)}</p>
-        <div class="stu-bars">
-          ${bar('ok', 'حاضر', present)}
-          ${bar('bad', 'غائب', absent)}
-          ${bar('warn', 'بعذر', excused)}
-        </div>
-        <div class="stu-cheer">${esc(cheer(pct, fn))}</div>
-      </section>
-
-      <section class="stu-card lift">
-        <h2><span class="ic">${ic(IC.sparkle)}</span> تحدي الأسبوع</h2>
-        <ul class="stu-todo">
-          <li class="${streak >= 2 ? 'done' : ''}">${streak >= 2 ? 'تم' : 'لسه'} — سلسلة حضور من اجتماعين</li>
-          <li class="${nx ? 'done' : ''}">${nx ? 'تم' : 'لسه'} — الاجتماع الجاي محدد</li>
-          <li class="${results.length ? 'done' : ''}">${results.length ? 'تم' : 'لسه'} — سلّمت امتحان</li>
-        </ul>
-        <div class="stu-prog"><u style="width:${Math.round(([streak >= 2, !!nx, results.length > 0].filter(Boolean).length) / 3 * 100)}%"></u></div>
-      </section>
-
-      <section class="stu-card lift">
-        <h2><span class="ic">${ic(IC.calendar)}</span> حضورك في ${esc(monthName)}</h2>
-        <div class="stu-cal">${cal}</div>
-      </section>
-
-      ${results.length ? `<section class="stu-card lift" id="res">
-        <h2><span class="ic">${ic(IC.trophy)}</span> نتايجك</h2>
-        ${results.map(r => `<div class="stu-grade"><div class="t"><b>${esc(r.title)}</b><small>${esc(dateAr(r.at).d || '')} ${esc(dateAr(r.at).mo || '')}</small></div><span class="sc" dir="ltr">${r.score} / ${r.max}</span>${r.examId ? `<button type="button" class="stu-rv" data-review="${esc(r.examId)}">راجع إجاباتك</button>` : ''}</div>`).join('')}
-      </section>` : ''}
-
-      <nav class="stu-tabs">
-        <a href="#top" class="on">صفحتي</a>
-        <a href="#exams">امتحاناتي${st.k !== 'none' ? `<i class="dot ${EX_DOT[st.k]}"></i>` : ''}</a>
-        <a href="#res">نتايجي</a>
-        <a href="#journey">رحلتي</a>
-      </nav>
-
-      <p class="stu-foot"><b>خدمة ثانوي</b> · الصفحة دي مخصوصة ليك انت بس، متشاركهاش مع حد.</p>`;
-
-    /* الحركة بعد أول رسم: مفيش حاجة مخفية قبل الكلاس */
+    /* ---------- السلوك ---------- */
     try { rootEl.classList.add('stu-anim'); requestAnimationFrame(() => requestAnimationFrame(() => rootEl.classList.add('stu-in'))); } catch (_) { }
-    try { tiltHero(); } catch (_) { }
-
-    /* الكارنيه بينقلب بالدوس أو بالكيبورد */
-    const card = document.getElementById('idCard');
+    const card = q('#flipCard');
     if (card) {
       const flip = () => card.classList.toggle('flipped');
       card.addEventListener('click', () => flip());
       card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
     }
-    /* رسالة تانية */
     let mi = 0;
-    const mb = document.getElementById('stuNewMsg'), msg = document.getElementById('stuMsg');
+    const mb = q('#msgBtn'), msg = q('#dailyMsg');
     if (mb && msg) mb.addEventListener('click', () => { mi++; msg.textContent = CHEERS[(dayIndex() + mi) % CHEERS.length](fn); });
-
-    /* عدّاد الاجتماع الجاي: بيشتغل بس لما فيه وقت مسجّل */
-    const cd = rootEl.querySelector('.stu-count');
-    if (cd && cd.getAttribute('data-time')) {
-      const at = new Date(cd.getAttribute('data-date') + 'T' + cd.getAttribute('data-time') + ':00');
-      const put = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+    const cdc = q('.count-card');
+    if (cdc && cdc.getAttribute('data-time')) {
+      const at = new Date(cdc.getAttribute('data-date') + 'T' + cdc.getAttribute('data-time') + ':00');
+      const put = (id, v) => { const el = q('#' + id); if (el) el.textContent = v; };
       const tickCd = () => {
         const left = Math.max(0, Math.round((at.getTime() - Date.now()) / 1000));
         put('cdD', Math.floor(left / 86400)); put('cdH', Math.floor((left % 86400) / 3600));
@@ -386,44 +578,41 @@
       };
       tickCd(); setInterval(tickCd, 1000);
     }
-
-    /* بوابة الدخول: أول مرة بس، وبس لو الحركة مسموحة. مفيش حاجة بتختفي وراها لو الحركة
-       معطلة أو الجهاز ضعيف، وفي كل الأحوال بتفتح لوحدها بعد 6 ثواني. */
-    try {
-    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const weak = (navigator.hardwareConcurrency || 4) <= 2 || (navigator.deviceMemory || 4) <= 2;
-    let seen = false; try { seen = localStorage.getItem('kt_gate_seen') === '1'; } catch (_) { }
-    if (!reduce && !weak && !seen) {
-      const g = document.createElement('div');
-      g.className = 'stu-gate';
-      g.innerHTML = `<div class="doors"><i></i><i></i></div><div class="gate-txt"><img src="assets/logo-khedmet-thanawy-sm.png" alt=""><b>أهلًا يا ${esc(fn)}</b><small>دوس في أي مكان</small></div>`;
-      rootEl.appendChild(g);
-      const open = () => {
-        if (g.classList.contains('open')) return;
-        g.classList.add('open');
-        try { localStorage.setItem('kt_gate_seen', '1'); } catch (_) { }
-        setTimeout(() => g.remove(), 900);
-      };
-      g.addEventListener('click', open);
-      setTimeout(open, 6000);
-    }
-    } catch (_) { }
-
-    const rb = document.getElementById('exResume');
-    if (rb) rb.addEventListener('click', () => { if (ACTIVE && act) startExam(act.examId, rb); else resumeExam(run); });
-    rootEl.querySelectorAll('[data-review]').forEach(b => b.addEventListener('click', () => openReview(b.getAttribute('data-review'))));
-    /* بدء الامتحان خطوتين دايمًا: أول دوسة بتفتح تأكيد، والتانية هي اللي بتبدأ */
-    rootEl.querySelectorAll('[data-exam]').forEach(b => b.addEventListener('click', () => {
-      const id = b.getAttribute('data-exam');
-      const box = b.closest('.stu-exam') || b.parentNode;
-      if (box.querySelector('.stu-confirm')) return;
-      const c = document.createElement('div');
-      c.className = 'stu-confirm';
-      c.innerHTML = `<p>الامتحان هيبدأ وقته من دلوقتي. متأكد؟</p><button type="button" class="stu-btn gold" data-go="1">ابدأ الامتحان دلوقتي</button><button type="button" class="stu-btn ghost" data-back="1">رجوع</button>`;
-      box.appendChild(c);
-      c.querySelector('[data-go]').addEventListener('click', () => startExam(id));
-      c.querySelector('[data-back]').addEventListener('click', () => c.remove());
+    qa('.bottom-nav .nav-item').forEach(b => b.addEventListener('click', () => {
+      const id = b.getAttribute('data-go');
+      const target = id && document.getElementById(id);
+      if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
+    const rb = q('#examBtn');
+    if (rb) rb.addEventListener('click', e => {
+      if (rb.getAttribute('data-exam')) {
+        /* بدء الامتحان خطوتين دايمًا */
+        if (q('.stu-confirm')) return;
+        const c = document.createElement('div');
+        c.className = 'stu-confirm';
+        c.innerHTML = '<p>الامتحان هيبدأ وقته من دلوقتي. متأكد؟</p><button type="button" class="stu-btn gold" data-go="1">ابدأ الامتحان دلوقتي</button><button type="button" class="stu-btn ghost" data-back="1">رجوع</button>';
+        rb.parentNode.appendChild(c);
+        c.querySelector('[data-go]').addEventListener('click', () => startExam(rb.getAttribute('data-exam')));
+        c.querySelector('[data-back]').addEventListener('click', () => c.remove());
+      } else if (ACTIVE && act) startExam(act.examId, rb);
+      else resumeExam(run);
+    });
+    qa('[data-review]').forEach(b => b.addEventListener('click', () => openReview(b.getAttribute('data-review'))));
+    /* بوابة الدخول: أول مرة بس، وبس لو الحركة مسموحة، وبتفتح لوحدها كمان */
+    try {
+      const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const weak = (navigator.hardwareConcurrency || 4) <= 2 || (navigator.deviceMemory || 4) <= 2;
+      let seen = false; try { seen = localStorage.getItem('kt_gate_seen') === '1'; } catch (_) { }
+      if (!reduce && !weak && !seen) {
+        const g = document.createElement('div');
+        g.className = 'stu-gate';
+        g.innerHTML = '<div class="doors"><i></i><i></i></div><div class="gate-txt"><img src="assets/logo-khedmet-thanawy-sm.png" alt=""><b>أهلًا يا ' + esc(fn) + '</b><small>دوس في أي مكان</small></div>';
+        rootEl.appendChild(g);
+        const open = () => { if (g.classList.contains('open')) return; g.classList.add('open'); try { localStorage.setItem('kt_gate_seen', '1'); } catch (_) { } setTimeout(() => g.remove(), 900); };
+        g.addEventListener('click', open);
+        setTimeout(open, 6000);
+      }
+    } catch (_) { }
   }
 
   /* ---------- الامتحان ---------- */
