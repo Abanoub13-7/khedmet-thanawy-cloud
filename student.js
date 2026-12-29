@@ -90,6 +90,14 @@
     try { wd = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'][new Date(iso + 'T00:00:00').getDay()] || ''; } catch (_) { }
     return [wd, dt.d, dt.mo].filter(Boolean).join(' ');
   }
+  /* الوقت زي ما التطبيق بيقولو: 6:00 م مش 18:00 — بأرقام لاتينية زي باقي الصفحة. */
+  function time12(t) {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(t || '').trim());
+    if (!m) return '';
+    let h = +m[1]; const suffix = h >= 12 ? 'م' : 'ص';
+    h = h % 12 || 12;
+    return h + ':' + m[2] + ' ' + suffix;
+  }
 
   function ring(pct) {
     const r = 44, c = 2 * Math.PI * r, off = pct == null ? c : c * (1 - Math.min(100, pct) / 100);
@@ -154,7 +162,7 @@
             <div class="stu-chips">${d.grade ? `<span class="stu-chip">${esc(d.grade)}</span>` : ''}${d.education && d.education !== 'عام' ? `<span class="stu-chip">تعليم ${esc(d.education)}</span>` : ''}</div>
           </div>
         </div>
-        ${d.next ? `<div class="stu-next"><span class="ic">${ic(IC.calendar)}</span> الاجتماع الجاي <b>${esc([d.next.name, whenAr(d.next.date), d.next.startTime].filter(Boolean).join(' · '))}</b></div>` : ''}
+        ${d.next ? `<div class="stu-next"><span class="ic">${ic(IC.calendar)}</span><span class="lbl">الاجتماع الجاي</span><b>${esc([d.next.name, whenAr(d.next.date), time12(d.next.startTime)].filter(Boolean).join(' · '))}</b></div>` : ''}
         <div class="stu-hero-num">
           <div class="stu-hero-ring">${ring(pct)}</div>
           <div class="stu-hero-txt">

@@ -189,8 +189,11 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 }
 
 /* شريط «الاجتماع الجاي»: الحاجة الوحيدة اللي بتتكلم عن اللي جاي على صفحة كلها بتبص لفوق. */
-.stu-next{margin-top:16px;display:flex;align-items:center;gap:9px;font-size:13.5px;color:#F4EBD3;background:rgba(233,196,106,.14);border:1px solid rgba(233,196,106,.38);border-radius:14px;padding:10px 13px}
+.stu-next{margin-top:16px;display:flex;align-items:center;flex-wrap:wrap;gap:6px 9px;font-size:13.5px;color:#F4EBD3;background:rgba(233,196,106,.14);border:1px solid rgba(233,196,106,.38);border-radius:14px;padding:10px 13px}
 .stu-next .ic{width:18px;height:18px;display:inline-grid;place-items:center;color:#E9C46A;flex:0 0 auto}
 .stu-next .ic .sic{width:18px;height:18px}
-.stu-next b{margin-inline-start:auto;color:#fff;font-weight:800}
+.stu-next .lbl{white-space:nowrap}
+/* القيمة سطر واحد ما بيتقسمش: «6:00 م» لما السطر بيتكسر بتبقى «م» لوحدها في سطر تحته */
+.stu-next b{margin-inline-start:auto;color:#fff;font-weight:800;white-space:nowrap}
+@media (max-width:480px){ .stu-next b{flex:1 1 100%;margin-inline-start:0;text-align:start} }
 @media (min-width:820px){ .stu-next{grid-column:1/-1;margin-top:0} }
