@@ -13,7 +13,7 @@
 import http from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { ROOT, createRun } from '../lib/harness.mjs';
+import { ROOT, createRun, read } from '../lib/harness.mjs';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -208,6 +208,193 @@ async function offlineSettingsCase(browser, base) {
     const details = await p.evaluate(() => { const b = document.getElementById('storageInfo'); const d = b && b.querySelector('details'); return d ? (d.textContent || '') : ''; });
     return { said: text.includes('\u0645\u0634 \u0645\u062a\u0627\u062d \u0628\u062f\u0648\u0646 \u0646\u062a'), ms, hasVersion: /\d+\.\d+\.\d+/.test(details), card: text.replace(/\s+/g, ' ').slice(0, 140) };
   } finally { try { await ctx.close(); } catch (_) { } }
+}
+
+/* ---------- I460/I461: الامتحان الحقيقي من صفحة المخدوم ----------
+   student.js كله closure واحد من غير أي نقطة دخول مصدّرة، فالسؤال «الامتحان بيمشي
+   من أوله لآخره؟» ما ينفعش يتجاوب عليه بنداء دالة في sandbox: لازم الصفحة نفسها،
+   والأزرار الحقيقية، والسيرفر بيترد عليه على حدود الشبكة (نفس حدود التسجيل والدخول
+   اللي الطبقة دي بتشتغل عليها). الفحص بيحل امتحان كامل: يبدأ، يجاوب، الحفظ التلقائي
+   يوصل للسيرفر، يسلّم بالزرار، ويشوف درجته. والحالة التانية: الوقت بيخلص لوحده
+   فالصفحة بتسلّم من غير ما تسأل حد. */
+function studentExamCase(browser, base, o) {
+  const QUESTIONS = [
+    { text: 'عاصمة مصر هي؟', type: 'mcq', options: ['الإسكندرية', 'القاهرة', 'أسوان'], correct: 1 },
+    { text: 'الصلاة أهم من الدراسة', type: 'tf', options: ['صح', 'غلط'], correct: 0 },
+  ];
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const calls = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const req = route.request();
+      const u = new URL(req.url());
+      const name = (u.pathname.split('/rpc/')[1] || '').trim();
+      let body = null; try { body = req.postDataJSON(); } catch (_) { }
+      calls.push({ name, body });
+      let data = {};
+      if (name === 'kt_exam_active') data = { active: [] };
+      else if (name === 'kt_student_home') {
+        data = {
+          name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'عام', photo: null,
+          attendance: { present: 3, absent: 1, excused: 0, recent: [] },
+          exams: [{ id: 'E-1', title: 'امتحان الترم', count: QUESTIONS.length, durationMin: 10, status: 'open' }],
+          results: [],
+        };
+      } else if (name === 'kt_exam_start') {
+        data = { attemptId: 'A-GATE-1', title: 'امتحان الترم', durationMin: 10, secondsLeft: o.secondsLeft, questions: QUESTIONS, answers: {} };
+      } else if (name === 'kt_exam_save') data = { ok: true };
+      else if (name === 'kt_exam_submit') data = { score: 2, max: 2 };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const page = await ctx.newPage();
+    const dialogs = [];
+    page.on('dialog', async d => { dialogs.push(d.message()); await d.accept(); });
+    const pageErrors = [];
+    page.on('pageerror', e => pageErrors.push(e.message));
+    const seen = { home: false, questions: 0, selected: 0, result: '', timer: '' };
+    const waitFor = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await page.waitForTimeout(100); } return fn(); };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('[data-exam="E-1"]', { timeout: 10000 });
+      seen.home = true;
+      await page.click('[data-exam="E-1"]');
+      await page.waitForSelector('.ex-q', { timeout: 10000 });
+      seen.questions = await page.$$eval('.ex-q', els => els.length);
+      for (const [q, opt] of o.pick) await page.click('.ex-opt[data-q="' + q + '"][data-o="' + opt + '"]');
+      seen.selected = await page.$$eval('.ex-opt.sel', els => els.length);
+      /* الحفظ التلقائي (markDirty → flushSave بعد 1.2 ثانية) لازم يوصل السيرفر */
+      await waitFor(() => calls.some(c => c.name === 'kt_exam_save'), 6000);
+      seen.timer = await page.evaluate(() => (document.getElementById('exTimer') || {}).textContent || '');
+      if (o.auto) {
+        await waitFor(() => calls.some(c => c.name === 'kt_exam_submit'), (o.secondsLeft + 12) * 1000);
+      } else {
+        await page.click('#exSubmit');
+        await waitFor(() => calls.some(c => c.name === 'kt_exam_submit'), 8000);
+      }
+      await page.waitForTimeout(600);
+      seen.result = await page.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 160));
+      seen.timerAfter = await page.evaluate(() => (document.getElementById('exTimer') || {}).textContent || '');
+    } finally { try { await ctx.close(); } catch (_) { } }
+    const saves = calls.filter(c => c.name === 'kt_exam_save');
+    const submits = calls.filter(c => c.name === 'kt_exam_submit');
+    return {
+      seen, dialogs, pageErrors,
+      saveAnswers: saves.length ? (saves[saves.length - 1].body || {}).p_answers || {} : null,
+      submitAnswers: submits.length ? (submits[submits.length - 1].body || {}).p_answers || {} : null,
+      submitAttempt: submits.length ? (submits[submits.length - 1].body || {}).p_attempt_id || '' : '',
+    };
+  })();
+}
+
+/* ---------- I461: التطبيق رجع للمقدمة، والشغل اللي على الجهاز لازم يطلع ----------
+   التطبيق في الخلفية بيضيّع حدث online، وتيمر إعادة المحاولة مش بيشتغل وهو متجمّد،
+   فالشغل اللي اتسجل من غير نت بيفضل على الجهاز. الفحص بيعمل ده على صفحة حقيقية:
+   يفتح التطبيق على نسخة محفوظة (الطريق اللي الخادم بيسلكه فعلًا)، يعدّل وهو مقفول
+   عن السيرفر، يستنى لحد ما تكون إعادة المحاولة التلقائية بعيدة (15 ثانية)، وبعدين
+   يرجّع التطبيق للمقدمة والنت شغّال — والسيرفر لازم يستقبل العملية. الخادم (servant)
+   مقصود: مسار app.js بيرجع بدري لغير الأمين، فالمسار الوحيد اللي بيشتغل هنا هو
+   مسار save-state نفسه. */
+function foregroundResyncCase(browser, base) {
+  const WINDOW_MS = 4000;   /* مدة الرصد بعد الرجوع */
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    let online = false;
+    const server = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const req = route.request();
+      const u = new URL(req.url());
+      const name = (u.pathname.split('/rpc/')[1] || u.pathname).trim();
+      if (!online) { server.push({ name, blocked: true }); return route.abort(); }
+      let body = null; try { body = req.postDataJSON(); } catch (_) { }
+      server.push({ name, blocked: false, body });
+      const data = name === 'kt_apply' ? { ok: true, ops: 1, revs: [] }
+        : name === 'kt_pull' ? { students: [], servants: [], meetings: [], attendance: [], outreach: [], rounds: [], roundItems: [], auditLog: [], settings: {} }
+          : {};
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const uid = 'u-resync-check';
+    await ctx.addInitScript(({ uid }) => {
+      /* الدخول والسيرفر حدود الطبقة دي: مفيش Supabase حقيقي هنا، فالجلسة بترد على
+         getSession زي ما coldOpenCase بيعمل مع KTDB.session — والباقي كود التطبيق. */
+      const wrap = c => {
+        const sess = { access_token: 'tok', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: { id: uid, email: 'offline@example.test', aud: 'authenticated', role: 'authenticated' } };
+        try { c.auth.getSession = async () => ({ data: { session: sess }, error: null }); } catch (_) { }
+        const realRpc = c.rpc.bind(c);
+        window.__rpc = [];
+        c.rpc = (n, a) => { try { window.__rpc.push(n); } catch (_) { } return realRpc(n, a); };
+        return c;
+      };
+      let real;
+      Object.defineProperty(window, 'supabase', {
+        configurable: true,
+        get() { return real; },
+        set(v) { real = v; if (v && typeof v.createClient === 'function') { const rc = v.createClient.bind(v); v.createClient = (...args) => wrap(rc(...args)); } },
+      });
+      /* الخلفية: العلامة اللي المتصفح بيقراها من غير ما الصفحة تتقفل. الحدث نفسه حقيقي. */
+      window.__HIDDEN = false;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__HIDDEN });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (window.__HIDDEN ? 'hidden' : 'visible') });
+    }, { uid });
+    const page = await ctx.newPage();
+    const seen = {};
+    try {
+      await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('#dashboardView', { timeout: 15000 });
+      await page.evaluate(async ({ uid }) => {
+        const me = { userId: uid, role: 'servant', servantId: 'V1', name: 'خادم أول', canManageAccounts: false };
+        localStorage.setItem('kt-session-uid-v1', uid);
+        localStorage.setItem('kt-account-scope-v1', uid);
+        localStorage.setItem('kt-me-cache-v1', JSON.stringify(me));
+        await window.KTDB.snapshotSave({
+          uid, role: 'servant', me, at: new Date().toISOString(), appVersion: 'gate', dataVersion: 8, counts: { students: 1 },
+          data: { version: 8, students: [{ id: 'S-1', name: 'مينا', grade: 'أولى ثانوي', active: true }], meetings: [], servants: [{ id: 'V1', name: 'خادم أول', active: true }], attendance: [], outreach: [], settings: {}, auditLog: [] },
+        });
+      }, { uid });
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 });
+      seen.boot = await page.evaluate(() => ({
+        admin: window.KTRole.isAdmin(), saveState: !!document.getElementById('saveState'),
+        students: (window.KTData.state.students || []).length,
+      }));
+      /* تعديل حقيقي على الجهاز والسيرفر مقفول: بيتحفظ في الطابور، مش بيضيع */
+      seen.edit = await page.evaluate(async () => {
+        window.KTData.state.students[0].name = 'مينا بعد التعديل';
+        try { window.markAllDirty(); } catch (_) { }
+        const r = await window.KTData.commitQueued();
+        return { ok: !!(r && r.ok), kind: (r && r.kind) || '', count: window.KTData.pendingInfo().count, bar: ((document.getElementById('saveState') || {}).textContent || '').slice(0, 90) };
+      });
+      /* نستنى لحد ما إعادة المحاولة التلقائية تبقى بعيدة (تاني محاولة عند 5 ثواني، اللي بعدها 15)،
+         وإلا الفحص ما بيثبتش إن اللي بعت هو الرجوع للمقدمة مش التيمر. */
+      const t0 = Date.now();
+      while (Date.now() - t0 < 14000) {
+        const r = await page.evaluate(() => (window.KTData.retryState ? window.KTData.retryState() : null));
+        if (r && r.tries >= 2) break;
+        await page.waitForTimeout(250);
+      }
+      seen.beforeReturn = await page.evaluate(() => ({ count: window.KTData.pendingInfo().count, retry: window.KTData.retryState ? window.KTData.retryState() : null }));
+      seen.windowMs = WINDOW_MS;
+      seen.sentWhileOffline = server.filter(c => c.name === 'kt_apply' && !c.blocked).length;
+      online = true;
+      await page.evaluate(() => { window.__rpc = []; });
+      const t1 = Date.now();
+      await page.evaluate(() => { window.__HIDDEN = true; document.dispatchEvent(new Event('visibilitychange')); window.__HIDDEN = false; document.dispatchEvent(new Event('visibilitychange')); });
+      let flushedMs = -1;
+      /* نافذة الرصد: أي إرسال جوّاها لازم يكون من مسار الرجوع مش من التيمر — والخطوة
+         بتتأكد من العلاقة دي بنفسها (بتقرا BACKOFF_MS الحقيقي من data-service.js). */
+      for (let i = 0; i < Math.round(WINDOW_MS / 100); i++) {
+        if (server.some(c => c.name === 'kt_apply' && !c.blocked)) { flushedMs = Date.now() - t1; break; }
+        await page.waitForTimeout(100);
+      }
+      await page.waitForTimeout(500);
+      seen.return = {
+        flushedMs,
+        pending: await page.evaluate(() => window.KTData.pendingInfo().count),
+        bar: await page.evaluate(() => ((document.getElementById('saveState') || {}).textContent || '').trim()),
+        sent: server.filter(c => c.name === 'kt_apply' && !c.blocked).map(c => JSON.stringify(c.body || {}).slice(0, 300)),
+      };
+    } finally { try { await ctx.close(); } catch (_) { } }
+    return seen;
+  })();
 }
 
 /* opts.only: قائمة IDs لتشغيل جزء من الطبقة محليًا أثناء التطوير.
@@ -3512,6 +3699,54 @@ export async function runBrowser(opts = {}) {
         ok: hasSession && seeded && saved.ok && !!carried && carried.S1 === 20 && same,
         detail: JSON.stringify({ hasSession, saved, bodies: bodies.length, carried: carried ? { S1: carried.S1, S2: carried.S2 } : null, here: cmp.here, there: cmp.there }),
       };
+    });
+
+    /* ---------- 2.11.x: الامتحان الحقيقي، والرجوع للمقدمة ---------- */
+    await step('I460', 'a student starts a real exam, answers it, and submits it from the page: the answers reach the server and the score comes back', async () => {
+      const res = await studentExamCase(browser, base, { secondsLeft: 600, pick: [[0, 1], [1, 0]], auto: false });
+      const a = res.submitAnswers || {}, s = res.saveAnswers || {};
+      const ok = res.seen.home && res.seen.questions === 2 && res.seen.selected === 2
+        && !!res.saveAnswers && s['0'] === 1 && s['1'] === 0            /* الحفظ التلقائي وصل بإجاباته */
+        && res.dialogs.length === 1 && /تسلّم/.test(res.dialogs[0] || '')
+        && res.submitAttempt === 'A-GATE-1' && a['0'] === 1 && a['1'] === 0
+        && /2 \/ 2/.test(res.seen.result) && !res.pageErrors.length;
+      return { ok, detail: JSON.stringify({ seen: res.seen, dialogs: res.dialogs, saved: res.saveAnswers, sent: res.submitAnswers, attempt: res.submitAttempt, errs: res.pageErrors.slice(0, 2) }) };
+    });
+
+    await step('I461', 'when the exam time runs out the page submits by itself, with no confirmation and the answers it already has', async () => {
+      const res = await studentExamCase(browser, base, { secondsLeft: 2, pick: [[0, 1]], auto: true });
+      const a = res.submitAnswers || {};
+      const ok = res.seen.home && res.seen.questions === 2 && res.seen.selected === 1
+        && res.dialogs.length === 0                                     /* الوقت خلص: مفيش سؤال للمخدوم */
+        && res.submitAttempt === 'A-GATE-1' && a['0'] === 1 && !('1' in a)
+        && /2 \/ 2/.test(res.seen.result) && /^00:0[0-3]$/.test(res.seen.timer) && !res.pageErrors.length;
+      return { ok, detail: JSON.stringify({ seen: res.seen, dialogs: res.dialogs, sent: res.submitAnswers, attempt: res.submitAttempt, errs: res.pageErrors.slice(0, 2) }) };
+    });
+
+    /* I462: العلاقة اللي بتخلّي الفحص بيفرّق — نافذة الرصد لازم تكون أقصر من الـbackoff
+       اللي الحالة مستنياها فعلًا، وإلا الإرسال جوّه النافذة ممكن يكون من التيمر والفحص
+       يبقى أخضر وهو بيقيس حاجة تانية. الرقمين (nextTimerMs وwindowMs) بيطلعوا في تفصيل
+       الفحص، والخطوة بتقرا BACKOFF_MS من data-service.js بدل ما تفترضه.
+       الطفرة اللي بتثبت ده: BACKOFF_MS[2] من 15000 لـ3000 ← الفحص بيسقط على
+       timerOutsideWindow. والطفرة الأصلية (شيل retry(true) من onReturn) لسه بتسقطه —
+       والتانية هي اللي بتخلّي الأولى معناها حقيقي. */
+    await step('I462', 'a servant coming back to the app sends the edits waiting on the device, without pressing retry', async () => {
+      const res = await foregroundResyncCase(browser, base);
+      const carried = res.return.sent.join(' ').indexOf('مينا بعد التعديل') >= 0;
+      /* العلاقة اللي بتخلّي الفحص بيفرّق: الإرسال اللي جوّه نافذة الرصد ما ينفعش يكون من
+         التيمر. ده كان مفترضًا من غير ما يتأكد منه، فأي تغيير في الـbackoff كان بيخلّي
+         الفحص أخضر وهو بيقيس التيمر. بنقرا BACKOFF_MS الحقيقي من data-service.js وبنطلب
+         إن المحاولة التلقائية الجاية أبعد من نافذة الرصد. */
+      const backoff = (() => { const m = /const BACKOFF_MS = \[([^\]]+)\]/.exec(read('data-service.js')); return m ? m[1].split(',').map(x => Number(String(x).trim())).filter(n => n > 0) : []; })();
+      const tries = (res.beforeReturn.retry && res.beforeReturn.retry.tries) || 0;
+      const nextTimerMs = backoff.length ? backoff[Math.min(tries, backoff.length - 1)] : 0;
+      const timerOutsideWindow = nextTimerMs > res.windowMs;
+      const ok = res.boot.admin === false && res.boot.saveState && res.boot.students === 1
+        && res.edit.ok === false && res.edit.count === 1 && /تعديل محفوظ على الجهاز/.test(res.edit.bar)
+        && res.beforeReturn.count === 1 && res.beforeReturn.retry && res.beforeReturn.retry.tries >= 2
+        && res.sentWhileOffline === 0 && timerOutsideWindow
+        && res.return.flushedMs >= 0 && carried && res.return.pending === 0 && res.return.bar === '';
+      return { ok, detail: JSON.stringify({ boot: res.boot, edit: res.edit, beforeReturn: res.beforeReturn, offline: res.sentWhileOffline, flushedMs: res.return.flushedMs, nextTimerMs, windowMs: res.windowMs, pending: res.return.pending, bar: res.return.bar, carried }) };
     });
   } finally {
     try { if (ctx) await ctx.close(); } catch { /* ignore */ }
