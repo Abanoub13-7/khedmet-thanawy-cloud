@@ -21,11 +21,12 @@
   const HIST_LBL = { present: 'حاضر', absent: 'غائب', excused: 'معتذر', unrecorded: 'غير مسجَّل' };
 
   const P = { view: 'cards', sort: 'name', group: false, quick: '' };
-  try { Object.assign(P, JSON.parse(localStorage.getItem(PKEY) || '{}')); } catch (e) { /* تفضيلات تالفة: نتجاهلها */ }
+  let _saved = {}; try { _saved = JSON.parse(localStorage.getItem(PKEY) || '{}') || {}; Object.assign(P, _saved); } catch (e) { /* تفضيلات تالفة: نتجاهلها */ }
   if (!['cards', 'table'].includes(P.view)) P.view = 'cards';
   if (!['name', 'pct-asc', 'pct-desc', 'bday', 'new'].includes(P.sort)) P.sort = 'name';
   if (!QUICK.some(q => q[0] === P.quick)) P.quick = '';
-  P.group = !!P.group;
+  /* التجميع حسب الصف افتراضيًا للأمين؛ الخادم يشوف صفوفه بس فالتجميع عنده تكرار بلا فايدة. */
+  P.group = ('group' in _saved) ? !!P.group : isAdmin();
   const savePrefs = () => { try { localStorage.setItem(PKEY, JSON.stringify(P)); } catch (e) { /* تخزين غير متاح */ } };
 
   const S = { shown: new Set(), ignoreQuick: false, built: false, kv: {}, lastMode: '' };
@@ -99,8 +100,6 @@
   }
   function chips(s) {
     return '<span class="chip navy">' + esc(s.grade || 'بلا صف') + '</span>'
-      + (s.education ? '<span class="chip">تعليم ' + esc(s.education) + '</span>' : '')
-      + (s.gender === 'ولد' ? '<span class="chip boy">ولد</span>' : s.gender === 'بنت' ? '<span class="chip girl">بنت</span>' : '')
       + (s.active === false ? '<span class="chip orange">غير نشط</span>' : '');
   }
   function actions(s, i) {
@@ -111,19 +110,24 @@
       + (i.tel ? '<a class="sd-btn icon" href="' + esc(i.tel) + '" aria-label="اتصال بـ ' + esc(KTText.name(s)) + '">' + ico('i-phone') + '</a>' : '')
       + '</div>';
   }
+  /* الكارت المصغّر: الصورة أو الحرف، الاسم، الصف، الانتظام، وزرّان — الباقي في الملف.
+     للخادم مفيش صورة أصلًا (السيرفر بيشيلها)، فالحرف هو الحالة الوحيدة اللي هيشوفها، وبيترسم
+     بنفس الثقل البصري اللي الصورة بتاخده عند الأمين. */
   function card(s, n, fresh) {
     const i = info(s); const pct = i.pct == null ? '—' : Math.round(i.pct);
-    const soon = i.bd && i.bd.days <= BDAY_SOON;
+    const nm = esc(KTText.name(s));
+    const contact = i.waUrl
+      ? '<a class="sd-btn icon wa" href="' + esc(i.waUrl) + '" target="_blank" rel="noopener" aria-label="فتح محادثة واتساب مع ' + nm + '">' + ico('i-wa') + '</a>'
+      : (i.tel ? '<a class="sd-btn icon" href="' + esc(i.tel) + '" aria-label="اتصال بـ ' + nm + '">' + ico('i-phone') + '</a>' : '');
     return '<article class="sd-card t-' + i.cat + (s.active === false ? ' inactive' : '') + (fresh ? ' sd-new' : '') + '" role="listitem" data-id="' + esc(s.id) + '" style="--i:' + n + '">'
       + '<div class="sd-top">' + ring(s, i, fresh)
-      + '<div class="sd-who"><strong>' + esc(KTText.name(s)) + '</strong>' + (KTText.badName(s) ? '<span class="chip orange">اسم غير صالح</span>' : '') + '<div class="sd-chips">' + chips(s) + '</div></div>'
-      + '<div class="sd-pctbox"><b>' + pct + (i.pct == null ? '' : '<i>%</i>') + '</b><small>انتظام</small></div></div>'
-      + '<div class="sd-trail">' + dots(i) + '<span class="sd-badge">' + esc(catLabel(i.cat)) + '</span></div>'
-      + '<ul class="sd-facts">'
-      + '<li class="' + (soon ? 'hot' : '') + (i.bd ? '' : ' mute') + '">' + ico('i-gift') + '<span>' + esc(bdText(i)) + '</span></li>'
-      + '<li class="' + (i.phone ? '' : 'mute') + '">' + ico('i-phone') + '<span dir="ltr" class="sd-num">' + esc(i.phone || 'لا يوجد رقم') + '</span>' + (i.wa && i.wa.channel === 'wa' && i.wa.status === 'valid' ? '<em class="ok">واتساب</em>' : '<em class="warn">بدون واتساب</em>') + ((s.additionalPhones || []).length ? '<em>+' + ar((s.additionalPhones || []).length) + '</em>' : '') + '</li>'
-      + '<li class="' + (i.sent ? '' : 'mute') + '">' + ico('i-chat') + '<span>' + esc(sentText(i)) + '</span></li>'
-      + '</ul>' + actions(s, i) + '</article>';
+      + '<div class="sd-who"><strong>' + nm + '</strong>' + (KTText.badName(s) ? '<span class="chip orange">اسم غير صالح</span>' : '')
+      + '<div class="sd-chips">' + chips(s) + '</div>'
+      + (i.phone ? '<small class="sd-tel" dir="ltr">' + esc(i.phone) + '</small>' : '') + '</div>'
+      /* مخدوم بلا سجل حضور: «— انتظام» بتتقرا كرقم ضايع. الكلمة بتقول الحقيقة. */
+      + '<div class="sd-pctbox"><b' + (i.pct == null ? ' class="none"' : '') + '>' + pct + (i.pct == null ? '' : '<i>%</i>') + '</b><small>' + (i.pct == null ? 'لا سجل' : 'انتظام') + '</small></div></div>'
+      + '<div class="sd-actions"><button type="button" class="sd-btn main" data-act="profile" data-id="' + esc(s.id) + '">' + ico('i-qr') + '<span>الملف و QR</span></button>' + contact + '</div>'
+      + '</article>';
   }
   function trow(s, n, fresh) {
     const i = info(s); const pct = i.pct == null ? null : Math.round(i.pct);
@@ -183,7 +187,7 @@
     $('sdTabs').addEventListener('click', e => { const b = e.target.closest('[data-grade]'); if (!b) return; $('gradeFilter').value = b.dataset.grade; root.renderStudents(); });
     $('sdQuick').innerHTML = QUICK.map(q => '<button type="button" data-quick="' + q[0] + '"><span>' + q[1] + '</span><b></b></button>').join('');
     document.addEventListener('click', e => {
-      const q = e.target.closest('#sdQuick [data-quick],#sdKpis [data-quick]'); if (!q) return;
+      const q = e.target.closest('#sdQuick [data-quick],#sdKpis [data-quick],#sdFollowChip'); if (!q) return;
       P.quick = (P.quick === q.dataset.quick && q.dataset.quick) ? '' : q.dataset.quick; savePrefs(); root.renderStudents();
       if (q.closest('#sdKpis')) $('sdQuick').scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
     });
@@ -243,6 +247,9 @@
 
     /* الفلاتر السريعة وعدّاداتها: على نتائج الفلاتر الأخرى بدون الفلتر السريع نفسه */
     S.ignoreQuick = true; let base = []; try { base = root.filteredStudents(); } finally { S.ignoreQuick = false; }
+    /* شريحة الصف العلوي: نفس فلتر «يحتاج افتقاد» اللي في اللوحة، بنفس العدّاد */
+    const fc = $('sdFollowChip');
+    if (fc) { fc.classList.toggle('on', P.quick === 'follow'); fc.setAttribute('aria-pressed', String(P.quick === 'follow')); const b = fc.querySelector('b'); if (b) b.textContent = ar(base.filter(s => quickOk('follow', s, info(s))).length); }
     $('sdQuick').querySelectorAll('[data-quick]').forEach(b => {
       const q = b.dataset.quick; const n = q ? base.filter(s => quickOk(q, s, info(s))).length : base.length;
       b.classList.toggle('on', P.quick === q); b.setAttribute('aria-pressed', String(P.quick === q)); b.querySelector('b').textContent = ar(n);

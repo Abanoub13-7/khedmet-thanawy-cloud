@@ -159,3 +159,107 @@ button.sd-kpi{cursor:pointer}
 @media (max-width: 899px) {
   #studentsView .sd-seg button { min-width: 44px; min-height: 44px; width: 44px; height: 44px; }
 }
+
+/* ---------- المخدومون: كارت مصغّر وشبكة أعمدة ---------- */
+/* الحرف الأول مش بديل عن الصورة عند الخادم — السيرفر بيشيل الصورة منه، فالحرف هو الحالة
+   الوحيدة اللي هيشوفها. عشان كده بياخد نفس ثقل الصورة: دايرة أكبر وخط أعرض، والصورة لما
+   توجد عند الأمين بتحل مكانه بنفس المقاس. */
+#studentsView .sd-card{padding:12px;gap:9px}
+#studentsView .sd-card .sd-top{gap:11px;align-items:center}
+#studentsView .sd-card .sd-av{font-weight:800}
+#studentsView .sd-tel{display:block;margin-top:2px;font-size:12px;color:var(--muted);letter-spacing:.2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#studentsView .sd-card .sd-chips{margin-top:3px}
+#studentsView .sd-card .sd-actions{gap:8px}
+#studentsView .sd-card .sd-btn.main{flex:1 1 auto}
+/* أرضية الخط: مفيش نص أصغر من ١٢px جوه الصفحة */
+#studentsView .sd-card small,#studentsView .sd-card .chip,#studentsView .sd-badge,#studentsView .sd-gh span{font-size:12px}
+/* الشبكة: عمود واحد أقل من ٦٨٠، عمودان من ٦٨٠، ثلاثة من ١١٠٠ */
+#studentsView .sd-grid{grid-template-columns:1fr;gap:10px}
+@media (min-width:680px){#studentsView .sd-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (min-width:1100px){#studentsView .sd-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* الكتلة الوسطى لازم تقدر تقلّص: الاسم nowrap، فمن غير min-width:0 بتزق خانة الانتظام برة الكارت
+   والكارت بيقصها عند حدوده. الخانة نفسها flex:none عشان الرقم يفضل ظاهر كامل. */
+#studentsView .sd-card .sd-who{min-width:0;flex:1 1 auto}
+#studentsView .sd-card .sd-pctbox{flex:0 0 auto;min-width:58px;padding-inline:2px}
+#studentsView .sd-card .sd-pctbox small{white-space:nowrap}
+
+/* ---------- الشريط العلوي: صف واحد بدل أربعة ---------- */
+/* الهيرو والشرائط كانوا بياخدوا ٧١٥px قبل أول كارت على الموبايل. اللي بيتشال هنا زخرفة
+   (السطر التمهيدي، حشو الهيرو) واللي بيتحوّل أيقونات هو أزرار الأمين — الأفعال نفسها موجودة. */
+#studentsView .sd-hero{padding:14px 16px;gap:10px}
+#studentsView .sd-hero .eyebrow{display:none}
+#studentsView .sd-hero h2{font-size:20px;margin:0}
+#studentsView .sd-hero p{margin:2px 0 0;font-size:12px}
+#studentsView .sd-hero-actions{gap:6px}
+#studentsView .sd-hero-actions .sd-ghost span{display:none}
+@media (min-width:680px){#studentsView .sd-hero-actions .sd-ghost span{display:inline}}
+/* لوحة الأرقام: أربع خانات قصيرة بدل أربع كروت عالية */
+#studentsView .sd-kpis{gap:8px}
+#studentsView .sd-kpi{padding:8px 6px;min-height:0}
+#studentsView .sd-kpi strong{font-size:18px}
+#studentsView .sd-kpi small{font-size:12px}
+#studentsView .sd-kpi .sd-kico{width:26px;height:26px}
+#studentsView .sd-bar{gap:8px;padding:10px}
+/* فلتر الصف بقى في نفس صف البحث، والتبويبات المكرّرة بتختفي على الموبايل */
+#studentsView .sd-classsel{min-height:44px;border-radius:var(--r-md);border:1px solid var(--line);background:#fff;padding:0 10px;font:inherit;font-size:13px;color:var(--navy)}
+@media (max-width:679px){
+  #studentsView .sd-tabs{display:none}
+  #studentsView .sd-search{grid-column:1/-1}
+}
+/* الصف العلوي: البحث لوحده، وتحته شريحة واحدة وفلتر الصف وزر الخيارات. كانوا أربع صفوف. */
+@media (max-width:679px){
+  #studentsView .sd-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  #studentsView .sd-bar .sd-search{flex:1 1 100%}
+  #studentsView .sd-classsel{flex:1 1 auto;min-width:0;min-height:44px}
+  #studentsView .sd-follow{flex:0 0 auto;min-height:44px}
+  #studentsView .sd-adv{flex:0 0 auto;margin:0}
+  #studentsView .sd-adv>summary{min-height:44px;padding:0 12px}
+  #studentsView .sd-adv>summary span{display:none}
+}
+/* فوق الكروت: أزرار الأمين في صف واحد، والأرقام قصيرة، وسطر النتائج مش مكرر
+   (#sdSub بيقول نفس العدد أصلًا). الهدف إن أول كارت يبان من غير تمرير على الموبايل. */
+@media (max-width:679px){
+  #studentsView .sd-hero-actions{display:flex;align-items:center;gap:6px}
+  #studentsView .sd-hero-actions .sd-add{flex:1 1 auto;min-height:44px}
+  #studentsView .sd-hero-actions .sd-ghost{flex:0 0 44px;min-width:44px;min-height:44px;padding:0;justify-content:center}
+  #studentsView .sd-kpi{padding:6px 4px;gap:2px}
+  #studentsView .sd-kpi strong{font-size:16px}
+  #studentsView .sd-kpi small{font-size:12px;line-height:1.15}
+  #studentsView .sd-kpi .sd-kico{width:22px;height:22px}
+  #studentsView .sd-results{padding:2px 4px}
+  #studentsView .sd-results #studentsCount{display:none}
+  #studentsView .sd-results .sd-reset{margin-inline-start:auto}
+}
+
+/* ---------- إصلاحات الشريط: سطح مكتب حقيقي، عدّاد له مسافة، شريحة بلا قصّ ---------- */
+/* على ١٢٨٠ الشريط بقى صف واحد: بحث، شريحة، صف، وزر خيارات — واللوحة تطفو تحته بدل ما تدفع
+   الصفحة وتخلي زر الخيارات وحده في سطر. */
+@media (min-width:680px){
+  #studentsView .sd-bar{display:grid;grid-template-columns:minmax(220px,1fr) auto auto auto;align-items:center;gap:10px}
+  #studentsView .sd-bar .sd-search{grid-column:auto}
+  #studentsView .sd-adv{position:relative;justify-self:end;grid-column:auto}
+  #studentsView .sd-adv>.sd-adv-panel{position:absolute;inset-inline-end:0;top:calc(100% + 8px);width:min(560px,86vw);display:grid;gap:10px;padding:14px;background:#fff;border:1px solid var(--line);border-radius:var(--r-md);box-shadow:0 18px 40px rgba(20,48,95,.18);z-index:30}
+}
+/* الشرائح جوه اللوحة تلتف بدل ما تتقص عند حافة الشاشة أو حافة اللوحة */
+#studentsView .sd-adv-panel .sd-quick{flex-wrap:wrap;overflow:visible}
+/* العدّاد له مسافة عن كلمته في كل مكان: الشريحة العلوية وشرائح اللوحة */
+#studentsView .sd-chip b,#studentsView .sd-quick button b{display:inline-block;margin-inline-start:7px;font-variant-numeric:tabular-nums}
+/* «لا سجل»: الشرطة تهدى والكلمة هي اللي تتقري */
+#studentsView .sd-pctbox b.none{font-size:15px;color:var(--muted);opacity:.45}
+#studentsView .sd-pctbox b.none+small{color:var(--navy);font-weight:800}
+/* المسافة بين الشريط وأول كارت */
+#studentsView .sd-results{padding-block:4px 0;margin-bottom:2px}
+/* على الموبايل اللوحة بتاخد صف كامل لما تتفتح؛ من غير كده بتورث عرض زر الأيقونة (٤١px)
+   والمحتوى بيطلع منها. */
+@media (max-width:679px){
+  #studentsView .sd-adv[open]{flex:1 1 100%;order:99;margin-top:2px}
+  #studentsView .sd-adv-panel{width:100%;min-width:0;display:grid;gap:10px;padding:12px;background:#fff;border:1px solid var(--line);border-radius:var(--r-md)}
+  #studentsView .sd-adv-panel>*{min-width:0;max-width:100%}
+  #studentsView .sd-adv-panel .sd-tabs{flex-wrap:wrap}
+  #studentsView .sd-adv-panel .filter-row{grid-template-columns:1fr 1fr;gap:8px}
+  #studentsView .sd-adv-panel .sd-tools{flex-wrap:wrap;gap:8px}
+}
+/* حقول اللوحة بعناوين ظاهرة: «نشط» لوحدها مش بتقول بتفلتر إيه */
+#studentsView .sd-field{display:grid;gap:4px;min-width:0}
+#studentsView .sd-field>span{font-size:12px;font-weight:700;color:var(--muted)}
+#studentsView .sd-field>select{min-height:44px;border-radius:var(--r-md);border:1px solid var(--line);background:#fff;padding:0 10px;font:inherit;font-size:13px;color:var(--navy);min-width:0;width:100%}
