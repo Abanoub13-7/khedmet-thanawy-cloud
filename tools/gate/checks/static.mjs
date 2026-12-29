@@ -1780,11 +1780,15 @@ export function runStatic({ updateManifest = false } = {}) {
         && (read('settings-ui.js').match(/guardExport\(\)/g) || []).length >= 2
         && (qr.match(/guardExport\(\)/g) || []).length >= 2,
         'guardExport must sit in Excel/CSV/people/backup/regularity/birthday/meeting-report/cards/drive paths'));
-    r.check('I53', 'photo delete is not rendered for servants and is guarded if planted', () =>
-      truthy(qr.includes("s.photo && root.KTRole && root.KTRole.isAdmin()")
+    /* الصورة: أمين الخدمة بس — الإضافة والحذف. الخادم ما يشوفش الصورة أصلًا (السيرفر بيشيلها)،
+       فالزر ما ينفعش يتعرض له ويوعد بحاجة kt__protect_student_fields هيرفضها. */
+    r.check('I53', 'photo add and delete are not rendered for servants and are guarded if planted', () =>
+      truthy(/class="qp-cam admin-only" id="qpPhoto"/.test(qr)
+        && /(s\.photo && (root\.KTRole && root\.KTRole\.isAdmin\(\)|canAdmin\(\)))/.test(qr)
         && qr.includes('حذف الصورة لأمين الخدمة بس')
+        && qr.includes('تغيير الصورة لأمين الخدمة بس')
         && qr.includes('class="secondary-btn admin-only" id="qpCard"'),
-        'qpPhotoDel render condition + click guard + qpCard admin-only'));
+        'qpPhoto + qpPhotoDel render condition, both click guards, and qpCard admin-only'));
     r.check('I53', 'scoped attendance completion says it is not closing the meeting', () =>
       truthy(html.includes('id="attScopeNote"')
         && att.includes('renderScopeNote')
@@ -2576,16 +2580,53 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I175', 'the conflict card diffs only the fields the server sent', () => {
     const ds = read('data-service.js');
     const i = ds.indexOf('function conflictDiff(');
-    const block = i < 0 ? '' : ds.slice(i, i + 900);
+    const k = ds.indexOf('function conflictFieldKeys(');
+    /* الحقول بتتحسب في مكان واحد (conflictFieldKeys) وبيستخدموه الاتنين: كارت التعارض
+       وسطر السبب. الفحص بيدوّر على القاعدة نفسها، مش على مكانها. */
+    const block = (i < 0 ? '' : ds.slice(i, i + 900)) + (k < 0 ? '' : ds.slice(k, k + 700));
     const parts = [
-      truthy(!!block, 'conflictDiff not found'),
-      truthy(/c\.partial\s*\?\s*Object\.keys\(b\)/.test(block), 'a partial server copy is diffed against every key of my copy'),
+      truthy(!!block, 'conflictDiff/conflictFieldKeys not found'),
+      truthy(/partial\s*\?\s*Object\.keys\(b\)/.test(block), 'a partial server copy is diffed against every key of my copy'),
+      truthy(i >= 0 && /conflictFieldKeys\(/.test(ds.slice(i, i + 900)), 'conflictDiff does not use the shared key walker'),
       truthy(/partial:\s*!!\(entry && entry\.partial\)/.test(ds), 'the row does not keep the partial flag'),
       truthy(/why:\s*\(entry && entry\.why\)/.test(ds), 'the row does not keep the reason'),
     ];
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'partial diff' };
   });
 
+
+  /* ---- 2.11.75: النسخ من السحب، والصف المستني قرار، وكارت بيقول الحقيقة ---- */
+  r.check('I473', 'the pull seeds row revisions, and a conflict report never teaches one', () => {
+    const db = read('db.js'), ds = read('data-service.js');
+    const parts = [
+      truthy(/d\.revs/.test(db) && /noteRevs\(list\)/.test(db), 'the pull does not seed the revision map'),
+      truthy(/kt-row-revs-v1/.test(ds) && /function noteRevs/.test(ds), 'the revision map is gone'),
+      truthy(!/noteRevs\(list\.map/.test(ds), 'a conflict report still teaches a revision it never read'),
+      truthy(/rev:\s*\(entry && entry\.rev != null\)/.test(ds), 'the conflict row does not keep the server revision'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'revisions come from the pull only' };
+  });
+  r.check('I474', 'the conflict card states the case and never names an editor the server did not send', () => {
+    const ds = read('data-service.js'), st = read('settings-ui.js');
+    const parts = [
+      truthy(ds.includes('نسختك أقدم من نسخة السيرفر.'), 'the plain conflict sentence is gone'),
+      truthy(ds.includes('نسخة السيرفر فيها حقول مش في نسختك.'), 'the missing-keys sentence is gone'),
+      truthy(ds.includes('ومفيش حاجة باينة اتغيرت.'), 'the no-visible-difference sentence is gone'),
+      truthy(!ds.includes('حد تاني عدّل نفس الحقل'), 'the phantom-editor sentence is back in the data layer'),
+      truthy(st.includes('اتغيّر على السيرفر · '), 'the card does not date the server change'),
+      truthy(!/عدّله ' \+ esc\(c\.who \|\| 'حد تاني'\)/.test(st), 'the card still invents an editor'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'three cases, no phantom editor' };
+  });
+  r.check('I475', '«شوف السبب» lands on «تعديلات محتاجة قرارك» instead of leaving the user to find it', () => {
+    const ss = read('save-state.js'), st = read('settings-ui.js');
+    const parts = [
+      truthy(/root\.KTSettings && root\.KTSettings\.focusRejected/.test(ss), 'the bar does not ask the settings screen to land on the card'),
+      truthy(/function focusRejected/.test(st) && /scrollIntoView/.test(st), 'no landing helper'),
+      truthy(/focusRejected,/.test(st), 'the helper is not exported'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'one click, one destination' };
+  });
 
   /* ---- FIX-032: the conflict report answers "what may this role read", not "what did the op write" ----
      اتنين migrations ورا بعض سرّبوا بيانات بعد ما نزلوا. السبب واحد: السؤال كان «العملية بتكتب إيه»
@@ -2611,7 +2652,12 @@ export function runStatic({ updateManifest = false } = {}) {
   };
   r.check('I177', 'a conflict report returns only fields the role may read, and one definition owns the hidden list', () => {
     const apply = latestFnMigration('kt_apply');
-    const pull = latestFnMigration('kt_pull');
+    const pullDirect = latestFnMigration('kt_pull');
+    const pullBase = latestFnMigration('kt__pull_base');
+    /* kt_pull بقى غلاف بيرجّع نفس الرد + revs، والجسم الحقيقي في kt__pull_base. الفحص بيمشي
+       ورا التفويض عشان يفضل بيسأل نفس السؤال: قايمة الحجب واحدة ولا فيه نسخة تانية؟ */
+    const delegated = !!(pullDirect && /kt__pull_base\(\)/.test(pullDirect.txt));
+    const pull = (delegated && pullBase) ? pullBase : pullDirect;
     const hidden = latestFnMigration('kt__hidden_fields');
     const problems = [];
     if (!hidden) problems.push('no kt__hidden_fields definition');
@@ -2620,6 +2666,7 @@ export function runStatic({ updateManifest = false } = {}) {
     if (apply && !/kt__hidden_fields\(tbl,/.test(apply.txt)) problems.push('kt_apply does not ask the hidden list');
     if (pull && !/kt__hidden_fields\('kt_students'/.test(pull.txt)) problems.push('kt_pull does not use the same hidden list');
     if (pull && /strip_student text\[\] := array\[/.test(pull.txt)) problems.push('kt_pull still carries its own literal strip list');
+    if (delegated && !/jsonb_build_object\('revs'/.test(pullDirect.txt)) problems.push('the kt_pull wrapper returns no revs');
     if (apply && /'examToken'\s*,/.test(apply.txt)) problems.push('kt_apply carries its own literal field list');
     if (apply && !/where not \(k3 = any\(hidden\)\)/.test(apply.txt)) problems.push('the server payload is not intersected with the readable set');
     return { ok: !problems.length, detail: problems.join(' | ') || 'one hidden list, used by both' };

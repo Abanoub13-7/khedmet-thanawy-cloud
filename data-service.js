@@ -120,8 +120,26 @@
     ENTITY_STORES.forEach(n => (diff.dels[n] || []).forEach(id => delIntents.delete(intentKey(n, id))));
     (diff.dels.settings || []).forEach(k => delIntents.delete(intentKey('settings', k)));
   }
+  /* ---------- صفوف مستنية قرار المستخدم ----------
+     العملية اللي السيرفر رفضها بتتشال من الطابور، وقيمتها بتفضل على الجهاز. من غير ما نحجز
+     الصف، الفرق بيرجع يبعتها في أي حفظ تاني — وده اللي بيخلي تعديل حد تاني يتمسح من غير ما
+     المستخدم يختار، أو يخلي قيمة على الجهاز والسيرفر ما شفهاش والتطبيق يقول «اتحفظ».
+     الحجز مش تخزين جديد: مصدره قايمة المرفوض، فبيفضل بعد إعادة التحميل زيها. */
+  function heldByKey() {
+    const map = new Map();
+    readRejected().forEach(r => {
+      const c = (r && r.kind === 'conflict') ? r.conflict : null;
+      if (!c || !c.store || c.id == null) return;
+      map.set(String(c.store) + '|' + String(c.id), {
+        id: r.id, store: String(c.store), recId: String(c.id),
+        rec: (r.op && r.op.rec) || null, rev: c.rev,
+      });
+    });
+    return map;
+  }
   function computeDiff() {
-    const diff = { puts: {}, dels: {}, count: 0, next: freshSnap(), skipped: 0 };
+    const diff = { puts: {}, dels: {}, count: 0, next: freshSnap(), skipped: 0, held: 0, replaced: [] };
+    const held = heldByKey();
     ENTITY_STORES.forEach(n => {
       const cur = diff.next[n]; const puts = []; const dels = [];
       state[n].forEach(r => {
@@ -130,9 +148,20 @@
         if (!r || r.id == null) { diff.skipped++; try { console.warn('سجل بلا معرّف في ' + n + ' — اتخطى في الحفظ'); } catch (_) { } return; }
         if (cur.has(r.id)) throw new Error('معرّف مكرر في ' + n + ': ' + r.id);
         const j = ser(r); cur.set(r.id, j);
+        /* صف مستني قرار: قيمته المرفوضة ما تتبعتش تاني مهما حاولنا. تعديل جديد عليه (قيمة
+           مختلفة عن اللي اترفضت) بياخد مكان المرفوض — المستخدم شاف الكارت وعدّل بقراره. */
+        const h = held.get(n + '|' + String(r.id));
+        if (h) {
+          if (!h.rec || ser(r) === ser(h.rec)) { diff.held++; return; }
+          diff.replaced.push(h);
+        }
         if (snap[n].get(r.id) !== j) puts.push(structuredClone(r));
       });
-      snap[n].forEach((_, id) => { if (!cur.has(id) && hasIntent(n, id)) dels.push(id); });
+      snap[n].forEach((_, id) => {
+        if (cur.has(id) || !hasIntent(n, id)) return;
+        if (held.has(n + '|' + String(id))) { diff.held++; return; }
+        dels.push(id);
+      });
       diff.puts[n] = puts; diff.dels[n] = dels; diff.count += puts.length + dels.length;
     });
     const curS = diff.next.settings; const sPuts = []; const sDels = [];
@@ -1004,23 +1033,85 @@
       kind: r.kind || 'rejected', conflict: r.conflict || null,
     }));
   }
-  function dropRejected(ids) {
+  /* النسخة اللي السيرفر بعتها مع التعارض بتتسجّل وقت القرار بس — مش وقت الرفض.
+     لو سجّلناها وقت الرفض، العميل يبقى «شايف» نسخة ما قرهاش، وأول حفظ بعد كده يتبعت
+     فوق نسخة السيرفر كأنها أساس حديث. */
+  function noteConflictRevs(rows) {
+    noteRevs((rows || []).map(r => (r && r.conflict)
+      ? { store: r.conflict.store, id: r.conflict.id, rev: r.conflict.rev }
+      : null).filter(x => x && x.rev != null));
+  }
+  /* «خلّي نسخته»: نسخة السيرفر هي الصح — الذاكرة واللقطة ياخدوا قيم السيرفر للحقول المتنازع
+     عليها، وإلا الصف يفضل شايل قيمة السيرفر ما خدهاش والفرق يبعتها تاني من غير ما حد يطلب. */
+  function adoptServer(c) {
+    const n = c.store, id = String(c.id);
+    const arr = state[n];
+    if (!Array.isArray(arr) || !c.theirs || typeof c.theirs !== 'object') return;
+    const i = arr.findIndex(r => r && String(r.id) === id);
+    if (i < 0) return;
+    arr[i] = Object.assign({}, arr[i], c.theirs);
+    markPersisted([{ n, k: 'put', rec: arr[i], id: arr[i].id }]);
+  }
+  /* keepMine: الصف بيتشال من القايمة بس، من غير ما نسحب قيم السيرفر فوق تعديل المستخدم —
+     ده مسار «تعديل جديد على صف مستني قرار»، وقيمته هي اللي المفروض تتبعت. */
+  function dropRejected(ids, opts) {
     const set = new Set(ids || []);
-    writeRejected(readRejected().filter(r => !set.has(r.id)));
+    const list = readRejected();
+    const drop = list.filter(r => set.has(r.id));
+    noteConflictRevs(drop);
+    if (!(opts && opts.keepMine)) drop.forEach(r => { if (r && r.kind === 'conflict' && r.conflict) adoptServer(r.conflict); });
+    writeRejected(list.filter(r => !set.has(r.id)));
     return readRejected().length;
   }
+  /* «خلّي نسختي»: نسجّل نسخة السيرفر اللي جت مع التعارض كأساس، وبنرجّع الصف «تعديل مش محفوظ»
+     عشان الحفظ العادي هو اللي يبعته — على نسخة السيرفر مش على أساس قديم.
+     الكتابة اليدوية في الطابور كانت بتضيع: doCommit بيحسب اللي هيتبعت من الفرق بين الذاكرة
+     واللقطة، وبعد التعارض مفيش فرق، فالعملية كانت تقعد في الطابور من غير ما تتبعت أبدًا. */
   function requeueRejected(ids) {
     const set = new Set(ids || []);
     const list = readRejected();
     const move = list.filter(r => set.has(r.id));
     if (!move.length) return 0;
-    const cur = readPending();
-    /* «خلّي نسختي»: العملية تتبعت تاني على أساس النسخة اللي السيرفر شافها دلوقتي،
-       مش على أساسها القديم — وإلا هتترفض بنفس التعارض للأبد. */
-    const ops = move.map(r => (r && r.op) ? Object.assign({}, r.op, { baseRev: baseRevFor(r.op) }) : r && r.op);
-    writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], ops), error: null, tries: 0 });
+    noteConflictRevs(move);
+    const queued = [];
+    move.forEach(r => {
+      if (r && r.kind === 'conflict' && r.conflict) {
+        /* تعارض: الصف يرجع «تعديل مش محفوظ» على أساس نسخة السيرفر */
+        if (r.op && r.op.k === 'del') delIntents.add(intentKey(r.conflict.store, r.conflict.id));
+        else resetSnapshotToServer(r.conflict);
+        return;
+      }
+      /* رفض صلاحية: مفيش نسخة سيرفر تتناقش، فالعملية ترجع للطابور زي الأول */
+      if (r && r.op) queued.push(r.op);
+    });
+    if (queued.length) {
+      const cur = readPending();
+      writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], queued), error: null, tries: 0 });
+    }
     writeRejected(list.filter(r => !set.has(r.id)));
     return move.length;
+  }
+  /* واجهة واحدة للشاشة: «حاول تاني» / «خلّي نسختي». التعارض بيتبعت من الفرق (commitQueued)،
+     ورفض الصلاحية بيتبعت من الطابور (flushPending) — والاتنين من غير ما الشاشة تعرف الفرق. */
+  async function retryRejected(ids) {
+    const t = scopeTicket();
+    const moved = requeueRejected(ids);
+    if (!moved) return { ok: true, moved: 0, pending: 0, rejected: (readRejected() || []).length };
+    const a = await commitQueued();
+    /* الحساب ممكن يتبدّل في نص الإرسال: النتيجة تخص الحساب اللي بدأ */
+    if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, moved };
+    const b = await flushPending();
+    if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, moved };
+    const r = (a && ((a.conflicts || 0) > 0 || a.kind === 'conflict')) ? a : (b || a);
+    return Object.assign({}, r, { moved });
+  }
+  /* اللقطة ترجع لقيم السيرفر في الحقول المتنازع عليها، والذاكرة تفضل بقيمة المستخدم — فالفرق يبان */
+  function resetSnapshotToServer(c) {
+    const n = c.store, id = String(c.id);
+    if (!snap[n] || !c.theirs || typeof c.theirs !== 'object') return;
+    let base = {};
+    try { const cur = snap[n].get(id); base = cur ? JSON.parse(cur) : {}; } catch (_) { base = {}; }
+    snap[n].set(id, ser(Object.assign({}, base, c.theirs)));
   }
   /* اسم مقروء للسجل، عشان الشاشة تقول «المخدوم فلان» مش معرّف داخلي */
   function opLabel(op) {
@@ -1158,13 +1249,27 @@
   /* ---------- التوفيق من تقرير kt_apply ----------
      التقرير بيقول لكل عملية put رقم نسختها بعد الكتابة، وأي تعارض مع نسخة حد تاني.
      القرار هنا بيعدّي من نقطة الاختناق: صف تعارض من غير نسخة الطرف التاني بيترفض. */
-  function conflictReason(entry) {
+  /* الحقول اللي بين نسختي ونسخته فرق حقيقي فيها. نسخة السيرفر بتيجي جزئية (حقول العملية بس)،
+     والفرق بيتقاس على اللي بعته العملية مش على كل حقول نسختي. */
+  function conflictFieldKeys(mine, theirs, partial) {
+    const a = mine || {}, b = theirs || {};
+    const keys = new Set(partial ? Object.keys(b) : [...Object.keys(a), ...Object.keys(b)]);
+    const out = [];
+    keys.forEach(k => { if (CONFLICT_IGNORED.has(k)) return; if (ser(a[k]) === ser(b[k])) return; out.push(k); });
+    return out;
+  }
+  function conflictReason(entry, mine) {
     /* FIX-058: الصف اللي اتمسح على جهاز تاني مش «حقل مختلف» — السبب لازم يقول الحقيقة */
     if (entry && entry.why === 'deleted-on-another-device') {
       return 'الصف ده اتمسح على جهاز تاني، فالتعديل اللي كان مستني على الجهاز ده ما اتحفظش — الصف ما رجعش.';
     }
-    const who = (entry && (entry.by || entry.actor)) || '';
-    return 'حد تاني عدّل نفس الحقل بعد آخر نسخة عندك' + (who ? ' (' + who + ')' : '') + '. نسختك ونسخته ظاهرين تحت — اختر اللي يفضل.';
+    /* الجملة القديمة كانت بتقول إن حد تاني عدّل الحقل — على كل حالة: على صف ناقص مفاتيح، وعلى
+       صف مفيش فيه فرق ظاهر، وعلى تعديل المستخدم بعد ما نسخته بقت قديمة. والسيرفر ما بيبعتش اسم
+       اللي عدّل أصلًا، فالجملة كانت بتخترع فاعل. دلوقتي السبب بيقول الحالة، والحقول في التفصيل. */
+    if (entry && entry.why === 'missing-keys') return 'نسخة السيرفر فيها حقول مش في نسختك.';
+    const fields = conflictFieldKeys(mine, (entry && entry.server) || null, !!(entry && entry.partial));
+    if (fields.length) return 'نسختك أقدم من نسخة السيرفر.';
+    return 'نسختك أقدم من نسخة السيرفر، ومفيش حاجة باينة اتغيرت.';
   }
   function conflictRow(op, entry) {
     const label = opLabel(op);
@@ -1174,7 +1279,7 @@
     const list = readRejected();
     list.push({
       id: 'cf-' + (++rejectedSeq) + '-' + Date.now().toString(36), at: nowIso(), label, kind: 'conflict',
-      reason: conflictReason(entry), op, tries: 1,
+      reason: conflictReason(entry, mine), op, tries: 1,
       conflict: {
         store: (entry && entry.store) || (op && op.n) || '',
         id: String((entry && entry.id != null) ? entry.id : (op && op.id)),
@@ -1184,6 +1289,8 @@
         why: (entry && entry.why) || '',
         who: (entry && (entry.by || entry.actor)) || '',
         at: (entry && entry.at) || '',
+        /* نسخة الصف على السيرفر وقت الرفض: أساس «خلّي نسختي» وأي تعديل جديد على الصف */
+        rev: (entry && entry.rev != null) ? Number(entry.rev) : null,
       },
     });
     writeRejected(list);
@@ -1214,26 +1321,18 @@
     const c = row && row.conflict;
     if (!c) return [];
     const a = c.mine || {}, b = c.theirs || {};
-    /* نسخة السيرفر الجزئية: الفرق بيتقاس على الحقول اللي بعتها العملية، مش على كل حقول نسختي —
-       وإلا كل حقل ما لمستهوش يظهر كأن السيرفر شاله. */
-    const keys = new Set(c.partial ? Object.keys(b) : [...Object.keys(a), ...Object.keys(b)]);
-    const out = [];
-    keys.forEach(k => {
-      if (CONFLICT_IGNORED.has(k)) return;
-      if (ser(a[k]) === ser(b[k])) return;
-      out.push({ field: k, label: CONFLICT_FIELD_LABELS[k] || k, mine: conflictValue(a[k]), theirs: conflictValue(b[k]) });
-    });
-    return out;
+    return conflictFieldKeys(a, b, c.partial).map(k => ({
+      field: k, label: CONFLICT_FIELD_LABELS[k] || k, mine: conflictValue(a[k]), theirs: conflictValue(b[k]),
+    }));
   }
 
   /* بيرجّع اللي اتسجل من النسخ واللي اتحوّل لصفوف تعارض (بالمفتاح) عشان المستدعي يستثنيهم */
   function reconcileReport(ops, report) {
-    const out = { revs: 0, conflicts: 0, rows: [] };
+    const out = { revs: 0, conflicts: 0, rows: [], ops: [] };
     if (!report || typeof report !== 'object') return out;
     out.revs = noteRevs(report.revs);
     const list = Array.isArray(report.conflicts) ? report.conflicts : [];
-    /* نسخة الصف كما شافها السيرفر وقت التعارض: «ابعت نسختي» بيتبني عليها، مش على نسخة قديمة */
-    noteRevs(list.map(c => ({ store: c && c.store, id: c && c.id, rev: c && c.rev })));
+    /* نسخة التعارض ما بتتسجّلش هنا: بتتسجّل وقت قرار المستخدم (noteConflictRevs). */
     if (!list.length) return out;
     const byKey = new Map();
     list.forEach(c => { if (c && c.id != null) byKey.set(String(c.store || '') + '|' + String(c.id), c); });
@@ -1241,7 +1340,7 @@
       if (!op || !op.n) return;
       const c = byKey.get(String(op.n) + '|' + String(op.id));
       if (!c) return;
-      if (conflictRow(op, c)) { out.conflicts++; out.rows.push(opPrint(op)); }
+      if (conflictRow(op, c)) { out.conflicts++; out.rows.push(opPrint(op)); out.ops.push(op); }
     });
     return out;
   }
@@ -1249,9 +1348,9 @@
   function reconcileReports(ops) {
     const take = (root.KTDB && typeof root.KTDB.takeApplyReports === 'function') ? root.KTDB.takeApplyReports.bind(root.KTDB) : null;
     const reports = take ? take() : [];
-    let revs = 0, conflicts = 0; const rows = [];
-    reports.forEach(x => { const r = reconcileReport(ops, x && x.report); revs += r.revs; conflicts += r.conflicts; rows.push(...r.rows); });
-    return { revs, conflicts, rows, reports: reports.length };
+    let revs = 0, conflicts = 0; const rows = []; const held = [];
+    reports.forEach(x => { const r = reconcileReport(ops, x && x.report); revs += r.revs; conflicts += r.conflicts; rows.push(...r.rows); held.push(...(r.ops || [])); });
+    return { revs, conflicts, rows, held, reports: reports.length };
   }
   /* بعد ما نرسل عمليات لوحدها، لازم اللقطة (snap) تعرف إنها اتحفظت، وإلا هتتبعت تاني */
   function markPersisted(ops) {
@@ -1453,6 +1552,9 @@
     /* ١) التعديل الجديد يتسجل في الطابور قبل أي محاولة إرسال، مدموجًا مع اللي قبله.
           (قبل كده كان بيبعت القديم الأول، وإعادة تطبيقه على الذاكرة كانت بترجّع الصف لقيمة أقدم.) */
     const diff = computeDiff();
+    /* المستخدم عدّل صف مستني قرار: تعديله الجديد بياخد مكان المرفوض — صف الرفض بيتشال (وبيسجّل
+       نسخة السيرفر اللي جت مع التعارض)، فالعملية الجديدة تتبعت على الأساس الصح مش على القديم. */
+    if (diff.replaced && diff.replaced.length) dropRejected(diff.replaced.map(h => h.id), { keepMine: true });
     if (diff.count) {
       const cur = readPending();
       writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], diffToOps(diff)), error: null, tries: cur ? (cur.tries || 0) : 0 });
@@ -1474,7 +1576,7 @@
       /* الطابور ما اتكتبش على الجهاز (مساحة/منع): ده مش حفظ، حتى لو السيرفر خد الدفعة */
       if (pendingStoreFailed) return { ok: false, notStored: true, kind: 'storage', written: (r && r.written) || 0, pending: left, conflicts: rec.conflicts };
       /* التعارض مش نجاح: العملية اللي اتعارضت اترفضت على السيرفر لحد ما المستخدم يختار */
-      return { ok: (rec.conflicts || 0) === 0, kind: (rec.conflicts || 0) ? 'conflict' : '', written: (r && r.written) || 0, pending: left, conflicts: rec.conflicts };
+      return { ok: (rec.conflicts || 0) === 0, kind: (rec.conflicts || 0) ? 'conflict' : '', written: (r && r.written) || 0, pending: left, conflicts: rec.conflicts, held: diff.held || 0 };
     } catch (e) {
       lastSaveError = e;
       const kind = classifySaveError(e);
@@ -2052,7 +2154,7 @@
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
     state, init, reload, reconcile, commit, commitOrRollback, commitQueued, queueNow, queueScan, flushPending, pendingInfo,
     accountScopeId,
-    noteScanHash, dropScanHash, scanHashOf, scanSeen, pendingHas, pruneScanHashes, rejectionFor, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
+    noteScanHash, dropScanHash, scanHashOf, scanSeen, pendingHas, pruneScanHashes, rejectionFor, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, retryRejected, resetToInitial, diagnostics,
     readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp, setRestoreMode,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,

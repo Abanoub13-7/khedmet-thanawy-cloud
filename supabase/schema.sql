@@ -2134,8 +2134,8 @@ revoke execute on function public.kt_notif_read(p_ids uuid[]) from public;
 grant execute on function public.kt_notif_read(p_ids uuid[]) to authenticated;
 grant execute on function public.kt_notif_read(p_ids uuid[]) to service_role;
 
--- kt_pull()
-CREATE OR REPLACE FUNCTION public.kt_pull()
+-- kt__pull_base()
+CREATE OR REPLACE FUNCTION public.kt__pull_base()
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -2231,6 +2231,78 @@ begin
                      from public.kt_metadata x
                     where x.key in ('dataVersion','migration'))
   );
+end $function$;
+revoke execute on function public.kt__pull_base() from public, anon, authenticated;
+grant execute on function public.kt__pull_base() to service_role;
+
+-- kt__pull_revs()
+CREATE OR REPLACE FUNCTION public.kt__pull_revs() RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  r text; sid text; grades text[]; is_test boolean; out jsonb := '{}'::jsonb;
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  r := public.kt__role();
+  if r is null then raise exception 'no_profile'; end if;
+  if r not in ('admin', 'servant', 'test_admin') then raise exception 'unknown_role'; end if;
+  is_test := r = 'test_admin';
+
+  if r = 'servant' then
+    sid := public.kt__sid();
+    grades := public.kt__my_grades(sid);
+    out := out || coalesce((select jsonb_object_agg('students|' || s.id, s.rev)
+              from public.kt_students s
+             where not public.kt__is_test(s.id, s.data)
+               and ((s.data->>'grade') = any(grades) or public.kt__round_has(s.id, sid))), '{}'::jsonb);
+    out := out || coalesce((select jsonb_object_agg('servants|' || v.id, v.rev)
+              from public.kt_servants v
+             where not public.kt__is_test(v.id, v.data)), '{}'::jsonb);
+    out := out || coalesce((select jsonb_object_agg('meetings|' || m.id, m.rev)
+              from public.kt_meetings m
+             where not public.kt__is_test(m.id, m.data)), '{}'::jsonb);
+    out := out || coalesce((select jsonb_object_agg('rounds|' || rr.id, rr.rev)
+              from public.kt_rounds rr
+             where not public.kt__is_test(rr.id, rr.data)
+               and exists (select 1 from public.kt_round_items i
+                            where i.data->>'roundId' = rr.id
+                              and i.data->>'servantId' = sid
+                              and not public.kt__is_test(i.id, i.data))), '{}'::jsonb);
+    out := out || coalesce((select jsonb_object_agg('roundItems|' || i.id, i.rev)
+              from public.kt_round_items i
+             where not public.kt__is_test(i.id, i.data)
+               and i.data->>'servantId' = sid), '{}'::jsonb);
+    return out;
+  end if;
+
+  out := out || coalesce((select jsonb_object_agg('students|' || s.id, s.rev)
+            from public.kt_students s where public.kt__is_test(s.id, s.data) = is_test), '{}'::jsonb);
+  out := out || coalesce((select jsonb_object_agg('servants|' || v.id, v.rev)
+            from public.kt_servants v where public.kt__is_test(v.id, v.data) = is_test), '{}'::jsonb);
+  out := out || coalesce((select jsonb_object_agg('meetings|' || m.id, m.rev)
+            from public.kt_meetings m where public.kt__is_test(m.id, m.data) = is_test), '{}'::jsonb);
+  out := out || coalesce((select jsonb_object_agg('rounds|' || rr.id, rr.rev)
+            from public.kt_rounds rr where public.kt__is_test(rr.id, rr.data) = is_test), '{}'::jsonb);
+  out := out || coalesce((select jsonb_object_agg('roundItems|' || i.id, i.rev)
+            from public.kt_round_items i where public.kt__is_test(i.id, i.data) = is_test), '{}'::jsonb);
+  return out;
+end $function$;
+revoke execute on function public.kt__pull_revs() from public, anon, authenticated;
+grant execute on function public.kt__pull_revs() to service_role;
+
+-- kt_pull()
+CREATE OR REPLACE FUNCTION public.kt_pull() RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v jsonb;
+begin
+  v := public.kt__pull_base();
+  if v is null then return null; end if;
+  return v || jsonb_build_object('revs', public.kt__pull_revs());
 end $function$;
 revoke execute on function public.kt_pull() from public;
 grant execute on function public.kt_pull() to authenticated;

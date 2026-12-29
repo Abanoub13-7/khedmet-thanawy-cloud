@@ -220,15 +220,20 @@ function go(view,options={}){
   /* الشاشة اللي ملفاتها لسه ما نزلتش على الجهاز: بنجيبها الأول وبعدين نرسم.
      «الرئيسية» استثناء: بترسم باللي موجود فورًا، وملفاتها (التقويم والسنكسار) بتكمّل بعدها. */
   let lazyWaiting=false;
+  /* شاشة ملفاتها خلصت تحميل ومفيش عليها تحميل جارٍ: أي نوتة «جارٍ تحميل» عليها بقت كدبة */
+  try{ if(window.KTLoad&&!KTLoad.missing(view).length) KTLoad.clear(view); }catch(_){ }
   if(window.KTLoad){
     if(KTLoad.isPost(view)){
       /* لو ملفات «الرئيسية» ما جتش (جهاز جديد والنت مقطوع) الكروت بتكمّل ناقصة من غير ما
          تقول ليه. نفس كلام الشاشات التانية لازم يظهر هنا كمان. */
-      KTLoad.need(view).then(()=>{dirtyViews.add(view);if(activeView===view){KTLoad.clear(view);renderViewNow(view,true);}}).catch(()=>{if(activeView===view)KTLoad.showOffline(view);});
+      KTLoad.need(view).then(()=>{KTLoad.clear(view);dirtyViews.add(view);if(activeView===view){renderViewNow(view,true);}}).catch(()=>{if(activeView===view)KTLoad.showOffline(view);});
     }else if(KTLoad.missing(view).length){
       lazyWaiting=true;
       KTLoad.showLoading(view);
-      KTLoad.need(view).then(()=>{dirtyViews.add(view);if(activeView===view){KTLoad.clear(view);renderViewNow(view,true);}})
+      /* النوتة بتتشال أول ما الملفات توصل، مهما كان المستخدم واقف على شاشة تانية:
+         قبل كده كانت بتتشال بس وهو واقف على نفس الشاشة، فلو خرج وهو مستني كانت بتفضل
+         فوق المحتوى للأبد (شوف lazy.js: clear). */
+      KTLoad.need(view).then(()=>{KTLoad.clear(view);dirtyViews.add(view);if(activeView===view){renderViewNow(view,true);}})
         .catch(()=>{if(activeView===view)KTLoad.showOffline(view);});
     }
   }
@@ -573,8 +578,16 @@ async function trySave(){
     /* التعارض مش حفظ: العملية اترفضت على السيرفر لحد ما المستخدم يختار نسخته.
        الرجوع بـ true هنا كان بيخلّي كل مستدعي يقول «تم» فوق رسالة الرفض. */
     if (r && ((r.conflicts || 0) > 0 || r.kind === 'conflict')) {
-      toast('فيه تعارض: حد تاني عدّل نفس الحاجة. تعديلك محفوظ على الجهاز ومحتاج تختار نسختك من «التعديلات المرفوضة».');
+      toast('فيه تعارض: نسختك أقدم من نسخة السيرفر. تعديلك محفوظ على الجهاز ومحتاج تختار نسختك من «شوف السبب».');
       return false;
+    }
+    /* صف مستني قرار مش «اتحفظ»: القيمة على الجهاز والسيرفر ما خدهاش. الرد لازم يقول ده،
+       وإلا التطبيق بيوعد بحفظ ما حصلش. لو فيه شغل تاني اتحفظ في نفس الحفظة، بنقول الاتنين. */
+    if (r && r.held) {
+      toast(r.written
+        ? 'اتحفظ اللي عدّلته — وفيه تعديل قديم مستني قرارك في «شوف السبب».'
+        : 'التعديل ده مستني قرارك — من «شوف السبب» اختار نسختك.');
+      return !!(r.written);
     }
     if (r && r.ok === false) {
       if (r.kind === 'auth') { toast('انتهت الجلسة — التعديلات محفوظة على الجهاز، سجّل دخولك تاني عشان تترفع.'); return true; }

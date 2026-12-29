@@ -846,6 +846,141 @@ export async function runBrowser(opts = {}) {
       };
     });
 
+    /* ---------- 2.11.75: صف مستني قرار مش «اتحفظ» ----------
+       الحالة اللي بتضيّع شغل: السيرفر يرفض تعديل، والعميل يسيب قيمته على الجهاز. قبل الإصلاح
+       كان أي حفظ بعد كده بيرجع «تم» من غير ما يبعت الصف، فالخادم يشوف «اتحفظ» والسيرفر ما شافهوش. */
+    const conflictHarness = async (p, opt = {}) => {
+      /* كل هارنس بيسجّل معترض على نفس العنوان: من غير ما نشيل اللي قبله، الفحص اللي بعده
+         بيبعت لمعترض قديم و«bodies» بتاعه يفضل فاضي — وده كان بيخلّي الفحص يبان أحمر مرة
+         وأخضر مرة على نفس الكود. */
+      try { await p.unroute('**/rest/v1/rpc/kt_apply'); } catch (_) { }
+      await p.addInitScript(() => {
+        try {
+          const now = Math.floor(Date.now() / 1000);
+          localStorage.setItem('sb-ljucxyyfyuyybrlvhawm-auth-token', JSON.stringify({
+            access_token: 'gate-token', token_type: 'bearer', expires_in: 3600, expires_at: now + 3600,
+            refresh_token: 'gate-refresh',
+            user: { id: 'u-gate', aud: 'authenticated', role: 'authenticated', email: 'gate@test' },
+          }));
+        } catch (_) { }
+      });
+      await linkPage(p);
+      /* مخازن الحساب (الطابور، المرفوض، أرقام النسخ، اللقطة) بتعيش على نفس الأصل، فالفحص
+         اللي بعده كان بيشوف شغل اللي قبله. بنفضّيها مرة ونعيد الفتح، فكل هارنس يبدأ نضيف. */
+      await p.evaluate(() => {
+        try {
+          Object.keys(localStorage).forEach(k => {
+            if (/^(kt-rejected-writes-v1|kt-pending-writes-v1|kt-row-revs-v1|queue:|snapshot:|kt-scan-hash-v1)/.test(k)) localStorage.removeItem(k);
+          });
+        } catch (_) { }
+      });
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      const bodies = [];
+      let conflicted = false;
+      const rev = opt.rev || 7;
+      await p.route('**/rest/v1/rpc/kt_apply', async route => {
+        const body = route.request().postData() || '';
+        bodies.push(body);
+        let report = { ok: true, applied: 1, revs: [], conflicts: [], ignored: [], unknownBase: [] };
+        try {
+          const j = JSON.parse(body);
+          const ops = Array.isArray(j.ops) ? j.ops : [];
+          const hit = ops.find(o => o && o.s === 'students' && String(o.id) === 'S1');
+          if (hit && !conflicted) {
+            conflicted = true;
+            report = {
+              ok: true, applied: Math.max(0, ops.length - 1), revs: [], ignored: [], unknownBase: [],
+              conflicts: [{ store: 'students', id: 'S1', rev, why: 'field', partial: true, fields: ['photo'], server: { id: 'S1', photo: '' }, at: '2026-12-29T12:00:00Z' }],
+            };
+          }
+        } catch (_) { }
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(report) });
+      });
+      const firstSave = await p.evaluate(async (photo) => {
+        const st = window.KTData.state;
+        const s = st.students.find(x => x.id === 'S1');
+        s.photo = photo;
+        const r = await window.KTData.commitQueued();
+        const info = window.KTData.pendingInfo();
+        return { ok: !!(r && r.ok), kind: (r && r.kind) || '', conflicts: (r && r.conflicts) || 0, rejected: info.rejected, lastRejected: info.lastRejected };
+      }, opt.photo || 'data:image/png;base64,QUFBQQ==');
+      return { bodies, firstSave, rev };
+    };
+
+    await step('I470', 'a conflicted row is held: the next save does not report success and the refused value never rides out on another write', async p => {
+      const h = await conflictHarness(p);
+      const after = await p.evaluate(async () => {
+        /* حفظ تاني من غير أي تعديل جديد: الفرق فاضي، والصف المرفوض لسه على الجهاز.
+           قبل الإصلاح النداء ده كان بيرجع true («اتحفظ») والسيرفر ما شافش حاجة. */
+        const ok = await window.trySave();
+        const toast = (document.getElementById('toast') || {}).textContent || '';
+        const bar = (document.getElementById('saveState') || {}).textContent || '';
+        const st = window.KTData.state;
+        const s1 = st.students.find(x => x.id === 'S1');
+        return { ok, toast, bar, photoStillHere: s1 && /^data:image\//.test(s1.photo || ''), rejected: window.KTData.pendingInfo().rejected };
+      });
+      const leaked = h.bodies.slice(1).some(b => {
+        try { const j = JSON.parse(b); return (j.ops || []).some(o => o && o.s === 'students' && String(o.id) === 'S1'); } catch (_) { return false; }
+      });
+      return {
+        ok: h.firstSave.conflicts === 1 && h.firstSave.rejected === 1
+          && after.ok === false && /مستني قرارك/.test(after.toast) && /رفض/.test(after.bar)
+          && after.rejected === 1 && !leaked,
+        detail: JSON.stringify({ first: h.firstSave, after, leaked, bodies: h.bodies.length }),
+      };
+    });
+
+    await step('I471', '«خلّي نسختي» sends the held value on the revision the server reported, and «خلّي نسخته» takes the server value without writing', async p => {
+      const h = await conflictHarness(p);
+      const mine = await p.evaluate(async () => {
+        const id = window.KTData.rejectedInfo()[0].id;
+        /* السلوك المطلوب: ضغطة واحدة تبعته. الواجهة القديمة كانت خطوتين، فالفحص بيجرّب
+           اللي موجود — والسلوك هو اللي بيتحكم، مش اسم الدالة. */
+        const retry = window.KTData.retryRejected
+          || (async (ids) => { window.KTData.requeueRejected(ids); return window.KTData.flushPending(); });
+        const r = await retry([id]);
+        return { ok: !!(r && r.ok), rejected: window.KTData.pendingInfo().rejected, pending: (r && r.pending) || 0, moved: (r && r.moved) || 0 };
+      });
+      const sentMine = h.bodies.slice(1).map(b => { try { return JSON.parse(b); } catch (_) { return null; } })
+        .flatMap(j => (j && Array.isArray(j.ops) ? j.ops : []))
+        .find(o => o && o.s === 'students' && String(o.id) === 'S1');
+      const h2 = await conflictHarness(p);
+      const theirs = await p.evaluate(async () => {
+        const id = window.KTData.rejectedInfo()[0].id;
+        window.KTData.dropRejected([id]);
+        const st = window.KTData.state;
+        const s1 = st.students.find(x => x.id === 'S1');
+        const ok = await window.trySave();
+        return { photo: (s1 && s1.photo) || '', ok, rejected: window.KTData.pendingInfo().rejected };
+      });
+      const sentTheirs = h2.bodies.slice(1).some(b => { try { const j = JSON.parse(b); return (j.ops || []).some(o => o && o.s === 'students' && String(o.id) === 'S1'); } catch (_) { return false; } });
+      return {
+        ok: mine.ok && mine.rejected === 0 && !!sentMine && Number(sentMine.baseRev) === h.rev && /^data:image\//.test(sentMine.d && sentMine.d.photo || '')
+          && theirs.rejected === 0 && theirs.photo === '' && !sentTheirs,
+        detail: JSON.stringify({ mine, sentBaseRev: sentMine && sentMine.baseRev, sentPhoto: !!(sentMine && sentMine.d && /^data:image\//.test(sentMine.d.photo || '')), bodies: h.bodies.length, theirs, sentTheirs }),
+      };
+    });
+
+    await step('I472', 'a fresh edit on a held row lands in one save on the conflict revision and clears its card row', async p => {
+      const h = await conflictHarness(p);
+      const out = await p.evaluate(async () => {
+        const st = window.KTData.state;
+        const s1 = st.students.find(x => x.id === 'S1');
+        s1.photo = 'data:image/png;base64,QkJCQg==';
+        const ok = await window.trySave();
+        return { ok, rejected: window.KTData.pendingInfo().rejected, pending: window.KTData.pendingInfo().count };
+      });
+      const sent = h.bodies.slice(1).map(b => { try { return JSON.parse(b); } catch (_) { return null; } })
+        .flatMap(j => (j && Array.isArray(j.ops) ? j.ops : []))
+        .find(o => o && o.s === 'students' && String(o.id) === 'S1');
+      const photo = sent && sent.d && sent.d.photo;
+      return {
+        ok: out.ok === true && out.rejected === 0 && !!sent && Number(sent.baseRev) === h.rev && photo === 'data:image/png;base64,QkJCQg==',
+        detail: JSON.stringify({ out, baseRev: sent && sent.baseRev, photo: photo ? photo.slice(0, 24) : null }),
+      };
+    });
+
     await step('I167', 'a boot that lost its account mid-load shows no mixed screen and asks to reload', async p => {
       await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
       await p.waitForSelector('#dashboardView', { timeout: 15000 });

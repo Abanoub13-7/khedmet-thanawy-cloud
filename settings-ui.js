@@ -499,21 +499,28 @@
       if (r && r.kind === 'conflict') {
         const c = r.conflict || {};
         const diff = (root.KTData && typeof root.KTData.conflictDiff === 'function') ? root.KTData.conflictDiff(r) : [];
+        /* السيرفر ما بيبعتش اسم اللي عدّل، فـ«عدّله حد تاني» كانت بتسمّي فاعل مش موجود.
+           بنقول الحقيقة: الصف اتغيّر على السيرفر وامتى، والاسم بس لو السيرفر بعته فعلًا. */
         const head = '<b>' + esc(r.label || 'تعديل') + '</b>' +
-          (c.who || c.at ? '<span class="cf-who">عدّله ' + esc(c.who || 'حد تاني') + (c.at ? ' · ' + esc(fmtDateTime(c.at)) : '') + '</span>' : '');
+          (c.who ? '<span class="cf-who">عدّله ' + esc(c.who) + (c.at ? ' · ' + esc(fmtDateTime(c.at)) : '') + '</span>'
+                 : (c.at ? '<span class="cf-who">اتغيّر على السيرفر · ' + esc(fmtDateTime(c.at)) + '</span>' : ''));
         /* السبب بيقول شكل التعارض: حقل مختلف، أو نسخة السيرفر فيها حقول مش في نسختك، أو الصف اتغيّر
            بعد ما شفته وقبل ما تمسحه. التلاتة لازم يتقالوا بكلام مختلف، وإلا المستخدم يقرر وهو مش فاهم. */
         const why = c.why || '';
         const note = why === 'missing-keys'
-          ? '<p class="cf-empty">نسخة السيرفر فيها حقول مش موجودة في نسختك — الحفظ هيشيلها، فاتوقف.</p>'
+          ? '<p class="cf-empty">الحفظ كان هيشيلها، فاتوقف لحد ما تقرر.</p>'
           : (why === 'edited-after-delete'
               ? '<p class="cf-empty">الصف اتغيّر بعد آخر نسخة عندك، فما اتمسحش.</p>'
               : '');
-        const table = note + (diff.length
+        /* الحقول اللي اتغيرت بلغتها + الطريق: الزرارين صغيرين، والكارت بيوتر. */
+        const lead = (diff.length && why !== 'missing-keys' && why !== 'edited-after-delete')
+          ? '<p class="cf-empty">الحقول دي اتغيرت على السيرفر بعد آخر نسخة عندك: ' + esc(diff.map(x => x.label).join('، ')) + '. دوس «خلّي نسختي» لو تعديلك هو الصح.</p>'
+          : '';
+        const table = note + lead + (diff.length
           ? '<table class="cf-table"><thead><tr><th></th><th>نسختك</th><th>نسخته</th></tr></thead><tbody>' +
             diff.map(x => '<tr><th>' + esc(x.label) + '</th><td class="cf-mine">' + esc(x.mine) + '</td><td class="cf-theirs">' + esc(x.theirs) + '</td></tr>').join('') +
             '</tbody></table>'
-          : (note ? '' : '<p class="cf-empty">مفيش حقل ظاهر مختلف — الفرق في قيمة داخلية.</p>'));
+          : '');
         return '<div class="rj-row is-conflict">' +
           '<div class="rj-main">' + head + '<p>' + esc(r.reason || 'حد تاني عدّل نفس الحقل.') + '</p>' + table +
           '<span class="rj-at">' + esc(fmtDateTime(r.at)) + '</span></div>' +
@@ -541,6 +548,31 @@
         : 'التعديل ده مش هيتحفظ مهما استنينا. «حاول تاني» يبعته مرة كمان، و«تجاهل» يشيله من القائمة.') + '</p>' +
       droppedNote() +
       '</div></div>' + rows : '');
+  }
+
+  /* «شوف السبب» في شريط الحفظ بيوصل هنا: بنزّل على كارت «تعديلات محتاجة قرارك» نفسه وناخده
+     التركيز، بدل ما المستخدم يوصل الإعدادات ويدوّر على القسم. الكارت بيترسم بعد رندر الشاشة
+     (وممكن الشاشة تكون لسه بتحمّل ملفاتها)، فبنحاول لحد ما يبقى ظاهر — بحد أقصى ~3 ثواني. */
+  function focusRejected(tries) {
+    tries = tries || 0;
+    const box = $('rejectedCard');
+    if (box && !box.hidden && box.offsetHeight > 0) {
+      try { if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1'); } catch (_) { }
+      try { box.scrollIntoView({ block: 'start', behavior: 'auto' }); } catch (_) { try { box.scrollIntoView(); } catch (e2) { } }
+      try { box.focus({ preventScroll: true }); } catch (_) { try { box.focus(); } catch (e3) { } }
+      return true;
+    }
+    if (tries > 40) return false;
+    const again = () => setTimeout(() => focusRejected(tries + 1), 80);
+    if (tries === 0) {
+      try { Promise.resolve(renderRejectedCard()).then(again, again); } catch (_) { again(); }
+      try {
+        if (root.KTLoad && root.KTLoad.need) { Promise.resolve(root.KTLoad.need('settings')).then(again, again); return false; }
+      } catch (_) { }
+      return false;
+    }
+    again();
+    return false;
   }
 
   /* القائمة بتشيل الأقدم لما تتملي — لازم يتقال، ما ينفعش يختفي شغل في صمت */
@@ -638,8 +670,7 @@
     if (retryId) {
       setBusy(t, true, 'جارٍ المحاولة…');
       try {
-        root.KTData.requeueRejected([retryId]);
-        const r = await root.KTData.flushPending();
+        const r = await root.KTData.retryRejected([retryId]);
         if (r && r.notStored) toast('مفيش مساحة على الجهاز — التعديل في الذاكرة بس، مش محفوظ');
         else if (r && r.ok && !r.rejected) toast('تم إرسال التعديل');
         else if (r && r.kind === 'auth') toast('انتهت الجلسة — سجّل دخولك');
@@ -742,7 +773,7 @@
     window.addEventListener('kt:ready', render);
   }
 
-  root.KTSettings = { wire, render, exportFullBackup, renderRejectedCard, renderDraftsCard, _restoreRows: restoreRows };
+  root.KTSettings = { wire, render, exportFullBackup, renderRejectedCard, focusRejected, renderDraftsCard, _restoreRows: restoreRows };
 })(window);
 
 
