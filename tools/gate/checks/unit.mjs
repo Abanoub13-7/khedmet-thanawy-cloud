@@ -372,12 +372,18 @@ export async function runUnit() {
     });
 
     r.check('I350', 'the board counts only members with no record: a recorded one leaves the list, and the list is empty only when everyone has a status', () => {
+      /* فصلين مخدومين: واحد ليه سجل وواحد لسه. ده اللي بيخلي «open» حالة حقيقية مش تفريعة نظرية. */
+      const twoInClass = baseState({
+        meetings: [meeting({ id: 'M1', date: past, lifecycle: 'in_progress' })],
+        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }, { id: 'S3', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+        attendance: [{ id: 'A1', meetingId: 'M1', studentId: 'S1', status: 'present' }],
+      });
       const B1 = mkBoard(twoInClass, servant(['أولى ثانوي']));
       const open = B1.compute(twoInClass), hOpen = B1.html(open);
       const allDone = baseState({
         meetings: [meeting({ id: 'M1', date: past, lifecycle: 'in_progress' })],
         attendance: [{ id: 'A1', meetingId: 'M1', studentId: 'S1', status: 'present' }],
-        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }, { id: 'S3', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
       });
       const B2 = mkBoard(allDone, servant(['أولى ثانوي']));
       const done = B2.compute(allDone), hDone = B2.html(done);
