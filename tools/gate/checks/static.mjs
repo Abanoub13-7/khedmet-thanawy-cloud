@@ -169,9 +169,19 @@ export function runStatic({ updateManifest = false } = {}) {
     /* any quoted stylesheet name in a check, not only a read('...css') call: the first version of
        this looked for read() and missed browser.mjs naming './style.css' to delete it from the
        cache, which is exactly the same failure one layer down. */
-    const named = [...new Set([...sources.matchAll(/['"]([A-Za-z0-9][A-Za-z0-9_.\/-]*\.css)['"]/g)]
+    /* every filename a check mentions, not just stylesheets: the same property that broke I310,
+       I44 and this check is that the gate hardcodes file names, so any change that moves a file
+       breaks checks in layers nobody is looking at. One place, all three layers. A name that is
+       deliberately absent from the tree is listed with its reason instead of being skipped. */
+    const ABSENT_ON_PURPOSE = new Set([
+      'package.json',          /* deliberately not in the repo: a root package.json changes how Vercel builds */
+      'normalize-grants.sql',  /* named as data, not as a path: a substring of the deploy script's text */
+      'rig.json',              /* named as data: a fileName argument handed to restore() in a unit check */
+    ]);
+    const named = [...new Set([...sources.matchAll(/['"]([A-Za-z0-9][A-Za-z0-9_.\/-]*\.(?:css|js|mjs|html|json|sql))['"]/g)]
       .map(m => m[1].replace(/^\.\//, ''))
-      .filter(f => !f.includes('/'))) ];
+      .filter(f => !f.includes('/') || f.startsWith('tools/') || f.startsWith('supabase/'))) ]
+      .filter(f => !ABSENT_ON_PURPOSE.has(f));
     const missing = named.filter(f => !exists(f));
     /* and the sheets the page actually links, so this cannot pass by finding nothing to check */
     const linked = htmlCss;
