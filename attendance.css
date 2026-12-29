@@ -1,6 +1,4 @@
 /* B3a: rules that match elements in the attendance view and nowhere else. Loads after base.css. */
-.chip{display:inline-flex;align-items:center;background:#EFF2F7;color:#55657B;border-radius:7px;padding:3px 7px;font-size:10px}
-.chip.orange{background:#fff1dc;color:#9b681c}
 .form-panel{padding:15px}
 .attendance-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:20px 0 10px}
 .quick-actions{display:flex;gap:6px}
@@ -11,8 +9,6 @@
   .attendance-toolbar{align-items:flex-start;flex-direction:column}
 }
 .plan-banner{background:#fff6e5;border:1px solid #f0dfb5;color:#7a5410;border-radius:12px;padding:10px 12px;font-size:12px;margin-bottom:10px}
-.chip{border-radius:999px;padding:3px 9px;background:#EFF2F7;color:#55657B}
-.chip.orange{background:#FDF0DC;color:#9A6420}
 /* ========== 6. Attendance ========== */
 .roster{grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
 .attendance-toolbar{flex-wrap:wrap}
@@ -22,8 +18,6 @@
   .save-row{bottom:0}
 }
 .dirty-badge{font-weight:800}
-/* ========== 9. v1.4 — Attendance (individual + bulk) ========== */
-.att-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:14px 0 10px}
 .att-stat{background:var(--tint);border-radius:var(--r-sm);padding:8px 4px;text-align:center;min-width:0}
 .att-stat strong{display:block;font-size:20px;line-height:1.2;color:var(--navy)}
 .att-stat span{font-size:var(--fs-xs);color:var(--muted)}
@@ -48,12 +42,8 @@
 @media(min-width:900px) {
   .roster{grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr))}
 }
-@media(max-width:330px) {
-  .att-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
-}
 .meeting-bar{margin-bottom:6px}
 .st-btn:disabled,.status-select:disabled{opacity:.45;cursor:not-allowed}
-.chip{font-size:var(--fs-xs);padding:2px 10px;border-radius:var(--r-pill);font-weight:600;line-height:1.7}
 /* ---------- 9. الحضور ---------- */
 .att-stat span{font-size:var(--fs-xs)}
 .st-btn{font-size:var(--fs-sm);min-height:var(--tap)}
@@ -62,9 +52,6 @@
   .save-row{bottom:0}
 }
 .plan-banner{font-size:var(--fs-sm)}
-@media(max-width:379px) {
-  .att-summary{gap:4px}
-}
 @media(max-width:379px) {
   .st-btn{padding:0 6px;min-width:42px}
 }
@@ -94,7 +81,6 @@
 .mp-meter .p{background:var(--mp-ok)}
 .mp-meter .e{background:var(--mp-warn)}
 .mp-meter .a{background:var(--mp-bad)}
-#attSummary.att-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:0 0 10px}
 .att-stat{position:relative;padding:9px 2px 8px;border-radius:14px;background:#fff;border:1px solid var(--line);border-top:3px solid #C3CCDD;box-shadow:var(--shadow);animation:mpUp .5s both}
 .att-stat:nth-child(2){animation-delay:.04s}
 .att-stat:nth-child(3){animation-delay:.08s}
@@ -134,10 +120,6 @@
 }
 @media (prefers-reduced-motion:reduce) {
   .mp-ring .seg,.mp-meter i,.att-row,.att-row .st-btn,.plan-table tr{transition:none!important}
-}
-@media (max-width: 899px) {
-  /* رقائق الفلترة كانت 34px */
-  .chip { min-height: 32px; }
 }
 @media (max-width: 899px) {
   /* أزرار الحضور الجماعي: القاعدة اللي كانت بتغلبنا هي #attendanceView .quick-actions .soft-btn في meetings-pro.css */
