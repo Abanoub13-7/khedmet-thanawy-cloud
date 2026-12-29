@@ -91,6 +91,24 @@
       </svg><div class="pct">${pct == null ? '—' : pct + '%'}<small>حضورك</small></div></div>`;
   }
 
+  /* ميل بسيط للترويسة مع المؤشر: 6° على المحور الرأسي و5° على الأفقي، وبيترجع مكانه لما
+     المؤشر يخرج. مفيش WebGL ولا مكتبة، ومفيش أي بايت بيتحمّل عشانه. */
+  function tiltHero() {
+    const el = rootEl.querySelector('.stu-hero');
+    if (!el) return;
+    const reduce = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const weak = (navigator.hardwareConcurrency || 4) <= 2 || (navigator.deviceMemory || 4) <= 2;
+    if (reduce || weak) return;
+    el.style.transition = 'transform .3s ease';
+    el.addEventListener('pointermove', e => {
+      const r = el.getBoundingClientRect();
+      const dx = (e.clientX - (r.left + r.width / 2)) / r.width;
+      const dy = (e.clientY - (r.top + r.height / 2)) / r.height;
+      el.style.transform = 'perspective(900px) rotateX(' + (-dy * 5).toFixed(2) + 'deg) rotateY(' + (dx * 6).toFixed(2) + 'deg)';
+    }, { passive: true });
+    el.addEventListener('pointerleave', () => { el.style.transform = ''; });
+  }
+
   function renderHome() {
     const d = HOME, a = d.attendance || {};
     const tot = (a.present || 0) + (a.absent || 0) + (a.excused || 0);
@@ -112,44 +130,61 @@
     }
     const open = (d.exams || []).filter(x => x.status === 'open' && !(run && false));
     const results = d.results || [];
+    /* الترتيب من المقترح اللي اتوافق عليه: هويته وحضوره في شاشة واحدة، وبعده التفصيل،
+       والامتحان المفتوح قبل النتايج لأنه الوحيد المستعجل على الصفحة. */
+    const tot0 = (a.present || 0) + (a.absent || 0) + (a.excused || 0);
+    const pctTxt = pct == null ? '—' : pct + '%';
+    const bar = (cls, label, n) => `<div class="stu-bar"><i class="${cls}"></i>${label}<span class="t"><u style="width:${tot0 ? Math.round(n / tot0 * 100) : 0}%"></u></span><b>${n}</b></div>`;
     rootEl.innerHTML = `
       <header class="stu-hero">
-        <img class="stu-logo" src="assets/logo-khedmet-thanawy-sm.png" alt="">
-        <div class="stu-av ${d.gender === 'ولد' ? 'boy' : d.gender === 'بنت' ? 'girl' : ''}">${d.photo ? `<img alt="" src="${esc(d.photo)}">` : esc(fn.slice(0, 1) || '؟')}</div>
-        <div class="stu-hi">أهلاً يا ${esc(fn)} ${ic(IC.sparkle)}</div>
-        <h1 class="stu-name">${esc(d.name)}</h1>
-        <div class="stu-chips">${d.grade ? `<span class="stu-chip">${esc(d.grade)}</span>` : ''}${d.education && d.education !== 'عام' ? `<span class="stu-chip">تعليم ${esc(d.education)}</span>` : ''}</div>
+        <div class="stu-hero-id">
+          <div class="stu-av ${d.gender === 'ولد' ? 'boy' : d.gender === 'بنت' ? 'girl' : ''}">${d.photo ? `<img alt="" src="${esc(d.photo)}">` : esc(fn.slice(0, 1) || '؟')}</div>
+          <div class="stu-who">
+            <div class="stu-hi">أهلاً يا ${esc(fn)} ${ic(IC.sparkle)}</div>
+            <h1 class="stu-name">${esc(d.name)}</h1>
+            <div class="stu-chips">${d.grade ? `<span class="stu-chip">${esc(d.grade)}</span>` : ''}${d.education && d.education !== 'عام' ? `<span class="stu-chip">تعليم ${esc(d.education)}</span>` : ''}</div>
+          </div>
+        </div>
+        <div class="stu-hero-num">
+          <div class="stu-hero-ring">${ring(pct)}</div>
+          <div class="stu-hero-txt">
+            <strong>حضورك في الاجتماع</strong>
+            <span>حاضر ${a.present || 0} · غائب ${a.absent || 0} · بعذر ${a.excused || 0}<br>من ${tot0} اجتماع مسجّل</span>
+          </div>
+        </div>
       </header>
 
-      ${run ? `<section class="stu-card"><h2><span class="ic">${ic(IC.exam)}</span> امتحانك لسه شغال</h2>
+      ${run ? `<section class="stu-card lift"><h2><span class="ic">${ic(IC.exam)}</span> امتحانك لسه شغال</h2>
         <div class="stu-exam"><h3>${esc(run.title)}</h3><p>إجاباتك محفوظة. كمّل من حيث وقفت، والوقت المتبقي زي ما هو.</p>
         <button type="button" class="stu-btn gold" id="exResume">كمّل الامتحان</button></div></section>` : ''}
 
-      ${open.length ? `<section class="stu-card"><h2><span class="ic">${ic(IC.exam)}</span> امتحان متاح ليك دلوقتي</h2>
+      ${open.length ? `<section class="stu-card lift"><h2><span class="ic">${ic(IC.exam)}</span> امتحان متاح ليك دلوقتي</h2>
         ${open.map(x => `<div class="stu-exam"><h3>${esc(x.title)}</h3>
-          <div class="meta"><span>${x.count} سؤال</span><span>${x.durationMin} دقيقة</span></div>
-          <p>ركّز واقرأ كل سؤال كويس قبل ما تجاوب. الوقت بيشتغل أول ما تبدأ.</p>
-          <button type="button" class="stu-btn gold" data-exam="${esc(x.id)}">ابدأ الامتحان</button></div>`).join('')}
-      </section>` : ''}
+          <p>${x.durationMin ? esc(x.durationMin) + ' دقيقة' : ''}${x.questions && x.questions.length ? ' · ' + x.questions.length + ' سؤال' : ''}</p>
+          <button type="button" class="stu-btn gold" data-exam="${esc(x.id)}">ابدأ الامتحان</button></div>`).join('')}</section>` : ''}
 
-      <section class="stu-card"><h2><span class="ic">${ic(IC.church)}</span> حضورك في الاجتماع</h2>
-        <div class="stu-ring-row">${ring(pct)}
-          <div class="stu-att-stats">
-            <div class="stu-att-stat"><span class="stu-dot ok"></span>حاضر<b>${a.present || 0}</b></div>
-            <div class="stu-att-stat"><span class="stu-dot bad"></span>غائب<b>${a.absent || 0}</b></div>
-            <div class="stu-att-stat"><span class="stu-dot warn"></span>بعذر<b>${a.excused || 0}</b></div>
-          </div>
+      <section class="stu-card lift"><h2><span class="ic">${ic(IC.church)}</span> حضورك بالتفصيل</h2>
+        <div class="stu-bars">
+          ${bar('ok', 'حاضر', a.present || 0)}
+          ${bar('bad', 'غائب', a.absent || 0)}
+          ${bar('warn', 'بعذر', a.excused || 0)}
         </div>
         <div class="stu-cheer">${esc(cheer(pct, fn))}</div>
       </section>
 
-      ${results.length ? `<section class="stu-card"><h2><span class="ic">${ic(IC.trophy)}</span> نتايجك</h2>
+      ${results.length ? `<section class="stu-card lift"><h2><span class="ic">${ic(IC.trophy)}</span> نتايجك</h2>
         ${results.map(r => `<div class="stu-grade"><div class="t"><b>${esc(r.title)}</b><small>${esc(dateAr(r.at).d || '')} ${esc(dateAr(r.at).mo || '')}</small></div><span class="sc" dir="ltr">${r.score} / ${r.max}</span>${r.examId ? `<button type="button" class="stu-rv" data-review="${esc(r.examId)}">راجع إجاباتك</button>` : ''}</div>`).join('')}
       </section>` : ''}
 
-      ${recent ? `<section class="stu-card"><h2><span class="ic">${ic(IC.calendar)}</span> آخر الاجتماعات</h2>${recent}</section>` : ''}
+      ${recent ? `<section class="stu-card lift"><h2><span class="ic">${ic(IC.calendar)}</span> آخر الاجتماعات</h2>${recent}</section>` : ''}
 
       <p class="stu-foot"><b>خدمة ثانوي</b> · الصفحة دي مخصوصة ليك انت بس، متشاركهاش مع حد.</p>`;
+
+    /* الحركة بعد أول رسم: المحتوى مقروء قبل أي كلاس، والصفحة اللي مالهاش حركة هي نفسها
+       الصفحة النهائية بالحرف. */
+    try { rootEl.classList.add('stu-anim'); requestAnimationFrame(() => requestAnimationFrame(() => rootEl.classList.add('stu-in'))); } catch (_) { }
+    /* 3D خفيف على الترويسة بس، وبيتقفل لو الحركة مطلوبة أقل أو الجهاز ضعيف. */
+    try { tiltHero(); } catch (_) { }
 
     const rb = document.getElementById('exResume'); if (rb) rb.addEventListener('click', () => { if (ACTIVE && act) startExam(act.examId, rb); else resumeExam(run); });
     rootEl.querySelectorAll('[data-review]').forEach(b => b.addEventListener('click', () => openReview(b.getAttribute('data-review'))));
