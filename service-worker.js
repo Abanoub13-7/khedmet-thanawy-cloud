@@ -26,6 +26,7 @@ const SHELL = [
      سبب التقسيم: ٦٧ سكربت كانت بتتحمّل مع أول فتح (٦٦١ ك.ب) قبل أي رسم. */
   './index.html',
   './dialogs.js', './supabase.min.js', './cloud-config.js', './db.js', './data-service.js', './drafts.js', './cloud-auth.js', './invite.js', './roles.js', './contacts.js', './people-service.js', './outreach-service.js', './birthday-service.js', './meeting-service.js', './manager-pin.js', './backup-service.js', './contacts-ui.js', './lazy.js', './app.js', './attendance.js', './settings-ui.js', './offline-ui.js', './app-lock.js', './links.js', './notifications.js', './ui.js', './shell.js', './pw-eye.js', './save-state.js', './main.js', './motion.js', './resume.js',
+  './base.css', './attendance.css', './dashboard.css',
   './base.css', './students.css', './attendance.css', './dashboard.css',
   './manifest.webmanifest',
   './assets/fonts/cairo-arabic.woff2', './assets/fonts/cairo-latin.woff2',

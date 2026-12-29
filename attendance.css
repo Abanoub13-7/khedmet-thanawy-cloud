@@ -54,7 +54,6 @@
 .meeting-bar{margin-bottom:6px}
 .st-btn:disabled,.status-select:disabled{opacity:.45;cursor:not-allowed}
 .chip{font-size:var(--fs-xs);padding:2px 10px;border-radius:var(--r-pill);font-weight:600;line-height:1.7}
-.chip.orange,.chip.gold{background:var(--warn-bg);color:var(--warn-tx)}
 /* ---------- 9. الحضور ---------- */
 .att-stat span{font-size:var(--fs-xs)}
 .st-btn{font-size:var(--fs-sm);min-height:var(--tap)}
@@ -135,9 +134,6 @@
 }
 @media (prefers-reduced-motion:reduce) {
   .mp-ring .seg,.mp-meter i,.att-row,.att-row .st-btn,.plan-table tr{transition:none!important}
-}
-@media(min-width:900px) {
-  #attendanceView .save-row,#planButtons{bottom:14px}
 }
 @media (max-width: 899px) {
   /* رقائق الفلترة كانت 34px */

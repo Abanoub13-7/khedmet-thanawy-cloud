@@ -39,6 +39,7 @@ h3{font-size:16px;margin-bottom:4px}
 .section-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 12px}
 .section-heading p,.page-heading p{color:var(--muted);font-size:12px;margin:0}
 .panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:var(--shadow)}
+.text-btn{background:none;border:0;color:var(--green2);font-weight:800;white-space:nowrap}
 .empty-state{padding:22px 12px;text-align:center;color:var(--muted);font-size:13px}
 .empty-state.compact{padding:14px 8px}
 .notice{display:flex;gap:12px;align-items:flex-start;background:#EEF2F9;border:1px solid #DCE5F2;border-radius:15px;padding:14px;margin-top:16px;color:var(--green)}
@@ -401,6 +402,7 @@ button:disabled,input:disabled,select:disabled{opacity:.55;cursor:not-allowed}
 .soft-btn{background:var(--tint);color:var(--navy)}
 .soft-btn:hover{background:#E1E9F5}
 .mini-btn{min-height:34px;color:var(--navy)}
+.text-btn{color:var(--navy2)}
 .form-grid input,.form-grid select,.form-grid textarea,.filter-row select,.report-filters input,.report-filters select,.seg-row input,.seg-row select,.status-select{min-height:42px;border-color:#D8DFEA;border-radius:11px}
 .search-box{height:46px;background:#fff;border-color:#D8DFEA}
 .search-box:focus-within{border-color:var(--navy2);box-shadow:var(--focus)}
@@ -541,6 +543,8 @@ body{padding-bottom:calc(84px + env(safe-area-inset-bottom))}
 }
 .stat-card{padding:14px}
 .stat-card strong{color:var(--navy);font-size:26px}
+.quick-btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;background:#fff;border:1px solid var(--line);border-radius:var(--r-md);color:var(--navy);font-weight:800;font-size:13px;box-shadow:var(--shadow);padding:8px 10px}
+.quick-btn span{width:28px;height:28px;border-radius:9px;background:var(--gold-soft);color:var(--gold-d);display:grid;place-items:center;font-size:16px}
 .quick-btn:hover{border-color:var(--navy2)}
 .notice{background:var(--tint);border-color:#DCE5F2;color:var(--navy);border-radius:var(--r-md)}
 /* Charts */
@@ -959,6 +963,9 @@ body.booting{overflow:hidden}
 #bdTplText{width:100%;min-height:160px;border:1px solid #D8DFEA;border-radius:11px;padding:10px;font:inherit;line-height:1.7;resize:vertical}
 #bdText{width:100%;min-height:150px;border:1px solid #D8DFEA;border-radius:11px;padding:10px;font:inherit;line-height:1.7;resize:vertical}
 #bdTplName{width:100%}
+/* بطاقة لوحة التحكم (تظهر فقط عند وجود أعياد قريبة) */
+.bd-dash{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:12px 14px;border:1px solid #E6CF98;border-radius:var(--r-md,14px);background:var(--gold-soft,#F6ECD2);flex-wrap:wrap}
+.bd-dash[hidden]{display:none}
 .bd-dash-ico{font-size:28px;line-height:1}
 .bd-dash-body{display:grid;gap:2px;flex:1 1 180px;min-width:0}
 .bd-dash-body strong{color:var(--navy)}
@@ -1062,6 +1069,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .danger-btn:hover{background:var(--bad-bg)}
 .mini-btn{min-height:36px;padding:6px 12px;font-size:var(--fs-sm);border-radius:10px;border:1px solid var(--line-strong);background:#fff;color:var(--navy);font-weight:700}
 .mini-btn.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+.text-btn{min-height:var(--tap);padding:0 8px;color:var(--navy2);font-weight:800;font-size:var(--fs-sm)}
 .back-btn{min-height:var(--tap);display:inline-flex;align-items:center;font-size:var(--fs-sm)}
 .primary-btn:active,.secondary-btn:active,.soft-btn:active,.mini-btn:active,.danger-btn:active{transform:translateY(1px)}
 button:disabled,.primary-btn:disabled,.secondary-btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
@@ -1090,6 +1098,7 @@ textarea{line-height:1.7}
 /* ---------- 6. البطاقات والشارات ---------- */
 .panel,.toolbar,.stat-card,.student-card,.plan-card,.quick-btn{border:1px solid var(--line);box-shadow:var(--shadow);border-radius:var(--r-md)}
 .chip.green{background:var(--ok-bg);color:var(--ok-tx)}
+.chip.orange,.chip.gold{background:var(--warn-bg);color:var(--warn-tx)}
 .chip.red{background:var(--bad-bg);color:var(--bad-tx)}
 .chip.navy{background:var(--tint);color:var(--navy)}
 .eyebrow{font-size:var(--fs-xs);color:var(--gold-d);letter-spacing:0}
@@ -1112,6 +1121,9 @@ textarea{line-height:1.7}
 .stat-card{gap:2px}
 .stat-label{font-size:var(--fs-sm);color:var(--muted);font-weight:600}
 .stat-card strong{font-size:26px;font-weight:800}
+.quick-btn{font-size:var(--fs-sm)}
+.quick-btn span{display:grid;place-items:center;font-size:0}
+.quick-btn span .ico{width:17px;height:17px}
 .quick-btn:hover{background:var(--tint)}
 .roster-name{font-size:var(--fs-md)}
 .roster-sub{font-size:var(--fs-xs)}
@@ -1350,6 +1362,12 @@ textarea{line-height:1.7}
   .next-actions>*{flex:1 1 0}
 }
 @media(max-width:639px) {
+  .quick-btn{justify-content:flex-start;min-height:var(--tap);padding:6px 10px;gap:8px}
+}
+@media(max-width:639px) {
+  .quick-btn:last-child:nth-child(odd){grid-column:1/-1}
+}
+@media(max-width:639px) {
   /* قوائم وفلاتر */
   .filter-row{gap:8px}
 }
@@ -1474,7 +1492,15 @@ h1,h2,h3{letter-spacing:0}
 .hero-greet small{display:block;color:#B8C3D8;font-size:11px;font-weight:400}
 .next-meeting-main small{color:var(--muted)}
 .next-meeting-main strong{color:var(--navy);font-size:17px;font-weight:800}
+.quick-btn{flex-direction:column;gap:6px;min-height:84px;padding:12px 4px 10px;text-align:center;line-height:1.3;
+  background:#fff;border:1px solid var(--line);box-shadow:var(--shadow);border-radius:var(--r-md);font-size:12px;font-weight:700;color:var(--navy)}
+.quick-btn span{width:40px;height:40px;border-radius:50%;background:var(--navy);color:var(--gold-soft)}
+.quick-btn span .ico{width:20px;height:20px}
 .quick-btn:hover{background:var(--sand);border-color:var(--gold)}
+.quick-btn:last-child{display:none}
+@media(min-width:900px) {
+  .quick-btn:last-child{display:flex}
+}
 /* ---- الإحصاءات: لوحة واحدة بدل ٦ كروت ---- */
 .stats-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;background:#fff;border:1px solid var(--line);
   border-radius:var(--r-md);box-shadow:var(--shadow);overflow:hidden;margin-bottom:16px}
@@ -1516,6 +1542,7 @@ h1,h2,h3{letter-spacing:0}
 .chip.navy{background:var(--sand);color:var(--navy)}
 .form-grid input,.form-grid select,.form-grid textarea,.filter-row select,.report-filters input,.report-filters select,.search-box{border-color:#DDD1B8;background:#fff}
 .search-box:focus-within{border-color:var(--gold);box-shadow:var(--focus)}
+.text-btn{color:var(--navy2);font-weight:700}
 /* ---- التنقل السفلي ---- */
 .bottom-nav{background:#fff;border-top:1px solid var(--line);box-shadow:0 -6px 24px rgba(80,60,20,.1)}
 .nav-item{color:#7C7565}
@@ -1661,6 +1688,13 @@ h1,h2,h3{letter-spacing:0}
 @keyframes ktBar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 
 @keyframes ktShine{0%{transform:translateX(-120%)}60%,100%{transform:translateX(120%)}}
+#dashboardView.active .quick-btn{animation:ktPop .45s ease both}
+#dashboardView.active .quick-btn:nth-child(1){animation-delay:.2s}
+#dashboardView.active .quick-btn:nth-child(2){animation-delay:.27s}
+#dashboardView.active .quick-btn:nth-child(3){animation-delay:.34s}
+#dashboardView.active .quick-btn:nth-child(4){animation-delay:.41s}
+.hero-inner,.hero-greet{z-index:1}
+.stat-icon,.quick-btn span{transition:transform .2s}
 .quick-btn:active span,.stat-card:active .stat-icon{transform:scale(.92)}
 .grade-card:active{transform:scale(.97)}
 @media(hover:hover) {
@@ -2462,6 +2496,9 @@ button.sd-kpi:active{transform:scale(.97)}
 }
 @media (prefers-reduced-motion:reduce) {
   #attendanceView .save-row .primary-btn:not(:disabled){animation:none}
+}
+@media(min-width:900px) {
+  #attendanceView .save-row,#planButtons{bottom:14px}
 }
 
 /* ---- from birthday-pro.css ---- */
