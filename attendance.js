@@ -144,6 +144,17 @@
     scope.forEach(s => { const st = statusOf(s.id, saved); if (st === 'present') p++; else if (st === 'absent') a++; else if (st === 'excused') e++; else u++; });
     const card = (cls, label, n) => `<div class="att-stat ${cls}"><strong>${n}</strong><span>${label}</span></div>`;
     $('attSummary').innerHTML = card('total', 'الإجمالي', scope.length) + card('present', 'حاضر', p) + card('absent', 'غائب', a) + card('excused', 'معتذر', e) + card('unrec', 'لم يسجل', u);
+    renderUnrecStrip(scope, saved);
+  }
+  /* شريط «لسه ما سجّلش»: أسماء اللي ليهم سطر في الكشف بلا حالة — على الكشف كله مش على
+     نتائج البحث بس، عشان تشوف مين ناقص من غير ما تلف في الصفحة. عرض فقط: الحالة بتتغيّر
+     من أزرار الصفوف. العلامات المعلّقة بتتحسب، فالشريط بيقصّ أول ما تسجّل. */
+  function renderUnrecStrip(scope, saved) {
+    const el = $('attUnrecStrip'); if (!el) return;
+    const names = scope.filter(s => !statusOf(s.id, saved)).map(s => s.name);
+    if (!names.length) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    el.innerHTML = '<b>لسه ما سجّلش (' + names.length + '):</b>' + names.map(n => '<span class="unrec-name">' + esc(n) + '</span>').join('');
   }
 
   function rowHtml(s, saved) {
