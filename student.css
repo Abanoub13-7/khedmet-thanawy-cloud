@@ -169,7 +169,16 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 .stu-bar:nth-child(2) .t u{background:#C0392B}
 .stu-bar:nth-child(3) .t u{background:#E08A00}
 .stu-bar b{margin-inline-start:auto;font-variant-numeric:tabular-nums}
-@media (min-width:820px){ .stu-root{max-width:720px} }
+/* الشاشة الكبيرة: هوية ورقم جنب بعض في الترويسة، والكروت اتنين اتنين — بدل شريط ضيق
+   في نص شاشة واسعة، وده اللي في المقترح اللي اتوافق عليه. */
+@media (min-width:820px){
+  .stu-root{max-width:1000px;display:grid;grid-template-columns:1.05fr .95fr;gap:18px;align-items:start;padding-top:26px}
+  .stu-hero{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:22px;padding:28px 26px 24px}
+  .stu-hero-id{grid-column:2;grid-row:1}
+  .stu-hero-num{grid-column:1;grid-row:1;margin-top:0}
+  .stu-card{margin:0}
+  .stu-foot{grid-column:1/-1}
+}
 /* الحركة: بس لما الجهاز يسمح، وبعد أول رسم. */
 @media (prefers-reduced-motion: no-preference){
   .stu-anim .lift{opacity:0;transform:translateY(12px)}
@@ -178,3 +187,10 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
   .stu-anim.stu-in .lift:nth-child(3){transition-delay:.12s}
   .stu-anim.stu-in .lift:nth-child(4){transition-delay:.18s}
 }
+
+/* شريط «الاجتماع الجاي»: الحاجة الوحيدة اللي بتتكلم عن اللي جاي على صفحة كلها بتبص لفوق. */
+.stu-next{margin-top:16px;display:flex;align-items:center;gap:9px;font-size:13.5px;color:#F4EBD3;background:rgba(233,196,106,.14);border:1px solid rgba(233,196,106,.38);border-radius:14px;padding:10px 13px}
+.stu-next .ic{width:18px;height:18px;display:inline-grid;place-items:center;color:#E9C46A;flex:0 0 auto}
+.stu-next .ic .sic{width:18px;height:18px}
+.stu-next b{margin-inline-start:auto;color:#fff;font-weight:800}
+@media (min-width:820px){ .stu-next{grid-column:1/-1;margin-top:0} }

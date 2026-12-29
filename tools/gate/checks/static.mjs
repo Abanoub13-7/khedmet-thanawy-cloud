@@ -1412,6 +1412,42 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: ungated.length === 0, detail: ungated.join(', ') };
   });
 
+  /* ---- I481–I484: الوعود اللي اتقالت لصاحب الخدمة عن صفحة المخدوم ---- */
+  {
+    const stu = read('student.js');
+    const stuCss = read('student.css');
+
+    r.check('I481', 'the member page reads that member and nothing else: one token call, no roster and no pull', () => {
+      const rpcs = [...stu.matchAll(/call\(\s*'([a-z_]+)'/g)].map(m => m[1]);
+      const allowed = new Set(['kt_student_home', 'kt_exam_active', 'kt_exam_start', 'kt_exam_save', 'kt_exam_submit', 'kt_exam_resume', 'kt_exam_review', 'kt_exam_rank']);
+      const foreign = [...new Set(rpcs.filter(x => !allowed.has(x)))];
+      const pulls = /kt_pull|kt_apply|KTData\.state/.test(stu);
+      return { ok: foreign.length === 0 && !pulls, detail: JSON.stringify({ rpcs: [...new Set(rpcs)], foreign, pulls }) };
+    });
+
+    r.check('I482', 'the card QR still opens student.html#t=<token>: the page parses that shape and the card writes it', () => {
+      const parse = /#t=\(\[A-Za-z0-9_/.test(stu);
+      const writes = /student\.html#t=/.test(read('qr-gen.js')) || /student\.html#t=/.test(read('cards-render.js'));
+      return { ok: parse && writes, detail: JSON.stringify({ parse, writes }) };
+    });
+
+    r.check('I483', 'the page is complete and readable before any animation: motion is scoped to a class added after the first paint', () => {
+      const scoped = /\.stu-anim \.lift\{opacity:0/.test(stuCss) && /\.stu-anim\.stu-in \.lift\{/.test(stuCss);
+      const reducedGuard = /@media \(prefers-reduced-motion: no-preference\)\{[\s\S]*\.stu-anim \.lift/.test(stuCss);
+      const afterPaint = /requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => rootEl\.classList\.add\('stu-in'\)\)\)/.test(stu);
+      const classAddedInJs = /classList\.add\('stu-anim'\)/.test(stu);
+      return { ok: scoped && reducedGuard && afterPaint && classAddedInJs, detail: JSON.stringify({ scoped, reducedGuard, afterPaint, classAddedInJs }) };
+    });
+
+    r.check('I484', 'the 3D tilt is off for reduced motion and for a low-end device, and the page still renders without it', () => {
+      const guard = /prefers-reduced-motion: reduce/.test(stu) && /hardwareConcurrency/.test(stu) && /deviceMemory/.test(stu);
+      const tiltOnlyHero = /querySelector\('\.stu-hero'\)/.test(stu);
+      /* الكلمة في تعليق مش كود: بنشوف استدعاء فعلي بس */
+      const noWebgl = !/getContext\(\s*['"]webgl|new\s+THREE\.|import\s+.*three/i.test(stu);
+      return { ok: guard && tiltOnlyHero && noWebgl, detail: JSON.stringify({ guard, tiltOnlyHero, noWebgl }) };
+    });
+  }
+
   /* ---- every RPC the client calls exists in a repo SQL file (with the known drift allowlisted) ---- */
   /* الجرد بقى يقرا الهجرات كمان: الدوال اللي بتتولد في supabase/migrations مش لازم تتحط في
      قايمة السماح، لأن القايمة دي للحاجات اللي في قاعدة البيانات ومش في الريبو — مش العكس. */

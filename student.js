@@ -82,6 +82,15 @@
     renderHome();
   }
 
+  /* «الجمعة ٢ يناير» من تاريخ ISO، ومن غير وقت لو مش مسجّل. */
+  function whenAr(iso) {
+    if (!iso) return '';
+    const dt = dateAr(iso) || {};
+    let wd = '';
+    try { wd = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'][new Date(iso + 'T00:00:00').getDay()] || ''; } catch (_) { }
+    return [wd, dt.d, dt.mo].filter(Boolean).join(' ');
+  }
+
   function ring(pct) {
     const r = 44, c = 2 * Math.PI * r, off = pct == null ? c : c * (1 - Math.min(100, pct) / 100);
     const col = pct == null ? '#C6CEDA' : pct >= 75 ? '#2E8B57' : pct >= 50 ? '#E08A00' : '#C0392B';
@@ -145,6 +154,7 @@
             <div class="stu-chips">${d.grade ? `<span class="stu-chip">${esc(d.grade)}</span>` : ''}${d.education && d.education !== 'عام' ? `<span class="stu-chip">تعليم ${esc(d.education)}</span>` : ''}</div>
           </div>
         </div>
+        ${d.next ? `<div class="stu-next"><span class="ic">${ic(IC.calendar)}</span> الاجتماع الجاي <b>${esc([d.next.name, whenAr(d.next.date), d.next.startTime].filter(Boolean).join(' · '))}</b></div>` : ''}
         <div class="stu-hero-num">
           <div class="stu-hero-ring">${ring(pct)}</div>
           <div class="stu-hero-txt">
