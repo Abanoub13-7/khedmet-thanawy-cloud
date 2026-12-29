@@ -136,7 +136,24 @@ export function runStatic({ updateManifest = false } = {}) {
       else if (a && b && a !== b) changed.push(f);
     }
     const moved = changed.length + added.length + removed.length;
-    if (vBase === vHead) {
+    /* The number has to go UP. "Different" let a commit set the version back to an older number
+       with a changed file and pass: the cache name goes backwards and every device installs a
+       bundle labelled older than the one it had. That is worse than the same-version case. */
+    const num = (v) => {
+      const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(v || ''));
+      return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+    };
+    const cmp = (a, b) => {
+      for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] - b[i]; }
+      return 0;
+    };
+    const nb = num(vBase), nh = num(vHead);
+    if (!nb || !nh) return { ok: false, detail: 'VERSION is not a number at ' + mb.slice(0, 8) + ' or HEAD: ' + vBase + ' → ' + vHead };
+    const order = cmp(nh, nb);
+    if (order < 0) {
+      return { ok: false, detail: 'the version went backwards: ' + vBase + ' → ' + vHead + ', with ' + moved + ' covered file(s) moved. Bump forward.' };
+    }
+    if (order === 0) {
       return { ok: moved === 0, detail: JSON.stringify({ version: vHead, mergeBase: mb.slice(0, 8), changed, added, removed }) };
     }
     return { ok: true, detail: JSON.stringify({ from: vBase, to: vHead, coveredFilesMoved: moved }) };

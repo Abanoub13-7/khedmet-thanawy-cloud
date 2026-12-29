@@ -97,6 +97,11 @@ scenario('add a covered file at the same version', false, () => {
   fs.writeFileSync(path.join(WORK, 'lazy.js'), lazy.replace(/(var MAP = \{)/, "$1\n    students: ['students-ui.js', 'xlsx-export.js', 'xlsx-import.js', 'students-print.js', 'extra-view.js'],"));
   commit('new covered file, no bump');
 });
+scenario('change a covered file and set the version DOWN', false, () => {
+  append('app.js', '\n/* acceptance downgrade */\n');
+  bump('v1-2.11.64-cloud');
+  commit('downgrade with a change');
+});
 scenario('change an uncovered file at the same version', true, () => {
   append('docs/INVARIANTS.md', '\n- acceptance note\n');
   commit('docs only');

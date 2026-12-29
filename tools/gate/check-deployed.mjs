@@ -62,7 +62,12 @@ const liveVersion = (/const VERSION = '([^']+)'/.exec(served['service-worker.js'
 if (!liveVersion) { console.log('check-deployed: the live worker has no VERSION — nothing compared'); process.exit(0); }
 
 if (liveVersion !== localVersion) {
-  console.log('check-deployed: live ' + liveVersion + ', tree ' + localVersion + ' — different version, nothing to compare (this tree has not shipped yet)');
+  /* --strict is for a deploy step: there, a live site that is not this tree is the answer the
+     caller asked for, so it fails. Plain runs treat it as "this tree has not shipped yet". */
+  const msg = 'check-deployed: live ' + liveVersion + ', tree ' + localVersion + ' — ' +
+    (args.strict ? 'the deployment is not serving this tree' : 'different version, nothing to compare (this tree has not shipped yet)');
+  if (args.strict) { console.error(msg); process.exit(1); }
+  console.log(msg);
   process.exit(0);
 }
 

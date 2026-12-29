@@ -53,8 +53,8 @@ it is a deploy-time net, not a CI check.
 
 ## Caveats, written down with the design
 
-- **CI needs `fetch-depth: 0`.** The merge-base lookup finds nothing in a shallow clone and fails
-  in a way that looks like a different problem. The failure message names it.
+- **A shallow clone is handled by the check itself.** It fetches `origin main`, then `--unshallow`,
+  then `--deepen=500`, and only a fetch that fails makes it fail — no checkout setting to remember.
 - **Squashed merges are fine.** The merge-base is the base commit of the PR, which survives a
   squash; the check does not care which commit introduced the version.
 - **A force-push rewrites history**, and there the external deploy check is the net.

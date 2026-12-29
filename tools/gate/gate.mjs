@@ -41,6 +41,23 @@ function record(layer) { layers.push(layer); }
 
 record(runStatic({ updateManifest }));
 
+/* ---------------------------------------------------- I9 acceptance (L1b)
+   The five scenarios the version rule has to get right, run every time rather than when someone
+   remembers. Each one is a real commit in a scratch clone; the whole layer takes a few seconds. */
+function acceptanceLayer() {
+  const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const results = [];
+  try {
+    const out = execFileSync(process.execPath, [join(ROOT, 'tools/gate/i9-acceptance.mjs'), ROOT], { encoding: 'utf8', cwd: ROOT, timeout: 180000 });
+    const pass = /ALL \d+ SCENARIOS PASS/.test(out);
+    results.push({ id: 'I9A', label: 'the five I9 acceptance scenarios hold (behavioural)', ok: pass, detail: out.trim().split('\n').slice(-1)[0] });
+  } catch (e) {
+    results.push({ id: 'I9A', label: 'the five I9 acceptance scenarios hold (behavioural)', ok: false, detail: String((e && (e.stdout || e.message)) || e).slice(0, 300) });
+  }
+  return { name: 'L1b acceptance', passed: results.filter(r => r.ok).length, total: results.length, results };
+}
+record(acceptanceLayer());
+
 /* ---------------------------------------------------- version unification (L0)
    بوابة الإصدار بتتنفّذ هنا كخطوة في البوابة نفسها، مش بس كـhook محلي اختياري:
    أي شجرة إصدارها غير موحّد تفشل في CI على الدفع نفسه، حتى لو الدفع حصل بـ--no-verify
