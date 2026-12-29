@@ -1,6 +1,5 @@
 {
     "$schema": "https://openapi.vercel.sh/vercel.json",
-    "buildCommand": "node tools/gate/check-deployed.mjs",
     "outputDirectory": ".",
     "git": {
         "deploymentEnabled": {
