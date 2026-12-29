@@ -1,7 +1,7 @@
 {
   "version": "v1-2.11.67-cloud",
   "files": {
-    "index.html": "a45c1a9379955006a96c3a34381bb5bf28d56f2e85621bd58a51af4a1337c8dd",
+    "index.html": "ab2df03c9d756b35c25758d520338829df7e1d1f41b6b802d2035192ce0c7aad",
     "dialogs.js": "06ca373c7e5f345a604f5e9e18a52552ca07b44ce6fffe1cf8be4d4416213b0d",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
@@ -34,16 +34,16 @@
     "main.js": "fd755fba300a87c62121dd1bc2f7ec9d6b7e095a9f54814a1f3a18b4e4028773",
     "motion.js": "6cfa71df33059c366df1deac67f7f23d9ad4aaac8d7254ab734207fd240f2b5a",
     "resume.js": "c6add65f83260695193a0c713c906fa1497c0b975d8852ca77ff440a50686abd",
-    "base.css": "9bc50f3d908935f6820f13e99920aff17ed82d6cd015ccf65c1101c533326e62",
+    "base.css": "93b1330728075c0a8e46bbde102e0d282ab231cddd5049ce829d0ffbccdb277e",
+    "attendance.css": "9904b5a446159b5feb1cc0919cf4e596d7368e0202956f5c9163e9c924357812",
+    "dashboard.css": "bb3e41dfb425ec868297a98067a969dbdb6627c72af7990ba1746b6ab0b54eae",
     "students.css": "2000ab67333112ddd365b7169bc5858f0c255f58f80d6dc60707950d8bb3080c",
-    "attendance.css": "f4bf3a530e748b7d77af171ad15b83c7453d8aa08a37478417689d3c7299cb95",
-    "dashboard.css": "194d2644626017442c571357f5cdeca8f6d542964e46dd9cc099938162ecd873",
     "manifest.webmanifest": "22d48a3db972b03a8093779008a509110054b115a8f091b30499aceabae1f36c",
     "assets/fonts/cairo-arabic.woff2": "f8c2790bba35c6ff34816a2b0cd737f545f23fbf509c1538433e8e8e81d70d6c",
     "assets/fonts/cairo-latin.woff2": "ff64b48b1b800fb2ced52df32d9c8b1a1275893297179dbf403f2aa997751601",
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "6aef66ba426d4a399307963d35e51bafe77b0402dd3c310dc2d3053ef0c00a32"
+    "service-worker.js": "7e93505572f552746f85fb638b8e11fb99e02ef2074b3aeb94f57f3e35e61578"
   }
 }
