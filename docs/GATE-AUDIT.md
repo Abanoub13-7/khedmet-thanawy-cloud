@@ -18,7 +18,11 @@ Three ways the answer is yes, all seen tonight:
    commit writes. Example: the old I9 compared hashes against `tools/gate/shell-manifest.json`,
    which `--update-manifest` rewrites — so a shell file could change at the old VERSION and the
    check would pass.
-3. **Its assertion cannot fail.** Two values that are never equal in the same format, or a count
+3. **It does not run where it is invoked.** A check can be right, wired, and still never execute:
+   the file it lives in is excluded from the environment that calls it, the workflow step is
+   missing, or the layer is referenced only by its own header. Tonight's example: a `buildCommand`
+   calling a script under `/tools`, which `.vercelignore` removes before the build runs.
+4. **Its assertion cannot fail.** Two values that are never equal in the same format, or a count
    that hides a swap. Example: the first version of the install test compared absolute
    `'/students-ui.js'` against a bare `'students-ui.js'`, and a count of 61 against 61, so a lazy
    file could be precached and a shell file dropped in the same run.
@@ -45,16 +49,22 @@ Three ways the answer is yes, all seen tonight:
 | I448 / I449 | call-site arguments | a fallback that does nothing still matches | relabelled, and both now name I450/I451 as the behavioural pair that clicks the real buttons |
 | I452 | working file | the working tree can lie; the blob cannot | reads the committed blob, every tracked file, NUL and UTF-8, plus size checks for assets |
 
-## The external net
+## The external detector
 
 `tools/gate/check-deployed.mjs` asks the live site what it is serving. If the deployed bundle
-claims the same VERSION as this tree, its bytes must match. A fetch error never fails anything —
-it is a deploy-time net, not a CI check.
+claims the same VERSION as this tree, its bytes must match. A fetch error never fails anything, and
+it is a **detector, not a net**: it reports after a deploy rather than blocking one. A blocker that
+depends on a network call and on a file existing in the build environment can freeze a release; a
+detector that is wrong costs a notification.
+
+It is not wired into the build path. `.vercelignore` lists `/tools`, and Vercel applies that before
+running a build command — so a `buildCommand` calling this script would fail every deploy with
+MODULE_NOT_FOUND, including a hotfix. The version rule that *is* enforced lives in the gate (I9).
 
 ## Caveats, written down with the design
 
-- **CI needs `fetch-depth: 0`.** The merge-base lookup finds nothing in a shallow clone and fails
-  in a way that looks like a different problem. The failure message names it.
+- **A shallow clone is handled by the check itself.** It fetches `origin main`, then `--unshallow`,
+  then `--deepen=500`, and only a fetch that fails makes it fail — no checkout setting to remember.
 - **Squashed merges are fine.** The merge-base is the base commit of the PR, which survives a
   squash; the check does not care which commit introduced the version.
 - **A force-push rewrites history**, and there the external deploy check is the net.
