@@ -263,3 +263,8 @@ button.sd-kpi{cursor:pointer}
 #studentsView .sd-field{display:grid;gap:4px;min-width:0}
 #studentsView .sd-field>span{font-size:12px;font-weight:700;color:var(--muted)}
 #studentsView .sd-field>select{min-height:44px;border-radius:var(--r-md);border:1px solid var(--line);background:#fff;padding:0 10px;font:inherit;font-size:13px;color:var(--navy);min-width:0;width:100%}
+/* الاسم والصف: آخر حبر في الاسم (ج، ح، ع النازلة) كان بيلامس الشريحة اللي تحته بالظبط —
+   الفرق كان -0.1px. الحل مسافة فوق الشريحة، والمسافة اللي تحتها بتتشال من سطر الموبايل
+   عشان ارتفاع الكارت يفضل ١٦٨. */
+#studentsView .sd-card .sd-chips{margin-top:5px}
+#studentsView .sd-card .sd-tel{margin-top:0}

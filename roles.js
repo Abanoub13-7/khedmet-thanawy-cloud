@@ -42,7 +42,9 @@ body.role-servant #addPhoneBtn,body.role-servant .addl-actions{display:none!impo
 /* المسابقات: كل زرار بيكتب مخفي عن الخادم، من نفس مكان باقي قواعد الدور */
 body.role-servant #contestsRoot [data-act="new"],body.role-servant #contestsRoot [data-act="sync-exam"],body.role-servant #contestsRoot [data-act="t-scan"],body.role-servant #contestsRoot [data-act="t-add"],body.role-servant #contestsRoot [data-act="t-edit"],body.role-servant #contestsRoot [data-act="t-new"],body.role-servant #contestsRoot [data-act="t-remove"],body.role-servant #contestsRoot [data-act="edit-info"],body.role-servant #contestsRoot [data-act="edit-rules"],body.role-servant #contestsRoot [data-act="edit-prizes"],body.role-servant #contestsRoot [data-act="add-exam"],body.role-servant #contestsRoot [data-act="edit-exam"],body.role-servant #contestsRoot [data-act="scores"],body.role-servant #contestsRoot [data-act="save-scores"],body.role-servant #contestsRoot [data-act="del-exam"],body.role-servant #contestsRoot [data-act="del"]{display:none!important}
 body.role-admin .servant-only{display:none!important}
-#ktStagingBanner{position:sticky;top:0;z-index:9999;background:#B45309;color:#fff;text-align:center;
+/* body صفّ فليكس (السايدبار + العمود)، والبانر بيتحط أول عنصر فيه، فكان بياخد ارتفاع الصف
+   ويقف عمود جنب السايدبار بدل شريط فوق. flex:0 0 100% بيخليه شريط بعرض الصفحة في أول صف. */
+#ktStagingBanner{flex:0 0 100%;align-self:flex-start;position:sticky;top:0;z-index:9999;background:#B45309;color:#fff;text-align:center;
   font-weight:800;font-size:14px;padding:8px 12px;letter-spacing:.2px}
 body.role-test-admin .kt-role-chip{background:#FDE68A;color:#92400E}
 #myAssignCard{margin:12px 0}
