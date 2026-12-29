@@ -200,3 +200,110 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 .stu-next b{margin-inline-start:auto;color:#fff;font-weight:800;white-space:nowrap}
 @media (max-width:480px){ .stu-next b{flex:1 1 100%;margin-inline-start:0;text-align:start} }
 @media (min-width:820px){ .stu-next{grid-column:1/-1;margin-top:0} }
+
+/* ===== REQ-010: النسخة المعتمدة — الكارنيه والمسار والتقويم والشريط ===== */
+.stu-idcard{padding:0;background:transparent;border:0;box-shadow:none;perspective:1200px;cursor:pointer}
+.stu-idcard .flip{position:relative;transform-style:preserve-3d;transition:transform .55s cubic-bezier(.2,.7,.2,1)}
+.stu-idcard.flipped .flip{transform:rotateY(180deg)}
+.stu-idcard .face{backface-visibility:hidden;-webkit-backface-visibility:hidden;border-radius:20px;padding:18px;color:#fff;
+  background:linear-gradient(150deg,#14305F,#0D2147 70%);border:1px solid rgba(201,151,58,.45);
+  box-shadow:0 14px 34px rgba(13,33,71,.28)}
+.stu-idcard .face.back{position:absolute;inset:0;transform:rotateY(180deg);display:flex;flex-direction:column;gap:7px;justify-content:center}
+.stu-idcard .medal{width:74px;height:74px;border-radius:50%;margin:0 auto 8px;display:grid;place-items:center;overflow:hidden;
+  background:#0D2147;border:3px solid #C9973A;color:#E9C46A;font-size:30px;font-weight:800}
+.stu-idcard .medal img{width:100%;height:100%;object-fit:cover}
+.stu-idcard h2{font-size:20px;text-align:center;margin:0 0 2px;color:#fff;display:block}
+.stu-idcard .sub{text-align:center;color:rgba(255,255,255,.75);font-size:12.5px;margin:0 0 8px}
+.stu-idcard .badge{display:block;width:max-content;margin:0 auto 12px;font-size:11.5px;font-weight:800;border-radius:99px;padding:3px 12px;
+  border:1px solid currentColor}
+.stu-idcard .nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;border-top:1px solid rgba(255,255,255,.16);padding-top:10px}
+.stu-idcard .nums b{display:block;font-size:17px;color:#E9C46A}
+.stu-idcard .nums small{font-size:11px;color:rgba(255,255,255,.7)}
+.stu-idcard .row{display:flex;align-items:center;gap:8px;font-size:12.5px;border-bottom:1px dashed rgba(255,255,255,.14);padding-bottom:5px}
+.stu-idcard .row .sic{width:15px;height:15px;color:#C9973A;flex:0 0 auto}
+.stu-idcard .row span{color:rgba(255,255,255,.7)}
+.stu-idcard .row b{margin-inline-start:auto;color:#fff;font-size:12.5px}
+.stu-idcard .priv{font-size:11px;color:rgba(255,255,255,.6);margin:6px 0 0}
+.badge.live,.stu-chip.ex.live{color:#7BE3A1}.badge.hot,.stu-chip.ex.hot{color:#FF9B8A}.badge.ok,.stu-chip.ex.ok{color:#E9C46A}
+.badge.warn,.stu-chip.ex.warn{color:#F3C969}.badge.off,.stu-chip.ex.off{color:#B9C4D6}
+
+.stu-msg{font-size:15px;line-height:1.85;color:#142D4E;margin:0 0 10px}
+.stu-btn.ghost{background:transparent;color:#14305F;border:1.5px solid rgba(20,48,95,.35)}
+
+.stu-count{display:flex;gap:8px;flex-wrap:wrap}
+.stu-count .cell{flex:1 1 60px;background:#F6F1E7;border:1px solid #E7DFCB;border-radius:14px;padding:10px 6px;text-align:center}
+.stu-count .cell.wide{flex:1 1 100%}
+.stu-count .cell b{display:block;font-size:22px;color:#14305F;font-variant-numeric:tabular-nums}
+.stu-count .cell small{font-size:11px;color:#7A6A4B}
+.hint{font-size:12px;color:#7A6A4B;margin:10px 0 0;line-height:1.7}
+
+.stu-empty{text-align:center;padding:10px 6px 4px;color:#7B8797}
+.stu-empty .env{width:56px;height:56px;border-radius:14px;background:#EDF0F5;color:#9AA6B6;display:grid;place-items:center;margin:0 auto 10px}
+.stu-empty .env .sic{width:26px;height:26px}
+.stu-empty p{margin:0;font-size:13.5px;line-height:1.8}
+.stu-confirm{margin-top:10px;border-top:1px dashed #E7DFCB;padding-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.stu-confirm p{flex:1 1 100%;margin:0 0 6px;font-size:13px;color:#14305F}
+
+.stu-rail{list-style:none;margin:6px 0 10px;padding:0;display:flex;gap:0;overflow-x:auto;scrollbar-width:thin}
+.stu-rail .stn{position:relative;flex:0 0 auto;min-width:86px;text-align:center;padding:0 6px;font-size:11.5px;color:#4A5A73}
+.stu-rail .stn i{display:block;width:14px;height:14px;border-radius:50%;margin:0 auto 6px;background:#C6CEDA;position:relative;z-index:1}
+.stu-rail .stn::before{content:'';position:absolute;top:6px;inset-inline:0;height:3px;background:#E7DFCB}
+.stu-rail .stn:first-child::before{inset-inline-start:50%}
+.stu-rail .stn:last-child::before{inset-inline-end:50%}
+.stu-rail .stn.ok i{background:#2E8B57}.stu-rail .stn.bad i{background:#C0392B}.stu-rail .stn.warn i{background:#E08A00}
+.stu-rail .stn.next i{background:#C9973A;box-shadow:0 0 0 4px rgba(201,151,58,.22)}
+.stu-rail .stn b{display:block;color:#142D4E;font-size:12px}
+.legend{display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;color:#5B6B84}
+.legend span::before{content:'';display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:5px;background:#C6CEDA}
+.legend .ok::before{background:#2E8B57}.legend .bad::before{background:#C0392B}.legend .warn::before{background:#E08A00}.legend .next::before{background:#C9973A}
+
+.stu-ach{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;margin-bottom:6px}
+.stu-ach div{background:#F6F1E7;border:1px solid #E7DFCB;border-radius:14px;padding:10px 4px}
+.stu-ach b{display:block;font-size:18px;color:#14305F}
+.stu-ach small{font-size:11px;color:#7A6A4B}
+.stu-todo{list-style:none;margin:0 0 10px;padding:0;font-size:13.5px;color:#4A5A73}
+.stu-todo li{padding:6px 0;border-bottom:1px dashed #EFE8D6}
+.stu-todo li.done{color:#2E8B57}
+.stu-prog{height:9px;background:#EDF0F5;border-radius:99px;overflow:hidden}
+.stu-prog u{display:block;height:100%;background:linear-gradient(90deg,#C9973A,#E9C46A);text-decoration:none}
+
+.stu-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center;font-size:12px}
+.stu-cal .wd{color:#7A6A4B;font-weight:800;font-size:11px}
+.stu-cal .dy{padding:6px 0;border-radius:10px;background:#F6F1E7;color:#142D4E}
+.stu-cal .dy.blank{background:transparent}
+.stu-cal .dy.ok{background:#2E8B57;color:#fff}
+.stu-cal .dy.bad{background:#C0392B;color:#fff}
+.stu-cal .dy.warn{background:#E08A00;color:#fff}
+.stu-cal .dy.next{background:#C9973A;color:#fff;box-shadow:0 0 0 3px rgba(201,151,58,.25)}
+.stu-cal .dy.today{outline:2px solid #14305F;outline-offset:1px}
+
+.stu-tabs{display:flex;gap:6px;background:#fff;border:1px solid #ECE6D8;border-radius:18px;padding:6px;margin:14px 0 0;
+  box-shadow:0 8px 24px rgba(13,33,71,.08)}
+.stu-tabs a{flex:1;text-align:center;font-size:12px;font-weight:800;color:#5B6B84;text-decoration:none;padding:9px 2px;border-radius:13px;position:relative}
+.stu-tabs a.on{background:#14305F;color:#fff}
+.stu-tabs .dot{position:absolute;top:5px;inset-inline-end:10px;width:8px;height:8px;border-radius:50%;background:#9AA6B6}
+.stu-tabs .dot.live{background:#2E8B57;box-shadow:0 0 0 3px rgba(46,139,87,.2)}
+.stu-tabs .dot.hot{background:#C0392B}
+.stu-tabs .dot.ok{background:#C9973A}
+.stu-tabs .dot.warn{background:#E08A00}
+
+/* بوابة الدخول: بابان كحلي. مش بتحجب حاجة لو الحركة معطلة — بتبقى مش موجودة أصلًا. */
+.stu-gate{position:fixed;inset:0;z-index:60;display:grid;place-items:center;cursor:pointer}
+.stu-gate .doors{position:absolute;inset:0;display:flex}
+.stu-gate .doors i{flex:1;background:linear-gradient(160deg,#14305F,#0D2147);transition:transform .8s cubic-bezier(.2,.7,.2,1)}
+.stu-gate .doors i:first-child{border-inline-end:2px solid rgba(201,151,58,.5)}
+.stu-gate.open .doors i:first-child{transform:translateX(-102%)}
+.stu-gate.open .doors i:last-child{transform:translateX(102%)}
+.stu-gate .gate-txt{position:relative;text-align:center;color:#fff;transition:opacity .4s ease}
+.stu-gate.open .gate-txt{opacity:0}
+.stu-gate .gate-txt img{width:70px;height:70px;border-radius:18px;margin-bottom:10px}
+.stu-gate .gate-txt b{display:block;font-size:20px}
+.stu-gate .gate-txt small{font-size:12px;color:rgba(255,255,255,.75)}
+
+@media (max-width:480px){.stu-idcard .nums b{font-size:16px}}
+
+/* الحرف الأول دايمًا موجود تحت الصورة: لو الصورة فشلت بتتشال والصورة البديلة ظاهرة،
+   مفيش مربع مكسور ومفيش صورة فاضية. */
+.stu-av,.stu-idcard .medal{position:relative}
+.stu-av>b,.stu-idcard .medal>b{position:absolute;inset:0;display:grid;place-items:center;z-index:0}
+.stu-av>img,.stu-idcard .medal img{position:relative;z-index:1}

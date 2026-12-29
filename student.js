@@ -113,7 +113,7 @@
   function tiltHero() {
     const el = rootEl.querySelector('.stu-hero');
     if (!el) return;
-    const reduce = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const weak = (navigator.hardwareConcurrency || 4) <= 2 || (navigator.deviceMemory || 4) <= 2;
     if (reduce || weak) return;
     el.style.transition = 'transform .3s ease';
@@ -126,88 +126,304 @@
     el.addEventListener('pointerleave', () => { el.style.transform = ''; });
   }
 
+  /* ---------- الصفحة: النسخة المعتمدة في REQ-010 ---------- */
+  /* عتبة «قرب يخلص»: 5 دقايق. اختيارنا وموثّق: أقل من كده الطالب مش هيلحق يبدأ ويخلّص،
+     وأكتر منه التنبيه بيبقى ضجيج على امتحان لسه طويل. */
+  const SOON_S = 300;
+  /* حالة الامتحان بتتحدد من اللي السيرفر بيقوله فعلاً. محاولة شغالة عندها endsAt حقيقي
+     فعدّادها حقيقي؛ امتحان مفتوح من غير وقت في الـpayload مكتوب عليه «متاح» بالتاريخ بس،
+     من غير ساعة ولا عدّاد بيدّعي حاجة مش موجودة. */
+  function examState(run, open, upcoming) {
+    if (run && Number(run.endsAt) > Date.now()) {
+      const left = Math.max(0, Math.round((Number(run.endsAt) - Date.now()) / 1000));
+      return left <= SOON_S ? { k: 'closing', left } : { k: 'running', left };
+    }
+    if (open.length) return { k: 'open' };
+    if (upcoming.length) return { k: 'soon' };
+    return { k: 'none' };
+  }
+  const EX_LABEL = { running: ['شغال دلوقتي', 'live'], closing: ['قرب يخلص', 'hot'], open: ['متاح ليك', 'ok'], soon: ['هيبدأ قريب', 'warn'], none: ['مفيش امتحان', 'off'] };
+  const EX_DOT = { running: 'live', closing: 'hot', open: 'ok', soon: 'warn', none: 'off' };
+  function clockTxt(s) {
+    s = Math.max(0, Math.round(s));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    const two = n => (n < 10 ? '0' + n : '' + n);
+    return h ? h + ':' + two(m) + ':' + two(r) : two(m) + ':' + two(r);
+  }
+  /* سلسلة الحضور: آخر اجتماعات متتالية حاضر، من الأحدث لقدام. */
+  function streakOf(rec) {
+    let n = 0;
+    for (const m of rec) { if (m.status === 'present') n++; else break; }
+    return n;
+  }
+  /* هدف الحضور الجاي: أقل عدد حضور إضافي يوصّل لنسبة أعلى 5 نقاط. */
+  function nextGoal(present, tot) {
+    if (!tot) return null;
+    const cur = Math.round(present / tot * 100);
+    const target = Math.min(100, (Math.floor(cur / 5) + 1) * 5);
+    for (let k = 1; k <= 200; k++) if (Math.round((present + k) / (tot + k) * 100) >= target) return { target, need: k };
+    return null;
+  }
+  const CHEERS = [
+    n => n + '، خطوة صغيرة كل أسبوع بتعمل فرق كبير. تعالى الاجتماع الجاي.',
+    n => n + '، انتظامك بيكبر كل مرة بتحضر فيها. كمّل كده.',
+    n => n + '، حضورك مش رقم في جدول — ده وقت بتقضيه مع اللي بتحبهم.',
+    n => n + '، لو فاتك اجتماع، الجاي فرصة جديدة تبدأ منها.',
+    n => n + '، خد وقتك في الامتحان وراجع إجاباتك قبل ما تسلّم.',
+    n => n + '، كل اجتماع بيعرّفك على حد جديد. ابقى قابلني هناك.'
+  ];
+  function dayIndex() { return Math.floor((Date.now() - new Date(new Date().getFullYear(), 0, 0).getTime()) / 86400000); }
+
   function renderHome() {
     const d = HOME, a = d.attendance || {};
-    const tot = (a.present || 0) + (a.absent || 0) + (a.excused || 0);
-    const pct = tot ? Math.round((a.present || 0) / tot * 100) : null;
+    const present = a.present || 0, absent = a.absent || 0, excused = a.excused || 0;
+    const tot = present + absent + excused;
+    const pct = tot ? Math.round(present / tot * 100) : null;
     const fn = firstName(d.name);
-    const recent = (a.recent || []).map(m => {
-      const dt = dateAr(m.date), st = STAT[m.status] || ['—', 'warn'];
-      return `<div class="stu-meet"><span class="d">${esc(dt.d || '—')}<br>${esc(dt.mo || '')}</span><span class="n">${esc(m.meeting || 'الاجتماع')}</span><span class="st ${st[1]}">${st[0]}</span></div>`;
-    }).join('');
-    /* كارت «كمّل الامتحان»: لو السيرفر عنده الباتش بيتحدد من محاولات الطالب الشغّالة على السيرفر (يشتغل حتى من جهاز تاني). من غير الباتش بنرجع لنسخة الجهاز */
+    const initial = (fn.slice(0, 1) || '؟');
+    const rec = (a.recent || []).slice();
+    const streak = streakOf(rec);
+    const results = d.results || [];
+    const best = results.reduce((b, r) => (!b || (r.score / (r.max || 1)) > (b.score / (b.max || 1)) ? r : b), null);
+    const goal = nextGoal(present, tot);
+    const photo = typeof d.photo === 'string' && /^data:image\//.test(d.photo) ? d.photo : '';
+    const nx = d.next || null;
+    const nxTime = nx ? time12(nx.startTime) : '';
+    const nxWhen = nx ? [whenAr(nx.date), nxTime].filter(Boolean).join(' · ') : '';
+
+    /* محاولة شغالة: من السيرفر لو عنده الباتش، وإلا من نسخة الجهاز */
     let run0 = runFind(), run = null, act = null;
     if (ACTIVE) {
       act = ACTIVE[0] || null;
       if (run0 && !ACTIVE.some(x => x.examId === run0.examId)) { runClear(run0.attemptId); run0 = null; }
-      if (act) run = { title: act.title, examId: act.examId };
+      if (act) run = { title: act.title, examId: act.examId, endsAt: act.endsAt };
     } else {
-      if (run0 && run0.examId && ((d.exams || []).some(x => x.id === run0.examId) || (d.results || []).some(x => x.examId === run0.examId))) { runClear(run0.attemptId); run0 = null; }
+      if (run0 && run0.examId && ((d.exams || []).some(x => x.id === run0.examId) || results.some(x => x.examId === run0.examId))) { runClear(run0.attemptId); run0 = null; }
       run = run0 && (Number(run0.endsAt) + GRACE_MS > Date.now()) ? run0 : null;
     }
-    const open = (d.exams || []).filter(x => x.status === 'open' && !(run && false));
-    const results = d.results || [];
-    /* الترتيب من المقترح اللي اتوافق عليه: هويته وحضوره في شاشة واحدة، وبعده التفصيل،
-       والامتحان المفتوح قبل النتايج لأنه الوحيد المستعجل على الصفحة. */
-    const tot0 = (a.present || 0) + (a.absent || 0) + (a.excused || 0);
-    const pctTxt = pct == null ? '—' : pct + '%';
-    const bar = (cls, label, n) => `<div class="stu-bar"><i class="${cls}"></i>${label}<span class="t"><u style="width:${tot0 ? Math.round(n / tot0 * 100) : 0}%"></u></span><b>${n}</b></div>`;
+    const open = (d.exams || []).filter(x => x.status === 'open');
+    const upcoming = (d.exams || []).filter(x => x.status && x.status !== 'open');
+    const st = examState(run, open, upcoming);
+    const stLbl = EX_LABEL[st.k];
+
+    /* المسار: آخر الاجتماعات محطات، والجاي محطة دهبية نابضة */
+    const stations = rec.slice().reverse().map(m => {
+      const dt = dateAr(m.date), s = STAT[m.status] || ['—', 'warn'];
+      return `<li class="stn ${s[1]}"><i></i><b>${esc(s[0])}</b><span>${esc(dt.d || '')} ${esc(dt.mo || '')}</span></li>`;
+    }).join('') + (nx ? `<li class="stn next"><i></i><b>الجاي</b><span>${esc(whenAr(nx.date))}</span></li>` : '');
+
+    /* تقويم الشهر: أيامه وأسماء أيامه مولدة من التاريخ، مش مكتوبة بإيد */
+    const today = new Date();
+    const y = today.getFullYear(), mo = today.getMonth();
+    const WD = ['أحد', 'اتنين', 'تلات', 'أربع', 'خميس', 'جمعة', 'سبت'];
+    const first = new Date(y, mo, 1).getDay(), dim = new Date(y, mo + 1, 0).getDate();
+    const byDate = {};
+    rec.forEach(m => { if (m.date) byDate[m.date] = m.status; });
+    if (nx) byDate[nx.date] = 'next';
+    const pad = n => (n < 10 ? '0' + n : '' + n);
+    const todayIso = y + '-' + pad(mo + 1) + '-' + pad(today.getDate());
+    let cal = WD.map(w => `<span class="wd">${w}</span>`).join('');
+    for (let i = 0; i < first; i++) cal += '<span class="dy blank"></span>';
+    for (let day = 1; day <= dim; day++) {
+      const iso = y + '-' + pad(mo + 1) + '-' + pad(day);
+      const s = byDate[iso];
+      cal += `<span class="dy${s ? ' ' + (s === 'next' ? 'next' : (STAT[s] || ['', 'warn'])[1]) : ''}${iso === todayIso ? ' today' : ''}">${day}</span>`;
+    }
+    const monthName = MONTHS[mo] + ' ' + y;
+
+    const goalTxt = goal ? `لو حضرت ${goal.need} اجتماع كمان توصل ${goal.target}%` : 'أول اجتماع مسجّل يبدأ منه الحساب';
+    const bar = (cls, label, n) => `<div class="stu-bar"><i class="${cls}"></i>${label}<span class="t"><u style="width:${tot ? Math.round(n / tot * 100) : 0}%"></u></span><b>${n}</b></div>`;
+
     rootEl.innerHTML = `
-      <header class="stu-hero">
+      <header class="stu-hero" id="top">
         <img class="stu-logo" src="assets/logo-khedmet-thanawy-sm.png" alt="">
         <div class="stu-hero-id">
-          <div class="stu-av ${d.gender === 'ولد' ? 'boy' : d.gender === 'بنت' ? 'girl' : ''}">${d.photo ? `<img alt="" src="${esc(d.photo)}">` : esc(fn.slice(0, 1) || '؟')}</div>
+          <div class="stu-av ${d.gender === 'ولد' ? 'boy' : d.gender === 'بنت' ? 'girl' : ''}"><b>${esc(initial)}</b>${photo ? `<img alt="" src="${esc(photo)}" onerror="this.remove()">` : ''}</div>
           <div class="stu-who">
             <div class="stu-hi">أهلاً يا ${esc(fn)} ${ic(IC.sparkle)}</div>
             <h1 class="stu-name">${esc(d.name)}</h1>
-            <div class="stu-chips">${d.grade ? `<span class="stu-chip">${esc(d.grade)}</span>` : ''}${d.education && d.education !== 'عام' ? `<span class="stu-chip">تعليم ${esc(d.education)}</span>` : ''}</div>
+            <div class="stu-chips">${d.grade ? `<span class="stu-chip">${esc(d.grade)}</span>` : ''}${d.education && d.education !== 'عام' ? `<span class="stu-chip">تعليم ${esc(d.education)}</span>` : ''}<span class="stu-chip ex ${stLbl[1]}">${stLbl[0]}</span></div>
           </div>
         </div>
-        ${d.next ? `<div class="stu-next"><span class="ic">${ic(IC.calendar)}</span><span class="lbl">الاجتماع الجاي</span><b>${esc([d.next.name, whenAr(d.next.date), time12(d.next.startTime)].filter(Boolean).join(' · '))}</b></div>` : ''}
+        ${nx ? `<div class="stu-next"><span class="ic">${ic(IC.calendar)}</span><span class="lbl">الاجتماع الجاي</span><b>${esc([nx.name, nxWhen].filter(Boolean).join(' · '))}</b></div>` : ''}
         <div class="stu-hero-num">
           <div class="stu-hero-ring">${ring(pct)}</div>
           <div class="stu-hero-txt">
             <strong>حضورك في الاجتماع</strong>
-            <span>حاضر ${a.present || 0} · غائب ${a.absent || 0} · بعذر ${a.excused || 0}<br>من ${tot0} اجتماع مسجّل</span>
+            <span>حاضر ${present} · غائب ${absent} · بعذر ${excused}<br>من ${tot} اجتماع مسجّل</span>
           </div>
         </div>
       </header>
 
-      ${run ? `<section class="stu-card lift"><h2><span class="ic">${ic(IC.exam)}</span> امتحانك لسه شغال</h2>
-        <div class="stu-exam"><h3>${esc(run.title)}</h3><p>إجاباتك محفوظة. كمّل من حيث وقفت، والوقت المتبقي زي ما هو.</p>
-        <button type="button" class="stu-btn gold" id="exResume">كمّل الامتحان</button></div></section>` : ''}
+      <section class="stu-card lift stu-idcard" id="idCard" tabindex="0" role="button" aria-label="كارنيه العضوية — دوس لتقلبه">
+        <div class="flip">
+          <div class="face front">
+            <div class="medal"><b>${esc(initial)}</b>${photo ? `<img alt="" src="${esc(photo)}" onerror="this.remove()">` : ''}</div>
+            <h2>${esc(d.name)}</h2>
+            <p class="sub">${esc([d.grade, d.education && d.education !== 'عام' ? 'تعليم ' + d.education : ''].filter(Boolean).join(' · '))}</p>
+            <span class="badge ${stLbl[1]}">${stLbl[0]}</span>
+            <div class="nums">
+              <div><b>${pct == null ? '—' : pct + '%'}</b><small>حضورك</small></div>
+              <div><b>${present}</b><small>من ${tot}</small></div>
+              <div><b>${streak}</b><small>ورا بعض</small></div>
+            </div>
+          </div>
+          <div class="face back">
+            <div class="row">${ic(IC.church)}<span>نسبة الحضور</span><b>${pct == null ? '—' : present + '/' + tot + ' · ' + pct + '%'}</b></div>
+            <div class="row">${ic(IC.calendar)}<span>الاجتماع الجاي</span><b>${esc(nxWhen || 'مفيش')}</b></div>
+            <div class="row">${ic(IC.sparkle)}<span>سلسلة الحضور</span><b>${streak}</b></div>
+            <div class="row">${ic(IC.trophy)}<span>آخر نتيجة</span><b>${best ? esc(best.score + ' / ' + best.max) : '—'}</b></div>
+            <div class="row">${ic(IC.exam)}<span>حالة الامتحان</span><b>${stLbl[0]}</b></div>
+            <p class="priv">الكارنيه ده ليك انت بس — متشاركهوش مع حد.</p>
+          </div>
+        </div>
+      </section>
 
-      ${open.length ? `<section class="stu-card lift"><h2><span class="ic">${ic(IC.exam)}</span> امتحان متاح ليك دلوقتي</h2>
-        ${open.map(x => `<div class="stu-exam"><h3>${esc(x.title)}</h3>
+      <section class="stu-card lift">
+        <h2><span class="ic">${ic(IC.sparkle)}</span> رسالتك النهاردة</h2>
+        <p class="stu-msg" id="stuMsg">${esc(CHEERS[dayIndex() % CHEERS.length](fn))}</p>
+        <button type="button" class="stu-btn ghost" id="stuNewMsg">رسالة تانية</button>
+      </section>
+
+      ${nx ? `<section class="stu-card lift">
+        <h2><span class="ic">${ic(IC.calendar)}</span> فاضل على الاجتماع الجاي</h2>
+        <div class="stu-count" data-date="${esc(nx.date)}" data-time="${esc(nx.startTime || '')}">
+          ${nxTime
+        ? `<div class="cell"><b id="cdD">—</b><small>يوم</small></div><div class="cell"><b id="cdH">—</b><small>ساعة</small></div><div class="cell"><b id="cdM">—</b><small>دقيقة</small></div><div class="cell"><b id="cdS">—</b><small>ثانية</small></div>`
+        : `<div class="cell wide"><b>${esc(whenAr(nx.date))}</b><small>${esc(nx.name || '')}</small></div>`}
+        </div>
+        <p class="hint">${nxTime ? 'العدّاد بيشتغل على وقت الاجتماع المسجّل.' : 'مفيش ساعة مسجّلة للاجتماع ده، فبنقولك اليوم بس — مفيش عدّاد بيدّعي حاجة مش موجودة.'}</p>
+      </section>` : ''}
+
+      <section class="stu-card lift" id="exams">
+        <h2><span class="ic">${ic(IC.exam)}</span> امتحاناتك</h2>
+        ${st.k === 'none' ? `<div class="stu-empty"><div class="env">${ic(IC.exam)}</div><p>مفيش امتحان متاح دلوقتي — هنعرفك هنا أول ما ينزل امتحان جديد</p></div>` : ''}
+        ${st.k === 'open' ? open.map(x => `<div class="stu-exam"><h3>${esc(x.title)}</h3>
           <p>${x.durationMin ? esc(x.durationMin) + ' دقيقة' : ''}${x.count ? ' · ' + x.count + ' سؤال' : ''}</p>
-          <button type="button" class="stu-btn gold" data-exam="${esc(x.id)}">ابدأ الامتحان</button></div>`).join('')}</section>` : ''}
+          <button type="button" class="stu-btn gold" data-exam="${esc(x.id)}">افتح الامتحان</button></div>`).join('') : ''}
+        ${st.k === 'running' || st.k === 'closing' ? `<div class="stu-exam"><h3>${esc(run.title)}</h3>
+          <p>${st.k === 'closing' ? 'خد بالك، فاضل على قفل الامتحان ' + clockTxt(st.left) : 'الامتحان مفتوح، وفاضل على قفله ' + clockTxt(st.left)}</p>
+          <button type="button" class="stu-btn gold" id="exResume">${st.k === 'closing' ? 'افتح بسرعة قبل ما يخلص' : 'افتح الامتحان'}</button></div>` : ''}
+        ${st.k === 'soon' ? `<div class="stu-exam"><h3>${esc(upcoming[0].title || 'امتحان')}</h3><p>الامتحان هيفتح ${esc(whenAr(upcoming[0].opensOn || '') || 'قريب')}</p></div>` : ''}
+      </section>
 
-      <section class="stu-card lift"><h2><span class="ic">${ic(IC.church)}</span> حضورك بالتفصيل</h2>
+      ${stations ? `<section class="stu-card lift" id="journey">
+        <h2><span class="ic">${ic(IC.church)}</span> رحلة اجتماعاتك</h2>
+        <ul class="stu-rail">${stations}</ul>
+        <div class="legend"><span class="ok">حاضر</span><span class="bad">غائب</span><span class="warn">بعذر</span><span class="next">الجاي</span></div>
+      </section>` : ''}
+
+      <section class="stu-card lift">
+        <h2><span class="ic">${ic(IC.trophy)}</span> إنجازاتك</h2>
+        <div class="stu-ach">
+          <div><b>${streak}</b><small>حضور ورا بعض</small></div>
+          <div><b>${best ? esc(best.score + '/' + best.max) : '—'}</b><small>أعلى نتيجة</small></div>
+          <div><b>${pct == null ? '—' : pct + '%'}</b><small>نسبة الحضور</small></div>
+        </div>
+        <p class="hint">هدفك الجاي: ${esc(goalTxt)}</p>
         <div class="stu-bars">
-          ${bar('ok', 'حاضر', a.present || 0)}
-          ${bar('bad', 'غائب', a.absent || 0)}
-          ${bar('warn', 'بعذر', a.excused || 0)}
+          ${bar('ok', 'حاضر', present)}
+          ${bar('bad', 'غائب', absent)}
+          ${bar('warn', 'بعذر', excused)}
         </div>
         <div class="stu-cheer">${esc(cheer(pct, fn))}</div>
       </section>
 
-      ${results.length ? `<section class="stu-card lift"><h2><span class="ic">${ic(IC.trophy)}</span> نتايجك</h2>
+      <section class="stu-card lift">
+        <h2><span class="ic">${ic(IC.sparkle)}</span> تحدي الأسبوع</h2>
+        <ul class="stu-todo">
+          <li class="${streak >= 2 ? 'done' : ''}">${streak >= 2 ? 'تم' : 'لسه'} — سلسلة حضور من اجتماعين</li>
+          <li class="${nx ? 'done' : ''}">${nx ? 'تم' : 'لسه'} — الاجتماع الجاي محدد</li>
+          <li class="${results.length ? 'done' : ''}">${results.length ? 'تم' : 'لسه'} — سلّمت امتحان</li>
+        </ul>
+        <div class="stu-prog"><u style="width:${Math.round(([streak >= 2, !!nx, results.length > 0].filter(Boolean).length) / 3 * 100)}%"></u></div>
+      </section>
+
+      <section class="stu-card lift">
+        <h2><span class="ic">${ic(IC.calendar)}</span> حضورك في ${esc(monthName)}</h2>
+        <div class="stu-cal">${cal}</div>
+      </section>
+
+      ${results.length ? `<section class="stu-card lift" id="res">
+        <h2><span class="ic">${ic(IC.trophy)}</span> نتايجك</h2>
         ${results.map(r => `<div class="stu-grade"><div class="t"><b>${esc(r.title)}</b><small>${esc(dateAr(r.at).d || '')} ${esc(dateAr(r.at).mo || '')}</small></div><span class="sc" dir="ltr">${r.score} / ${r.max}</span>${r.examId ? `<button type="button" class="stu-rv" data-review="${esc(r.examId)}">راجع إجاباتك</button>` : ''}</div>`).join('')}
       </section>` : ''}
 
-      ${recent ? `<section class="stu-card lift"><h2><span class="ic">${ic(IC.calendar)}</span> آخر الاجتماعات</h2>${recent}</section>` : ''}
+      <nav class="stu-tabs">
+        <a href="#top" class="on">صفحتي</a>
+        <a href="#exams">امتحاناتي${st.k !== 'none' ? `<i class="dot ${EX_DOT[st.k]}"></i>` : ''}</a>
+        <a href="#res">نتايجي</a>
+        <a href="#journey">رحلتي</a>
+      </nav>
 
       <p class="stu-foot"><b>خدمة ثانوي</b> · الصفحة دي مخصوصة ليك انت بس، متشاركهاش مع حد.</p>`;
 
-    /* الحركة بعد أول رسم: المحتوى مقروء قبل أي كلاس، والصفحة اللي مالهاش حركة هي نفسها
-       الصفحة النهائية بالحرف. */
+    /* الحركة بعد أول رسم: مفيش حاجة مخفية قبل الكلاس */
     try { rootEl.classList.add('stu-anim'); requestAnimationFrame(() => requestAnimationFrame(() => rootEl.classList.add('stu-in'))); } catch (_) { }
-    /* 3D خفيف على الترويسة بس، وبيتقفل لو الحركة مطلوبة أقل أو الجهاز ضعيف. */
     try { tiltHero(); } catch (_) { }
 
-    const rb = document.getElementById('exResume'); if (rb) rb.addEventListener('click', () => { if (ACTIVE && act) startExam(act.examId, rb); else resumeExam(run); });
+    /* الكارنيه بينقلب بالدوس أو بالكيبورد */
+    const card = document.getElementById('idCard');
+    if (card) {
+      const flip = () => card.classList.toggle('flipped');
+      card.addEventListener('click', () => flip());
+      card.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+    }
+    /* رسالة تانية */
+    let mi = 0;
+    const mb = document.getElementById('stuNewMsg'), msg = document.getElementById('stuMsg');
+    if (mb && msg) mb.addEventListener('click', () => { mi++; msg.textContent = CHEERS[(dayIndex() + mi) % CHEERS.length](fn); });
+
+    /* عدّاد الاجتماع الجاي: بيشتغل بس لما فيه وقت مسجّل */
+    const cd = rootEl.querySelector('.stu-count');
+    if (cd && cd.getAttribute('data-time')) {
+      const at = new Date(cd.getAttribute('data-date') + 'T' + cd.getAttribute('data-time') + ':00');
+      const put = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+      const tickCd = () => {
+        const left = Math.max(0, Math.round((at.getTime() - Date.now()) / 1000));
+        put('cdD', Math.floor(left / 86400)); put('cdH', Math.floor((left % 86400) / 3600));
+        put('cdM', Math.floor((left % 3600) / 60)); put('cdS', left % 60);
+      };
+      tickCd(); setInterval(tickCd, 1000);
+    }
+
+    /* بوابة الدخول: أول مرة بس، وبس لو الحركة مسموحة. مفيش حاجة بتختفي وراها لو الحركة
+       معطلة أو الجهاز ضعيف، وفي كل الأحوال بتفتح لوحدها بعد 6 ثواني. */
+    try {
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const weak = (navigator.hardwareConcurrency || 4) <= 2 || (navigator.deviceMemory || 4) <= 2;
+    let seen = false; try { seen = localStorage.getItem('kt_gate_seen') === '1'; } catch (_) { }
+    if (!reduce && !weak && !seen) {
+      const g = document.createElement('div');
+      g.className = 'stu-gate';
+      g.innerHTML = `<div class="doors"><i></i><i></i></div><div class="gate-txt"><img src="assets/logo-khedmet-thanawy-sm.png" alt=""><b>أهلًا يا ${esc(fn)}</b><small>دوس في أي مكان</small></div>`;
+      rootEl.appendChild(g);
+      const open = () => {
+        if (g.classList.contains('open')) return;
+        g.classList.add('open');
+        try { localStorage.setItem('kt_gate_seen', '1'); } catch (_) { }
+        setTimeout(() => g.remove(), 900);
+      };
+      g.addEventListener('click', open);
+      setTimeout(open, 6000);
+    }
+    } catch (_) { }
+
+    const rb = document.getElementById('exResume');
+    if (rb) rb.addEventListener('click', () => { if (ACTIVE && act) startExam(act.examId, rb); else resumeExam(run); });
     rootEl.querySelectorAll('[data-review]').forEach(b => b.addEventListener('click', () => openReview(b.getAttribute('data-review'))));
-    rootEl.querySelectorAll('[data-exam]').forEach(b => b.addEventListener('click', () => startExam(b.getAttribute('data-exam'))));
+    /* بدء الامتحان خطوتين دايمًا: أول دوسة بتفتح تأكيد، والتانية هي اللي بتبدأ */
+    rootEl.querySelectorAll('[data-exam]').forEach(b => b.addEventListener('click', () => {
+      const id = b.getAttribute('data-exam');
+      const box = b.closest('.stu-exam') || b.parentNode;
+      if (box.querySelector('.stu-confirm')) return;
+      const c = document.createElement('div');
+      c.className = 'stu-confirm';
+      c.innerHTML = `<p>الامتحان هيبدأ وقته من دلوقتي. متأكد؟</p><button type="button" class="stu-btn gold" data-go="1">ابدأ الامتحان دلوقتي</button><button type="button" class="stu-btn ghost" data-back="1">رجوع</button>`;
+      box.appendChild(c);
+      c.querySelector('[data-go]').addEventListener('click', () => startExam(id));
+      c.querySelector('[data-back]').addEventListener('click', () => c.remove());
+    }));
   }
 
   /* ---------- الامتحان ---------- */
