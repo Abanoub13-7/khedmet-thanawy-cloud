@@ -27,7 +27,10 @@ for (let i = 2; i < process.argv.length; i++) {
   if (a.startsWith('--')) { const n = process.argv[i + 1]; if (n && !n.startsWith('--')) { args[a.slice(2)] = n; i++; } else args[a.slice(2)] = true; }
 }
 const BASE = (args.url || 'https://khedmet-thanawy-cloud.vercel.app').replace(/\/$/, '');
-const FILES = ['service-worker.js', 'index.html'];
+/* every file the version-tied cache holds, from the manifest: comparing two files while the
+   document promised "the bytes" let a stale settings-ui.js pass as matching */
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/gate/shell-manifest.json'), 'utf8'));
+const FILES = [...new Set(['service-worker.js', 'index.html', ...Object.keys(manifest.files || {})])];
 
 const local = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const localVersion = (/const VERSION = '([^']+)'/.exec(local('service-worker.js')) || [])[1];
@@ -51,11 +54,9 @@ if (!localVersion) {
 }
 
 const served = {};
-for (const f of FILES) {
-  const r = await get(BASE + '/' + f);
-  if (r.error) { console.log('check-deployed: could not read ' + f + ' (' + r.error + ') — not a failure, nothing compared'); process.exit(0); }
-  served[f] = r.text;
-}
+const probe = await get(BASE + '/service-worker.js');
+if (probe.error) { console.log('check-deployed: could not read service-worker.js (' + probe.error + ') — not a failure, nothing compared'); process.exit(0); }
+served['service-worker.js'] = probe.text;
 
 const liveVersion = (/const VERSION = '([^']+)'/.exec(served['service-worker.js']) || [])[1];
 if (!liveVersion) { console.log('check-deployed: the live worker has no VERSION — nothing compared'); process.exit(0); }
@@ -65,7 +66,12 @@ if (liveVersion !== localVersion) {
   process.exit(0);
 }
 
-const mismatched = FILES.filter(f => sha(served[f]) !== sha(local(f)));
+const mismatched = [];
+for (const f of FILES) {
+  const r = await get(BASE + '/' + f);
+  if (r.error) { console.log('check-deployed: could not read ' + f + ' (' + r.error + ') — not a failure, nothing compared'); process.exit(0); }
+  if (sha(r.text) !== sha(local(f))) mismatched.push(f);
+}
 if (mismatched.length) {
   console.error('check-deployed: live and tree both say ' + liveVersion + ' but the bytes differ: ' + mismatched.join(', '));
   console.error('That is a change shipped under a version devices already hold. Bump VERSION.');

@@ -63,8 +63,12 @@ it is a deploy-time net, not a CI check.
 
 ## Not examined yet
 
-246 static checks exist and 7 of them are explicitly behavioural. This file records the ones
-examined tonight; the rest have been read for their class but not individually mutated. The next
+The suite registers **245 static checks**. Three of them run behaviour rather than reading text:
+I446 (fires the worker's install against a fake cache), I455 (runs the worker against hostile
+messages) and I457 (runs lazy.js against a fake controller). Two more read the artifact or history
+rather than source text: I452 (the committed blob) and I9 (the merge-base). Everything else in the
+245 is source text or structure. This file records the ones examined tonight; the rest have been
+read for their class but not individually mutated. The next
 pass takes them by category — precache and version, lazy loading, offline paths, data writes —
 and writes a row per check, including the rows where the answer is that the check is fine.
 Recording "fine" is the point: a gate nobody has audited is a gate everyone over-trusts.
