@@ -297,6 +297,9 @@ function studentExamCase(browser, base, o) {
   })();
 }
 
+/* الجملة اللي التطبيق بيقولها لما الشبكة ميتة: أي خطأ تاني في السيناريوهات دي معناه عيب مش سيناريو */
+const NET_SAID = /مفيش اتصال بالسيرفر|مشكلة في الاتصال بالسيرفر|تعذر الاتصال/;
+
 /* ---------- I462: التطبيق رجع للمقدمة، والشغل اللي على الجهاز لازم يطلع ----------
    التطبيق في الخلفية بيضيّع حدث online، وتيمر إعادة المحاولة مش بيشتغل وهو متجمّد،
    فالشغل اللي اتسجل من غير نت بيفضل على الجهاز. الفحص بيعمل ده على صفحة حقيقية:
@@ -3571,7 +3574,8 @@ export async function runBrowser(opts = {}) {
       const res = await returnReloadCase(browser, base, {});
       const ok = res.booted && res.boot.fromSnapshot === true && res.boot.online === true
         && res.navigated === true
-        && res.after && res.after.fromSnapshot === false && res.after.name === 'مينا من جهاز تاني';
+        && res.after && res.after.fromSnapshot === false && res.after.name === 'مينا من جهاز تاني'
+        && res.errors.every(e => NET_SAID.test(e));
       return { ok, detail: JSON.stringify({ boot: res.boot, navigated: res.navigated, navs: res.navs, after: res.after, errs: res.errors }) };
     });
 
@@ -3581,7 +3585,8 @@ export async function runBrowser(opts = {}) {
       const ok = blocked.setup && blocked.setup.pending === 1 && blocked.navigated === false
         && blocked.after && blocked.after.pending === 0          /* اترفع بدل ما الصفحة تتحمّل */
         && blocked.after.name === 'مينا بعد التعديل'
-        && free.navigated === true;                              /* والفحص بيفرّق: من غير حارس بيتحمّل */
+        && free.navigated === true                               /* والفحص بيفرّق: من غير حارس بيتحمّل */
+        && blocked.errors.every(e => NET_SAID.test(e)) && free.errors.every(e => NET_SAID.test(e));
       return { ok, detail: JSON.stringify({ blocked: { pending: blocked.setup && blocked.setup.pending, navigated: blocked.navigated, after: blocked.after }, free: { navigated: free.navigated } }) };
     });
 
@@ -3591,7 +3596,8 @@ export async function runBrowser(opts = {}) {
       const free = await returnReloadCase(browser, base, {});
       const ok = draft.setup && draft.setup.drafts >= 1 && draft.navigated === false
         && dlg.setup && dlg.setup.dialogOpen === true && dlg.navigated === false
-        && free.navigated === true;
+        && free.navigated === true
+        && draft.errors.every(e => NET_SAID.test(e)) && dlg.errors.every(e => NET_SAID.test(e)) && free.errors.every(e => NET_SAID.test(e));
       return { ok, detail: JSON.stringify({ draft: { drafts: draft.setup && draft.setup.drafts, navigated: draft.navigated }, dialog: { open: dlg.setup && dlg.setup.dialogOpen, navigated: dlg.navigated }, free: { navigated: free.navigated } }) };
     });
 
@@ -3601,7 +3607,8 @@ export async function runBrowser(opts = {}) {
       const res = await returnReloadCase(browser, base, { keepBlocked: true, secondReturn: true, secondWaitMs: 5000 });
       const ok = res.booted && res.boot.fromSnapshot === true
         && res.navigated === true && res.navs === res.navsBefore + 1
-        && res.secondNavigated === false && res.navs === res.navsBefore + 1;
+        && res.secondNavigated === false && res.navs === res.navsBefore + 1
+        && res.errors.every(e => NET_SAID.test(e));
       return { ok, detail: JSON.stringify({ boot: res.boot, navigated: res.navigated, secondNavigated: res.secondNavigated, navsBefore: res.navsBefore, navs: res.navs, errs: res.errors }) };
     });
     /* الصفحة اللي وقعت على نسخة محفوظة والشبكة «شغالة» وهي ميتة: العلامة بتحترق عند أول رجوع،
@@ -3613,10 +3620,24 @@ export async function runBrowser(opts = {}) {
       const ok = res.booted && res.boot.fromSnapshot === true
         && res.navigated === true
         && res.secondNavigated === false
-        && res.recovered === true && res.recoveredNavigated === true;
-      /* page errors are expected here: the whole point is a network that is up and dead, so the app
-         says so. Asserting silence would be asserting that the scenario did not happen. */
+        && res.recovered === true && res.recoveredNavigated === true
+        && res.errors.every(e => NET_SAID.test(e));
+      /* الصفحة هنا بتقول إن مفيش اتصال، وده متوقع: السيناريو كله شبكة شغالة وميتة. الصمت مش
+         المطلوب — المطلوب إن كل خطأ يكون جملة التطبيق نفسها، عشان TypeError شارد في الهاندلر
+         ما يعدّيش. (I463–I466 لسه ما بتفحصش الأخطاء؛ الاتفاق ده بيتغيّر هنا الأول.) */
       return { ok, detail: JSON.stringify({ boot: res.boot, navigated: res.navigated, secondNavigated: res.secondNavigated, recovered: res.recovered, recoveredNavigated: res.recoveredNavigated, navsBefore: res.navsBefore, navs: res.navs, errs: res.errors }) };
+    });
+
+    /* نداء صغير بيرد على لينك متقطّع، والسحب بيفشل: ده مش دليل إن بيانات جديدة بتنزل. لو أي رد
+       ناجح شال العلامة، تاب زي ده كان هيتجدّد في كل رجوع — وهي الشكوى اللي الشغل ده بدأ منها. */
+    await step('I469', 'a call that answers while the pull fails does not clear the return flag: the tab renews only after a pull has actually succeeded', async () => {
+      const res = await returnReloadCase(browser, base, { keepBlocked: true, secondReturn: true, secondWaitMs: 4000, recoverPull: true });
+      const ok = res.booted && res.boot.fromSnapshot === true
+        && res.navigated === true
+        && res.secondNavigated === false
+        && res.rpcWhilePullBlocked === true && res.navigatedAfterRpc === false
+        && res.pullOk === true && res.navigatedAfterPull === true;
+      return { ok, detail: JSON.stringify({ boot: res.boot, navigated: res.navigated, secondNavigated: res.secondNavigated, rpcOk: res.rpcWhilePullBlocked, navigatedAfterRpc: res.navigatedAfterRpc, pullOk: res.pullOk, navigatedAfterPull: res.navigatedAfterPull, navs: res.navs, errs: res.errors }) };
     });
 
     await step('I356', 'a servant can open a contest and read every tab, but every mutating action is refused and none of its buttons render in any mode, while the admin keeps them', async p => {
@@ -3856,6 +3877,7 @@ function returnReloadCase(browser, base, o) {
   return (async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
     let online = !!o.startOnline;
+    let failPull = false;   /* الشبكة بترد على النداءات الصغيرة وبس: السحب بيفشل */
     const rpc = [];
     await ctx.route('**/*.supabase.co/**', async route => {
       const req = route.request();
@@ -3864,6 +3886,7 @@ function returnReloadCase(browser, base, o) {
       const isRpc = u.pathname.indexOf('/rest/v1/rpc/') >= 0;
       const name = isRpc ? (u.pathname.split('/rpc/')[1] || '').trim() : 'table';
       rpc.push(name);
+      if (failPull && name === 'kt_pull') return route.abort();
       let data = [];
       if (isRpc) {
         if (name === 'kt_pull') data = { students: [{ id: 'S-1', name: 'مينا من جهاز تاني', grade: 'أولى ثانوي', active: true, rev: 2 }], servants: [{ id: 'V1', name: 'خادم أول', active: true, rev: 1 }], meetings: [], attendance: [], outreach: [], rounds: [], roundItems: [], auditLog: [], settings: {} };
@@ -3955,13 +3978,33 @@ function returnReloadCase(browser, base, o) {
          لازم يجدّد. الصفحة اللي ما وصلتش لرد ما بتشيلش العلامة، فما بتدخلش حلقة. */
       if (o.recover) {
         online = true;
-        out.recovered = await page.evaluate(() => window.KTDB.rpc('kt_me').then(() => true).catch(() => false));
+        /* السحب هو اللي بيشيل العلامة، فالسحب هو اللي بنسميه هنا */
+        out.recovered = await page.evaluate(() => window.KTDB.rpc('kt_pull').then(() => true).catch(() => false));
         const n2 = navs;
         await fireReturn();
         const t2 = Date.now();
         while (Date.now() - t2 < (o.recoverWaitMs || 6000)) { if (navs > n2) break; await page.waitForTimeout(100); }
         out.recoveredNavigated = navs > n2;
         if (out.recoveredNavigated) { await ready(); await page.waitForTimeout(600); }
+      }
+      /* نداء صغير بينجح والسحب بيفشل: ده مش دليل إن بيانات جديدة بتنزل، فما ينفعش يشيل العلامة.
+         السحب لما ينجح، الرجوع اللي بعده لازم يجدّد. */
+      if (o.recoverPull) {
+        online = true;
+        failPull = true;
+        out.rpcWhilePullBlocked = await page.evaluate(() => window.KTDB.rpc('kt_me').then(() => true).catch(() => false));
+        const n3 = navs;
+        await fireReturn();
+        await page.waitForTimeout(3000);
+        out.navigatedAfterRpc = navs > n3;
+        failPull = false;
+        out.pullOk = await page.evaluate(() => window.KTDB.rpc('kt_pull').then(() => true).catch(() => false));
+        const n4 = navs;
+        await fireReturn();
+        const t4 = Date.now();
+        while (Date.now() - t4 < (o.recoverWaitMs || 6000)) { if (navs > n4) break; await page.waitForTimeout(100); }
+        out.navigatedAfterPull = navs > n4;
+        if (out.navigatedAfterPull) { await ready(); await page.waitForTimeout(600); }
       }
       out.navs = navs;
     } finally { out.errors = errors.slice(0, 3); try { await ctx.close(); } catch (_) { } }
