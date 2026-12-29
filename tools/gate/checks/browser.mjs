@@ -4103,6 +4103,11 @@ export async function runBrowser(opts = {}) {
       const bannerAtEdge = rows.every(x => x.bannerLeft === 0 && x.bannerW === x.vw);
       return { ok: bannerPresent && overflow.length === 0 && bannerAtEdge, detail: JSON.stringify({ rows, overflow, bannerPresent, bannerAtEdge }) };
     });
+    await step('I478', 'a member photo opens on a tap only for a member who has one, and closes on Escape with focus back', async p => {
+      const res = await photoPreviewCase(browser, base);
+      const askedOne = res.asked.length === 1 && /S-1/.test(res.asked[0]);
+      return { ok: res.hasHandler && !res.noHandler && res.bOpensNothing && res.opened && res.srcOk && res.closed && res.focusBack && askedOne && !res.errors.length, detail: JSON.stringify(res) };
+    });
   } finally {
     try { if (ctx) await ctx.close(); } catch { /* ignore */ }
     try { await browser.close(); } catch { /* ignore */ }
@@ -4264,5 +4269,106 @@ function returnReloadCase(browser, base, o) {
       try { await ctx.close(); } catch (_) { }
     }
     return out;
+  })();
+}
+
+/* ---------- I478: صورة المخدوم بتفتح بالضغط وبس، واللي ملوش صورة ما بيتفتحش ----------
+   الخادم مالوش صورة في السجل: kt_pull بيبعت أسماء اللي ليهم صورة (photoIds)، والصورة نفسها
+   بتتجاب من kt_student_photo عند الضغط. الفحص بيمشي على المسار ده بالحرف: مخدوم ليه صورة،
+   ومخدوم ملوش، ومحاولة ضغط على التاني لازم ما تفتحش حاجة. */
+function photoPreviewCase(browser, base) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const asked = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const u = new URL(route.request().url());
+      const isRpc = u.pathname.indexOf('/rest/v1/rpc/') >= 0;
+      const name = isRpc ? (u.pathname.split('/rpc/')[1] || '').trim() : 'table';
+      let data = [];
+      if (isRpc) {
+        if (name === 'kt_pull') data = {
+          students: [
+            { id: 'S-1', name: 'مينا', grade: 'أولى ثانوي', active: true, rev: 1 },
+            { id: 'S-2', name: 'مارك', grade: 'أولى ثانوي', active: true, rev: 1 },
+          ],
+          servants: [{ id: 'V1', name: 'خادم', active: true, rev: 1 }],
+          meetings: [], attendance: [], outreach: [], rounds: [], roundItems: [], auditLog: [], settings: {},
+          photoIds: ['S-1'],
+        };
+        else if (name === 'kt_me') data = { role: 'servant', servantId: 'V1', name: 'خادم', email: 'v1@thanawy.local' };
+        else if (name === 'kt_student_photo') {
+          asked.push(route.request().postData() || '');
+          data = { ok: true, photo: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==' };
+        } else data = {};
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const uid = 'u-photo-check';
+    await ctx.addInitScript(({ uid }) => {
+      try {
+        const ref = 'ljucxyyfyuyybrlvhawm';
+        const sess = { access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: { id: uid, email: 'v1@thanawy.local', aud: 'authenticated', role: 'authenticated' } };
+        localStorage.setItem('sb-' + ref + '-auth-token', JSON.stringify(sess));
+      } catch (_) { }
+    }, { uid });
+    const page = await ctx.newPage();
+    const errs = [];
+    page.on('pageerror', e => errs.push(String((e && e.message) || e)));
+    try {
+      await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('#dashboardView', { timeout: 15000 });
+      const out = await page.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        await wait(500);
+        /* الشاشة نفسها، زي ما المخدوم بيشوفها: التطبيق بينقل على تبويب المخدومين، وساعتها
+           الملفات بتتحمّل والكروت بتترسم. التركيز ما بيتحطش على عنصر مخفي. */
+        const nav = document.querySelector('[data-view="students"]');
+        if (nav) nav.click();
+        await wait(600);
+        if (window.KTLoad && typeof window.KTLoad.need === 'function') { try { await window.KTLoad.need('students'); } catch (_) { } }
+        const st = window.KTData && window.KTData.state;
+        const list = (st && st.students) || [];
+        if (!document.querySelector('[data-photo-open]')) { window.KTStudentsUI.render(list); await wait(400); }
+        const a = document.querySelector('[data-photo-open="S-1"]');
+        const b = document.querySelector('[data-photo-open="S-2"]');
+        const res = {
+          students: list.length, hasHandler: !!a, noHandler: !!b,
+          aLabel: a ? a.getAttribute('aria-label') : '', aRole: a ? a.getAttribute('role') : '',
+          aCursor: a ? getComputedStyle(a).cursor : '', bCursor: b ? getComputedStyle(b).cursor : '',
+          opened: false, srcOk: false, closed: false, focusBack: false, bOpensNothing: false,
+        };
+        if (b) { b.click(); await wait(300); }
+        const ov0 = document.getElementById('ktPhotoView');
+        res.bOpensNothing = !ov0 || ov0.hidden;
+        if (a) {
+          a.click();
+          await wait(800);
+          const ov = document.getElementById('ktPhotoView');
+          res.opened = !!ov && !ov.hidden;
+          const img = ov && ov.querySelector('.pv-img');
+          res.srcOk = !!(img && /^data:image\//.test(img.getAttribute('src') || ''));
+          res.caption = ov ? (ov.querySelector('.pv-nm') || {}).textContent || '' : '';
+          if (ov && !ov.hidden) {
+            ov.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await wait(200);
+            res.closed = ov.hidden;
+            res.focusBack = document.activeElement === a;
+            const ae = document.activeElement;
+            res.active = ae ? (ae.tagName + '.' + (ae.className || '') + '#' + (ae.id || '')) : 'none';
+            res.aInDoc = document.contains(a);
+            try { a.focus(); } catch (_) { }
+            res.canFocus = document.activeElement === a;
+            res.aTab = a.getAttribute('tabindex');
+            res.aHidden = a.offsetParent === null;
+          }
+        }
+        return res;
+      });
+      out.asked = asked.slice();
+      out.errors = errs.slice(0, 3);
+      return out;
+    } finally {
+      try { await ctx.close(); } catch { /* ignore */ }
+    }
   })();
 }

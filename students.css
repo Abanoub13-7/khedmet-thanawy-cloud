@@ -281,3 +281,18 @@ button.sd-kpi{cursor:pointer}
 @media (max-width:679px){
   #studentsView .sd-card .sd-who strong{white-space:normal;overflow:visible;text-overflow:clip}
 }
+
+/* معاينة صورة المخدوم (face-view.js) — الصورة بحجمها الأصلي لحد حدود الشاشة، من غير تصغير.
+   اللي مش ليه صورة مش بياخد .tappable أصلاً، فمفيش مؤشر ولا شكل قابل للضغط. */
+#studentsView .sd-av.tappable{cursor:pointer}
+#studentsView .sd-av.tappable:focus-visible{outline:2px solid #1a73e8;outline-offset:2px}
+.pv{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.74);padding:16px}
+.pv[hidden]{display:none}
+.pv-box{margin:0;display:flex;flex-direction:column;align-items:center;gap:10px;max-width:92vw}
+.pv-img{max-width:min(92vw,86vh);max-height:86vh;width:auto;height:auto;border-radius:12px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.pv-cap{color:#fff;text-align:center;font-size:1.05rem;line-height:1.5}
+.pv-cap strong{display:block;font-size:1.15rem}
+.pv-cap span{opacity:.8;font-size:.95rem}
+.pv-x{position:absolute;top:14px;inset-inline-end:14px;width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.92);color:#111;font-size:1.1rem;cursor:pointer}
+.pv-x:focus-visible{outline:2px solid #1a73e8;outline-offset:2px}
+@media print{.pv{display:none!important}}

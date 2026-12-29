@@ -1413,14 +1413,33 @@ export function runStatic({ updateManifest = false } = {}) {
   });
 
   /* ---- every RPC the client calls exists in a repo SQL file (with the known drift allowlisted) ---- */
+  /* الجرد بقى يقرا الهجرات كمان: الدوال اللي بتتولد في supabase/migrations مش لازم تتحط في
+     قايمة السماح، لأن القايمة دي للحاجات اللي في قاعدة البيانات ومش في الريبو — مش العكس. */
+  const migDir = path.join(ROOT, 'supabase/migrations');
+  const migSql = (nodeFs.existsSync(migDir) ? readdirSync(migDir).filter(f => f.endsWith('.sql')) : [])
+    .map(f => read(path.join('supabase/migrations', f))).join('\n');
   const sqlAll = ['supabase-setup.sql', 'supabase-patch-1.0.4.sql', 'supabase-patch-1.1.0.sql', 'supabase-patch-2.0.0.sql']
-    .map(f => read(f)).join('\n');
+    .map(f => read(f)).join('\n') + '\n' + migSql;
   const defined = new Set([...sqlAll.matchAll(/function public\.([a-z_]+)/g)].map(m => m[1]));
   const jsFiles = ['db.js', 'student.js', 'qr-attendance.js', 'cloud-auth.js', 'notifications.js', 'team-ui.js', 'exam-ui.js'];
   const used = new Set();
   for (const f of jsFiles) for (const m of read(f).matchAll(/(?:rpc|call)\(\s*'(kt_[a-z_]+)'/g)) used.add(m[1]);
   const unknown = [...used].filter(n => !defined.has(n) && !RPC_DRIFT_ALLOWLIST.includes(n));
   r.check('I23', 'every RPC the client calls exists in a repo SQL file', () => eq(unknown.length, 0, 'undefined: ' + unknown.join(', ')));
+
+  /* ---- I480: the photo gate must fail closed on NULL, not only on false ----
+     `= any(array)` is NULL when the value or an element is NULL; `not NULL` is NULL; a PL/pgSQL
+     IF treats NULL as not satisfied, so a bare `if not ((d->>'grade') = any(g) ...)` lets a
+     servant outside his grades through for a member with no grade. The guard has to be an
+     explicit true, which coalesce makes plain. Checked in the migration AND the mirror, because
+     the drift gate compares signatures, not bodies. */
+  r.check('I480', 'the member-photo scope guard treats a NULL grade as out of scope, in the migration and in the mirror', () => {
+    const mig = read('supabase/migrations/0035_student_photo.sql');
+    const mirror = read('supabase/schema.sql');
+    const guard = s2 => /if not \(coalesce\(\(d->>'grade'\) = any\(g\), false\) or coalesce\(public\.kt__round_has\(p_id, sid\), false\)\) then/.test(s2);
+    const bare = s2 => /if not \(\(d->>'grade'\) = any\(g\)/.test(s2);
+    return { ok: guard(mig) && guard(mirror) && !bare(mig) && !bare(mirror), detail: JSON.stringify({ migrationGuard: guard(mig), mirrorGuard: guard(mirror), migrationBare: bare(mig), mirrorBare: bare(mirror) }) };
+  });
 
   /* ---- every JS file parses ---- */
   const jsFilesAll = SHELL.filter(f => f.endsWith('.js') && !f.startsWith('assets/'));

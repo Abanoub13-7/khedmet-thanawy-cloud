@@ -2292,16 +2292,67 @@ end $function$;
 revoke execute on function public.kt__pull_revs() from public, anon, authenticated;
 grant execute on function public.kt__pull_revs() to service_role;
 
+-- kt_student_photo(p_id text)
+CREATE OR REPLACE FUNCTION public.kt_student_photo(p_id text) RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare r text; sid text; g text[]; d jsonb; p text;
+begin
+  if auth.uid() is null then return jsonb_build_object('ok', false, 'reason', 'anon'); end if;
+  r := public.kt__role();
+  if r is null then return jsonb_build_object('ok', false, 'reason', 'no_profile'); end if;
+  select x.data into d from public.kt_students x where x.id = p_id;
+  if d is null then return jsonb_build_object('ok', false, 'reason', 'missing'); end if;
+  /* عزل المعمل: أمين الاختبار على صفوف الاختبار، وأي دور تاني على الصفوف الحقيقية */
+  if public.kt__is_test(p_id, d) then
+    if r <> 'test_admin' then return jsonb_build_object('ok', false, 'reason', 'scope'); end if;
+  else
+    if r = 'test_admin' then return jsonb_build_object('ok', false, 'reason', 'scope'); end if;
+    if r <> 'admin' then
+      sid := public.kt__sid();
+      if sid is null then return jsonb_build_object('ok', false, 'reason', 'scope'); end if;
+      g := public.kt__my_grades(sid);
+      /* coalesce مقصود: صف بلا صف دراسي، أو مصفوفة صفوف فيها null، بتخلّي = any(g) بـNULL
+         مش false، و«not NULL» بـNULL، وIF بتعتبر NULL مش متحققة — فالبوابة كانت بتتفتح
+         لخادم بره فصوله. التحقق لازم يبقى true صريح، مش «مش false». */
+      if not (coalesce((d->>'grade') = any(g), false) or coalesce(public.kt__round_has(p_id, sid), false)) then
+        return jsonb_build_object('ok', false, 'reason', 'scope');
+      end if;
+    end if;
+  end if;
+  p := d->>'photo';
+  if coalesce(p, '') = '' then return jsonb_build_object('ok', false, 'reason', 'none'); end if;
+  return jsonb_build_object('ok', true, 'photo', p);
+end $function$;
+revoke execute on function public.kt_student_photo(text) from public;
+revoke execute on function public.kt_student_photo(text) from anon;
+grant execute on function public.kt_student_photo(text) to authenticated;
+grant execute on function public.kt_student_photo(text) to service_role;
+
 -- kt_pull()
 CREATE OR REPLACE FUNCTION public.kt_pull() RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare v jsonb;
+declare v jsonb; r text; sid text; g text[]; pids jsonb;
 begin
   v := public.kt__pull_base();
   if v is null then return null; end if;
+  /* 0035: أسماء المخدومين اللي ليهم صورة في نطاق الخادم — أسماء بس، مفيش بايت صورة هنا */
+  r := public.kt__role();
+  if r = 'servant' then
+    sid := public.kt__sid();
+    g := public.kt__my_grades(sid);
+    select coalesce(jsonb_agg(x.id order by x.id), '[]'::jsonb) into pids
+      from public.kt_students x
+     where not public.kt__is_test(x.id, x.data)
+       and coalesce(x.data->>'photo', '') <> ''
+       and ((x.data->>'grade') = any(g) or public.kt__round_has(x.id, sid));
+    v := v || jsonb_build_object('photoIds', pids);
+  end if;
   return v || jsonb_build_object('revs', public.kt__pull_revs());
 end $function$;
 revoke execute on function public.kt_pull() from public;

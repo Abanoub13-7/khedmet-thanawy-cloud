@@ -1637,6 +1637,27 @@ export async function runUnit() {
       return { ok: !got.rec, detail: JSON.stringify({ which: got.which, role: got.rec && got.rec.role }) };
     });
 
+    await runS('I479', 'a servant snapshot carries no member photo at all, and stays under the cap at the member limit', async () => {
+      store.clear();
+      /* ٤٥٬٠٠٠ = سقف الصورة في face-crop.js، و٦٣ = أقصى عدد مخدومين في الدفعة. اللقطة دي
+         مالهاش صورة خالص (الصورة بتتجاب عند الضغط)، فالفحص ده بيصرخ أول واحد لو حد رجّع
+         photo لقايمة الحجب أو ضافها للسجل. الحجم مع الصور كان ٣٫٧٩ م.ب مقابل سقف ٤ م.ب،
+         يعني الفرق مش كبير: من غير الفحص ده، رجوع الصورة بيعدّي هادي لحد ما اللقطة ترفض. */
+      const CAP = 45000, N = 63;
+      const students = [];
+      for (let i = 0; i < N; i++) students.push({ id: 'S' + i, name: 'مخدوم ' + i, grade: 'أولى ثانوي', phone: '0100000' + i, address: 'عنوان ' + i, notes: 'ملاحظة ' + i, examToken: 'T' + i, photo: 'data:image/jpeg;base64,' + 'A'.repeat(CAP) });
+      const attendance = [];
+      for (let i = 0; i < 3000; i++) attendance.push({ id: 'A' + i, studentId: 'S' + (i % N), meetingId: 'M' + (i % 60), status: 'present', at: '2026-01-01T00:00:00Z' });
+      const data = { version: 7, students, meetings: [], attendance, servants: [], auditLog: [], outreach: [], settings: {} };
+      const stripped = K.stripForRole('servant', data);
+      const carrying = stripped.students.filter(x => Object.prototype.hasOwnProperty.call(x, 'photo')).length;
+      const bytes = JSON.stringify(stripped).length;
+      const saved = await K.snapshotSave(rec('u-10', 'servant', { data: stripped }));
+      const cur = store.get('snapshot:u-10');
+      const onDisk = cur ? JSON.stringify(cur.data).length : 0;
+      return { ok: carrying === 0 && bytes < 4 * 1024 * 1024 && saved && saved.ok === true && onDisk === bytes, detail: JSON.stringify({ carrying, bytes, onDisk, saved }) };
+    });
+
     await runS('I106', 'a current snapshot with a corrupt shape falls back to the healthy previous one', async () => {
       store.clear();
       await K.snapshotSave(rec('u-9', 'admin'));

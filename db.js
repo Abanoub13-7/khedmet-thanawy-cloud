@@ -203,6 +203,9 @@
      وRLS بيخفي عنه المعلّم ومفاتيح test: (migration 0002). */
   let myRole = null;
   let pullCache = null;
+  /* 0035: أسماء المخدومين اللي ليهم صورة في نطاق الدور الحالي. الذاكرة بس — مش في السجلات
+     ولا في اللقطة ولا في كاش الـservice worker، فمفيش بايت صورة بيتحمل غير لما حد يضغط. */
+  let photoIds = new Set();
   async function pulledStore(store) {
     const now = Date.now();
     if (!pullCache || now - pullCache.at > 1500) { const p = rpc('kt_pull'); p.catch(() => { if (pullCache && pullCache.p === p) pullCache = null; }); pullCache = { at: now, p }; }
@@ -301,6 +304,12 @@
         if (list.length) root.KTData.noteRevs(list);
       }
     } catch (_) { /* النسخ مش شرط لنجاح السحب */ }
+    /* أسماء اللي ليهم صورة (kt_pull، migration 0035). السحب اللي من غير photoIds (سيرفر قديم)
+       بيسيب المجموعة فاضية، فاللي مش معروف إن ليه صورة ما بيتعاملش كأنه قابل للفتح. */
+    try {
+      const ids = Array.isArray(d.photoIds) ? d.photoIds : [];
+      photoIds = new Set(ids.map(String));
+    } catch (_) { photoIds = new Set(); }
     const out = {};
     STORE_NAMES.forEach(n => {
       if (KV_STORES[n]) out[n] = Object.keys((d && d[n]) || {}).map(k => ({ key: k, value: d[n][k] }));
@@ -676,6 +685,15 @@
     queueGet: qGet, queueSet: qSet, queueDel: qDel, __setQueueStore,
     open, close, transaction, reqP, destroy, estimate, countsAll,
     getAll, get, count, put, del, clear, getAllByIndex, bulkPut, getMeta, setMeta, getMetaAnywhere, startWarmPull,
+    /* 0035: الصورة بتيجي عند الطلب — طلب واحد لمخدوم واحد، وبترجع فاضية لو الخادم رفض أو
+       الصورة مش موجودة، وساعتها المعاينة ما بتفتحش والكارت بيفضل زي ما هو. */
+    hasPhoto: id => photoIds.has(String(id)),
+    fetchPhoto: async id => {
+      try {
+        const res = await rpc('kt_student_photo', { p_id: String(id) });
+        return (res && res.ok && typeof res.photo === 'string') ? res.photo : '';
+      } catch (_) { return ''; }
+    },
     /* تنفيذ دفعة عمليات جاهزة (بنستخدمها لعزل عملية مرفوضة عن الطابور) */
     applyOps: (buffer) => flush(buffer),
     setNetTimeout, OFFLINE_NET_TIMEOUT,

@@ -72,8 +72,13 @@ if (!env.KTLoad) {
   check('a second controllerchange re-sends too', count() === 3, 'posts=' + count());
 
   const urls = (env.posts[0] || {}).urls || [];
-  check('the post carries the view\'s own file list', urls.length === 8 && urls.every(u => /\.js$/.test(u)),
-    JSON.stringify(urls.slice(0, 3)) + ' … n=' + urls.length);
+  /* العدد بيتقرا من خريطة lazy.js نفسها، مش رقم مكتوب هنا: الرقم الثابت كان بيقع كل مرة
+     شاشة تكبر، والفشل بيقول «القايمة غلط» وهو في الحقيقة الرقم اللي قدم. */
+  const mapStudents = (/students:\s*\[([^\]]*)\]/.exec(SRC) || [null, ''])[1]
+    .split(',').map(x => x.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+  check('the post carries the view\'s own file list',
+    urls.length === mapStudents.length && urls.every(u => /\.js$/.test(u)) && mapStudents.every(f => urls.includes(f)),
+    JSON.stringify(urls.slice(0, 3)) + ' … n=' + urls.length + ' expected=' + mapStudents.length);
 }
 
 let failed = 0;
