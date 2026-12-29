@@ -29,6 +29,7 @@ const SHELL = [
   './base.css', './attendance.css', './dashboard.css',
   './base.css', './attendance.css', './dashboard.css',
   './base.css', './attendance.css', './dashboard.css',
+  './base.css', './attendance.css', './dashboard.css',
   './base.css', './students.css', './attendance.css', './dashboard.css',
   './manifest.webmanifest',
   './assets/fonts/cairo-arabic.woff2', './assets/fonts/cairo-latin.woff2',
