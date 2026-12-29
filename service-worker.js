@@ -12,7 +12,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.11.66-cloud';
+const VERSION = 'v1-2.11.67-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 6000;               // ميزانية الصفحة من الشبكة لما مفيش نسخة محفوظة (هيدرز + جسم)
@@ -26,7 +26,7 @@ const SHELL = [
      سبب التقسيم: ٦٧ سكربت كانت بتتحمّل مع أول فتح (٦٦١ ك.ب) قبل أي رسم. */
   './index.html',
   './dialogs.js', './supabase.min.js', './cloud-config.js', './db.js', './data-service.js', './drafts.js', './cloud-auth.js', './invite.js', './roles.js', './contacts.js', './people-service.js', './outreach-service.js', './birthday-service.js', './meeting-service.js', './manager-pin.js', './backup-service.js', './contacts-ui.js', './lazy.js', './app.js', './attendance.js', './settings-ui.js', './offline-ui.js', './app-lock.js', './links.js', './notifications.js', './ui.js', './shell.js', './pw-eye.js', './save-state.js', './main.js', './motion.js', './resume.js',
-  './style.css', './redesign.css', './meetings.css', './outreach.css', './birthday.css', './design-system.css', './identity.css', './students.css', './meetings-pro.css', './birthday-pro.css', './outreach-pro.css', './contest.css', './exam.css', './app-lock.css', './drive-backup.css', './pw-eye.css', './data-hub.css', './followup.css', './rounds.css', './coptic.css', './synaxarium.css', './ux-pass.css',
+  './base.css', './students.css', './attendance.css', './dashboard.css',
   './manifest.webmanifest',
   './assets/fonts/cairo-arabic.woff2', './assets/fonts/cairo-latin.woff2',
   './assets/logo-khedmet-thanawy.png', './assets/logo-khedmet-thanawy-sm.png',
