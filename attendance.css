@@ -17,7 +17,6 @@
 @media (min-width:900px) {
   .save-row{bottom:0}
 }
-.dirty-badge{font-weight:800}
 .att-stat{background:var(--tint);border-radius:var(--r-sm);padding:8px 4px;text-align:center;min-width:0}
 .att-stat strong{display:block;font-size:20px;line-height:1.2;color:var(--navy)}
 .att-stat span{font-size:var(--fs-xs);color:var(--muted)}

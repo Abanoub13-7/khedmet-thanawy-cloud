@@ -631,6 +631,7 @@ svg.trend .lb{fill:var(--muted);font-size:9.5px}
 .status-select.present{background:#E3F4EB;border-color:#BFE3CF;color:#17684A}
 .status-select.absent{background:#FDECEC;border-color:#F4C9CB;color:#A3333A}
 .status-select.excused{background:#FDF0DC;border-color:#F0D7A8;color:#8C5A14}
+.dirty-badge{font-weight:800}
 /* ========== 7. Plans / Reports / Settings ========== */
 .tabs{gap:8px}
 .tab{min-height:38px}
