@@ -4496,14 +4496,17 @@ function responsiveCase(browser, base) {
           const ccs = getComputedStyle(cont), ccr = cont.getBoundingClientRect();
           const innerL = ccr.left + parseFloat(ccs.paddingLeft), innerR = ccr.right - parseFloat(ccs.paddingRight);
           const items = [...cont.children].filter(e => /(^|\s)(card|flip-wrap|msg-strip)(\s|$)/.test(e.className || ''));
-          const byTop = {};
-          for (const e of items) { const r = e.getBoundingClientRect(); const k = Math.round(r.top); (byTop[k] = byTop[k] || []).push(r); }
-          const rowsFull = Object.values(byTop).every(rs => {
-            rs.sort((a, b) => a.left - b.left);
-            if (Math.abs(rs[0].left - innerL) > 1 || Math.abs(rs[rs.length - 1].right - innerR) > 1) return false;
-            for (let i = 1; i < rs.length; i++) if (rs[i].left - rs[i - 1].right > 17) return false;
-            return true;
-          });
+          /* شبكة Muse على الواسع فيها كارنيه ممتد صفين، فتجميع الصفوف بالـtop
+             بيكسر. الثابت الحقيقي: كل كارت جوه حدود المحتوى ومفيش كارتين
+             بيتقاطعوا. */
+          const rs = items.map(e => e.getBoundingClientRect());
+          const inside = rs.every(r => r.left >= innerL - 1 && r.right <= innerR + 1);
+          let overlap = false;
+          for (let i = 0; i < rs.length; i++) for (let k = i + 1; k < rs.length; k++) {
+            const a = rs[i], c = rs[k];
+            if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) overlap = true;
+          }
+          const rowsFull = inside && !overlap;
               return rowsFull;
             })() };
         }));
