@@ -258,6 +258,9 @@ function studentExamCase(browser, base, o) {
       await page.waitForSelector('[data-exam="E-1"]', { timeout: 10000 });
       seen.home = true;
       await page.click('[data-exam="E-1"]');
+      /* بدء الامتحان بقى خطوتين: الدوسة الأولى بتفتح تأكيد، والتانية هي اللي بتبدأ */
+      await page.waitForSelector('.stu-confirm [data-go]', { timeout: 10000 });
+      await page.click('.stu-confirm [data-go]');
       await page.waitForSelector('.ex-q', { timeout: 10000 });
       seen.questions = await page.$$eval('.ex-q', els => els.length);
       for (const [q, opt] of o.pick) await page.click('.ex-opt[data-q="' + q + '"][data-o="' + opt + '"]');
@@ -4108,6 +4111,23 @@ export async function runBrowser(opts = {}) {
       const askedOne = res.asked.length === 1 && /S-1/.test(res.asked[0]);
       return { ok: res.hasHandler && !res.noHandler && res.bOpensNothing && res.opened && res.srcOk && res.closed && res.focusBack && askedOne && !res.errors.length, detail: JSON.stringify(res) };
     });
+
+    await step('I495', 'the next-meeting counter actually ticks when the meeting carries a real time', async p => {
+      const res = await countdownCase(browser, base, '18:00');
+      const four = res.ids.join(',') === 'cdD,cdH,cdM,cdS';
+      const noDash = res.cells.every(c => c.t !== '—' && c.t !== '');
+      const ok = !res.error && !res.errs.length && four && noDash && res.ticked === true && !res.hasSeparator;
+      return { ok, detail: JSON.stringify(res) };
+    });
+
+    await step('I496', 'with no time on the meeting the counter states the date alone: no cells, no zeroes, no stray separator', async p => {
+      const res = await countdownCase(browser, base, '');
+      const noCells = res.ids.length === 1 && res.ids[0] === '';
+      const hasDate = /يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر/.test(res.text);
+      const noZeroClock = !/\d{2}:\d{2}/.test(res.text);
+      const ok = !res.error && !res.errs.length && noCells && hasDate && noZeroClock && !res.hasSeparator;
+      return { ok, detail: JSON.stringify(res) };
+    });
   } finally {
     try { if (ctx) await ctx.close(); } catch { /* ignore */ }
     try { await browser.close(); } catch { /* ignore */ }
@@ -4370,5 +4390,47 @@ function photoPreviewCase(browser, base) {
     } finally {
       try { await ctx.close(); } catch { /* ignore */ }
     }
+  })();
+}
+
+/* ---------- I495/I496: عدّاد الاجتماع الجاي لازم يمشي، ولازم يسكت لما مفيش وقت ----------
+   الفحص بيحط اجتماع في الـpayload بوقت وبلا وقت، وبيقيس على صفحة حقيقية: العدّاد اللي
+   مش بيدق مش عدّاد، والتاريخ لوحده لما مفيش وقت هو الحل الصح مش صفر متظاهر بالشغل. */
+function countdownCase(browser, base, startTime) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const errs = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const u = new URL(route.request().url());
+      const name = (u.pathname.split('/rpc/')[1] || '').trim();
+      let data = {};
+      if (name === 'kt_exam_active') data = { active: [] };
+      else if (name === 'kt_student_home') data = {
+        name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'عام', photo: null,
+        attendance: { present: 3, absent: 1, excused: 0, recent: [{ date: '2026-12-19', meeting: 'اجتماع الجمعة', status: 'present' }] },
+        exams: [], results: [],
+        next: { id: 'M-1', date: '2027-01-02', name: 'اجتماع الجمعة', startTime: startTime }
+      };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    const out = { errs, startTime };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('.stu-count', { timeout: 10000 });
+      out.cells = await page.$$eval('.stu-count .cell b', els => els.map(e => ({ id: e.id, t: (e.textContent || '').trim() })));
+      out.ids = out.cells.map(c => c.id);
+      out.text = (await page.$eval('.stu-count', e => (e.textContent || '').replace(/\s+/g, ' ').trim()));
+      out.hasSeparator = /(^|\s):|:\s*$/.test(out.text.replace(/\d{2}:\d{2}(:\d{2})?/g, ''));
+      if (startTime) {
+        const before = await page.$$eval('.stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
+        await page.waitForTimeout(1400);
+        const after = await page.$$eval('.stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
+        out.before = before; out.after = after; out.ticked = before !== after;
+      }
+    } catch (e) { out.error = String(e && e.message || e); }
+    try { await ctx.close(); } catch { /* ignore */ }
+    return out;
   })();
 }
