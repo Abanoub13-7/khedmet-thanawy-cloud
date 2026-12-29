@@ -159,6 +159,37 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: true, detail: JSON.stringify({ from: vBase, to: vHead, coveredFilesMoved: moved }) };
   });
 
+  /* ---- I459: a check that names a file must name one that exists -------------------------
+     I310 read `redesign.css` by name; the split deleted that file and the check went on reading
+     an empty string. Any check that hardcodes a stylesheet path is one deletion away from testing
+     nothing, so this scans the gate's own source for those literals and requires each to exist. */
+  r.check('I459', 'every stylesheet a gate check reads by name exists in the tree', () => {
+    const sources = ['tools/gate/checks/static.mjs', 'tools/gate/checks/unit.mjs', 'tools/gate/checks/browser.mjs']
+      .filter(f => exists(f)).map(f => read(f)).join('\n');
+    /* any quoted stylesheet name in a check, not only a read('...css') call: the first version of
+       this looked for read() and missed browser.mjs naming './style.css' to delete it from the
+       cache, which is exactly the same failure one layer down. */
+    /* every filename a check mentions, not just stylesheets: the same property that broke I310,
+       I44 and this check is that the gate hardcodes file names, so any change that moves a file
+       breaks checks in layers nobody is looking at. One place, all three layers. A name that is
+       deliberately absent from the tree is listed with its reason instead of being skipped. */
+    const ABSENT_ON_PURPOSE = new Set([
+      'package.json',          /* deliberately not in the repo: a root package.json changes how Vercel builds */
+      'normalize-grants.sql',  /* named as data, not as a path: a substring of the deploy script's text */
+      'rig.json',              /* named as data: a fileName argument handed to restore() in a unit check */
+    ]);
+    const named = [...new Set([...sources.matchAll(/['"]([A-Za-z0-9][A-Za-z0-9_.\/-]*\.(?:css|js|mjs|html|json|sql))['"]/g)]
+      .map(m => m[1].replace(/^\.\//, ''))
+      .filter(f => !f.includes('/') || f.startsWith('tools/') || f.startsWith('supabase/'))) ]
+      .filter(f => !ABSENT_ON_PURPOSE.has(f));
+    const missing = named.filter(f => !exists(f));
+    /* and the sheets the page actually links, so this cannot pass by finding nothing to check */
+    const linked = htmlCss;
+    const linkedMissing = linked.filter(f => !exists(f));
+    return { ok: missing.length === 0 && linkedMissing.length === 0 && linked.length > 0,
+      detail: JSON.stringify({ namedInChecks: named.length, missing, linked: linked.length, linkedMissing }) };
+  });
+
   /* ---- script order: the dependency graph ---- */
   const order = ['supabase.min.js', 'cloud-config.js', 'db.js', 'data-service.js', 'cloud-auth.js', 'roles.js',
     'app.js', 'ui.js', 'main.js'];

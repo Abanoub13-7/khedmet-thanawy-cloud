@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs';
 import vm from 'node:vm';
-import { ROOT, read, createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
+import { ROOT, read, exists, createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
 
 const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
 const past = '2020-01-03';
@@ -5083,9 +5083,15 @@ export async function runUnit() {
         });
 
         r.check('I310', 'the tick row is built for a phone: the whole name is the tap target and the CSS sets a 44px+ row (a layout reading of the CSS and markup, not a browser pixel measurement)', () => {
-          const css = read('redesign.css');
+          /* the page's own stylesheet list, not a file name: a split that consolidates sheets must
+             not silently unhook this check from the rules it reads */
+          const sheetNames = [...read('index.html').matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)].map(m => m[1]);
+          const css = sheetNames.map(f => (exists(f) ? read(f) : '')).join('\n');
           const rowRule = /\.promo-tick\{[^}]*min-height:44px/.test(css);
-          const mobileRule = /@media \(max-width:480px\)\{[^}]*\.promo-tick\{min-height:48px/.test(css.replace(/\n/g, ''));
+          /* the split re-wraps every kept rule in its own @media block, so the spacing inside the
+             at-rule prelude is the writer's, not the check's. The condition and the declaration are
+             what the check is about; pinning the author's spacing made it fail on a faithful move. */
+          const mobileRule = /@media\s*\(\s*max-width\s*:\s*480px\s*\)\s*\{[^}]*\.promo-tick\{min-height:48px/.test(css.replace(/\n/g, ''));
           const boxSize = /\.promo-tick input\[type=checkbox\]\{[^}]*width:22px;height:22px/.test(css);
           const nameFlexes = /\.promo-tick-name\{[^}]*flex:1 1 auto/.test(css);
           const chipStays = /\.promo-tick \.chip\{[^}]*flex:0 0 auto/.test(css);
@@ -5093,7 +5099,8 @@ export async function runUnit() {
           /* الاسم جوّه label: الضغط على الاسم نفسه بيعلّم/يشيل، مش المربع الصغير بس */
           const labelled = /<label class="promo-tick[^"]*">\s*'?\s*\+?\s*'<input type="checkbox" data-tick=/.test(ui) || /<label class="promo-tick/.test(ui);
           const inputInside = ui.indexOf('<label class="promo-tick') < ui.indexOf('<input type="checkbox" data-tick=');
-          const precached = /'\.\/redesign\.css'/.test(read('service-worker.js'));
+          const swSrc = read('service-worker.js');
+          const precached = sheetNames.length > 0 && sheetNames.every(f => swSrc.includes("'./" + f + "'"));
           return { ok: rowRule && mobileRule && boxSize && nameFlexes && chipStays && labelled && inputInside && precached,
             detail: JSON.stringify({ rowRule, mobileRule, boxSize, nameFlexes, chipStays, labelled, inputInside, precached }) };
         });

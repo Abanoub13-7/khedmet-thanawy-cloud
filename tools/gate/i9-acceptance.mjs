@@ -27,9 +27,14 @@ sh(['config', 'user.email', 'acc@test']);
 sh(['config', 'user.name', 'acc']);
 sh(['fetch', '--quiet', 'origin', '+refs/heads/*:refs/remotes/origin/*']);
 const BASE = execFileSync('git', ['-C', SRC, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
-const MAIN = execFileSync('git', ['-C', SRC, 'rev-parse', 'origin/main'], { encoding: 'utf8' }).trim();
-sh(['update-ref', 'refs/remotes/origin/main', MAIN]);
-console.log('scenarios start from ' + BASE.slice(0, 8) + ', merge-base is origin/main');
+/* origin/main inside the scratch clone is the branch tip, not the real main. Each scenario commits
+   one change and asks the version rule for a verdict on that change; pointing origin/main at the
+   real main put the branch's own diff into every scenario. The first version-bumping pull request
+   after this suite landed in the gate is where that showed: "add a covered file at the same
+   version" expected red and got green, because the branch had already moved 2.11.66 to 2.11.67 and
+   the rule was answering about that instead of about the scenario's commit. */
+sh(['update-ref', 'refs/remotes/origin/main', BASE]);
+console.log('scenarios start from ' + BASE.slice(0, 8) + ', merge-base is origin/main (the branch tip)');
 
 function runI9() {
   const runner = path.join(WORK, '_i9run.mjs');
