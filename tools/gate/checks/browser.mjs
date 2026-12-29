@@ -4007,7 +4007,12 @@ function returnReloadCase(browser, base, o) {
         if (out.navigatedAfterPull) { await ready(); await page.waitForTimeout(600); }
       }
       out.navs = navs;
-    } finally { out.errors = errors.slice(0, 3); try { await ctx.close(); } catch (_) { } }
+    } finally {
+      /* كل الأخطاء، مش أول تلاتة: الفحوصات بتقارن القايمة كلها بجملة التطبيق، ولو رجّعنا أول
+         تلاتة بس، خطأ رابع مش من جملة التطبيق بيعدّي. القص للتلاتة بيحصل في نص التفصيل للعرض. */
+      out.errors = errors;
+      try { await ctx.close(); } catch (_) { }
+    }
     return out;
   })();
 }
