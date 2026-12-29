@@ -4129,17 +4129,17 @@ export async function runBrowser(opts = {}) {
       return { ok, detail: JSON.stringify(res) };
     });
 
-    await step('I497', 'الصفحة مبتطلعش لبره الشاشة على أي عرض، والكارت بيفضل بعرض ملفه، والشرائط بعرض الشاشة', async p => {
+    await step('I497', 'الصفحة مبتطلعش لبره الشاشة على أي عرض، والكارنيه بحجم كارنيه، والشرائط بعرض الشاشة والشريط السفلي ثابت', async p => {
       const res = await responsiveCase(browser, base);
       const overflow = res.rows.filter(r => r.over !== 0).map(r => r.w + ':' + r.over);
       const phone = res.rows.filter(r => r.w < 600);
-      const cardOk = phone.length > 0 && phone.every(r => r.cardW === r.w - 80);
+      /* تنسيق Muse: الكارت بياخد عرض المحتوى على الموبايل (مش w-80 من إطار المعاينة)،
+         وعلى الواسع بيقف عند حجم كارنيه بدل بانر ممتد بعرض الصفحة. */
+      const cardOk = phone.length > 0 && phone.every(r => r.cardW >= r.w - 32 && r.cardW <= 560);
       const wide = res.rows.filter(r => r.w >= 600);
-      const barsOk = wide.length > 0 && wide.every(r => r.topLeft === 0 && r.topRight === r.vw && r.navLeft === 0 && r.navRight === r.vw);
-      const navOk = wide.filter(r => r.w >= 1024).every(r => r.navPos === 'static')
-        && phone.every(r => r.navPos === 'fixed');
-      /* البانر بياخد الصف كامل، وكل صف مليان من حد لحد — مفيش كارت لوحده بفراغ جنبه */
-      const bannerOk = wide.every(r => r.cardW === r.inner);
+      const barsOk = res.rows.length > 0 && res.rows.every(r => r.topLeft === 0 && r.topRight === r.vw && r.navLeft === 0 && r.navRight === r.vw);
+      const navOk = res.rows.every(r => r.navPos === 'fixed');
+      const bannerOk = wide.every(r => r.cardW <= 560);
       const rowsOk = wide.every(r => r.rowsFull);
       return { ok: !res.error && !res.errs.length && overflow.length === 0 && cardOk && barsOk && navOk && bannerOk && rowsOk,
         detail: JSON.stringify({ overflow, cardOk, barsOk, navOk, bannerOk, rowsOk, error: res.error, rows: res.rows }) };

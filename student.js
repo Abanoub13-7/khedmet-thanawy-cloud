@@ -457,8 +457,7 @@
           /* المحطة بتحمل اليوم جوه الدايرة بس، والشهر بيتكتب مرة واحدة تحت أول محطة
              فيه — نفس القاعدة على الموبايل والتابلت والكمبيوتر، عشان الكارت ما يتقريش
              بقاعدتين مختلفتين حسب حجم الشباك. */
-          const moHere = s.mo && (i === 0 || list[i - 1].mo !== s.mo) ? s.mo : '';
-          el.innerHTML = `<div class="pin">${esc(s.pin)}</div>` + (moHere ? `<small>${esc(moHere)}</small>` : '');
+          el.innerHTML = `<div class="pin">${esc(s.pin)}</div><small>${esc(s.lbl)}</small>`;
           jr2.appendChild(el);
         });
         let d = HIS_J.d;
@@ -481,7 +480,23 @@
         let jt;
         window.addEventListener('resize', () => { clearTimeout(jt); jt = setTimeout(() => { if (window.__stuJourneyDraw) window.__stuJourneyDraw(); }, 150); });
       }
-      const tr = q('#traveler'); if (tr) tr.textContent = initial;
+      const tr = q('#traveler');
+      if (tr) {
+        tr.textContent = initial;
+        /* نقطة الاسم بتمشي على المسار نفسه لحد آخر محطة، مش واقفة فوق الكارت */
+        const path = q('#jpath');
+        const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (path && path.getTotalLength) {
+          const len = path.getTotalLength();
+          const place = t => { const pt = path.getPointAtLength(len * t); tr.style.left = (pt.x / 340 * 100) + '%'; tr.style.top = (pt.y / 196 * 100) + '%'; };
+          if (reduce) place(0.86);
+          else {
+            const t0 = performance.now(), dur = 2600;
+            const step = now => { const p = Math.min(1, (now - t0) / dur); const e = p < .5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; place(0.04 + 0.82 * e); if (p < 1) requestAnimationFrame(step); };
+            requestAnimationFrame(step);
+          }
+        }
+      }
       const leg = q('.journey-legend');
       if (leg && !nx) { /* مفيش محطة جاية: نشيل مفتاح اللون بتاعها */ const n = leg.querySelectorAll('span')[2]; if (n) n.remove(); }
     } else { const sec = q('#sec-journey'); if (sec) sec.remove(); }
@@ -489,9 +504,8 @@
     const ex = q('.exam-card');
     if (ex) {
       ex.setAttribute('data-state', st.k);
-      /* كارت الامتحان في ملفه مخفي تفاصيله (max-height:0;opacity:0) لحد ما يتضاف كلاس open.
-         الصفحة بتعرض الامتحان على طول، فالكلاس بيتضاف هنا — من غير كده العدد والمدة مش ظاهرين. */
-      if (st.k !== 'none') ex.classList.add('open');
+      /* الظرف يفضل مقفول بختمه لحد ما المخدوم يدوس «افتح الامتحان» بنفسه:
+         دي فكرة التصميم المعتمد وخطوة الحماية من البدء بضغطة غلط. */
       set('#examBadgeText', stLbl[0]);
       const badge = q('#examBadge'); if (badge) badge.className = 'live-badge ' + stLbl[1];
       const title = (st.k === 'open' && open[0]) ? open[0].title : (run ? run.title : (st.k === 'soon' && upcoming[0] ? (upcoming[0].title || 'امتحان') : ''));
@@ -525,7 +539,7 @@
     /* الإنجازات */
     const badges = qa('.badges .badge');
     const bData = [
-      { cls: 'gold', t: 'سلسلة حضور', s: streak ? streak + ' ورا بعض' : 'لسه مفيش' },
+      { cls: 'gold', t: 'سلسلة حضور', s: streak ? 'اجتماعين ورا بعض'.replace('اجتماعين', streak === 2 ? 'اجتماعين' : streak + ' اجتماعات') : 'لسه مفيش' },
       { cls: 'navy', t: 'أعلى نتيجة', s: best ? best.score + ' / ' + best.max : '—' },
       { cls: 'green', t: 'نجم الحضور', s: pct == null ? '—' : pct + '% حضور' }
     ];
@@ -534,15 +548,18 @@
     if (mile) mile.innerHTML = goal ? `هدفك الجاي: <b>${goal.need}</b> اجتماع كمان وتوصل <b>${goal.target}%</b>` : 'أول اجتماع مسجّل يبدأ منه الحساب';
     /* التحدي */
     const steps = qa('.challenge-steps .step');
+    const examDone = !open.length && !run && results.length > 0;
     const sData = [
       { done: streak >= 2, t: 'سلسلة حضور اجتماعين', s: streak >= 2 ? 'خلصتها — برافو يا ' + fn : 'حاضر في اجتماعين ورا بعض' },
-      { done: !!nx, t: 'حضور اجتماع الجمعة', s: nxWhen || 'مفيش اجتماع جاي مسجّل' },
-      { done: results.length > 0, t: 'سلّمت امتحان', s: results.length ? 'راجع إجاباتك' : 'أول امتحان يفتح، ادخل جرّب' }
+      { done: examDone, t: open.length ? (open[0].title || 'امتحان') : 'سلّمت امتحان', s: examDone ? 'خلصته — راجع إجاباتك' : (open.length ? 'مفتوح دلوقتي، ادخل جرّب' : 'أول امتحان يفتح، ادخل جرّب') },
+      { done: false, t: 'حضور اجتماع الجمعة', s: nxWhen || 'مفيش اجتماع جاي مسجّل' }
     ];
     steps.forEach((el, i) => {
       const s = sData[i]; if (!s) return;
       el.className = 'step' + (s.done ? ' done' : '');
       const p = el.querySelector('p'); if (p) p.innerHTML = esc(s.t) + '<small>' + esc(s.s) + '</small>';
+      const box = el.querySelector('.box');
+      if (box) box.innerHTML = s.done ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>' : '';
       const tag = el.querySelector('.tag'); if (tag) { tag.textContent = s.done ? 'تم' : 'لسه'; tag.className = 'tag' + (s.done ? '' : ' wait'); }
     });
     const doneN = sData.filter(x => x.done).length;
@@ -568,6 +585,17 @@
         const s = byDate[iso];
         const fri = new Date(y, mo, day).getDay() === 5 ? ' fri' : '';
         html += `<span class="cal-day${s ? ' ' + (s === 'next' ? 'next' : (STAT[s] || ['', 'warn'])[1]) : ''}${fri}${iso === todayIso ? ' today' : ''}">${day}</span>`;
+      }
+      /* الاجتماع الجاي لو في الشهر اللي بعده بيظهر في أول خلاياه الدهبية بدل ما يختفي */
+      if (nx && nx.date && nx.date.slice(0, 7) !== todayIso.slice(0, 7)) {
+        const nd = new Date(nx.date + 'T00:00:00');
+        const used = first + dim;
+        const lead = (7 - (used % 7)) % 7;
+        for (let i = 0; i < lead; i++) html += '<span class="cal-day blank"></span>';
+        for (let day = 1; day <= nd.getDate(); day++) {
+          const iso = nd.getFullYear() + '-' + pad(nd.getMonth() + 1) + '-' + pad(day);
+          html += `<span class="cal-day other${iso === nx.date ? ' next' : ''}">${day}</span>`;
+        }
       }
       grid.innerHTML = html;
       const h3 = q('#sec-calendar h3');
@@ -616,18 +644,26 @@
       const put = (id, v) => { const el = q('#' + id); if (el) el.textContent = v; };
       const tickCd = () => {
         const left = Math.max(0, Math.round((at.getTime() - Date.now()) / 1000));
-        put('cdD', Math.floor(left / 86400)); put('cdH', Math.floor((left % 86400) / 3600));
-        put('cdM', Math.floor((left % 3600) / 60)); put('cdS', left % 60);
+        const two = n => (n < 10 ? '0' + n : '' + n);
+        put('cdD', Math.floor(left / 86400)); put('cdH', two(Math.floor((left % 86400) / 3600)));
+        put('cdM', two(Math.floor((left % 3600) / 60))); put('cdS', two(left % 60));
       };
       tickCd(); setInterval(tickCd, 1000);
     }
     qa('.bottom-nav .nav-item').forEach(b => b.addEventListener('click', () => {
+      qa('.bottom-nav .nav-item').forEach(x => x.classList.toggle('active', x === b));
       const id = b.getAttribute('data-go');
       const target = id && document.getElementById(id);
       if (target && target.scrollIntoView) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
     const rb = q('#examBtn');
     if (rb) rb.addEventListener('click', e => {
+      const exCard = q('.exam-card');
+      if (exCard && !exCard.classList.contains('open')) {
+        exCard.classList.add('open');
+        rb.textContent = rb.getAttribute('data-exam') ? 'ابدأ الامتحان' : 'كمّل الامتحان';
+        return;
+      }
       if (rb.getAttribute('data-exam')) {
         /* بدء الامتحان خطوتين دايمًا */
         if (q('.stu-confirm')) return;
@@ -649,7 +685,7 @@
       if (!reduce && !weak && !seen) {
         const g = document.createElement('div');
         g.className = 'stu-gate';
-        g.innerHTML = '<div class="doors"><i></i><i></i></div><div class="gate-txt"><img src="assets/logo-khedmet-thanawy-sm.png" alt=""><b>أهلًا يا ' + esc(fn) + '</b><small>دوس في أي مكان</small></div>';
+        g.innerHTML = '<div class="doors"><i></i><i></i></div><div class="gate-txt"><img src="assets/logo-khedmet-thanawy-sm.png" alt=""><b>أهلًا يا ' + esc(fn) + '</b><p>خدمة ثانوي · كنيسة الملكة والأنبا إبرام بالتحدي</p><small>دوس في أي مكان للتخطي</small></div>';
         rootEl.appendChild(g);
         const open = () => { if (g.classList.contains('open')) return; g.classList.add('open'); try { localStorage.setItem('kt_gate_seen', '1'); } catch (_) { } setTimeout(() => g.remove(), 900); };
         g.addEventListener('click', open);
