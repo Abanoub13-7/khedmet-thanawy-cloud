@@ -75,6 +75,73 @@ export function runStatic({ updateManifest = false } = {}) {
       ({ ok: changed.length === 0 && added.length === 0, detail: changed.concat(added).join(', ') }));
   }
 
+  /* ---- I9, the one a commit cannot launder ----------------------------------------------
+     The manifest above is a file the same commit can regenerate, so "changed a shell file without
+     bumping" could be satisfied by running --update-manifest at the old VERSION. This compares
+     against the PR's merge-base with main instead: history is the one thing a commit cannot
+     rewrite. If VERSION is the same on both sides, no covered file may differ.
+     Coverage is everything the version-tied cache holds: SHELL, the page, the worker, the lazy
+     view files and the student page — not just the manifest's list. */
+  const gitOut = (args) => {
+    try { return execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }); }
+    catch (e) { return null; }
+  };
+  const treeOf = (rev) => {
+    const out = gitOut(['ls-tree', '-r', '-z', rev]);
+    if (out === null) return null;
+    const m = new Map();
+    for (const entry of out.split('\0')) {
+      if (!entry) continue;
+      const tab = entry.indexOf('\t');
+      if (tab < 0) continue;
+      const meta = entry.slice(0, tab).split(' ');
+      m.set(entry.slice(tab + 1), meta[2]);
+    }
+    return m;
+  };
+  const versionAt = (rev) => {
+    const src = gitOut(['show', rev + ':service-worker.js']);
+    const m = src && /const VERSION = '([^']+)'/.exec(src);
+    return m ? m[1] : null;
+  };
+  const lazyMapBlock = /var MAP = \{([\s\S]*?)\n  \};/.exec(read('lazy.js'));
+  const lazyViewFiles = lazyMapBlock ? [...new Set([...lazyMapBlock[1].matchAll(/'([^']+\.(?:js|css))'/g)].map(m => m[1]))] : [];
+
+  r.check('I9', 'a covered file changed only together with a VERSION bump (against the merge-base with main)', () => {
+    let mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim();
+    if (!mb) mb = (gitOut(['merge-base', 'HEAD', 'main']) || '').trim();
+    if (!mb) {
+      /* A shallow clone has no history to find a merge-base in. The job has network and a remote,
+         so the check fetches what it needs instead of depending on a checkout setting someone has
+         to remember. Only a fetch that fails makes this a failure, because then the check genuinely
+         cannot answer — and it says that rather than passing. */
+      gitOut(['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
+      mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim();
+      if (!mb) { gitOut(['fetch', '--unshallow', 'origin']); mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim(); }
+      if (!mb) { gitOut(['fetch', '--deepen=500', 'origin']); mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim(); }
+    }
+    if (!mb) return { ok: false, detail: 'merge-base with origin/main not found even after fetching it — the check cannot answer, so it does not pass' };
+    const baseTree = treeOf(mb);
+    const headTree = treeOf('HEAD');
+    if (!baseTree || !headTree) return { ok: false, detail: 'git ls-tree failed for ' + mb + ' or HEAD (shallow clone?)' };
+    const vBase = versionAt(mb);
+    const vHead = versionAt('HEAD');
+    if (!vBase || !vHead) return { ok: false, detail: 'VERSION unreadable at ' + mb + ' or HEAD' };
+    const coveredPaths = new Set([...SHELL, 'index.html', 'service-worker.js', ...lazyViewFiles, 'student.html', 'student.js', 'student.css']);
+    const changed = [], added = [], removed = [];
+    for (const f of coveredPaths) {
+      const a = baseTree.get(f), b = headTree.get(f);
+      if (a && !b) removed.push(f);
+      else if (!a && b) added.push(f);
+      else if (a && b && a !== b) changed.push(f);
+    }
+    const moved = changed.length + added.length + removed.length;
+    if (vBase === vHead) {
+      return { ok: moved === 0, detail: JSON.stringify({ version: vHead, mergeBase: mb.slice(0, 8), changed, added, removed }) };
+    }
+    return { ok: true, detail: JSON.stringify({ from: vBase, to: vHead, coveredFilesMoved: moved }) };
+  });
+
   /* ---- script order: the dependency graph ---- */
   const order = ['supabase.min.js', 'cloud-config.js', 'db.js', 'data-service.js', 'cloud-auth.js', 'roles.js',
     'app.js', 'ui.js', 'main.js'];

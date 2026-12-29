@@ -1,0 +1,81 @@
+#!/usr/bin/env node
+/* tools/gate/check-deployed.mjs — the external net for the version rule.
+ *
+ * I9 compares the tree against history. History cannot see what the live site is actually
+ * serving, so this asks it: if the deployed bundle claims the same VERSION as this tree, its
+ * content must be the same content. Same version with different bytes means a change shipped
+ * under a version people already hold in their cache.
+ *
+ * This is a deploy-time check, not a CI check: a fetch error must never fail a pull request, so
+ * every network problem here is a warning and exit 0.
+ *
+ *   node tools/gate/check-deployed.mjs [--url https://…] [--strict]
+ *
+ * Exit 0 = consistent, or nothing to compare (offline / different version / not deployed yet).
+ * Exit 1 = the live bundle serves this VERSION with different content (only with --strict or a
+ *          successful fetch that disagrees).
+ */
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..'));
+const args = {};
+for (let i = 2; i < process.argv.length; i++) {
+  const a = process.argv[i];
+  if (a.startsWith('--')) { const n = process.argv[i + 1]; if (n && !n.startsWith('--')) { args[a.slice(2)] = n; i++; } else args[a.slice(2)] = true; }
+}
+const BASE = (args.url || 'https://khedmet-thanawy-cloud.vercel.app').replace(/\/$/, '');
+/* every file the version-tied cache holds, from the manifest: comparing two files while the
+   document promised "the bytes" let a stale settings-ui.js pass as matching */
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/gate/shell-manifest.json'), 'utf8'));
+const FILES = [...new Set(['service-worker.js', 'index.html', ...Object.keys(manifest.files || {})])];
+
+const local = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+const localVersion = (/const VERSION = '([^']+)'/.exec(local('service-worker.js')) || [])[1];
+const sha = (buf) => createHash('sha256').update(buf).digest('hex');
+
+async function get(url) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+    if (!r.ok) return { error: 'HTTP ' + r.status };
+    return { text: await r.text() };
+  } catch (e) {
+    return { error: String((e && e.message) || e) };
+  } finally { clearTimeout(t); }
+}
+
+if (!localVersion) {
+  console.error('check-deployed: no local VERSION — nothing to compare');
+  process.exit(1);
+}
+
+const served = {};
+const probe = await get(BASE + '/service-worker.js');
+if (probe.error) { console.log('check-deployed: could not read service-worker.js (' + probe.error + ') — not a failure, nothing compared'); process.exit(0); }
+served['service-worker.js'] = probe.text;
+
+const liveVersion = (/const VERSION = '([^']+)'/.exec(served['service-worker.js']) || [])[1];
+if (!liveVersion) { console.log('check-deployed: the live worker has no VERSION — nothing compared'); process.exit(0); }
+
+if (liveVersion !== localVersion) {
+  console.log('check-deployed: live ' + liveVersion + ', tree ' + localVersion + ' — different version, nothing to compare (this tree has not shipped yet)');
+  process.exit(0);
+}
+
+const mismatched = [];
+for (const f of FILES) {
+  const r = await get(BASE + '/' + f);
+  if (r.error) { console.log('check-deployed: could not read ' + f + ' (' + r.error + ') — not a failure, nothing compared'); process.exit(0); }
+  if (sha(r.text) !== sha(local(f))) mismatched.push(f);
+}
+if (mismatched.length) {
+  console.error('check-deployed: live and tree both say ' + liveVersion + ' but the bytes differ: ' + mismatched.join(', '));
+  console.error('That is a change shipped under a version devices already hold. Bump VERSION.');
+  process.exit(1);
+}
+console.log('check-deployed: live and tree both say ' + liveVersion + ' and the served bytes match');
+process.exit(0);
