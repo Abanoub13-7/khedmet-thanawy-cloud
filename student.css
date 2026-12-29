@@ -790,3 +790,5 @@ box-shadow:0 22px 44px rgba(13,33,71,.38),inset 0 1px 0 rgba(255,255,255,.25);bo
   .stu-v2 .medal{width:82px;height:82px}
   .stu-v2 .av-badge{width:30px;height:30px;font-size:13px}
 }
+
+@media (min-width:900px){.stu-v2{max-width:430px;margin:0 auto;border-inline:1px solid var(--line)}}
