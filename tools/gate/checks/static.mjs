@@ -166,7 +166,12 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I459', 'every stylesheet a gate check reads by name exists in the tree', () => {
     const sources = ['tools/gate/checks/static.mjs', 'tools/gate/checks/unit.mjs', 'tools/gate/checks/browser.mjs']
       .filter(f => exists(f)).map(f => read(f)).join('\n');
-    const named = [...new Set([...sources.matchAll(/read\(\s*'([^']+\.css)'\s*\)/g)].map(m => m[1]))];
+    /* any quoted stylesheet name in a check, not only a read('...css') call: the first version of
+       this looked for read() and missed browser.mjs naming './style.css' to delete it from the
+       cache, which is exactly the same failure one layer down. */
+    const named = [...new Set([...sources.matchAll(/['"]([A-Za-z0-9][A-Za-z0-9_.\/-]*\.css)['"]/g)]
+      .map(m => m[1].replace(/^\.\//, ''))
+      .filter(f => !f.includes('/'))) ];
     const missing = named.filter(f => !exists(f));
     /* and the sheets the page actually links, so this cannot pass by finding nothing to check */
     const linked = htmlCss;
