@@ -4138,8 +4138,11 @@ export async function runBrowser(opts = {}) {
       const barsOk = wide.length > 0 && wide.every(r => r.topLeft === 0 && r.topRight === r.vw && r.navLeft === 0 && r.navRight === r.vw);
       const navOk = wide.filter(r => r.w >= 1024).every(r => r.navPos === 'static')
         && phone.every(r => r.navPos === 'fixed');
-      return { ok: !res.error && !res.errs.length && overflow.length === 0 && cardOk && barsOk && navOk,
-        detail: JSON.stringify({ overflow, cardOk, barsOk, navOk, error: res.error, rows: res.rows }) };
+      /* البانر بياخد الصف كامل، وكل صف مليان من حد لحد — مفيش كارت لوحده بفراغ جنبه */
+      const bannerOk = wide.every(r => r.cardW === r.inner);
+      const rowsOk = wide.every(r => r.rowsFull);
+      return { ok: !res.error && !res.errs.length && overflow.length === 0 && cardOk && barsOk && navOk && bannerOk && rowsOk,
+        detail: JSON.stringify({ overflow, cardOk, barsOk, navOk, bannerOk, rowsOk, error: res.error, rows: res.rows }) };
     });
   } finally {
     try { if (ctx) await ctx.close(); } catch { /* ignore */ }
@@ -4486,7 +4489,23 @@ function responsiveCase(browser, base) {
             cardW: flip ? Math.round(flip.width) : -1,
             topLeft: top ? Math.round(top.left) : -1, topRight: top ? Math.round(top.right) : -1,
             navLeft: nav ? Math.round(nav.left) : -1, navRight: nav ? Math.round(nav.right) : -1,
-            navPos: (function () { const e = document.querySelector('.stu-v2 .bottom-nav'); return e ? getComputedStyle(e).position : 'none'; })() };
+            navPos: (function () { const e = document.querySelector('.stu-v2 .bottom-nav'); return e ? getComputedStyle(e).position : 'none'; })() ,
+            inner: Math.round(document.querySelector('.stu-v2 .content').getBoundingClientRect().width - parseFloat(getComputedStyle(document.querySelector('.stu-v2 .content')).paddingLeft) - parseFloat(getComputedStyle(document.querySelector('.stu-v2 .content')).paddingRight)),
+            rowsFull: (function () {
+          const cont = document.querySelector('.stu-v2 .content');
+          const ccs = getComputedStyle(cont), ccr = cont.getBoundingClientRect();
+          const innerL = ccr.left + parseFloat(ccs.paddingLeft), innerR = ccr.right - parseFloat(ccs.paddingRight);
+          const items = [...cont.children].filter(e => /(^|\s)(card|flip-wrap|msg-strip)(\s|$)/.test(e.className || ''));
+          const byTop = {};
+          for (const e of items) { const r = e.getBoundingClientRect(); const k = Math.round(r.top); (byTop[k] = byTop[k] || []).push(r); }
+          const rowsFull = Object.values(byTop).every(rs => {
+            rs.sort((a, b) => a.left - b.left);
+            if (Math.abs(rs[0].left - innerL) > 1 || Math.abs(rs[rs.length - 1].right - innerR) > 1) return false;
+            for (let i = 1; i < rs.length; i++) if (rs[i].left - rs[i - 1].right > 17) return false;
+            return true;
+          });
+              return rowsFull;
+            })() };
         }));
       }
     } catch (e) { out.error = String(e && e.message || e); }

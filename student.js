@@ -433,20 +433,53 @@
     const jr = q('#journey');
     if (jr) {
       qa('#journey .jnode').forEach(n => n.remove());
-      const COORDS = [[10, 75], [37, 58], [63, 40], [88, 37]];
       const allSt = rec.slice().reverse().map(m => {
         const dt = dateAr(m.date), s = STAT[m.status] || ['—', 'warn'];
-        return { cls: s[1], pin: dt.d || '', lbl: (dt.d || '') + ' ' + (dt.mo || '') };
+        return { cls: s[1], pin: dt.d || '', mo: dt.mo || '', lbl: (dt.d || '') + ' ' + (dt.mo || '') };
       });
       if (nx) allSt.push({ cls: 'next', pin: (dateAr(nx.date).d || ''), lbl: whenAr(nx.date) });
-      allSt.forEach((s, i) => {
-        const c = COORDS[Math.min(i, COORDS.length - 1)];
-        const el = document.createElement('div');
-        el.className = 'jnode ' + s.cls;
-        el.style.left = c[0] + '%'; el.style.top = c[1] + '%';
-        el.innerHTML = `<div class="pin">${esc(s.pin)}</div><small>${esc(s.lbl)}</small>`;
-        jr.appendChild(el);
-      });
+      /* المسار: على الموبايل زي رسمته بالظبط (أربع محطات ونفس المنحنى)، وعلى العرض
+         الواسع كل الاجتماعات اللي معانا بتتوزع على العرض كله والمنحنى بيترسم عليها —
+         عشان الكارت الواسع يبان مرسوم لعرضه، مش شخبطة صغيرة في نص أبيض. */
+      const HIS_J = { xy: [[10, 75], [37, 58], [63, 40], [88, 37]], d: 'M34 148 C92 62 132 168 178 96 C214 40 262 34 308 72' };
+      const drawJourney = () => {
+        const jr2 = q('#journey'); if (!jr2) return;
+        const wide = (jr2.getBoundingClientRect().width || 300) >= 520;
+        const list = wide ? allSt : allSt.slice(-4);
+        qa('#journey .jnode').forEach(n => n.remove());
+        const n = list.length || 1;
+        const xs = list.map((_, i) => (wide && n > 1) ? 6 + (88 * i) / (n - 1) : HIS_J.xy[Math.min(i, 3)][0]);
+        const ys = list.map((_, i) => (wide && n > 1) ? 62 - (26 * i) / (n - 1) + 7 * Math.sin(i * 1.6) : HIS_J.xy[Math.min(i, 3)][1]);
+        list.forEach((s, i) => {
+          const el = document.createElement('div');
+          el.className = 'jnode ' + s.cls;
+          el.style.left = xs[i].toFixed(1) + '%'; el.style.top = ys[i].toFixed(1) + '%';
+          /* على العرض الواسع اسم الشهر بيتكتب مرة واحدة عند أول محطة فيه،
+             وإلا تسع محطات في صف واحد بيزحمون التواريخ على بعض. */
+          const lbl = (wide && i > 0 && list[i - 1].mo && list[i - 1].mo === s.mo) ? s.pin : s.lbl;
+          el.innerHTML = `<div class="pin">${esc(s.pin)}</div><small>${esc(lbl)}</small>`;
+          jr2.appendChild(el);
+        });
+        let d = HIS_J.d;
+        if (wide && n > 1) {
+          const px = xs.map(x => x * 3.4), py = ys.map(y => y * 1.96);
+          d = 'M' + px[0].toFixed(1) + ' ' + py[0].toFixed(1);
+          for (let i = 1; i < n; i++) {
+            const mx = ((px[i - 1] + px[i]) / 2).toFixed(1);
+            d += ' C' + mx + ' ' + py[i - 1].toFixed(1) + ' ' + mx + ' ' + py[i].toFixed(1) + ' ' + px[i].toFixed(1) + ' ' + py[i].toFixed(1);
+          }
+        }
+        const p1 = q('#jpath'), p2 = q('.jpath-bg');
+        if (p1) p1.setAttribute('d', d);
+        if (p2) p2.setAttribute('d', d);
+      };
+      drawJourney();
+      window.__stuJourneyDraw = drawJourney;
+      if (!window.__stuJourneyOn) {
+        window.__stuJourneyOn = true;
+        let jt;
+        window.addEventListener('resize', () => { clearTimeout(jt); jt = setTimeout(() => { if (window.__stuJourneyDraw) window.__stuJourneyDraw(); }, 150); });
+      }
       const tr = q('#traveler'); if (tr) tr.textContent = initial;
       const leg = q('.journey-legend');
       if (leg && !nx) { /* مفيش محطة جاية: نشيل مفتاح اللون بتاعها */ const n = leg.querySelectorAll('span')[2]; if (n) n.remove(); }
@@ -560,6 +593,12 @@
     if (navEx && st.k !== 'none') { const i = document.createElement('i'); i.className = 'dot ' + EX_DOT[st.k]; navEx.appendChild(i); }
 
     /* ---------- السلوك ---------- */
+    /* عدد الكروت في الشبكة: لو فردي، آخر كارت بياخد الصف كامل على التابلت
+       عشان ما يفضلش لوحده في نص صف بفراغ جنبه. */
+    try {
+      const gridN = qa('.content > section.card, .content > .msg-strip').length;
+      const ct = q('.content'); if (ct) ct.setAttribute('data-odd', gridN % 2 ? '1' : '0');
+    } catch (_) { }
     try { rootEl.classList.add('stu-anim'); requestAnimationFrame(() => requestAnimationFrame(() => rootEl.classList.add('stu-in'))); } catch (_) { }
     const card = q('#flipCard');
     if (card) {

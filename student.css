@@ -775,6 +775,14 @@ box-shadow:0 22px 44px rgba(13,33,71,.38),inset 0 1px 0 rgba(255,255,255,.25);bo
 /* خلية التقويم مش بتقدر تنزل تحت عرض محتواها، فالشبكة بتخرج 3px بره الشاشة عند 320 */
 .stu-v2 .cal-grid .dow, .stu-v2 .cal-day{min-width:0}
 
+/* الحاوية القديمة (430px) والشبكة القديمة بتاعة الكارت القديم مش بتنطبق على الصفحة دي.
+   وفي الموبايل كمان كانت بتزوّد 16px على كل ناحية، فالكارت يطلع 298 عند 390 بدل 310
+   اللي في ملفه — وده اللي كان بيخلي الاسم يخرج والشرائح تلف على سطرين. */
+.stu-root:has(> .stu-v2){max-width:none;margin:0;padding:0;display:block}
+@media (max-width:599px){
+  .stu-v2 .content{margin-inline:10px}
+}
+
 /* الموبايل زي ما هو بالظبط: الشريط السفلي ثابت بعرض الشاشة، والفوتر بياخد مساحة تحته */
 @media (max-width:599px){
   .stu-v2{padding-bottom:96px}
@@ -790,34 +798,73 @@ box-shadow:0 22px 44px rgba(13,33,71,.38),inset 0 1px 0 rgba(255,255,255,.25);bo
   .stu-v2 .face.front{position:relative;inset:auto}
 }
 
-/* تابلت: كروته في شبكة عمودين جوه حاوية 900، والكارنيه بياخد الصف الأول بالكامل.
-   الشريط العلوي والسفلي بعرض الشاشة ومحتواهم متقيد بالحاوية. */
-/* الحاوية القديمة (430px) والشبكة القديمة بتاعة الكارت القديم مش بتنطبق على الصفحة دي.
-   وفي الموبايل كمان كانت بتزوّد 16px على كل ناحية، فالكارت يطلع 298 عند 390 بدل 310
-   اللي في ملفه — وده اللي كان بيخلي الاسم يخرج والشرائح تلف على سطرين. */
-.stu-root:has(> .stu-v2){max-width:none;margin:0;padding:0;display:block}
-@media (max-width:599px){
-  .stu-v2 .content{margin-inline:10px}
-}
+/* تابلت 600-1023: عمودين، والكارنيه بانر بعرض الصف، وكل صف مليان.
+   كل الكروت بتتمدد لارتفاع صفها (align-items الافتراضي) فمفيش حواف متكسرة. */
 @media (min-width:600px){
   .stu-v2{padding:0}
   .stu-v2 .topbar{padding-inline:max(16px,calc((100% - 900px)/2))}
-  .stu-v2 .content{max-width:900px;margin:0 auto;padding:18px 16px 26px;display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+  .stu-v2 .content{max-width:900px;margin:0 auto;padding:20px 20px 28px;display:grid;
+    grid-template-columns:1fr 1fr;gap:16px}
   .stu-v2 .content > *{min-width:0}
-  .stu-v2 .content > .flip-wrap,
-  .stu-v2 .content > .msg-strip,
-  .stu-v2 .content > .foot{grid-column:1 / -1}
+  .stu-v2 .flip-wrap, .stu-v2 .msg-strip{grid-column:1 / -1}
+  /* الفوتر والتوست أطفال في الشبكة كمان: لازم ياخدوا الصف كامل ويقفلوا الآخر،
+     وإلا بيقعدوا في خانة في نص الشبكة ويسيبوا فراغ جانبهم. */
+  .stu-v2 .foot{grid-column:1 / -1;order:99}
+  .stu-v2 .toast{grid-column:1 / -1;order:98}
   .stu-v2 .flip-wrap, .stu-v2 .msg-strip, .stu-v2 .card{margin-bottom:0}
-  /* الكارنيه بيفضل بعرضه هو: كارت 400×362 لو اتمدد على 1168 بقى شريط 3.2:1
-     ومش كارت. بيمسك الصف الأول لوحده في النص. */
-  .stu-v2 .flip-wrap{max-width:430px;margin-inline:auto;width:100%}
+  .stu-v2 .content > .card{height:100%}
+  /* العدّاد هو اللي محتاج العرض (أربع خانات وعنوان وسطر اجتماع)، والرسالة مش محتاجة:
+     فالاتنين بياخدوا الصف كامل، والست كروت الباقية بتقفل على تلات صفوف كاملة. */
+  .stu-v2 .count-card, .stu-v2 .msg-strip{grid-column:1 / -1}
+  /* عدد فردي من الكروت (مثلاً مخدوم لسه من غير نتايج): آخر كارت بياخد الصف كامل */
+  .stu-v2 .content[data-odd="1"] > section.card:last-of-type{grid-column:1 / -1}
+  /* على التابلت الترتيب هو ترتيب الصفحة نفسه: الكروت بتتقابل اتنين اتنين،
+     وآخر كارت في الصفحة هو آخر كارت في الترتيب — فقاعدة «الفردي» بتنطبق عليه. */
+  /* الكارنيه على العرض الواسع: بانر بعرض الصف — الهوية في ناحية، خط ذهبي فاصل،
+     وبعده الأرقام التلاتة كأرقام كبيرة موزعة على بقية العرض (مش تلات بلوكات متكوّمة
+     في نص بحر أزرق). الارتفاع زي ما هو عشان وش الكارت الخلفي ما يتقصّش. */
+  .stu-v2 .face-in{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.25fr);
+    grid-template-areas:"top stats" "id stats";align-content:center;column-gap:0;padding:22px 30px}
+  /* السمايلاين بتقف تحت الهوية في ناحية واحدة بدل ما تتمطّط على 1168 بكاملها
+     (viewBox 360×74 ممدود على العرض كله بيبقى مبنى عريض مش مدينة). */
+  .stu-v2 .skyline{left:auto;right:0;width:54%;height:88px;opacity:.42}
+  /* زرار القلب بيقعد فوق الهوية نفسها، مش في أقصى الشمال بعيد عنها */
+  .stu-v2 .card-top{grid-area:top;margin-bottom:8px}
+  .stu-v2 .id-row{grid-area:id;margin-top:0}
+  .stu-v2 .id-stats{grid-area:stats;margin-top:0;align-self:center;display:flex;gap:0;
+    border-inline-start:1px solid rgba(233,196,106,.55);padding-inline-start:34px}
+  .stu-v2 .id-stat{flex:1;background:none;border:0;border-radius:0;box-shadow:none;
+    backdrop-filter:none;padding:0 10px;text-align:center}
+  .stu-v2 .id-stat + .id-stat{border-inline-start:1px solid rgba(243,230,198,.18)}
+  .stu-v2 .id-stat b{font-size:44px;line-height:1.05;letter-spacing:-1px}
+  .stu-v2 .id-stat b span{font-size:22px !important;font-family:inherit !important}
+  .stu-v2 .id-stat > span{font-size:12.5px;margin-top:6px;display:block}
   .stu-v2 .bottom-nav{position:sticky;bottom:0;padding-inline:max(8px,calc((100% - 900px)/2))}
 }
 
-/* ديسكتوب: تلاتة في الصف في حاوية 1200، والشريط السفلي بيرجع لآخر الصفحة
-   بدل ما يفضل ثابت زي الموبايل. */
+/* ديسكتوب 1024 وطالع: ستة أعمدة في حاوية 1200 بتقف عند 1440، وكل صف بيقفل على حدوده.
+   الرسالة + العدّاد، الرحلة بعرض الصف، الامتحان + الشارات + التحدي، التقويم + النتايج. */
 @media (min-width:1024px){
   .stu-v2 .topbar{padding-inline:max(16px,calc((100% - 1200px)/2))}
-  .stu-v2 .content{max-width:1200px;grid-template-columns:1fr 1fr 1fr}
+  .stu-v2 .content{max-width:1200px;grid-template-columns:repeat(6,1fr)}
+  .stu-v2 .count-card{grid-column:span 4}
+  .stu-v2 .msg-strip{grid-column:span 2}
+  /* ترتيب الديسكتوب: البانر، العدّاد الواسع والرسالة الضيقة، الرحلة والتقويم،
+     الامتحان والشارات والتحدي، والنتايج بعرض الصف. */
+  .stu-v2 .flip-wrap{order:1} .stu-v2 .count-card{order:2} .stu-v2 .msg-strip{order:3}
+  .stu-v2 #sec-journey{order:4} .stu-v2 #sec-calendar{order:5}
+  .stu-v2 #sec-exam{order:6} .stu-v2 #sec-badges{order:7} .stu-v2 #sec-challenge{order:8}
+  .stu-v2 #sec-results{order:9}
+  .stu-v2 .foot{order:99} .stu-v2 .toast{order:98}
+  .stu-v2 #sec-journey, .stu-v2 #sec-calendar{grid-column:span 3}
+  /* الرحلة بتاخد ارتفاع صفها: المسار بيتمدد على المساحة المتاحة بدل ما يفضل
+     منحنى صغير فوق فراغ أبيض كبير. */
+  .stu-v2 #sec-journey{display:flex;flex-direction:column}
+  .stu-v2 #sec-journey .journey{flex:1;min-height:196px}
+  .stu-v2 #sec-exam, .stu-v2 #sec-badges, .stu-v2 #sec-challenge{grid-column:span 2}
+  .stu-v2 #sec-results{grid-column:span 6}
   .stu-v2 .bottom-nav{position:static;padding-inline:max(8px,calc((100% - 1200px)/2))}
+}
+@media (min-width:1440px){
+  .stu-v2 .topbar{padding-inline:max(16px,calc((100% - 1200px)/2))}
 }
