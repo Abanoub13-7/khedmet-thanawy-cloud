@@ -258,8 +258,13 @@ function studentExamCase(browser, base, o) {
       await page.waitForSelector('[data-exam="E-1"]', { timeout: 10000 });
       seen.home = true;
       await page.click('[data-exam="E-1"]');
-      /* بدء الامتحان بقى خطوتين: الدوسة الأولى بتفتح تأكيد، والتانية هي اللي بتبدأ */
+      /* الظرف مقفول لحد الدوسة: الدوسة الأولى بتفتح الكارت (exam-card.open) وبتغيّر
+         نص الزر لـ«ابدأ الامتحان»، والدوسة التانية على نفس الزر بتطلع تأكيد البدء،
+         والتالتة على [data-go] هي اللي بتبدأ فعلًا. */
+      await page.waitForSelector('.exam-card.open', { timeout: 10000 });
+      await page.click('#examBtn');
       await page.waitForSelector('.stu-confirm [data-go]', { timeout: 10000 });
+      seen.startLabel = await page.evaluate(() => { const b = document.getElementById('examBtn'); return b ? (b.textContent || '').trim() : ''; });
       await page.click('.stu-confirm [data-go]');
       await page.waitForSelector('.ex-q', { timeout: 10000 });
       seen.questions = await page.$$eval('.ex-q', els => els.length);
