@@ -27,6 +27,14 @@ for (let i = 2; i < process.argv.length; i++) {
   if (a.startsWith('--')) { const n = process.argv[i + 1]; if (n && !n.startsWith('--')) { args[a.slice(2)] = n; i++; } else args[a.slice(2)] = true; }
 }
 const BASE = (args.url || 'https://khedmet-thanawy-cloud.vercel.app').replace(/\/$/, '');
+
+/* A preview build (staging, a branch) is not competing with production's version, and failing it
+   because the two happen to share a version would block every preview deploy. The rule is about
+   what people receive, so it runs for production builds and for explicit --url runs. */
+if (!args.url && process.env.VERCEL_ENV && process.env.VERCEL_ENV !== 'production') {
+  console.log('check-deployed: preview build (' + process.env.VERCEL_ENV + ') — nothing compared; the rule runs on production');
+  process.exit(0);
+}
 /* every file the version-tied cache holds, from the manifest: comparing two files while the
    document promised "the bytes" let a stale settings-ui.js pass as matching */
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/gate/shell-manifest.json'), 'utf8'));
