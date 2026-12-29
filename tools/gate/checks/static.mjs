@@ -1431,7 +1431,7 @@ export function runStatic({ updateManifest = false } = {}) {
       return { ok: parse && writes, detail: JSON.stringify({ parse, writes }) };
     });
 
-    r.check('I483', 'the page is complete and readable before any animation: motion is scoped to a class added after the first paint', () => {
+    r.check('I483', 'the page is complete and readable before any animation: no hiding rules, no stu-anim mechanism, reduced-motion guard present', () => {
       /* الحركة مش مسموح تخبّي حاجة: مفيش opacity:0 على كارت قبل الكلاس، فالصفحة مقروءة
          سواء الـrAF اشتغل أو لأ (تبويب في الخلفية الـrAF فيه مش بيشتغل). */
       /* فخ الاختفاء مش .stu-anim بس: ملف معاينة Abn كان فيه .anim و.reveal بـopacity:0
@@ -1441,7 +1441,7 @@ export function runStatic({ updateManifest = false } = {}) {
       /* آلية stu-anim/lift اتشالت مع إعادة كتابة تنسيق Muse (2.11.80): الصفحة
          ما عادتش بتخبي ولا بتحرك كروت قبل أول رسم أصلًا، فالضمان هو غياب
          الإخفاء وغياب الآلية نفسها، مع بقاء حارس تقليل الحركة في الـCSS. */
-      const mechanismGone = !/stu-anim|\.lift/.test(stuCss);
+      const mechanismGone = !/stu-anim|stu-in|\.lift/.test(stuCss) && !/stu-anim|stu-in/.test(stu);
       const reducedGuard = /@media \(prefers-reduced-motion:reduce\)/.test(stuCss);
       return { ok: noHiding && mechanismGone && reducedGuard, detail: JSON.stringify({ noHiding, hidingRules: hidingRules.slice(0, 3), mechanismGone, reducedGuard }) };
     });

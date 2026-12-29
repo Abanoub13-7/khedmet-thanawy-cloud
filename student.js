@@ -437,7 +437,7 @@
         const dt = dateAr(m.date), s = STAT[m.status] || ['—', 'warn'];
         return { cls: s[1], pin: dt.d || '', mo: dt.mo || '', lbl: (dt.d || '') + ' ' + (dt.mo || '') };
       });
-      if (nx) allSt.push({ cls: 'next', pin: (dateAr(nx.date).d || ''), mo: (dateAr(nx.date).mo || ''), lbl: whenAr(nx.date) });
+      if (nx) allSt.push({ cls: 'next', pin: (dateAr(nx.date).d || ''), mo: (dateAr(nx.date).mo || ''), lbl: (dateAr(nx.date).d || '') + ' ' + (dateAr(nx.date).mo || '') });
       /* المسار: على الموبايل زي رسمته بالظبط (أربع محطات ونفس المنحنى)، وعلى العرض
          الواسع كل الاجتماعات اللي معانا بتتوزع على العرض كله والمنحنى بيترسم عليها —
          عشان الكارت الواسع يبان مرسوم لعرضه، مش شخبطة صغيرة في نص أبيض. */
@@ -628,7 +628,6 @@
       const gridN = qa('.content > section.card, .content > .msg-strip').length;
       const ct = q('.content'); if (ct) ct.setAttribute('data-odd', gridN % 2 ? '1' : '0');
     } catch (_) { }
-    try { rootEl.classList.add('stu-anim'); requestAnimationFrame(() => requestAnimationFrame(() => rootEl.classList.add('stu-in'))); } catch (_) { }
     const card = q('#flipCard');
     if (card) {
       const flip = () => card.classList.toggle('flipped');
