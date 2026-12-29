@@ -1637,7 +1637,7 @@ export async function runUnit() {
       return { ok: !got.rec, detail: JSON.stringify({ which: got.which, role: got.rec && got.rec.role }) };
     });
 
-    await runS('I353', 'a servant snapshot carries no member photo at all, and stays under the cap at the member limit', async () => {
+    await runS('I479', 'a servant snapshot carries no member photo at all, and stays under the cap at the member limit', async () => {
       store.clear();
       /* ٤٥٬٠٠٠ = سقف الصورة في face-crop.js، و٦٣ = أقصى عدد مخدومين في الدفعة. اللقطة دي
          مالهاش صورة خالص (الصورة بتتجاب عند الضغط)، فالفحص ده بيصرخ أول واحد لو حد رجّع

@@ -4103,7 +4103,7 @@ export async function runBrowser(opts = {}) {
       const bannerAtEdge = rows.every(x => x.bannerLeft === 0 && x.bannerW === x.vw);
       return { ok: bannerPresent && overflow.length === 0 && bannerAtEdge, detail: JSON.stringify({ rows, overflow, bannerPresent, bannerAtEdge }) };
     });
-    await step('I352', 'a member photo opens on a tap only for a member who has one, and closes on Escape with focus back', async p => {
+    await step('I478', 'a member photo opens on a tap only for a member who has one, and closes on Escape with focus back', async p => {
       const res = await photoPreviewCase(browser, base);
       const askedOne = res.asked.length === 1 && /S-1/.test(res.asked[0]);
       return { ok: res.hasHandler && !res.noHandler && res.bOpensNothing && res.opened && res.srcOk && res.closed && res.focusBack && askedOne && !res.errors.length, detail: JSON.stringify(res) };
@@ -4272,7 +4272,7 @@ function returnReloadCase(browser, base, o) {
   })();
 }
 
-/* ---------- I352: صورة المخدوم بتفتح بالضغط وبس، واللي ملوش صورة ما بيتفتحش ----------
+/* ---------- I478: صورة المخدوم بتفتح بالضغط وبس، واللي ملوش صورة ما بيتفتحش ----------
    الخادم مالوش صورة في السجل: kt_pull بيبعت أسماء اللي ليهم صورة (photoIds)، والصورة نفسها
    بتتجاب من kt_student_photo عند الضغط. الفحص بيمشي على المسار ده بالحرف: مخدوم ليه صورة،
    ومخدوم ملوش، ومحاولة ضغط على التاني لازم ما تفتحش حاجة. */
