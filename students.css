@@ -268,3 +268,11 @@ button.sd-kpi{cursor:pointer}
    عشان ارتفاع الكارت يفضل ١٦٨. */
 #studentsView .sd-card .sd-chips{margin-top:5px}
 #studentsView .sd-card .sd-tel{margin-top:0}
+/* صورة المخدوم أكبر: الدايرة كانت ٥٨ والحرف جواها ٤٢، فالصورة الحقيقية كانت بتتقري كصورة مصغّرة.
+   ٧٨ و٦٢ بنفس النسبة، والحرف بياخد نفس الحجم بالظبط عشان الحالتين يبانوا خالصين. */
+#studentsView .sd-card .sd-ring{width:78px;height:78px}
+#studentsView .sd-card .sd-av{width:62px;height:62px;font-size:26px}
+/* الكارت شبكة بعمود auto، فعمود المحتوى كان بياخد أوسع من الكارت لما الاسم طويل، و.sd-top
+   كان بيطلع ٣٧px برة الحشو والكارت بيقص «لا سجل». minmax(0,1fr) + min-width:0 بيمنعوا ده. */
+#studentsView .sd-card{grid-template-columns:minmax(0,1fr)}
+#studentsView .sd-card .sd-top{min-width:0}
