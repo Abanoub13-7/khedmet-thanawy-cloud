@@ -529,7 +529,6 @@ box-shadow:0 22px 44px rgba(13,33,71,.38),inset 0 1px 0 rgba(255,255,255,.25);bo
 .stu-v2 .journey-legend{display:flex;gap:14px;justify-content:center;font-size:11px;font-weight:800;color:var(--muted);margin-top:2px}
 
 /* اسم الشهر مرة واحدة فوق المسار عند أول محطة فيه (على العرض الواسع) */
-.stu-v2 .jmonth{position:absolute;top:22%;transform:translateX(-50%);font-size:10.5px;font-weight:800;color:var(--muted);opacity:.85;white-space:nowrap}
 
 .stu-v2 .journey-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-inline-end:4px}
 

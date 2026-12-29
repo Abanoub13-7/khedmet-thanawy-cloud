@@ -437,7 +437,7 @@
         const dt = dateAr(m.date), s = STAT[m.status] || ['—', 'warn'];
         return { cls: s[1], pin: dt.d || '', mo: dt.mo || '', lbl: (dt.d || '') + ' ' + (dt.mo || '') };
       });
-      if (nx) allSt.push({ cls: 'next', pin: (dateAr(nx.date).d || ''), lbl: whenAr(nx.date) });
+      if (nx) allSt.push({ cls: 'next', pin: (dateAr(nx.date).d || ''), mo: (dateAr(nx.date).mo || ''), lbl: whenAr(nx.date) });
       /* المسار: على الموبايل زي رسمته بالظبط (أربع محطات ونفس المنحنى)، وعلى العرض
          الواسع كل الاجتماعات اللي معانا بتتوزع على العرض كله والمنحنى بيترسم عليها —
          عشان الكارت الواسع يبان مرسوم لعرضه، مش شخبطة صغيرة في نص أبيض. */
@@ -454,23 +454,13 @@
           const el = document.createElement('div');
           el.className = 'jnode ' + s.cls;
           el.style.left = xs[i].toFixed(1) + '%'; el.style.top = ys[i].toFixed(1) + '%';
-          /* على العرض الواسع المحطة بتحمل اليوم بس، والشهر بيتكتب مرة واحدة فوق
-             المسار عند أول محطة فيه — تسع محطات في صف واحد مش بتحمل تسع تواريخ كاملة. */
-          const lbl = wide ? s.pin : s.lbl;
-          el.innerHTML = `<div class="pin">${esc(s.pin)}</div><small>${esc(lbl)}</small>`;
+          /* المحطة بتحمل اليوم جوه الدايرة بس، والشهر بيتكتب مرة واحدة تحت أول محطة
+             فيه — نفس القاعدة على الموبايل والتابلت والكمبيوتر، عشان الكارت ما يتقريش
+             بقاعدتين مختلفتين حسب حجم الشباك. */
+          const moHere = s.mo && (i === 0 || list[i - 1].mo !== s.mo) ? s.mo : '';
+          el.innerHTML = `<div class="pin">${esc(s.pin)}</div>` + (moHere ? `<small>${esc(moHere)}</small>` : '');
           jr2.appendChild(el);
         });
-        if (wide) {
-          list.forEach((s, i) => {
-            if (!s.mo) return;
-            if (i > 0 && list[i - 1].mo === s.mo) return;
-            const m = document.createElement('span');
-            m.className = 'jmonth';
-            m.style.left = xs[i].toFixed(1) + '%';
-            m.textContent = s.mo;
-            jr2.appendChild(m);
-          });
-        }
         let d = HIS_J.d;
         if (wide && n > 1) {
           const px = xs.map(x => x * 3.4), py = ys.map(y => y * 1.96);
