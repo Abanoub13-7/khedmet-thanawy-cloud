@@ -421,6 +421,9 @@
   function watchReturnWhileOffline() {
     if (returnWatchBound) return;   /* مستمع واحد: الفرعين بيستدعوها */
     returnWatchBound = true;
+    /* أول رد ناجح من السيرفر بيشيل العلامة: صفحة عدّت مرة تقدر تتجدّد في الرجوع الجاي، وصفحة ما
+       عدّتش ما بتقدرش تدخل حلقة لأنها ما بتشيلش العلامة أصلًا. */
+    try { root.__ktServerAnswered = clearReturnReload; } catch (_) { }
     try { returnReloadArmed = sessionStorage.getItem(RETURN_RELOAD_KEY) !== '1'; } catch (_) { returnReloadArmed = true; }
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState !== 'visible') return;   /* الخروج مش وقته: التحميل وقتها بيضيّع مكانه */

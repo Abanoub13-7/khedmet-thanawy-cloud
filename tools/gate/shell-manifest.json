@@ -1,14 +1,14 @@
 {
-  "version": "v1-2.11.68-cloud",
+  "version": "v1-2.11.69-cloud",
   "files": {
-    "index.html": "23489d5c98443ad80fc0f902c63c9510e880ceea05806cf428e6b71d5667f1d9",
+    "index.html": "e87d089bbe1c71e888fc9d5e3a1b53812a0076a19a46afe4819edd429b0f380d",
     "dialogs.js": "06ca373c7e5f345a604f5e9e18a52552ca07b44ce6fffe1cf8be4d4416213b0d",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
-    "db.js": "30b307728edd503167f0d94b73a9c939a96face8a273599e2b5cf4a331b5d6f0",
+    "db.js": "41af3495f063043a008e0eb629359d4af97bc2a4bbfcf6b0314070498dde644e",
     "data-service.js": "d1832ab1271be5d5eb4bfa90cd251b559ee1b6d7cca9dddfb2bc018e624cb0a7",
     "drafts.js": "904cc982e8756094c519cd5812933e4bf82eff05a38da1242c61b99107c2ca65",
-    "cloud-auth.js": "30841a18dc0fbdf6945b97affc14751116fbdd558b8431e9467b3eeea913af0e",
+    "cloud-auth.js": "497d2f80f5c9ba6dd395a56848ac213972a0fb5c0e6d3d4dd086a352b10d63ef",
     "invite.js": "30becd35a56e3f67ed12d077b40cacec6bbe5a6a012446d4c525f41d112130b4",
     "roles.js": "5b9a69f295a8d71fc1c68842e5e306ed64c45cbb85dcabfeb8ce9ffdec9f9f9e",
     "contacts.js": "7da32b7631a46f5349db28d82b2bf842995ec6eedb09e347e6534a9d659b01d1",
@@ -17,7 +17,7 @@
     "birthday-service.js": "2a59f3e713797d43f0395d04d2af6253782386a0b1e14a7a450856419873d30e",
     "meeting-service.js": "55a44b9dd2a9932119eba7ddbb7a6aa71022371e33d9aa6763b1ed39726459fe",
     "manager-pin.js": "a607ee039d27ba786d0df55f911e3aeadf116700deaaef223f55d968a3575e57",
-    "backup-service.js": "accde431ce82b6dda207f74d630c37ffc5d52f79f1ff3bd86cfe278f62ec947a",
+    "backup-service.js": "ace512b1377bd290b94be2e84fab4a02cafe61cb532fa9152c93e82989c4426d",
     "contacts-ui.js": "6b2a3831e5c452cdc2427590bdfdf695f7ba52cc04f0f065aa6d04600122d666",
     "lazy.js": "dee78e7256d609dcdf41390faac135eb7cc524ea0f28a465777d591d83967804",
     "app.js": "5413f3f3794354b82d6bdd5fda4e0034ac6a361fd9e73b9a8cfe69961c6fc9b8",
@@ -44,6 +44,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "3682bd05fda1c9340e34651a3030b64828e63e6435f1e5e6e434d7bb8654b7b0"
+    "service-worker.js": "e0a8e8f4639029c49fce55190c31cf82257665e449177edd6d8b21de53b7c376"
   }
 }

@@ -3604,6 +3604,21 @@ export async function runBrowser(opts = {}) {
         && res.secondNavigated === false && res.navs === res.navsBefore + 1;
       return { ok, detail: JSON.stringify({ boot: res.boot, navigated: res.navigated, secondNavigated: res.secondNavigated, navsBefore: res.navsBefore, navs: res.navs, errs: res.errors }) };
     });
+    /* الصفحة اللي وقعت على نسخة محفوظة والشبكة «شغالة» وهي ميتة: العلامة بتحترق عند أول رجوع،
+       ومفيش حدث online جاي لأن onLine كان true طول الوقت، فالتاب بيفضل قديم للأبد. أول رد ناجح
+       من السيرفر بيشيل العلامة، فالرجوع اللي بعده بيجدّد — والصفحة اللي ما وصلتش لرد ما بتشيلش
+       العلامة، فالحلقة لسه ممنوعة. */
+    await step('I468', 'a tab that lands on a saved copy with the network up but dead does not loop, and reloads on the next return once the server has actually answered', async () => {
+      const res = await returnReloadCase(browser, base, { keepBlocked: true, secondReturn: true, secondWaitMs: 5000, recover: true });
+      const ok = res.booted && res.boot.fromSnapshot === true
+        && res.navigated === true
+        && res.secondNavigated === false
+        && res.recovered === true && res.recoveredNavigated === true;
+      /* page errors are expected here: the whole point is a network that is up and dead, so the app
+         says so. Asserting silence would be asserting that the scenario did not happen. */
+      return { ok, detail: JSON.stringify({ boot: res.boot, navigated: res.navigated, secondNavigated: res.secondNavigated, recovered: res.recovered, recoveredNavigated: res.recoveredNavigated, navsBefore: res.navsBefore, navs: res.navs, errs: res.errors }) };
+    });
+
     await step('I356', 'a servant can open a contest and read every tab, but every mutating action is refused and none of its buttons render in any mode, while the admin keeps them', async p => {
       await linkPage(p);
       await seedLinks(p, 'admin');
@@ -3935,6 +3950,18 @@ function returnReloadCase(browser, base, o) {
         await fireReturn();
         await page.waitForTimeout(o.secondWaitMs || 4000);
         out.secondNavigated = navs > n1;
+      }
+      /* الشبكة بقت شغالة فعلًا: أول رد ناجح من السيرفر لازم يشيل علامة الحلقة، والرجوع اللي بعده
+         لازم يجدّد. الصفحة اللي ما وصلتش لرد ما بتشيلش العلامة، فما بتدخلش حلقة. */
+      if (o.recover) {
+        online = true;
+        out.recovered = await page.evaluate(() => window.KTDB.rpc('kt_me').then(() => true).catch(() => false));
+        const n2 = navs;
+        await fireReturn();
+        const t2 = Date.now();
+        while (Date.now() - t2 < (o.recoverWaitMs || 6000)) { if (navs > n2) break; await page.waitForTimeout(100); }
+        out.recoveredNavigated = navs > n2;
+        if (out.recoveredNavigated) { await ready(); await page.waitForTimeout(600); }
       }
       out.navs = navs;
     } finally { out.errors = errors.slice(0, 3); try { await ctx.close(); } catch (_) { } }
