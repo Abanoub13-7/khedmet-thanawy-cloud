@@ -1,0 +1,97 @@
+{
+  "about": "A selector is pinned when its rule must keep the exact cascade position it has today, because a rule for the same selector with the same specificity lives in another sheet and the two disagree. Pinning keeps every copy of it in base.css, in the original file order, so the argument they had is the argument they still have.",
+  "comma_trap": "A rule's prelude can be a comma-separated pair, e.g. #attendanceView .save-row, #planButtons. Pinning one half pins the whole rule, which moves the other half WITHOUT its competitor, and the competitor then wins. When a rule is a comma pair, pin EVERY selector in the pair. Entries that travel as a pair list it in `pair`.",
+  "pins": [
+    {
+      "selector": "#lastMeetingSummary",
+      "reason": "meetings.css and meetings-pro.css both set it; the later sheet wins today",
+      "pair": []
+    },
+    {
+      "selector": "#meetingSelect",
+      "reason": "the same pair of sheets, the same disagreement",
+      "pair": []
+    },
+    {
+      "selector": ".empty-state",
+      "reason": "style.css sets font-size:13px and design-system.css later sets var(--fs-md) 14.5px, so 14.5px wins today; extracting the first rule made 13px win",
+      "pair": []
+    },
+    {
+      "selector": ".empty-hint",
+      "reason": "the same pair of sheets, the same disagreement",
+      "pair": []
+    },
+    {
+      "selector": "#planButtons",
+      "reason": "attendance.css sets bottom:14px on a phone while the base rule sets the sticky bottom; same specificity, so the later sheet decides",
+      "pair": [
+        "#attendanceView .save-row",
+        "#planButtons"
+      ]
+    },
+    {
+      "selector": ".bd-dash",
+      "reason": "base.css's print rule says display:none and dashboard.css says display:flex; extracted, the flex rule loads after print and the birthday dash prints. The element is injected by birthday-ui.js and hidden at rest, so a computed-style sweep at rest cannot see it",
+      "pair": []
+    },
+    {
+      "selector": ".save-row",
+      "reason": "@media(min-width:900px){.save-row{bottom:0}} and the #attendanceView pair stayed in base while the .save-row rules they argue with were extracted; at 1280 that turned 14px into 66px in five views",
+      "pair": [
+        "#attendanceView .save-row",
+        "#planButtons"
+      ]
+    },
+    {
+      "selector": ".chip",
+      "reason": "attendance.css re-colours .chip.orange over three base copies; pinning .chip.gold alone left .chip.orange deciding its colour by load order (#dirtyBadge changed colour at 1280)",
+      "pair": []
+    },
+    {
+      "selector": ".eyebrow",
+      "reason": "the order audit says the winning declaration's value changed across sheets",
+      "pair": []
+    },
+    {
+      "selector": ".hero",
+      "reason": "the order audit says the winning declaration's value changed across sheets",
+      "pair": []
+    },
+    {
+      "selector": ".att-summary",
+      "reason": "base says display:none, attendance.css says display:grid; the extracted copy loads later and wins",
+      "pair": []
+    },
+    {
+      "selector": ".co-card",
+      "reason": "coptic.css position:relative against dashboard.css position:absolute",
+      "pair": []
+    },
+    {
+      "selector": ".co-chip",
+      "reason": "coptic.css gradient and navy against dashboard.css salmon and red",
+      "pair": []
+    },
+    {
+      "selector": ".dirty-badge",
+      "reason": "font-weight:800 sat near the top of the original order and now loaded after .chip's font-weight, so the badge got bolder; the token audit cannot see it because the two rules share no selector token",
+      "pair": []
+    },
+    {
+      "selector": ".hero-greet",
+      "reason": "dashboard.css sets z-index on a selector base also positions",
+      "pair": []
+    },
+    {
+      "selector": ".quick-btn",
+      "reason": "dashboard.css sets display and box properties that base also sets",
+      "pair": []
+    },
+    {
+      "selector": ".text-btn",
+      "reason": "dashboard.css sets colour four times; base sets font-family and padding",
+      "pair": []
+    }
+  ]
+}

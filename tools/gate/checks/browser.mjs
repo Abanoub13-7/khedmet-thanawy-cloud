@@ -3636,7 +3636,8 @@ export async function runBrowser(opts = {}) {
         && res.navigated === true
         && res.secondNavigated === false
         && res.rpcWhilePullBlocked === true && res.navigatedAfterRpc === false
-        && res.pullOk === true && res.navigatedAfterPull === true;
+        && res.pullOk === true && res.navigatedAfterPull === true
+        && res.errors.every(e => NET_SAID.test(e));
       return { ok, detail: JSON.stringify({ boot: res.boot, navigated: res.navigated, secondNavigated: res.secondNavigated, rpcOk: res.rpcWhilePullBlocked, navigatedAfterRpc: res.navigatedAfterRpc, pullOk: res.pullOk, navigatedAfterPull: res.navigatedAfterPull, navs: res.navs, errs: res.errors }) };
     });
 
@@ -4007,7 +4008,12 @@ function returnReloadCase(browser, base, o) {
         if (out.navigatedAfterPull) { await ready(); await page.waitForTimeout(600); }
       }
       out.navs = navs;
-    } finally { out.errors = errors.slice(0, 3); try { await ctx.close(); } catch (_) { } }
+    } finally {
+      /* القايمة كلها بترجع زي ما هي، ومفيش قص في أي مكان: الفحوصات بتقارنها كلها بجملة التطبيق،
+         فلو رجّعنا أول تلاتة بس، خطأ رابع مش من جملة التطبيق بيعدّي. */
+      out.errors = errors;
+      try { await ctx.close(); } catch (_) { }
+    }
     return out;
   })();
 }
