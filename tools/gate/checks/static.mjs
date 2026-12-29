@@ -1520,12 +1520,15 @@ export function runStatic({ updateManifest = false } = {}) {
       /* «الحرف دايمًا تحت الصورة» — بنعدّ خانات الصورة في التمبليت وبنطلب إن
          كل واحدة ليها بديل بالحرف وإزالة للصورة المكسورة، مش نص واحد بيظهر مرة. */
       const slots = (stu.match(/class="student-photo"/g) || []).length;
-      const letterBehind = slots > 0
+      /* خانة واحدة بس في التمبليت، والكود بيملاها بـq(). لو ظهرت خانة تانية الفحص لازم
+         يحمر لحد ما الكود يملا الاتنين — وإلا الخانة الجديدة بتفضل من غير بديل والفحص أخضر. */
+      const slotsOk = slots === 1;
+      const letterBehind = slotsOk
         && /else medal\.innerHTML = `<b class="init">\$\{esc\(initial\)\}<\/b>`/.test(stu);
       const onError = slots > 0
         && /if \(photo\) medal\.innerHTML = `<img alt="" src="\$\{esc\(photo\)\}" onerror="this\.remove\(\)">`/.test(stu);
       const noEmptySrc = !/<img alt="" src="\$\{esc\(photo\)\}">/.test(stu);
-      const ok = guard && letterBehind && onError && noEmptySrc;
+      const ok = slotsOk && guard && letterBehind && onError && noEmptySrc;
       return { ok, detail: JSON.stringify({ slots, guard, letterBehind, onError, noEmptySrc }) };
     });
 
