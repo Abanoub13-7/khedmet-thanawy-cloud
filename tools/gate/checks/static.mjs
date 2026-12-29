@@ -110,7 +110,17 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I9', 'a covered file changed only together with a VERSION bump (against the merge-base with main)', () => {
     let mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim();
     if (!mb) mb = (gitOut(['merge-base', 'HEAD', 'main']) || '').trim();
-    if (!mb) return { ok: false, detail: 'no merge-base with origin/main — CI needs actions/checkout with fetch-depth: 0' };
+    if (!mb) {
+      /* A shallow clone has no history to find a merge-base in. The job has network and a remote,
+         so the check fetches what it needs instead of depending on a checkout setting someone has
+         to remember. Only a fetch that fails makes this a failure, because then the check genuinely
+         cannot answer — and it says that rather than passing. */
+      gitOut(['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
+      mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim();
+      if (!mb) { gitOut(['fetch', '--unshallow', 'origin']); mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim(); }
+      if (!mb) { gitOut(['fetch', '--deepen=500', 'origin']); mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim(); }
+    }
+    if (!mb) return { ok: false, detail: 'merge-base with origin/main not found even after fetching it — the check cannot answer, so it does not pass' };
     const baseTree = treeOf(mb);
     const headTree = treeOf('HEAD');
     if (!baseTree || !headTree) return { ok: false, detail: 'git ls-tree failed for ' + mb + ' or HEAD (shallow clone?)' };
