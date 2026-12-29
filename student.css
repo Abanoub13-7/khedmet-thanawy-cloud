@@ -492,7 +492,9 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
   .stu-v2 #sec-results{grid-area:results}
   .stu-v2 .foot{grid-area:foot}
   .stu-v2 .card{height:100%}
-  .stu-v2 .bottom-nav{padding-inline:max(8px,calc((100% - 640px)/2))}
+  .stu-v2 #sec-results,.stu-v2 #sec-calendar{height:auto;align-self:start}
+  .stu-v2{padding-bottom:0}
+  .stu-v2 .bottom-nav{position:sticky;padding-inline:max(8px,calc((100% - 640px)/2))}
 }
 @media (prefers-reduced-motion:reduce){
   .stu-v2 *,.stu-gate *{animation:none!important;transition:none!important}

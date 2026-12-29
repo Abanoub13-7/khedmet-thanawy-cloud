@@ -4138,7 +4138,7 @@ export async function runBrowser(opts = {}) {
       const cardOk = phone.length > 0 && phone.every(r => r.cardW >= r.w - 32 && r.cardW <= 560);
       const wide = res.rows.filter(r => r.w >= 600);
       const barsOk = res.rows.length > 0 && res.rows.every(r => r.topLeft === 0 && r.topRight === r.vw && r.navLeft === 0 && r.navRight === r.vw);
-      const navOk = res.rows.every(r => r.navPos === 'fixed');
+      const navOk = phone.every(r => r.navPos === 'fixed') && wide.every(r => r.navPos === 'sticky');
       const bannerOk = wide.every(r => r.cardW <= 560);
       const rowsOk = wide.every(r => r.rowsFull);
       return { ok: !res.error && !res.errs.length && overflow.length === 0 && cardOk && barsOk && navOk && bannerOk && rowsOk,

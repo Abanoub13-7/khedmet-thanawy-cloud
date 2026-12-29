@@ -645,7 +645,7 @@
       const tickCd = () => {
         const left = Math.max(0, Math.round((at.getTime() - Date.now()) / 1000));
         const two = n => (n < 10 ? '0' + n : '' + n);
-        put('cdD', Math.floor(left / 86400)); put('cdH', two(Math.floor((left % 86400) / 3600)));
+        put('cdD', two(Math.floor(left / 86400))); put('cdH', two(Math.floor((left % 86400) / 3600)));
         put('cdM', two(Math.floor((left % 3600) / 60))); put('cdS', two(left % 60));
       };
       tickCd(); setInterval(tickCd, 1000);
