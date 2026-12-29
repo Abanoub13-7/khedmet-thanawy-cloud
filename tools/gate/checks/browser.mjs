@@ -4128,6 +4128,19 @@ export async function runBrowser(opts = {}) {
       const ok = !res.error && !res.errs.length && noCells && hasDate && noZeroClock && !res.hasSeparator;
       return { ok, detail: JSON.stringify(res) };
     });
+
+    await step('I497', 'الصفحة مبتطلعش لبره الشاشة على أي عرض، والكارت بيفضل بعرض ملفه، والشرائط بعرض الشاشة', async p => {
+      const res = await responsiveCase(browser, base);
+      const overflow = res.rows.filter(r => r.over !== 0).map(r => r.w + ':' + r.over);
+      const phone = res.rows.filter(r => r.w < 600);
+      const cardOk = phone.length > 0 && phone.every(r => r.cardW === r.w - 80);
+      const wide = res.rows.filter(r => r.w >= 600);
+      const barsOk = wide.length > 0 && wide.every(r => r.topLeft === 0 && r.topRight === r.vw && r.navLeft === 0 && r.navRight === r.vw);
+      const navOk = wide.filter(r => r.w >= 1024).every(r => r.navPos === 'static')
+        && phone.every(r => r.navPos === 'fixed');
+      return { ok: !res.error && !res.errs.length && overflow.length === 0 && cardOk && barsOk && navOk,
+        detail: JSON.stringify({ overflow, cardOk, barsOk, navOk, error: res.error, rows: res.rows }) };
+    });
   } finally {
     try { if (ctx) await ctx.close(); } catch { /* ignore */ }
     try { await browser.close(); } catch { /* ignore */ }
@@ -4428,6 +4441,53 @@ function countdownCase(browser, base, startTime) {
         await page.waitForTimeout(1400);
         const after = await page.$$eval('.count-card .count-box b, .stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
         out.before = before; out.after = after; out.ticked = before !== after;
+      }
+    } catch (e) { out.error = String(e && e.message || e); }
+    try { await ctx.close(); } catch { /* ignore */ }
+    return out;
+  })();
+}
+
+/* ---------- I497: الصفحة على أي عرض ----------
+   بيقيس على صفحة حقيقية عند العروض اللي بتتكسر عادةً (مش المستديرة بس): مفيش خروج
+   أفقي، الكارت محتفظ بعرض ملفه على الموبايل (العرض ناقص 80: 14 + 10 + 16 على كل ناحية)،
+   والشرائط بعرض الشاشة فوق 600، والشريط السفلي بيرجع لآخر الصفحة على الديسكتوب. */
+function responsiveCase(browser, base) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const errs = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const u = new URL(route.request().url());
+      const name = (u.pathname.split('/rpc/')[1] || '').trim();
+      let data = {};
+      if (name === 'kt_exam_active') data = { active: [] };
+      else if (name === 'kt_student_home') data = {
+        name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
+        attendance: { present: 3, absent: 1, excused: 0, recent: [{ date: '2026-12-19', meeting: 'اجتماع الجمعة', status: 'present' }] },
+        exams: [], results: [],
+        next: { id: 'M-1', date: '2027-01-02', name: 'اجتماع الجمعة', startTime: '18:00' }
+      };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    const out = { errs, rows: [] };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('.stu-v2 .flip', { timeout: 10000 });
+      for (const w of [320, 390, 430, 600, 768, 834, 1024, 1280, 1440]) {
+        await page.setViewportSize({ width: w, height: 900 });
+        await page.waitForTimeout(150);
+        out.rows.push(await page.evaluate(() => {
+          const de = document.documentElement;
+          const box = s => { const e = document.querySelector(s); if (!e) return null; return e.getBoundingClientRect(); };
+          const flip = box('.stu-v2 .flip'), top = box('.stu-v2 .topbar'), nav = box('.stu-v2 .bottom-nav');
+          return { w: de.clientWidth, vw: de.clientWidth, over: de.scrollWidth - de.clientWidth,
+            cardW: flip ? Math.round(flip.width) : -1,
+            topLeft: top ? Math.round(top.left) : -1, topRight: top ? Math.round(top.right) : -1,
+            navLeft: nav ? Math.round(nav.left) : -1, navRight: nav ? Math.round(nav.right) : -1,
+            navPos: (function () { const e = document.querySelector('.stu-v2 .bottom-nav'); return e ? getComputedStyle(e).position : 'none'; })() };
+        }));
       }
     } catch (e) { out.error = String(e && e.message || e); }
     try { await ctx.close(); } catch { /* ignore */ }

@@ -1434,12 +1434,15 @@ export function runStatic({ updateManifest = false } = {}) {
     r.check('I483', 'the page is complete and readable before any animation: motion is scoped to a class added after the first paint', () => {
       /* الحركة مش مسموح تخبّي حاجة: مفيش opacity:0 على كارت قبل الكلاس، فالصفحة مقروءة
          سواء الـrAF اشتغل أو لأ (تبويب في الخلفية الـrAF فيه مش بيشتغل). */
-      const noHiding = !/\.stu-anim[^{]*\{[^}]*opacity\s*:\s*0/.test(stuCss);
+      /* فخ الاختفاء مش .stu-anim بس: ملف معاينة Abn كان فيه .anim و.reveal بـopacity:0
+         مستنيين كلاس تاني يظهرهم، واتشالوا. الفحص بيمنع رجوعهم بأي اسم. */
+      const hidingRules = [...stuCss.matchAll(/\.(anim|reveal|fade-in|js-hide)[^{]*\{[^}]*opacity\s*:\s*0/g)].map(m => m[0]);
+      const noHiding = hidingRules.length === 0;
       const scoped = /\.stu-anim \.lift\{[^}]*transform:translateY\(/.test(stuCss) && /\.stu-anim\.stu-in \.lift\{[^}]*transform:none/.test(stuCss);
       const reducedGuard = /@media \(prefers-reduced-motion: no-preference\)\{[\s\S]*\.stu-anim \.lift/.test(stuCss);
       const afterPaint = /requestAnimationFrame\(\(\) => requestAnimationFrame\(\(\) => rootEl\.classList\.add\('stu-in'\)\)\)/.test(stu);
       const classAddedInJs = /classList\.add\('stu-anim'\)/.test(stu);
-      return { ok: noHiding && scoped && reducedGuard && afterPaint && classAddedInJs, detail: JSON.stringify({ noHiding, scoped, reducedGuard, afterPaint, classAddedInJs }) };
+      return { ok: noHiding && scoped && reducedGuard && afterPaint && classAddedInJs, detail: JSON.stringify({ noHiding, hidingRules: hidingRules.slice(0, 3), scoped, reducedGuard, afterPaint, classAddedInJs }) };
     });
 
     r.check('I484', 'the 3D tilt is off for reduced motion and for a low-end device, and the page still renders without it', () => {
@@ -1503,18 +1506,27 @@ export function runStatic({ updateManifest = false } = {}) {
       const soonNoStart = /هيبدأ قريب/.test(stu) && !/ذكّرني لما يبدأ|ذكرني لما يبدأ/.test(stu);
       const threshold = /const SOON_S = 300/.test(stu);
       /* الحالة الفاضية بقت بتشيل الزرار من الكارت بدل ما ترسم بلوك من غيره */
-      const emptyNoButton = /if \(st\.k === 'none'\) btn\.remove\(\);/.test(stu);
+      /* في ماركب Abn الزرار موجود وبيتشال قبل الرسم في حالة «مفيش امتحان».
+         فالضمان بقى «اتشال قبل الرسم» — والفحص بيطلب الحالتين: الزرار بيتشال،
+         ونص الحالة الفاضية بيتكتب في نفس الفرع. */
+      const emptyNoButton = /if \(st\.k === 'none'\) btn\.remove\(\);/.test(stu)
+        && /if \(st\.k === 'none'\) \{\s*if \(line\) line\.textContent = 'مفيش امتحان متاح دلوقتي/.test(stu);
       const ok = copy.empty && copy.running && copy.closing && copy.soon && soonNoStart && threshold && emptyNoButton;
       return { ok, detail: JSON.stringify({ copy, soonNoStart, threshold, emptyNoButton }) };
     });
 
     r.check('I489', 'a missing or failed photo falls back to the name initial: the letter is always behind, and a broken image is removed', () => {
       const guard = stu.indexOf('^data:image\\/') >= 0;
-      const letterBehind = /<b class="init">\$\{esc\(initial\)\}<\/b>/.test(stu);
-      const onError = /onerror="this\.remove\(\)"/.test(stu);
+      /* «الحرف دايمًا تحت الصورة» — بنعدّ خانات الصورة في التمبليت وبنطلب إن
+         كل واحدة ليها بديل بالحرف وإزالة للصورة المكسورة، مش نص واحد بيظهر مرة. */
+      const slots = (stu.match(/class="student-photo"/g) || []).length;
+      const letterBehind = slots > 0
+        && /else medal\.innerHTML = `<b class="init">\$\{esc\(initial\)\}<\/b>`/.test(stu);
+      const onError = slots > 0
+        && /if \(photo\) medal\.innerHTML = `<img alt="" src="\$\{esc\(photo\)\}" onerror="this\.remove\(\)">`/.test(stu);
       const noEmptySrc = !/<img alt="" src="\$\{esc\(photo\)\}">/.test(stu);
       const ok = guard && letterBehind && onError && noEmptySrc;
-      return { ok, detail: JSON.stringify({ guard, letterBehind, onError, noEmptySrc }) };
+      return { ok, detail: JSON.stringify({ slots, guard, letterBehind, onError, noEmptySrc }) };
     });
 
     r.check('I490', 'starting an exam is always two steps: the first press opens a confirmation and only its button starts', () => {

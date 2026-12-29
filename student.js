@@ -455,6 +455,9 @@
     const ex = q('.exam-card');
     if (ex) {
       ex.setAttribute('data-state', st.k);
+      /* كارت الامتحان في ملفه مخفي تفاصيله (max-height:0;opacity:0) لحد ما يتضاف كلاس open.
+         الصفحة بتعرض الامتحان على طول، فالكلاس بيتضاف هنا — من غير كده العدد والمدة مش ظاهرين. */
+      if (st.k !== 'none') ex.classList.add('open');
       set('#examBadgeText', stLbl[0]);
       const badge = q('#examBadge'); if (badge) badge.className = 'live-badge ' + stLbl[1];
       const title = (st.k === 'open' && open[0]) ? open[0].title : (run ? run.title : (st.k === 'soon' && upcoming[0] ? (upcoming[0].title || 'امتحان') : ''));
