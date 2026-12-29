@@ -27,7 +27,7 @@
         '<span class="ss-txt">فيه طابور تالف محفوظ على الجهاز</span>' +
         '<button type="button" class="ss-retry" id="ssOpen">شوف التفاصيل</button>';
       const o = $('ssOpen');
-      if (o) o.onclick = () => { try { root.go && root.go('settings'); } catch (_) { } };
+      if (o) o.onclick = openRejected;
       return;
     }
     if (rj) {
@@ -35,7 +35,7 @@
         '<span class="ss-txt">السيرفر رفض ' + rj + (rj === 1 ? ' تعديل' : ' تعديلات') + (n ? ' — و' + n + ' لسه مستني' : '') + '</span>' +
         '<button type="button" class="ss-retry" id="ssOpen">شوف السبب</button>';
       const o = $('ssOpen');
-      if (o) o.onclick = () => { try { root.go && root.go('settings'); } catch (_) { } };
+      if (o) o.onclick = openRejected;
       return;
     }
     /* السبب الحقيقي، مش «مستني النت» على كل حاجة: جلسة منتهية مش انقطاع نت، واللي
@@ -65,6 +65,13 @@
     if (b) b.onclick = retry;
     /* السبب الكامل على الزر: لمسة مطوّلة بتوريه، ومن غيره الشاشة بتقول «مستني النت» على كل حاجة */
     if (b && reason === 'transient' && info && info.lastErrorText) b.title = String(info.lastErrorText).slice(0, 200);
+  }
+
+  /* «شوف السبب» بيوديه على «تعديلات محتاجة قرارك» نفسها — مش على الإعدادات ويسيبه يدوّر.
+     الشاشة نفسها هي اللي بتعرف مكان الكارت، فبنطلب منها تنزّل عليه بعد التنقل. */
+  function openRejected() {
+    try { root.go && root.go('settings'); } catch (_) { }
+    try { if (root.KTSettings && root.KTSettings.focusRejected) root.KTSettings.focusRejected(); } catch (_) { }
   }
 
   /* إعلان الرفض مرة واحدة عند حدوثه: اسم السجل + سبب السيرفر بكلامه.

@@ -846,6 +846,227 @@ export async function runBrowser(opts = {}) {
       };
     });
 
+    /* ---------- 2.11.75: صف مستني قرار مش «اتحفظ» ----------
+       الحالة اللي بتضيّع شغل: السيرفر يرفض تعديل، والعميل يسيب قيمته على الجهاز. قبل الإصلاح
+       كان أي حفظ بعد كده بيرجع «تم» من غير ما يبعت الصف، فالخادم يشوف «اتحفظ» والسيرفر ما شافهوش. */
+    const conflictHarness = async (p, opt = {}) => {
+      /* كل هارنس بيسجّل معترض على نفس العنوان: من غير ما نشيل اللي قبله، الفحص اللي بعده
+         بيبعت لمعترض قديم و«bodies» بتاعه يفضل فاضي — وده كان بيخلّي الفحص يبان أحمر مرة
+         وأخضر مرة على نفس الكود. */
+      try { await p.unroute('**/rest/v1/rpc/kt_apply'); } catch (_) { }
+      await p.addInitScript(() => {
+        try {
+          const now = Math.floor(Date.now() / 1000);
+          localStorage.setItem('sb-ljucxyyfyuyybrlvhawm-auth-token', JSON.stringify({
+            access_token: 'gate-token', token_type: 'bearer', expires_in: 3600, expires_at: now + 3600,
+            refresh_token: 'gate-refresh',
+            user: { id: 'u-gate', aud: 'authenticated', role: 'authenticated', email: 'gate@test' },
+          }));
+        } catch (_) { }
+      });
+      await linkPage(p);
+      /* مخازن الحساب (الطابور، المرفوض، أرقام النسخ، اللقطة) بتعيش على نفس الأصل، فالفحص
+         اللي بعده كان بيشوف شغل اللي قبله. بنفضّيها مرة ونعيد الفتح، فكل هارنس يبدأ نضيف. */
+      await p.evaluate(() => {
+        try {
+          Object.keys(localStorage).forEach(k => {
+            if (/^(kt-rejected-writes-v1|kt-pending-writes-v1|kt-row-revs-v1|queue:|snapshot:|kt-scan-hash-v1)/.test(k)) localStorage.removeItem(k);
+          });
+        } catch (_) { }
+      });
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      const bodies = [];
+      let conflicted = false;
+      const rev = opt.rev || 7;
+      const why = opt.why || 'field';
+      const target = opt.target || 'S1';
+      const kind = opt.del ? 'del' : 'put';
+      await p.route('**/rest/v1/rpc/kt_apply', async route => {
+        const body = route.request().postData() || '';
+        bodies.push(body);
+        let report = { ok: true, applied: 1, revs: [], conflicts: [], ignored: [], unknownBase: [] };
+        try {
+          const j = JSON.parse(body);
+          const ops = Array.isArray(j.ops) ? j.ops : [];
+          const hit = ops.find(o => o && o.s === 'students' && String(o.id) === target && String(o.o || 'put') === kind);
+          if (hit && !conflicted) {
+            conflicted = true;
+            report = {
+              ok: true, applied: Math.max(0, ops.length - 1), revs: [], ignored: [], unknownBase: [],
+              conflicts: [{
+                store: 'students', id: target, rev, why,
+                partial: true, fields: why === 'field' ? ['photo'] : [], readable: why === 'field' ? 1 : 0,
+                server: why === 'field' ? { id: target, photo: '' } : {},
+                at: '2026-12-29T12:00:00Z',
+              }],
+            };
+          }
+        } catch (_) { }
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(report) });
+      });
+      const firstSave = await p.evaluate(async (o) => {
+        const st = window.KTData.state;
+        if (o.del) {
+          /* الحذف بيتولد من فرق بين الذاكرة واللقطة، فلازم الصف يبقى في اللقطة الأول */
+          await window.KTData.commitQueued();
+          const i = st.students.findIndex(x => x.id === o.target);
+          if (i >= 0) { st.students.splice(i, 1); window.KTData.markDelete && window.KTData.markDelete('students', o.target); }
+          const r = await window.KTData.commitQueued();
+          const info = window.KTData.pendingInfo();
+          return { ok: !!(r && r.ok), kind: (r && r.kind) || '', conflicts: (r && r.conflicts) || 0, rejected: info.rejected, lastRejected: info.lastRejected, rowGone: !st.students.find(x => x.id === o.target) };
+        }
+        const s = st.students.find(x => x.id === o.target);
+        s.photo = o.photo;
+        const r = await window.KTData.commitQueued();
+        const info = window.KTData.pendingInfo();
+        return { ok: !!(r && r.ok), kind: (r && r.kind) || '', conflicts: (r && r.conflicts) || 0, rejected: info.rejected, lastRejected: info.lastRejected };
+      }, { del: !!opt.del, target, photo: opt.photo || 'data:image/png;base64,QUFBQQ==' });
+      return { bodies, firstSave, rev, target, why };
+    };
+
+    await step('I470', 'a refused edit leaves memory on the server value, survives an unrelated save, the foreground autosave, and a reopen, and never rides out', async p => {
+      const h = await conflictHarness(p);
+      const adopted = await p.evaluate(() => {
+        const s1 = window.KTData.state.students.find(x => x.id === 'S1');
+        return { photo: (s1 && s1.photo) || '', rejected: window.KTData.pendingInfo().rejected };
+      });
+      const unrelated = await p.evaluate(async () => {
+        const st = window.KTData.state;
+        st.students.find(x => x.id === 'S2').name = 'مريم بعد التعديل';
+        const ok = await window.trySave();
+        document.dispatchEvent(new Event('visibilitychange'));
+        await new Promise(r => setTimeout(r, 400));
+        const ok2 = await window.trySave();
+        return { ok, ok2, rejected: window.KTData.pendingInfo().rejected, bar: (document.getElementById('saveState') || {}).textContent || '' };
+      });
+      /* إعادة فتح: نسخة محفوظة على الجهاز، والكارت في التخزين — الصف في الذاكرة هو نسخة السيرفر،
+         فأول حفظ بعد الفتح ما يمسحش الكارت ولا يبعت حاجة عنه. */
+      const reopen = await p.evaluate(async () => {
+        try { await window.KTData.saveSnapshot('gate'); } catch (_) { }
+        return true;
+      });
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const after = await p.evaluate(async () => {
+        const before = window.KTData.pendingInfo().rejected;
+        const st = window.KTData.state;
+        /* تعديل على صف تاني خالص — الصف اللي عليه الكارت ما يتلمسش */
+        let s2 = st.students.find(x => x.id === 'S2');
+        if (!s2) { s2 = { id: 'S2', name: 'مريم', grade: 'أولى ثانوي', active: true }; st.students.push(s2); }
+        s2.name = 'اسم بعد الفتح';
+        const ok = await window.trySave();
+        return { before, ok, rejected: window.KTData.pendingInfo().rejected };
+      });
+      const leaked = h.bodies.slice(1).some(b => {
+        try { const j = JSON.parse(b); return (j.ops || []).some(o => o && o.s === 'students' && String(o.id) === 'S1'); } catch (_) { return false; }
+      });
+      return {
+        ok: h.firstSave.conflicts === 1 && h.firstSave.rejected === 1
+          && adopted.photo === '' && adopted.rejected === 1
+          && unrelated.ok === true && unrelated.rejected === 1 && /رفض/.test(unrelated.bar)
+          && reopen === true && after.before === 1 && after.rejected === 1
+          && !leaked,
+        detail: JSON.stringify({ first: h.firstSave, adopted, unrelated, after, leaked, bodies: h.bodies.length }),
+      };
+    });
+
+    await step('I471', 'after a reopen «خلّي نسختي» sends the card value on the card revision, and «خلّي نسخته» keeps the server value and writes nothing', async p => {
+      const h = await conflictHarness(p);
+      await p.evaluate(async () => { try { await window.KTData.saveSnapshot('gate'); } catch (_) { } });
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const mine = await p.evaluate(async () => {
+        const id = window.KTData.rejectedInfo()[0].id;
+        const retry = window.KTData.retryRejected
+          || (async (ids) => { window.KTData.requeueRejected(ids); return window.KTData.flushPending(); });
+        const r = await retry([id]);
+        return { ok: !!(r && r.ok), rejected: window.KTData.pendingInfo().rejected, pending: (r && r.pending) || 0, photo: (window.KTData.state.students.find(x => x.id === 'S1') || {}).photo || '' };
+      });
+      const sentMine = h.bodies.slice(1).map(b => { try { return JSON.parse(b); } catch (_) { return null; } })
+        .flatMap(j => (j && Array.isArray(j.ops) ? j.ops : []))
+        .find(o => o && o.s === 'students' && String(o.id) === 'S1');
+      const h2 = await conflictHarness(p);
+      const theirs = await p.evaluate(async () => {
+        const id = window.KTData.rejectedInfo()[0].id;
+        window.KTData.dropRejected([id]);
+        const ok = await window.trySave();
+        return { photo: (window.KTData.state.students.find(x => x.id === 'S1') || {}).photo || '', ok, rejected: window.KTData.pendingInfo().rejected };
+      });
+      const sentTheirs = h2.bodies.slice(1).some(b => { try { const j = JSON.parse(b); return (j.ops || []).some(o => o && o.s === 'students' && String(o.id) === 'S1'); } catch (_) { return false; } });
+      return {
+        ok: mine.ok && mine.rejected === 0 && !!sentMine && Number(sentMine.baseRev) === h.rev && /^data:image\//.test((sentMine.d && sentMine.d.photo) || '')
+          && theirs.rejected === 0 && theirs.photo === '' && !sentTheirs,
+        detail: JSON.stringify({ mine, sentBaseRev: sentMine && sentMine.baseRev, bodies: h.bodies.length, theirs, sentTheirs }),
+      };
+    });
+
+    await step('I472', 'a genuine new edit replaces the refused value on the conflict revision and clears the card in the same save', async p => {
+      const h = await conflictHarness(p);
+      const out = await p.evaluate(async () => {
+        const s1 = window.KTData.state.students.find(x => x.id === 'S1');
+        s1.photo = 'data:image/png;base64,QkJCQg==';
+        const ok = await window.trySave();
+        const info = window.KTData.pendingInfo();
+        return { ok, rejected: info.rejected, pending: info.count, photo: (window.KTData.state.students.find(x => x.id === 'S1') || {}).photo || '' };
+      });
+      const sent = h.bodies.slice(1).map(b => { try { return JSON.parse(b); } catch (_) { return null; } })
+        .flatMap(j => (j && Array.isArray(j.ops) ? j.ops : []))
+        .find(o => o && o.s === 'students' && String(o.id) === 'S1');
+      const photo = sent && sent.d && sent.d.photo;
+      return {
+        ok: out.ok === true && out.rejected === 0 && !!sent && Number(sent.baseRev) === h.rev && photo === 'data:image/png;base64,QkJCQg==',
+        detail: JSON.stringify({ out, baseRev: sent && sent.baseRev, photo: photo ? photo.slice(0, 24) : null }),
+      };
+    });
+
+    await step('I476', 'a row deleted on another device leaves no row in memory, offers no retry, and keeps its card when someone presses it anyway', async p => {
+      const h = await conflictHarness(p, { why: 'deleted-on-another-device', target: 'S1' });
+      const out = await p.evaluate(async () => {
+        const info = window.KTData.pendingInfo();
+        const id = window.KTData.rejectedInfo()[0] && window.KTData.rejectedInfo()[0].id;
+        await window.KTSettings.renderRejectedCard();
+        const card = (document.getElementById('rejectedCard') || {}).textContent || '';
+        const retry = await window.KTData.retryRejected([id]);
+        const after = window.KTData.pendingInfo();
+        return {
+          rowGone: !window.KTData.state.students.find(x => x.id === 'S1'),
+          rejected: info.rejected, cardHasReason: /اتمسح على جهاز تاني/.test(card), cardNoRoleAsk: !/أمين الخدمة/.test(card),
+          cardHasRetry: card.includes('خلّي نسختي'), cardHasDismiss: card.includes('تمام'),
+          moved: (retry && retry.moved) || 0, rejectedAfter: after.rejected,
+        };
+      });
+      const sentAfter = h.bodies.slice(1).some(b => { try { const j = JSON.parse(b); return (j.ops || []).some(o => o && o.s === 'students' && String(o.id) === 'S1'); } catch (_) { return false; } });
+      return {
+        ok: h.firstSave.conflicts === 1 && h.firstSave.rejected === 1 && out.rowGone === true
+          && out.cardHasReason && out.cardNoRoleAsk === true && out.cardHasRetry === false && out.cardHasDismiss === true
+          && out.moved === 0 && out.rejectedAfter === 1 && !sentAfter,
+        detail: JSON.stringify({ first: h.firstSave, out, sentAfter }),
+      };
+    });
+
+    await step('I477', 'a delete refused because the row changed elsewhere still goes out on the card revision when he keeps his version', async p => {
+      const h = await conflictHarness(p, { why: 'edited-after-delete', del: true, target: 'S3' });
+      const out = await p.evaluate(async () => {
+        const first = window.KTData.rejectedInfo()[0];
+        if (!first) return { ok: false, rejected: window.KTData.pendingInfo().rejected, missing: true, pending: window.KTData.pendingInfo().count };
+        const id = first.id;
+        const retry = window.KTData.retryRejected || (async (ids) => { window.KTData.requeueRejected(ids); return window.KTData.flushPending(); });
+        const r = await retry([id]);
+        return { ok: !!(r && r.ok), rejected: window.KTData.pendingInfo().rejected, moved: (r && r.moved) || 0, rowGone: !window.KTData.state.students.find(x => x.id === 'S3') };
+      });
+      /* آخر عملية حذف هي محاولة «خلّي نسختي» — الأولى كانت اللي اترفضت */
+      const sent = h.bodies.slice(1).map(b => { try { return JSON.parse(b); } catch (_) { return null; } })
+        .flatMap(j => (j && Array.isArray(j.ops) ? j.ops : []))
+        .filter(o => o && o.s === 'students' && String(o.id) === 'S3' && String(o.o || '') === 'del').pop();
+      return {
+        ok: h.firstSave.conflicts === 1 && out.rejected === 0 && !!sent && Number(sent.baseRev) === h.rev && out.rowGone === true,
+        detail: JSON.stringify({ first: h.firstSave, out, baseRev: sent && sent.baseRev, sent: !!sent,
+          dels: h.bodies.map(b => { try { return (JSON.parse(b).ops || []).filter(o => o.o === 'del').map(o => o.id + '@' + o.baseRev); } catch (_) { return []; } }),
+          ops: h.bodies.map(b => { try { return (JSON.parse(b).ops || []).map(o => o.s + ':' + o.id + ':' + (o.o || 'put')); } catch (_) { return ['?']; } }) }),
+      };
+    });
+
     await step('I167', 'a boot that lost its account mid-load shows no mixed screen and asks to reload', async p => {
       await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
       await p.waitForSelector('#dashboardView', { timeout: 15000 });

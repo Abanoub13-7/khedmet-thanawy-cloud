@@ -71,7 +71,7 @@
     var queue = ['dashboard'].concat(rest);
     var next = function () {
       var v = queue.shift();
-      if (!v) return;
+      if (!v) { sweepNotes(); return; }
       need(v).catch(function () {}).then(function () {
         if (root.requestIdleCallback) root.requestIdleCallback(next, { timeout: 4000 });
         else setTimeout(next, 600);
@@ -79,6 +79,21 @@
     };
     if (root.requestIdleCallback) root.requestIdleCallback(next, { timeout: 3000 });
     else setTimeout(next, 1200);
+  }
+
+  /* نوتة «جارٍ تحميل الشاشة» بتتشال لما الملفات توصل، ومهما خرج المستخدم من الشاشة في النص
+     كان ممكن تفضل فوق المحتوى للأبد. بعد ما التحميل الخلفي يخلص، أي نوتة فاضلة على شاشة
+     مش بتتحمّل دلوقتي بقت كدبة، وبنشيلها. */
+  function sweepNotes() {
+    try {
+      var nodes = document.querySelectorAll('[id^="ktLazyNote-"]');
+      for (var i = 0; i < nodes.length; i++) {
+        var n = nodes[i];
+        var v = String(n.id).replace('ktLazyNote-', '');
+        if (inflight[v]) continue;
+        n.remove();
+      }
+    } catch (_) { }
   }
 
   function one(file) {
@@ -194,6 +209,6 @@
       'افتحها مرة والنت شغال، وبعد كده هتفتح من غير نت زي باقي الشاشات.';
   }
 
-  root.KTLoad = { need: need, missing: filesOf, isPost: isPost, afterBoot: afterBoot,
+  root.KTLoad = { need: need, missing: filesOf, isPost: isPost, afterBoot: afterBoot, sweepNotes: sweepNotes,
     showLoading: showLoading, showOffline: showOffline, clear: clear, _map: MAP, _loaded: loaded };
 })(typeof window !== 'undefined' ? window : this);

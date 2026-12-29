@@ -260,6 +260,10 @@
     if (!warmPromise && !warmFresh()) {
       warmPromise = rpc('kt_pull').then(d => { warmData = d; warmAt = Date.now(); lastPullMs = warmAt; warmPromise = null; return d; })
         .catch(e => { warmPromise = null; throw e; });
+      /* السحب المبكر بيتنفّذ قبل ما أي حد يستناه، فرفضه كان بيطلع «unhandled rejection» في
+         الشاشة: رسالة التطبيق نفسها بتتحوّل لخطأ سكربت في السجل، واللي بيقرا السجل يفتكر
+         إن فيه عطل في الشاشة. المستهلك الحقيقي (pullAll) لسه شايف الرفض زي ما هو. */
+      warmPromise.catch(() => { });
     }
     return warmPromise || Promise.resolve(warmData);
   }
@@ -280,6 +284,23 @@
     if (!present.length) {
       throw wrap(new Error('pull: response has none of the expected stores'), 'تعذر قراءة البيانات من السيرفر: الرد فاضي.', 'server');
     }
+    /* أرقام النسخ بتيجي مع نفس السحب (kt_pull، migration 0034). من غيرها العميل بيعرف نسخة
+       الصفوف اللي كتبها هو بس، فأول تعديل على صف عدّله جهاز تاني بيتبعت على أساس ٠ ويترفض
+       كأن حد تاني عدّله في نفس اللحظة. السحب اللي من غير revs (سيرفر قديم) بيمشي زي ما هو. */
+    try {
+      const rv = d.revs;
+      if (rv && typeof rv === 'object' && !Array.isArray(rv) && root.KTData && typeof root.KTData.noteRevs === 'function') {
+        const list = [];
+        Object.keys(rv).forEach(k => {
+          const bar = k.indexOf('|');
+          if (bar < 1) return;
+          const rev = Number(rv[k]);
+          if (!Number.isFinite(rev)) return;
+          list.push({ store: k.slice(0, bar), id: k.slice(bar + 1), rev });
+        });
+        if (list.length) root.KTData.noteRevs(list);
+      }
+    } catch (_) { /* النسخ مش شرط لنجاح السحب */ }
     const out = {};
     STORE_NAMES.forEach(n => {
       if (KV_STORES[n]) out[n] = Object.keys((d && d[n]) || {}).map(k => ({ key: k, value: d[n][k] }));
