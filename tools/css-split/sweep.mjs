@@ -14,8 +14,34 @@ const { chromium } = require('/workspace/gate-deps/node_modules/playwright-core'
 const SESSION = fs.readFileSync('/tmp/b1/session.json', 'utf8').trim();
 const KEY = 'sb-ljucxyyfyuyybrlvhawm-auth-token';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' };
-const VIEWS = ['dashboard', 'students', 'attendance', 'plans', 'servants', 'regularity', 'outreach', 'contests', 'reports', 'settings', 'promotion'];
+/* KT_VIEWS=students narrows the sweep to the views a change can reach. The full list is the
+ * default; a page-scoped change should still be swept against every view once, because a cascade
+ * move does not stay inside the page that was edited. */
+const VIEWS = process.env.KT_VIEWS ? process.env.KT_VIEWS.split(',') : ['dashboard', 'students', 'attendance', 'plans', 'servants', 'regularity', 'outreach', 'contests', 'reports', 'settings', 'promotion'];
 const WIDTHS = process.env.KT_WIDTHS ? process.env.KT_WIDTHS.split(",").map(Number) : [360, 768, 1280];
+/* KT_SEED_STUDENTS=62 seeds synthetic members into the students view before sampling.
+ *
+ * Why this exists: the students page is empty for the account the sweep can sign in as, and an
+ * empty page measures nothing. A signed-in session is also not something a second person can
+ * reproduce — the token expires, and then every view loads behind a login gate that never
+ * finishes booting. Seeding through KTStudentsUI.render needs no data and no live session: the
+ * markup and the cascade are the real ones, the members are not.
+ *
+ * What this does NOT give you: a screenshot of the app as a person sees it. That still needs a
+ * session. The comparison of one tree against another does not.
+ */
+const SEED_STUDENTS = Number(process.env.KT_SEED_STUDENTS || 0);
+const SEED_SRC = (n) => `(() => {
+  const mk = (i) => ({ id: 'S-' + i, code: 'C' + i, name: 'مخدوم رقم ' + i,
+    grade: ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'][i % 3],
+    gender: i % 2 ? 'ولد' : 'بنت', education: 'عام', active: true,
+    phone: '0100000' + String(1000 + i),
+    birthDate: '200' + (5 + (i % 5)) + '-0' + (1 + (i % 9)) + '-1' + (i % 9),
+    joinedAt: '2026-09-0' + (1 + (i % 9)) });
+  window.KTData.state.students = Array.from({ length: ${n} }, (_, i) => mk(i + 1));
+  try { window.KTStudentsUI.render(window.KTData.state.students); } catch (e) { window.__seedErr = String(e); }
+  return (window.KTData.state.students || []).length;
+})()`
 /* The property list is the coverage of the measurement. It was 22 properties and did not include
  * `bottom`, so a rule that moved in the cascade and changed the attendance save bar's offset from
  * 14px to 66px at 1280 was invisible to a sweep that reported zero. Box, position and paint
@@ -60,6 +86,10 @@ async function sweep(root, port) {
     for (const view of VIEWS) {
       await p.evaluate(async (v) => { try { await window.go(v); } catch (_) { } }, view);
       await p.waitForTimeout(700);
+      if (SEED_STUDENTS && view === 'students') {
+        await p.evaluate(SEED_SRC(SEED_STUDENTS));
+        await p.waitForTimeout(900);          /* the cards animate in; sample the settled frame */
+      }
       /* animations settle before sampling: a card caught mid-fade reports a different opacity for
          reasons that have nothing to do with the cascade */
       /* A finite animation finishes; an infinite one cannot, so it was sampled at whatever frame it
