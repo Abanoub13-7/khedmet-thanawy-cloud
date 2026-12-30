@@ -111,7 +111,7 @@
         <img class="meeting-unified-logo" src="assets/logo-khedmet-thanawy-sm.png" alt="شعار خدمة ثانوي" width="52" height="57">
         <div class="meeting-unified-title"><h2>${esc(m.name)}</h2><p>${esc(dateLine)}</p><div class="meeting-unified-meta">${lifecycleChip(m)}${m.type === 'weekly' ? '<span class="chip">أسبوعي تلقائي</span>' : ''}</div></div>
       </section>
-      <nav class="meeting-tabs" role="tablist" aria-label="مراحل الاجتماع">${TABS.map(([k, t]) => `<button type="button" role="tab" class="tab ${k === active ? 'active' : ''}" aria-selected="${k === active}" data-mtab="${k}">${t}</button>`).join('')}</nav>
+      <nav class="meeting-tabs" role="tablist" aria-label="مراحل الاجتماع">${TABS.filter(([k]) => k !== 'distribution' || !!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin())).map(([k, t]) => `<button type="button" role="tab" class="tab ${k === active ? 'active' : ''}" aria-selected="${k === active}" data-mtab="${k}">${t}</button>`).join('')}</nav>
       <div class="meeting-statusbar">${locked ? '<span class="chip">🔒 مقفل ضد التعديل العادي</span>' : ''}<span class="mb-spacer"></span><span class="mb-actions"></span></div>`;
     el.querySelectorAll('[data-mtab]').forEach(b => b.addEventListener('click', () => openTab(m.id, b.dataset.mtab)));
     const box = el.querySelector('.mb-actions');
