@@ -33,6 +33,27 @@ separate Vercel project on branch `staging`, and the test area
   `kt_test_*` tables would duplicate 17 tables + 39 SECURITY DEFINER
   functions pinned to `public` and drift with every patch — rejected.
 
+## The `test_admin` account that exists today
+
+One account carries the `test_admin` role, created 27 Dec 2026 so the
+role-gated paths can be exercised against a real session instead of an
+expression in a probe:
+
+- email `test-admin@khedmet.test`, auth user `9f809640-975e-40b9-b027-875e9dd60039`
+- one row in `kt_profiles`: `role='test_admin'`, `active=true`,
+  `display_name='test-admin'`, and no other grant
+- its password lives in the owner's vault under the entry name
+  `test-admin khedmet-thanawy (test_admin role)`; it is never written here
+- **it bypasses the audit-log guard by design** — the 0010 guard refuses
+  `kt_auditlog` clears for `admin`, so a `test_admin` session is the only
+  way to reach the clear branch that inserts a tombstone on that table
+- sign-in lands in test-lab mode: the app shows
+  «وضع الاختبار (test-lab)» and `kt_pull` returns only marked rows, so the
+  account cannot see or touch real data
+- it is kept deliberately, not left behind: it exists for migration
+  verification, and any future change that widens its grants must say so
+  here
+
 ## Design: logical isolation in the same tables
 
 - Test rows carry an explicit marker (`data._test = true`, ids prefixed
