@@ -4468,11 +4468,19 @@ export async function runBrowser(opts = {}) {
       return id;
     }, assigned);
     const unState = async (p, id) => p.evaluate(async mid => {
-      const sel = document.getElementById('meetingSelect');
+      let sel = document.getElementById('meetingSelect');
       if (!sel) return { error: 'no select' };
+      /* الصفحة ممكن تكون جاية من فحص تاني ومعاها اختيار قديم: نعيد رسم الشاشة
+         قبل ما نختار، وإلا الاختيار الجديد ما بيلاقيش خياره وما بيتغيرش الاجتماع. */
+      if (![...sel.options].some(o => o.value === mid)) { window.KTAttendance.render(); sel = document.getElementById('meetingSelect'); }
       sel.value = mid;
       sel.dispatchEvent(new Event('change', { bubbles: true }));
       await new Promise(r => setTimeout(r, 150));
+      if (window.KTAttendance.currentMeetingId && window.KTAttendance.currentMeetingId() !== mid) {
+        window.KTAttendance.setMeeting(mid);
+        window.KTAttendance.render();
+        await new Promise(r => setTimeout(r, 150));
+      }
       const vis = el => !!el && !el.hidden && el.getBoundingClientRect().height > 0;
       const q = s => document.querySelector(s);
       const note = document.getElementById('attUnassignedNote');
