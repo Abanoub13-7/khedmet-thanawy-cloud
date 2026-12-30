@@ -4552,6 +4552,48 @@ export async function runBrowser(opts = {}) {
       };
     });
 
+    /* I515: الخادم ما يشوفش «توزيعة الفقرات» — لا تاب في الاجتماع ولا زرار على الرئيسية.
+       التوزيعة بيعدّلها أمين الخدمة بس (kt__servant_check بيرفض أي تغيير في meetings غير
+       lifecycle وattendanceCompletedAt)، فالشاشة كانت بتفتح له ويشتغل ويتبهدل عند الحفظ. */
+    const distState = async (p, asAdmin) => p.evaluate(async adm => {
+      const st = window.KTData.state;
+      if (!st.meetings.some(m => m.id === 'M-DIST-1')) st.meetings.push({
+        id: 'M-DIST-1', date: '2027-01-15', type: 'weekly', grade: '', status: 'upcoming', lifecycle: 'preparing',
+        name: 'اجتماع التوزيعة', segments: [{ id: 'G-D-1', title: 'الدرس', servantId: 'SV-OTHER', servantName: '' }], classAssignments: [],
+      });
+      window.KTRole.set(adm ? { role: 'admin', name: 'أمين الخدمة', servantId: '' } : { role: 'servant', name: 'خادم اختبار', servantId: 'SV-OTHER' });
+      /* الطريق الحقيقي: plan.js بيتحمّل وقت الحاجة زي openPlanLazy ما بيعمل */
+      /* شريط التبويبات ممكن يكون متساب من فحص قبله: نمسحه عشان نقيس الشريط اللي إحنا فتحناه */
+      document.querySelectorAll('.meeting-tabs').forEach(n => n.remove());
+      if (window.KTLoad && window.KTLoad.need) { try { await window.KTLoad.need('plans'); } catch (e) { /* الشبكة في الهارنس */ } }
+      if (typeof window.go === 'function') window.go('plans');
+      if (typeof window.openPlan === 'function') window.openPlan('M-DIST-1');
+      else if (window.KTMeetingsUI && window.KTMeetingsUI.openTab) await window.KTMeetingsUI.openTab('M-DIST-1', 'info');
+      await new Promise(r => setTimeout(r, 600));
+      const tabs = [...document.querySelectorAll('.meeting-tabs [data-mtab]')].map(b => b.dataset.mtab);
+      if (window.KTDiag) window.KTDiag.go('dashboard');
+      await new Promise(r => setTimeout(r, 400));
+      const plan = document.getElementById('openNextPlan');
+      return { tabs, planBtn: !!plan && !plan.hidden && plan.getBoundingClientRect().height > 0,
+               planDbg: plan ? { hidden: plan.hidden, display: plan.style.display, h: Math.round(plan.getBoundingClientRect().height), cls: plan.className } : null };
+    }, asAdmin);
+
+    await step('I515', 'a servant never sees «توزيعة الفقرات»: no tab in the meeting and no button on the dashboard, because the server refuses that edit at save', async p => {
+      await unBoot(p);
+      const sv = await distState(p, false);
+      const adm = await distState(p, true);
+      const cleaned = await p.evaluate(() => {
+        const st = window.KTData.state;
+        st.meetings = st.meetings.filter(m => m.id !== 'M-DIST-1');
+        window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        return st.meetings.filter(m => m.id === 'M-DIST-1').length;
+      });
+      return {
+        ok: !sv.tabs.includes('distribution') && !sv.planBtn && adm.tabs.includes('distribution') && cleaned === 0,
+        detail: JSON.stringify({ sv, adm, cleaned }),
+      };
+    });
+
     await step('I461', 'when the exam time runs out the page submits by itself, with no confirmation and the answers it already has', async () => {
       const res = await studentExamCase(browser, base, { secondsLeft: 2, pick: [[0, 1]], auto: true });
       const a = res.submitAnswers || {};

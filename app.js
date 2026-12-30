@@ -281,17 +281,22 @@ function renderDashboard(){
      كان بينادي اسم مش موجود في نطاقه أصلًا — فالزرار كان بيرمي خطأ وما بيعملش حاجة. */
   const planFallback=()=>{go('plans');};
   const openPlanLazy=(id,fallback)=>{if(window.KTLoad){KTLoad.need('plans').then(()=>{go('plans');if(typeof openPlan==='function')openPlan(id);}).catch(()=>{if(fallback)fallback();});return;}if(typeof openPlan==='function'){go('plans');openPlan(id);}else if(fallback)fallback();};
+  /* «توزيعة الفقرات» بيعدّلها أمين الخدمة بس (kt__servant_check بيرفض أي تغيير في
+     meetings غير lifecycle وattendanceCompletedAt)، فما ينفعش تتولد أصلًا للخادم. */
+  const canPlan = !(window.KTRole && window.KTRole.isServant && window.KTRole.isServant());
   if(cancelledToday){
-    $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">اجتماع اليوم</span><strong>${WEEKLY_NAME}</strong><small>ملغي · ${esc(cancelledToday.cancelledReason||'—')}${cancelledToday.cancelledBy?' · '+esc(cancelledToday.cancelledBy):''}</small></div><div class="next-actions"><button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button></div>`;
-    $('openNextPlan').addEventListener('click',()=>{openPlanLazy(cancelledToday.id,planFallback);});
+    $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">اجتماع اليوم</span><strong>${WEEKLY_NAME}</strong><small>ملغي · ${esc(cancelledToday.cancelledReason||'—')}${cancelledToday.cancelledBy?' · '+esc(cancelledToday.cancelledBy):''}</small></div><div class="next-actions">${canPlan ? '<button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button>' : ''}</div>`;
+    const b1=$('openNextPlan'); if(b1)b1.addEventListener('click',()=>{openPlanLazy(cancelledToday.id,planFallback);});
   } else if(next){
     const n=entriesOf(next.id).length;
-    $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">${todayM?'اجتماع اليوم':'الاجتماع القادم'}</span><strong>${WEEKLY_NAME}</strong><small>${weekdayName(next.date)} ${fmtDate(next.date)}${n?` · ${n} حالة مسجلة`:' · جاهز لتسجيل الحضور'}</small></div><div class="next-actions"><button class="primary-btn" id="openNextMeeting">${todayM?'سجّل الحضور':'فتح الاجتماع'}</button><button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button></div>`;
+    $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">${todayM?'اجتماع اليوم':'الاجتماع القادم'}</span><strong>${WEEKLY_NAME}</strong><small>${weekdayName(next.date)} ${fmtDate(next.date)}${n?` · ${n} حالة مسجلة`:' · جاهز لتسجيل الحضور'}</small></div><div class="next-actions"><button class="primary-btn" id="openNextMeeting">${todayM?'سجّل الحضور':'فتح الاجتماع'}</button>${canPlan ? '<button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button>' : ''}</div>`;
     /* plan.js بقى بيتحمّل وقت الحاجة: بنجيبه الأول، ولو ما جاش (نت مقطوع) بنرجع لطريق الحضور
      بدل ما الزرار ما يعملش حاجة خالص. */
   $('openNextMeeting').addEventListener('click',()=>{if(!todayM)openPlanLazy(next.id,()=>{KTAttendance.setMeeting(next.id);go('attendance');});else{KTAttendance.setMeeting(next.id);go('attendance');}});
-    $('openNextPlan').addEventListener('click',()=>{openPlanLazy(next.id,planFallback);});
+    const b2=$('openNextPlan'); if(b2)b2.addEventListener('click',()=>{openPlanLazy(next.id,planFallback);});
   } else $('nextMeetingCard').innerHTML='';
+  /* «توزيعة الفقرات» بيعدّلها أمين الخدمة بس (kt__servant_check بيرفض أي تغيير في
+     meetings غير lifecycle وattendanceCompletedAt)، فما ينفعش تتعرض للخادم وتترفض عند الحفظ. */
   /* زرار «تسجيل حضور» بياخد الاجتماع اللي البطاقة بتسمّيه، مش الافتراضي بتاع شاشة الحضور.
      كان فيه مُنتقيين مختلفين: البطاقة بتقرا آخر اجتماع مسجّل، والزرار بيروح لشاشة الحضور
      اللي بتفتح اجتماع اليوم/القادم — فاللي يشوف «تجريبي 25/12» بيفتح «الخدمة 01/01».
