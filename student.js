@@ -825,9 +825,20 @@
     let data;
     try { data = await call('kt_exam_start', { p_token: token, p_exam_id: examId }); }
     catch (e) {
-      EX.starting = false;
-      const msgs = { exam_closed: 'الامتحان ده مش متاح دلوقتي.', attempt_used: 'انت خلّصت الامتحان ده قبل كده. تقدر تشوف درجتك في نتايجك.', not_found: 'الامتحان ده مش موجود.', server: 'حصلت مشكلة. جرب تاني.' };
-      fail('مش متاح', msgs[e.message] || msgs.server); return;
+      /* سباق جهازين: الجهازين بينادوا في نفس اللحظة، واحد بيكتب الصف والتاني بياخد
+         attempt_used — والمحاولة شغالة على الجهاز الأول. النداء التاني بقى بيلاقي الصف
+         فبيرجّعها استئناف، فبنسأل مرة واحدة قبل ما نقول «خلّصت»: الرسالة دي مكانها
+         المحاولة المتسلّمة بس، مش محاولة شغالة. */
+      if (e && e.message === 'attempt_used') {
+        await new Promise(r => setTimeout(r, 400));
+        try { data = await call('kt_exam_start', { p_token: token, p_exam_id: examId }); }
+        catch (e2) { e = e2; }
+      }
+      if (!data) {
+        EX.starting = false;
+        const msgs = { exam_closed: 'الامتحان ده مش متاح دلوقتي.', attempt_used: 'انت خلّصت الامتحان ده قبل كده. تقدر تشوف درجتك في نتايجك.', not_found: 'الامتحان ده مش موجود.', server: 'حصلت مشكلة. جرب تاني.' };
+        fail('مش متاح', msgs[e.message] || msgs.server); return;
+      }
     }
     const loc = runFind(), same = loc && String(loc.attemptId) === String(data.attemptId) ? loc : null; /* نسخة الجهاز بتزوّد الترتيب وسجل الخروج بس؛ الوقت والمحاولة من السيرفر */
     saveGone = false; EX.examId = examId; EX.exam = data; EX.submitting = false; EX.ep = null; EX.hiddenAt = 0; EX.busy = false;
