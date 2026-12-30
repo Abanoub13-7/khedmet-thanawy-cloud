@@ -2634,7 +2634,7 @@ CREATE OR REPLACE FUNCTION public.kt_student_home(p_token text)
  SET search_path TO 'public'
 AS $function$
 declare
-  v jsonb; sid text; g text; nx jsonb;
+  v jsonb; sid text; g text; nx jsonb; mm jsonb;
 begin
   v := public.kt__student_home_base(p_token);
   if v is null or v ? 'error' then return v; end if;
@@ -2657,7 +2657,18 @@ begin
      order by x.data->>'date', coalesce(x.data->>'startTime', ''), x.id
      limit 1
   ) m;
-  return v || jsonb_build_object('next', coalesce(nx, 'null'::jsonb));
+  /* الجديد (0037): اجتماعات الشهر الحالي والشهر اللي بعده — المعرّف والتاريخ وهل ملغي بس. */
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', x.data->>'id',
+           'date', x.data->>'date',
+           'cancelled', (coalesce(x.data->>'status', '') = 'cancelled')) order by x.data->>'date', x.id), '[]'::jsonb)
+    into mm
+    from public.kt_meetings x
+   where not public.kt__is_test(x.id, x.data)
+     and coalesce(x.data->>'date', '') >= to_char(date_trunc('month', (now() at time zone 'Africa/Cairo')), 'YYYY-MM-DD')
+     and coalesce(x.data->>'date', '') <  to_char(date_trunc('month', (now() at time zone 'Africa/Cairo')) + interval '2 month', 'YYYY-MM-DD')
+     and (length(coalesce(x.data->>'grade', '')) = 0 or x.data->>'grade' = g);
+  return v || jsonb_build_object('next', coalesce(nx, 'null'::jsonb), 'monthMeetings', mm);
 end $function$;
 revoke execute on function public.kt_student_home(text) from public;
 grant execute on function public.kt_student_home(text) to anon;
