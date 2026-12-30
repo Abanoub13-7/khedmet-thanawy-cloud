@@ -1536,7 +1536,11 @@ export function runStatic({ updateManifest = false } = {}) {
     r.check('I490', 'starting an exam is always two steps: the first press opens a confirmation and only its button starts', () => {
       const confirm = /className = 'stu-confirm'/.test(stu) && /data-go="1"/.test(stu) && /data-back="1"/.test(stu);
       const guarded = /if \(q\('\.stu-confirm'\)\) return;/.test(stu);
-      const startOnlyFromConfirm = /c\.querySelector\('\[data-go\]'\)\.addEventListener\('click', \(\) => startExam\(rb\.getAttribute\('data-exam'\)\)\)/.test(stu);
+      /* FIX-067: زرار التأكيد بيعطّل الزرين ويشيل التأكيد من المسار قبل ما ينادي
+         startExam، وstartExam نفسه محروس بـEX.starting — دوسة تانية في نفس اللحظة
+         ما تبعتش kt_exam_start تاني. الفحص السلوكي هو I498. */
+      const startOnlyFromConfirm = /c\.querySelector\('\[data-go\]'\)\.addEventListener\('click', \(\) => \{[\s\S]{0,400}c\.remove\(\);[\s\S]{0,120}startExam\(rb\.getAttribute\('data-exam'\)\);/.test(stu)
+        && /if \(EX\.starting\) return;/.test(stu);
       const firstPressDoesNotStart = !/addEventListener\('click', \(\) => startExam\(b\.getAttribute\('data-exam'\)\)\)/.test(stu);
       const ok = confirm && guarded && startOnlyFromConfirm && firstPressDoesNotStart;
       return { ok, detail: JSON.stringify({ confirm, guarded, startOnlyFromConfirm, firstPressDoesNotStart }) };

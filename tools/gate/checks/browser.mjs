@@ -265,7 +265,13 @@ function studentExamCase(browser, base, o) {
       await page.click('#examBtn');
       await page.waitForSelector('.stu-confirm [data-go]', { timeout: 10000 });
       seen.startLabel = await page.evaluate(() => { const b = document.getElementById('examBtn'); return b ? (b.textContent || '').trim() : ''; });
-      await page.click('.stu-confirm [data-go]');
+      if (o.doubleStart) {
+        /* ضغطتان في نفس اللحظة على زر البدء جوه التأكيد (FIX-067): الحدثين بيطلعوا
+           قبل ما أي رد يرجع من السيرفر، زي دوسة مزدوجة حقيقية على موبايل. */
+        await page.evaluate(() => { const b = document.querySelector('.stu-confirm [data-go]'); b.click(); b.click(); });
+      } else {
+        await page.click('.stu-confirm [data-go]');
+      }
       await page.waitForSelector('.ex-q', { timeout: 10000 });
       seen.questions = await page.$$eval('.ex-q', els => els.length);
       for (const [q, opt] of o.pick) await page.click('.ex-opt[data-q="' + q + '"][data-o="' + opt + '"]');
@@ -298,6 +304,7 @@ function studentExamCase(browser, base, o) {
     const submits = calls.filter(c => c.name === 'kt_exam_submit');
     return {
       seen, dialogs, pageErrors,
+      starts: calls.filter(c => c.name === 'kt_exam_start').length,
       saveAnswers: saves.length ? (saves[saves.length - 1].body || {}).p_answers || {} : null,
       submitAnswers: submits.length ? (submits[submits.length - 1].body || {}).p_answers || {} : null,
       submitAttempt: submits.length ? (submits[submits.length - 1].body || {}).p_attempt_id || '' : '',
@@ -4056,6 +4063,19 @@ export async function runBrowser(opts = {}) {
         && res.submitAttempt === 'A-GATE-1' && a['0'] === 1 && !('1' in a)
         && /2 \/ 2/.test(res.seen.result) && /^00:0[0-3]$/.test(res.seen.timer) && !res.pageErrors.length;
       return { ok, detail: JSON.stringify({ seen: res.seen, dialogs: res.dialogs, sent: res.submitAnswers, attempt: res.submitAttempt, errs: res.pageErrors.slice(0, 2) }) };
+    });
+
+    /* FIX-067: ضغطتان في نفس اللحظة على زر البدء جوه التأكيد كانتا بتبعتا نداءين
+       kt_exam_start، ولو النداءين اتسابقوا على الـinsert الخاسر بياخد attempt_used
+       فتترسم «انت خلّصت الامتحان ده قبل كده» فوق محاولة شغالة. الفحص بيضغط مرتين
+       قبل أي رد من السيرفر وبيعدّ النداءات: لازم نداء واحد، والأسئلة تظهر، ومفيش
+       رسالة «خلّصت» فوق المحاولة. */
+    await step('I498', 'double-pressing the start button inside the confirmation starts one attempt only: one kt_exam_start call, questions on screen, no already-finished message over a running attempt', async () => {
+      const res = await studentExamCase(browser, base, { secondsLeft: 600, pick: [[0, 1], [1, 0]], auto: false, doubleStart: true });
+      const ok = res.starts === 1 && res.seen.questions === 2 && res.seen.selected === 2
+        && !/خلّصت الامتحان ده قبل كده/.test(res.seen.result)
+        && /2 \/ 2/.test(res.seen.result) && !res.pageErrors.length;
+      return { ok, detail: JSON.stringify({ starts: res.starts, seen: res.seen, errs: res.pageErrors.slice(0, 2) }) };
     });
 
     /* I462: العلاقة اللي بتخلّي الفحص بيفرّق — نافذة الرصد لازم تكون أقصر من الـbackoff

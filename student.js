@@ -670,7 +670,13 @@
         c.className = 'stu-confirm';
         c.innerHTML = '<p>الامتحان هيبدأ وقته من دلوقتي. متأكد؟</p><button type="button" class="stu-btn gold" data-go="1">ابدأ الامتحان دلوقتي</button><button type="button" class="stu-btn ghost" data-back="1">رجوع</button>';
         rb.parentNode.appendChild(c);
-        c.querySelector('[data-go]').addEventListener('click', () => startExam(rb.getAttribute('data-exam')));
+        c.querySelector('[data-go]').addEventListener('click', () => {
+          /* التأكيد بيطلع من المسار بأول دوسة: الزرين يتعطلوا والتأكيد يتشال قبل
+             أي نداء، فدوسة تانية في نفس اللحظة ما تلاقيش زر شغال (FIX-067) */
+          c.querySelectorAll('button').forEach(b => { b.disabled = true; });
+          c.remove();
+          startExam(rb.getAttribute('data-exam'));
+        });
         c.querySelector('[data-back]').addEventListener('click', () => c.remove());
       } else if (ACTIVE && act) startExam(act.examId, rb);
       else resumeExam(run);
@@ -694,7 +700,7 @@
   }
 
   /* ---------- الامتحان ---------- */
-  const EX = { exam: null, answers: {}, timer: 0, endsAt: 0, submitting: false, order: [], optOrder: {}, leaves: [], ep: null, hiddenAt: 0, busy: false, examId: '' };
+  const EX = { exam: null, answers: {}, timer: 0, endsAt: 0, submitting: false, starting: false, order: [], optOrder: {}, leaves: [], ep: null, hiddenAt: 0, busy: false, examId: '' };
   /* ---- حماية الامتحان (بتقلّل الغش، مش حماية مضمونة): منع النسخ، إخفاء الأسئلة عند الخروج، تسجيل الخروج، وخلط الترتيب بعد الرجوع ----
      الإجابات متخزنة دايمًا بترتيب السؤال/الاختيار الأصلي، فالتصحيح على السيرفر مش بيتأثر بالخلط. */
   const SHUFFLE_AT_START = false, GRACE_MS = 90000, RUNK = 'kt_exam_run_';
@@ -767,11 +773,18 @@
 
   const numAns = a => { const o = {}; if (a && typeof a === 'object') Object.keys(a).forEach(k => { if (/^\d{1,3}$/.test(k) && typeof a[k] === 'number') o[k] = a[k]; }); return o; };
   async function startExam(examId, btn0) {
+    /* حارس البدء (FIX-067): دوسة تانية قبل ما الرد يرجع ما تبعتش kt_exam_start
+       تاني — النداءين كانوا بيتسابقوا على الـinsert والخاسر بياخد attempt_used
+       فتترسم «خلّصت الامتحان ده قبل كده» فوق محاولة شغالة. بيتصفّر عند الفشل بس؛
+       بعد بدء ناجح الامتحان شغال ومفيش بدء تاني من نفس الصفحة. */
+    if (EX.starting) return;
+    EX.starting = true;
     const btn = btn0 || rootEl.querySelector(`[data-exam="${CSS.escape(examId)}"]`);
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ التجهيز…'; }
     let data;
     try { data = await call('kt_exam_start', { p_token: token, p_exam_id: examId }); }
     catch (e) {
+      EX.starting = false;
       const msgs = { exam_closed: 'الامتحان ده مش متاح دلوقتي.', attempt_used: 'انت خلّصت الامتحان ده قبل كده. تقدر تشوف درجتك في نتايجك.', not_found: 'الامتحان ده مش موجود.', server: 'حصلت مشكلة. جرب تاني.' };
       fail('مش متاح', msgs[e.message] || msgs.server); return;
     }
