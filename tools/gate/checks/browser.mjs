@@ -4475,7 +4475,9 @@ export async function runBrowser(opts = {}) {
       if (![...sel.options].some(o => o.value === mid)) { window.KTAttendance.render(); sel = document.getElementById('meetingSelect'); }
       sel.value = mid;
       sel.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise(r => setTimeout(r, 150));
+      /* 400ms: مراقب meetings-pro بيرسم دايرة «تم التسجيل» بعد الرسم، والفحص لازم
+         يستنى دورة المراقب دي وإلا بيقيس لحظة قبل ما العيب يظهر. */
+      await new Promise(r => setTimeout(r, 400));
       if (window.KTAttendance.currentMeetingId && window.KTAttendance.currentMeetingId() !== mid) {
         window.KTAttendance.setMeeting(mid);
         window.KTAttendance.render();

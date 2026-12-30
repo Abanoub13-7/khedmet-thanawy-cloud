@@ -142,6 +142,8 @@ An invariant is violated by *any* change that makes it false, including changes 
 - *Breaks if:* a file changes and `VERSION` does not, or `VERSION` is bumped but the release is not deployed as one unit.
 - *Checked by:* static test — compare the commit's changed precached files against the `VERSION` change.
 
+**The cache name is the version, so a fix that ships without a bump never arrives (measured 30 Dec 2026).** `service-worker.js` names its cache `...-shell-' + VERSION`, and a browser installs a new worker only when `service-worker.js` itself changes. A commit that edits a covered shell file without changing `VERSION` leaves the installed worker byte-identical: clients that already have the worker keep serving the old cached copy and never receive the change, while a fresh browser looks correct. The manifest hash does not catch it, because the cache name is the version, not the file hash. The case that made this concrete: `c92f53e` carries `attendance.js` blob `9da76835`, the next branch carries `20bf16f2`, and `service-worker.js` is byte-identical with `VERSION` still `2.11.90` — a fixed screen that nobody who already had the app would see. *Checked by:* I9, which compares the changed covered files against a `VERSION` change **relative to the merge-base with `main`**, so a bump that was already merged does not count twice.
+
 **I10 — `student.html` stays out of the shell cache and out of the app's navigation fallback.**
 - *Why:* it is a public page, opened on students' phones, and must always be the newest network copy.
 - *Enforced by:* the comment at `service-worker.js:50-53` and the non-shell branch.
