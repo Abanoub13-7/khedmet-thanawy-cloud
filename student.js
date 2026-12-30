@@ -182,6 +182,7 @@
 </header>
 
 <main class="content">
+<div class="col col-a">
 <section class="flip-wrap" id="sec-home" style="--d:.05s">
 <div class="flip-tilt" id="flipTilt">
 <div class="flip" id="flipCard" role="button" aria-label="بطاقة عضوية المخدوم — دوس لقلبها">
@@ -290,6 +291,7 @@
 <button class="btn-gold" id="examBtn">افتح الامتحان</button>
 </section>
 
+</div><div class="col col-b">
 <section class="card" id="sec-badges">
 <h3><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="6"/><path d="m8.5 15-2 6 5.5-3 5.5 3-2-6"/></svg></span>إنجازاتك</h3>
 <div class="badges">
@@ -330,6 +332,7 @@
 <div class="grade-row"><div class="t"><b>امتحان الكنيسة</b><small>17 نوفمبر</small></div><span class="score">14 / 20</span></div>
 </section>
 
+</div>
 <div class="foot">
 <img src="assets/logo-khedmet-thanawy-sm.png" alt="">
 <b>خدمة ثانوي</b> · كنيسة الملكة والأنبا إبرام بالتحدي<br>
@@ -552,7 +555,13 @@
     if (chSec) {
       const todayM = new Date();
       const ym = todayM.getFullYear() + '-' + String(todayM.getMonth() + 1).padStart(2, '0');
-      const monthRecs = rec.filter(m => (m.date || '').slice(0, 7) === ym)
+      /* المصدر: HOME.monthMeetings لو السيرفر بيرجّعه (اجتماعات الشهر الحقيقية)،
+         وإلا سجلات الحضور بتاعت المخدوم — وساعتها الرقم ده سجلات مش اجتماعات. */
+      const srcList = (HOME && Array.isArray(HOME.monthMeetings)) ? HOME.monthMeetings : rec;
+      const byDate = {};
+      rec.forEach(m => { if (m.date) byDate[m.date] = m; });
+      const monthRecs = srcList.filter(m => (m.date || '').slice(0, 7) === ym)
+        .map(m => byDate[m.date] || { date: m.date, meeting: m.name || m.meeting || '', status: m.status || 'upcoming' })
         .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
       const total = monthRecs.length;
       const attended = monthRecs.filter(m => m.status === 'present').length;
@@ -569,7 +578,7 @@
         if (stepsBox) stepsBox.innerHTML = monthRecs.map(m => {
           const d = dateAr(m.date), done = m.status === 'present';
           const lbl = (d.d || '') + ' ' + (d.mo || '');
-          const st = done ? 'حضرت' : (m.status === 'absent' ? 'غبت' : 'مأذون');
+          const st = done ? 'حضرت' : (m.status === 'absent' ? 'غبت' : (m.status === 'excused' ? 'مأذون' : (m.status === 'upcoming' ? 'جاي' : '—')));
           return '<div class="step' + (done ? ' done' : '') + '"><span class="box">' + (done ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>' : '') + '</span><p>' + esc(m.meeting || 'اجتماع') + '<small>' + esc(lbl) + '</small></p><span class="tag' + (done ? '' : ' wait') + '">' + st + '</span></div>';
         }).join('');
         if (cb2) cb2.style.width = Math.round(attended / total * 100) + '%';

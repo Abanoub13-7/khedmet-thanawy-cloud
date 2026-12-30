@@ -166,11 +166,14 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 @media (max-width:359px){.stu-v2 .page-pill{display:none}}
 
 /* المحتوى */
-.stu-v2 .content{position:relative;max-width:520px;margin:0 auto;padding:16px 12px 8px;
-  display:flex;flex-direction:column;gap:12px}
+.stu-v2 .content{position:relative;max-width:520px;margin:0 auto;padding:16px 16px 22px;
+  display:flex;flex-direction:column;gap:14px}}
 .stu-v2 .content::before{content:"";position:absolute;inset:0;opacity:.045;pointer-events:none;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cg fill='none' stroke='%2314305F' stroke-width='1.4'%3E%3Cpath d='M28 12v32M12 28h32'/%3E%3Cpath d='M28 4l5 5-5 5-5-5zM28 42l5 5-5 5-5-5zM4 28l5-5 5 5-5 5zM42 28l5-5 5 5-5 5z'/%3E%3C/g%3E%3C/svg%3E")}
 .stu-v2 .content > *{position:relative;min-width:0}
+.stu-v2{padding-bottom:calc(76px + env(safe-area-inset-bottom,0px) + 16px)}
+.stu-v2 .col{display:contents}
+.stu-v2 .content > .col > .flip-wrap{margin-bottom:2px}
 .stu-v2 .content > .flip-wrap{margin-bottom:2px}
 .stu-v2 .card{background:#fff;border:1px solid var(--line);border-radius:22px;margin:0;
   box-shadow:0 1px 1px rgba(80,60,20,.04),0 10px 26px rgba(80,60,20,.08);padding:16px}
@@ -252,10 +255,7 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 .stu-v2 .back-row b.gold{color:var(--gold2)}
 .stu-v2 .back-row b .ltr{direction:ltr;display:inline-block;font-variant-numeric:tabular-nums}
 .stu-v2 .back-foot{margin-top:auto;display:flex;align-items:center;gap:12px;position:relative;z-index:2;padding-top:8px}
-.stu-v2 .fake-qr{width:50px;height:50px;flex:none;background:#fff;border-radius:10px;padding:4px;
   display:grid;grid-template-columns:repeat(5,1fr);gap:2px}
-.stu-v2 .fake-qr i{background:var(--navy-deep);border-radius:1.5px}
-.stu-v2 .fake-qr i.off{background:#E8DECA}
 .stu-v2 .back-foot p{font-size:12px;color:#E3E9F4;line-height:1.5;margin:0}
 .stu-v2 .back-foot b{color:var(--gold2)}
 @media (max-width:359px){
@@ -473,15 +473,13 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 
 /* الواسع: شبكة متوازنة والكارنيه بحجمه */
 @media (min-width:900px){
-  /* عمودان صريحان: كل عمود بيكدّس كروته بنفسه، فكارت قصير جانب كارت طويل ما يسيبش
-     فراغ تحته. الترتيب من اليمين (عمود القراءة) للشمال، والفوتر بياخد العرض كله. */
-  .stu-v2 .content{max-width:1120px;padding:24px 24px 24px;display:block;
-    columns:2;column-gap:24px;column-fill:balance}
-  .stu-v2 .content > *{break-inside:avoid;page-break-inside:avoid;margin:0 0 16px}
-  .stu-v2 .content > .flip-wrap{margin-bottom:16px}
-  .stu-v2 .foot{column-span:all;margin:0}
+  /* عمودان صريحان: كل عمود بيكدّس كروته بنفسه. مفيش multicol ومفيش صفوف مشتركة،
+     فكارت قصير ما بيسيبش فراغ تحته جانب كارت طويل. */
+  .stu-v2 .content{max-width:1120px;padding:24px 24px 32px;display:grid;
+    grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+  .stu-v2 .col{display:flex;flex-direction:column;gap:16px;min-width:0}
+  .stu-v2 .foot{grid-column:1 / -1}
   .stu-v2 .flip{height:372px}
-  .stu-v2 .card{height:auto}
   .stu-v2{padding-bottom:0}
   .stu-v2 .bottom-nav{position:sticky;padding-inline:max(8px,calc((100% - 640px)/2))}
 }

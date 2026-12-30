@@ -4070,6 +4070,13 @@ export async function runBrowser(opts = {}) {
        فتترسم «انت خلّصت الامتحان ده قبل كده» فوق محاولة شغالة. الفحص بيضغط مرتين
        قبل أي رد من السيرفر وبيعدّ النداءات: لازم نداء واحد، والأسئلة تظهر، ومفيش
        رسالة «خلّصت» فوق المحاولة. */
+    await step('I499', 'the last thing on the member page is never behind the fixed bottom nav: at the bottom of the scroll the footer ends above the bar', async () => {
+      const res = await navClearanceCase(browser, base);
+      const bad = res.rows.filter(r => r.gap < 1).map(r => r.w + ':' + r.gap);
+      const ok = !res.error && !res.errs.length && res.rows.length === 3 && bad.length === 0;
+      return { ok, detail: JSON.stringify({ bad, rows: res.rows, error: res.error, errs: res.errs.slice(0, 2) }) };
+    });
+
     await step('I498', 'double-pressing the start button inside the confirmation starts one attempt only: one kt_exam_start call, questions on screen, no already-finished message over a running attempt', async () => {
       const res = await studentExamCase(browser, base, { secondsLeft: 600, pick: [[0, 1], [1, 0]], auto: false, doubleStart: true });
       const ok = res.starts === 1 && res.seen.questions === 2 && res.seen.selected === 2
@@ -4471,6 +4478,48 @@ function countdownCase(browser, base, startTime) {
         await page.waitForTimeout(1400);
         const after = await page.$$eval('.count-card .count-box b, .stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
         out.before = before; out.after = after; out.ticked = before !== after;
+      }
+    } catch (e) { out.error = String(e && e.message || e); }
+    try { await ctx.close(); } catch { /* ignore */ }
+    return out;
+  })();
+}
+
+/* ---------- I499: آخر حاجة في الصفحة مش ورا الشريط السفلي ----------
+   الشريط ثابت فوق المحتوى، فأي padding سفلي أقل من ارتفاعه بيخلي آخر كارت أو الفوتر
+   تحته. القياس: آخر تمرير للصفحة، وبعدين الحد السفلي للفوتر مقابل الحد العلوي للشريط. */
+function navClearanceCase(browser, base) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo', isMobile: true, hasTouch: true });
+    const errs = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
+      const data = name === 'kt_exam_active' ? { active: [] } : {
+        name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
+        attendance: { present: 3, absent: 1, excused: 0, recent: [{ date: '2026-12-19', meeting: 'اجتماع الجمعة', status: 'present' }] },
+        exams: [], results: [], next: { id: 'M-1', date: '2027-01-02', name: 'اجتماع الجمعة', startTime: '18:00' }
+      };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    const out = { errs, rows: [] };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('.stu-v2 .flip', { timeout: 10000 });
+      for (const w of [320, 390, 768]) {
+        await page.setViewportSize({ width: w, height: 844 });
+        await page.waitForTimeout(150);
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await page.waitForTimeout(250);
+        out.rows.push(await page.evaluate(() => {
+          const nav = document.querySelector('.stu-v2 .bottom-nav');
+          const foot = document.querySelector('.stu-v2 .foot');
+          if (!nav || !foot) return { w: document.documentElement.clientWidth, gap: -9999 };
+          const n = nav.getBoundingClientRect(), f = foot.getBoundingClientRect();
+          return { w: document.documentElement.clientWidth, navTop: Math.round(n.top), navH: Math.round(n.height),
+            footBottom: Math.round(f.bottom), gap: Math.round(n.top - f.bottom) };
+        }));
       }
     } catch (e) { out.error = String(e && e.message || e); }
     try { await ctx.close(); } catch { /* ignore */ }
