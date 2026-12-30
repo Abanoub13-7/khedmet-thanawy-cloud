@@ -4442,6 +4442,82 @@ export async function runBrowser(opts = {}) {
       return { ok, detail: JSON.stringify({ dialogs: res.dialogs, attempt: res.submitAttempt, sent: res.submitAnswers, before: res.seen.btnBefore, after, errs: res.pageErrors.slice(0, 2) }) };
     });
 
+    /* I514: خادم مش متوزّع في الاجتماع ما يتعرضش لكشف فارغ وأزرار ميتة.
+       الشاشة كانت بتعرض دايرة 0% مكتوب عليها «تم التسجيل»، وخمس كروت صفر،
+       وبحث، وفلاتر، وشريط حفظ معطّل — والجملة الوحيدة اللي بتقول السبب كانت
+       آخر حاجة تحت. اللي مش مسموح له يسجّل ما يتعرضش له شغل يسجّله. */
+    const unBoot = async p => {
+      const ready = await p.evaluate(() => !!(window.KTData && window.KTData.state && window.KTAttendance && window.KTRole));
+      if (ready) return;
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForFunction(() => !!(window.KTData && window.KTData.state && window.KTAttendance && window.KTRole), { timeout: 20000 });
+    };
+    const unSetup = async (p, assigned) => p.evaluate(asg => {
+      const st = window.KTData.state, A = window.KTAttendance;
+      A.discardPending();
+      if (!st.students.some(s => s.id === 'S-UN-1')) st.students.push({ id: 'S-UN-1', name: 'مخدوم اختبار', grade: 'أولى ثانوي', active: true, education: '' });
+      const id = asg ? 'M-UN-ASSIGNED' : 'M-UN-NONE';
+      if (!st.meetings.some(m => m.id === id)) st.meetings.push({
+        id, date: '2027-01-15', type: 'weekly', grade: '', status: 'upcoming', lifecycle: 'preparing',
+        name: 'اجتماع ' + id,
+        segments: [{ id: 'G-UN-1', title: 'الدرس', servantId: asg ? 'SV-UN' : 'SV-OTHER', servantName: '' }],
+        classAssignments: [],
+      });
+      window.KTRole.set({ role: 'servant', name: 'خادم اختبار', servantId: 'SV-UN' });
+      window.KTDiag.go('attendance');
+      return id;
+    }, assigned);
+    const unState = async (p, id) => p.evaluate(async mid => {
+      const sel = document.getElementById('meetingSelect');
+      if (!sel) return { error: 'no select' };
+      sel.value = mid;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 150));
+      const vis = el => !!el && !el.hidden && el.getBoundingClientRect().height > 0;
+      const q = s => document.querySelector(s);
+      const note = document.getElementById('attUnassignedNote');
+      const lock = document.getElementById('attLockBanner');
+      return {
+        noteVisible: vis(note), noteText: note ? (note.textContent || '').trim() : '',
+        summaryVisible: vis(q('#attSummary')),
+        searchVisible: vis(q('.att-search')),
+        toolbarVisible: vis(q('.attendance-toolbar')),
+        selectBarVisible: vis(q('.att-select-bar')),
+        saveVisible: vis(q('.save-row')),
+        rows: document.querySelectorAll('#attendanceRoster [data-sid]').length,
+        noteBeforeLock: !!(note && lock && (note.compareDocumentPosition(lock) & Node.DOCUMENT_POSITION_FOLLOWING)),
+      };
+    }, id);
+
+    await step('I514', 'a servant who is not placed in the meeting sees the reason and nothing that invites a tap: no 0% dial, no stat cards, no search, no chips, no select-all, no save bar, and the reason sits above the not-started banner', async p => {
+      await unBoot(p);
+      const id = await unSetup(p, false);
+      const r = await unState(p, id);
+      return {
+        ok: r.noteVisible && /مش متوزّع/.test(r.noteText) && !r.summaryVisible && !r.searchVisible
+          && !r.toolbarVisible && !r.selectBarVisible && !r.saveVisible && r.rows === 0 && r.noteBeforeLock,
+        detail: JSON.stringify(r),
+      };
+    });
+
+    await step('I514', 'the same servant on a meeting he is placed in gets the full screen back, and an admin keeps it on both', async p => {
+      const mine = await unState(p, await unSetup(p, true));
+      const admin = await p.evaluate(async mid => {
+        window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        const sel = document.getElementById('meetingSelect');
+        sel.value = mid; sel.dispatchEvent(new Event('change', { bubbles: true }));
+        await new Promise(r => setTimeout(r, 150));
+        const vis = el => !!el && !el.hidden && el.getBoundingClientRect().height > 0;
+        const note = document.getElementById('attUnassignedNote');
+        return { noteVisible: vis(note), summaryVisible: vis(document.querySelector('#attSummary')), saveVisible: vis(document.querySelector('.save-row')) };
+      }, 'M-UN-NONE');
+      return {
+        ok: !mine.noteVisible && mine.summaryVisible && mine.searchVisible && mine.saveVisible && mine.rows > 0
+          && !admin.noteVisible && admin.summaryVisible && admin.saveVisible,
+        detail: JSON.stringify({ mine, admin }),
+      };
+    });
+
     await step('I461', 'when the exam time runs out the page submits by itself, with no confirmation and the answers it already has', async () => {
       const res = await studentExamCase(browser, base, { secondsLeft: 2, pick: [[0, 1]], auto: true });
       const a = res.submitAnswers || {};
