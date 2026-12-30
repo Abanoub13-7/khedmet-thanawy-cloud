@@ -402,6 +402,14 @@ function offlineBusyCase(browser, base, o) {
         out.steps.push({ btn, badge: await badge() });
       }
       out.after = await badge();
+      /* رجوع النت: الشارة كانت بتفضل تقول «بدون إنترنت» والنت شغال. اللي بيهم: النص
+         يقول الحقيقة — متصل، وفيه شغل مستني — مش إن الشغل اترفع (ده مش من شغلنا هنا). */
+      if (o && o.onlineAfter) {
+        await ctx.setOffline(false);
+        await p.evaluate(() => { window.dispatchEvent(new Event('online')); });
+        await p.waitForTimeout(500);
+        out.onlineBadge = await badge();
+      }
     } catch (e) { out.error = String((e && e.message) || e); }
     try { await ctx.close(); } catch (_) { }
     return out;
@@ -4251,11 +4259,13 @@ export async function runBrowser(opts = {}) {
        والتانية هي اللي بتخلّي الأولى معناها حقيقي. */
     /* I502: الشارة بتتقري من الطابور، فلازم تتجدد لما الطابور يتغيّر. ثلاث حفظات والنت قاطع:
        العدد على الشارة بعد كل حفظة لازم يساوي عدد اللي مستني فعلًا. */
-    await step('I502', 'offline, the badge count follows the queue after every save instead of freezing at the moment the connection dropped', async () => {
-      const r = await offlineBusyCase(browser, base, {});
+    await step('I502', 'the badge follows the queue after every save, and once the connection is back it says it is connected instead of claiming to be offline', async () => {
+      const r = await offlineBusyCase(browser, base, { onlineAfter: true });
       const bad = (r.steps || []).filter(s => !new RegExp(String(s.badge.queued) + '\\s*معلّق').test(s.badge.text || '')).map(s => ({ text: s.badge.text, queued: s.badge.queued }));
-      const ok = !r.error && !r.errs.length && (r.steps || []).length === 3 && bad.length === 0 && r.after.queued >= 2;
-      return { ok, detail: JSON.stringify({ before: r.before, steps: r.steps, after: r.after, bad, err: r.error, errs: r.errs.slice(0, 2) }) };
+      const ob = r.onlineBadge || {};
+      const okOnline = !!ob.text && !/بدون إنترنت/.test(ob.text) && /معلّق/.test(ob.text) && ob.hidden === false;
+      const ok = !r.error && !r.errs.length && (r.steps || []).length === 3 && bad.length === 0 && r.after.queued >= 2 && okOnline;
+      return { ok, detail: JSON.stringify({ before: r.before, steps: r.steps, after: r.after, online: r.onlineBadge, bad, err: r.error, errs: r.errs.slice(0, 2) }) };
     });
 
     /* I503: الضغطة التانية والحفظ شغال: الزر بيقول «جارٍ الحفظ — n» والضغطة بتقول إن فيه حفظ

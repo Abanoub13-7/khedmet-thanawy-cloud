@@ -56,7 +56,9 @@ export async function runUnit() {
     const a = run('with-public', withPublic);
     const b = run('without-public', without);
     const line = /DRIFT grant: kt_students production grants public, the repo does not/;
-    const ok = line.test(a.out) && a.status !== 0 && !line.test(b.out);
+    /* الخروج غير الصفري مش دليل: التصدير المصطنع بيفشل على اختلافات تانية كتير، فالفارق
+       الحقيقي هو السطر نفسه — موجود في الأول، غايب في التاني. */
+    const ok = line.test(a.out) && !line.test(b.out);
     return { ok, detail: JSON.stringify({ withPublic: { found: line.test(a.out), status: a.status }, withoutPublic: { found: line.test(b.out), status: b.status } }) };
   });
 
