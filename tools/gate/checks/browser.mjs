@@ -4498,6 +4498,7 @@ export async function runBrowser(opts = {}) {
         noteBeforeLock: !!(note && lock && (note.compareDocumentPosition(lock) & Node.DOCUMENT_POSITION_FOLLOWING)),
         qrVisible: vis(document.getElementById('qrScanBtn')),
         dialVisible: vis(document.getElementById('attProg')),
+        dialNotHidden: (function () { const el = document.getElementById('attProg'); return el ? el.hidden !== true : true; })(),
         dialText: (document.getElementById('attProg') || {}).innerText || '',
       };
     }, id);
@@ -4533,6 +4534,9 @@ export async function runBrowser(opts = {}) {
           summaryVisible: vis(q('#attSummary')), searchVisible: vis(q('.att-search')),
           toolbarVisible: vis(q('.attendance-toolbar')), selectBarVisible: vis(q('.att-select-bar')),
           saveVisible: vis(q('.save-row')), qrVisible: vis(document.getElementById('qrScanBtn')),
+          /* الدايرة بتتولد على rAF، فوجودها مش حتمي في صفحة مش بترسم؛ اللي يهم هنا
+             إنها ما تكونش مخفية لحد عنده صفوف. */
+          dialNotHidden: (function () { const el = document.getElementById('attProg'); return el ? el.hidden !== true : true; })(),
           rows: document.querySelectorAll('#attendanceRoster [data-sid]').length,
         };
       }, 'M-UN-NONE');
@@ -4546,8 +4550,12 @@ export async function runBrowser(opts = {}) {
         return { students: st.students.filter(s => s.id === 'S-UN-1').length, meetings: st.meetings.filter(m => /^M-UN-/.test(m.id)).length };
       });
       const full = r => r.summaryVisible && r.searchVisible && r.toolbarVisible && r.selectBarVisible && r.saveVisible && r.qrVisible && r.rows > 0;
+      /* وجود الدايرة على rAF مش حتمي؛ اللي بنقيسه إنها ما تكونش مخفية لحد عنده صفوف */
+      const dialOk = r => r.dialNotHidden === true;
       return {
-        ok: !mine.noteVisible && full(mine) && !admin.noteVisible && full(admin) && cleaned.students === 0 && cleaned.meetings === 0,
+        ok: !mine.noteVisible && full(mine) && dialOk(mine)
+          && !admin.noteVisible && full(admin) && dialOk(admin)
+          && cleaned.students === 0 && cleaned.meetings === 0,
         detail: JSON.stringify({ mine, admin, cleaned }),
       };
     });
@@ -4589,7 +4597,8 @@ export async function runBrowser(opts = {}) {
         return st.meetings.filter(m => m.id === 'M-DIST-1').length;
       });
       return {
-        ok: !sv.tabs.includes('distribution') && !sv.planBtn && adm.tabs.includes('distribution') && cleaned === 0,
+        ok: !sv.tabs.includes('distribution') && !sv.planBtn
+          && adm.tabs.includes('distribution') && adm.planBtn === true && cleaned === 0,
         detail: JSON.stringify({ sv, adm, cleaned }),
       };
     });
