@@ -517,14 +517,22 @@
               ? '<p class="cf-empty">الصف اتغيّر بعد آخر نسخة عندك، فما اتمسحش.</p>'
               : '');
         /* الحقول اللي اتغيرت بلغتها + الطريق: الزرارين صغيرين، والكارت بيوتر. */
-        const lead = (diff.length && why !== 'missing-keys' && why !== 'edited-after-delete')
+        /* في حالة الصف الممسوح مفيش «خلّي نسختي» أصلًا، فجملة «دوس خلّي نسختي» كانت
+           بتوعد بزرار مش موجود — وده اللي خلى I476 يشوف retry في الكارت. */
+        const lead = (diff.length && !gone && why !== 'missing-keys' && why !== 'edited-after-delete')
           ? '<p class="cf-empty">الحقول دي اتغيرت على السيرفر بعد آخر نسخة عندك: ' + esc(diff.map(x => x.label).join('، ')) + '. دوس «خلّي نسختي» لو تعديلك هو الصح.</p>'
           : '';
-        const table = note + lead + (diff.length
+        /* حالة «اتمسح على جهاز تاني»: عمود واحد بنسخته هو — مفيش «نسخته» تعرض. */
+        const mineOnly = gone && diff.length
+          ? '<table class="cf-table cf-mine-only"><thead><tr><th></th><th>اللي كان هيتحفظ من عندك</th></tr></thead><tbody>' +
+            diff.map(x => '<tr><th>' + esc(x.label) + '</th><td class="cf-mine">' + esc(x.mine) + '</td></tr>').join('') +
+            '</tbody></table>'
+          : '';
+        const table = gone ? (note + lead + mineOnly) : (note + lead + (diff.length
           ? '<table class="cf-table"><thead><tr><th></th><th>نسختك</th><th>نسخته</th></tr></thead><tbody>' +
             diff.map(x => '<tr><th>' + esc(x.label) + '</th><td class="cf-mine">' + esc(x.mine) + '</td><td class="cf-theirs">' + esc(x.theirs) + '</td></tr>').join('') +
             '</tbody></table>'
-          : '');
+          : ''));
         return '<div class="rj-row is-conflict">' +
           '<div class="rj-main">' + head + '<p>' + esc(r.reason || 'حد تاني عدّل نفس الحقل.') + '</p>' + table +
           '<span class="rj-at">' + esc(fmtDateTime(r.at)) + '</span></div>' +
@@ -549,9 +557,17 @@
     box.innerHTML = corruptBlock + legacyBlock + (list.length ? '<div class="settings-card nobox"><div class="settings-icon" aria-hidden="true">' +
       '<svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div>' +
       '<h3>' + (list.some(r => r && r.kind === 'conflict') ? 'تعديلات محتاجة قرارك' : 'تعديلات رفضها السيرفر') + '</h3>' +
-      '<p>' + (list.some(r => r && r.kind === 'conflict')
-        ? 'فيه تعديلات حد تاني عدّل نفس حقولها. كل صف تحت بيوريك نسختك ونسخته — اختر واحد، والقرار بيتنفّذ على طول.'
-        : 'التعديل ده مش هيتحفظ مهما استنينا. «حاول تاني» يبعته مرة كمان، و«تجاهل» يشيله من القائمة.') + '</p>' +
+      '<p>' + (() => {
+        const isConflict = r => !!r && r.kind === 'conflict';
+        /* «كل صف تحت بيوريك نسختك ونسخته — اختر واحد» وعد مش صحيح في حالة الصف اللي اتمسح
+           على جهاز تاني: مفيش نسخة تانية تعرض، ومفيش اختيار — فيه «تمام» بس. الجملة بقت
+           تتبع اللي في القائمة فعلًا. */
+        const choosable = list.some(r => isConflict(r) && (r.conflict || {}).why !== 'deleted-on-another-device');
+        const allGone = list.some(isConflict) && !choosable;
+        if (choosable) return 'فيه تعديلات حد تاني عدّل نفس حقولها. كل صف تحت بيوريك نسختك ونسخته — اختر واحد، والقرار بيتنفّذ على طول.';
+        if (allGone) return 'الصفوف دي اتمسحت على جهاز تاني. شوف اللي كان هيتحفظ من عندك تحت، وبعدين دوس «تمام» لو مش محتاجه.';
+        return 'التعديل ده مش هيتحفظ مهما استنينا. «حاول تاني» يبعته مرة كمان، و«تجاهل» يشيله من القائمة.';
+      })() + '</p>' +
       droppedNote() +
       '</div></div>' + rows : '');
   }

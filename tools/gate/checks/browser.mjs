@@ -1409,6 +1409,27 @@ export async function runBrowser(opts = {}) {
       };
     });
 
+    /* I512: الصف الممسوح على جهاز تاني — الكارت لازم يعرض اللي كان هيتحفظ من عنده
+       في عمود واحد، والجملة فوقه لازم تكون جملة الحالة دي مش «اختر واحد». */
+    await step('I512', 'a row deleted on another device shows the values that would have been saved, and the card does not promise a choice that does not exist', async p => {
+      const h = await conflictHarness(p, { why: 'deleted-on-another-device', target: 'S1' });
+      const out = await p.evaluate(async () => {
+        await window.KTSettings.renderRejectedCard();
+        const box = document.getElementById('rejectedCard');
+        const text = (box || {}).textContent || '';
+        const mineTable = box ? box.querySelector('table.cf-mine-only') : null;
+        const twoCol = box ? box.querySelector('table.cf-table:not(.cf-mine-only)') : null;
+        const cells = mineTable ? [...mineTable.querySelectorAll('td.cf-mine')].map(td => (td.textContent || '').trim()) : [];
+        return {
+          hasMineTable: !!mineTable, hasTwoCol: !!twoCol, cells: cells.slice(0, 4),
+          introChooses: /اختر واحد/.test(text), introGone: /اتمسح|اتمسحت/.test(text),
+        };
+      });
+      const ok = h.firstSave.conflicts === 1 && out.hasMineTable === true && out.hasTwoCol === false
+        && out.cells.length > 0 && out.introChooses === false && out.introGone === true;
+      return { ok, detail: JSON.stringify({ first: h.firstSave, out }) };
+    });
+
     await step('I477', 'a delete refused because the row changed elsewhere still goes out on the card revision when he keeps his version', async p => {
       const h = await conflictHarness(p, { why: 'edited-after-delete', del: true, target: 'S3' });
       const out = await p.evaluate(async () => {
