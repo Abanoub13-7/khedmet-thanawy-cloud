@@ -102,10 +102,15 @@
 
   /* الحفظ بيرجّع نتيجة trySave نفسها (مش true/false مصنوعين)، عشان التعارض أو رفض السيرفر
      يوصل للمستخدم زي ما هو في أي شاشة تانية. */
+  /* persist() بترجع false في حالتين مختلفتين: حفظ شغال بالفعل، أو حفظ فشل فعلاً.
+     الشاشة كانت بتقول للخدام «تعذر الحفظ» في الحالة الأولى — كذب. العلم ده بيفرّقهم. */
+  let busyRefused = false;
   async function persist() {
-    if (busy) return false;
-    busy = true;
-    try { return trySave(); }
+    if (busy) { busyRefused = true; return false; }
+    busyRefused = false; busy = true;
+    /* await مقصود: من غير كده الـfinally بيقفل busy وقت الـreturn نفسه، والحفظ لسه شغال —
+       فالحارس ما بيحرسش حاجة، والضغطة التانية بتعدّي على حفظ شغال. */
+    try { return await trySave(); }
     finally { busy = false; }
   }
 
@@ -404,7 +409,11 @@
     if (!n) { toast('الوحدة دي متوزّعة بالكامل'); return; }
     const ok = await persist();
     /* الإشعار بيتبعت بعد حفظ ناجح بس: الفشل ما يصحّيش الخدام على توزيعة ما اتحفظتش */
-    if (!ok) { render(); return; }
+    if (!ok) {
+      /* ضغط أثناء حفظ شغال: الحفظ الأول هيكمّل، والضغطة دي مستنية مش فاشلة */
+      if (busyRefused) toast('جارٍ الحفظ — استنى ثانية، الحفظ اللي شغال هيكمّل');
+      render(); return;
+    }
     await notifyStart(r.id);
     toast('اتوزّع ' + n + ' مخدوم على ' + s.name);
     render();
@@ -667,7 +676,10 @@
       it.servantId = sv.id; it.servantName = sv.name || ''; n++;
     });
     if (!n) { toast('مفيش تغيير جديد يتسجّل'); return; }
-    if (!await persist()) { toast('تعذر حفظ التوزيع — جرّب تاني'); return; }
+    if (!await persist()) {
+      toast(busyRefused ? 'جارٍ الحفظ — استنى ثانية، الحفظ اللي شغال هيكمّل' : 'تعذر حفظ التوزيع — جرّب تاني');
+      return;
+    }
     /* التوزيع ده قرار صريح من أمين الخدمة بيكلّف مخدومين حقيقيين: بيبعت إشعار البدء
        زي «توزيع بالتساوي»، وبعد الحفظ الناجح بس. */
     await notifyStart(r.id);

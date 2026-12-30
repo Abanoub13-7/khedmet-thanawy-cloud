@@ -308,6 +308,198 @@ function studentExamCase(browser, base, o) {
 /* الجملة اللي التطبيق بيقولها لما الشبكة ميتة: أي خطأ تاني في السيناريوهات دي معناه عيب مش سيناريو */
 const NET_SAID = /مفيش اتصال بالسيرفر|مشكلة في الاتصال بالسيرفر|تعذر الاتصال/;
 
+
+/* ---------- offline: الشارة والحفظ الشغال ----------
+   الحالتين دول مش قابلين للقياس من غير متصفح: الشارة نص على الشاشة بيتقري من الطابور،
+   و«حفظ شغال» حالة زمنية لازم الضغطة التانية تجيها وهي شغالة. */
+function offlineBusyCase(browser, base, o) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const hold = (o && o.holdMs) || 0;
+    const route = async r => { if (hold) await new Promise(x => setTimeout(x, hold)); return r.abort(); };
+    await ctx.route('**/*.supabase.co/**', route);
+    await ctx.route('**/supabase.co/**', route);
+    /* الجهاز مسجّل دخول من قبل: البوابة السحابية مش موضوع الفحص ده، والشبكة مقطوعة فمش هتقدر تتحقق */
+    await ctx.addInitScript(uid => {
+      let real;
+      Object.defineProperty(window, 'KTDB', {
+        configurable: true,
+        get() { return real; },
+        set(v) {
+          real = v;
+          try { v.session = () => Promise.resolve({ user: { id: uid, email: 'offline@example.test' }, expires_at: Math.floor(Date.now() / 1000) + 3600, access_token: 'x' }); } catch (_) { }
+        },
+      });
+      try {
+        localStorage.setItem('kt-session-uid-v1', uid);
+        localStorage.setItem('kt-account-scope-v1', uid);
+        localStorage.setItem('kt-me-cache-v1', JSON.stringify({ userId: uid, role: 'admin', name: 'admin', canManageAccounts: true }));
+      } catch (_) { }
+    }, 'u-offline-check');
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', e => errs.push(e.message));
+    const out = { errs };
+    try {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await ctx.setOffline(true);
+      await p.waitForSelector('#dashboardView', { timeout: 20000 });
+      await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
+      /* الحفظ الشغال حالة زمنية: بنبطّأ الحفظ نفسه بدل ما نستنى الشبكة، لأن الطابور بيحفظ
+         على الجهاز من غير شبكة أصلًا فالحفظ بيلحق يخلص قبل ما نقيس. */
+      if (hold) await p.evaluate(ms => {
+        const real = window.trySave;
+        window.trySave = async function () { await new Promise(r => setTimeout(r, ms)); return real.apply(this, arguments); };
+      }, hold);
+      await p.evaluate(() => {
+        const st = window.KTData.state;
+        const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        st.students = [
+          { id: 'S-OB1', name: 'مينا', grade: 'أولى ثانوي', active: true },
+          { id: 'S-OB2', name: 'كيرلس', grade: 'أولى ثانوي', active: true }
+        ];
+        st.meetings = [{ id: 'M-OB', name: 'اجتماع', date: iso, type: 'weekly', status: 'open', grade: '' }];
+        st.attendance = []; st.outreach = []; st.servants = [];
+        if (window.KTRole && window.KTRole.set) window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        try { window.markAllDirty(); } catch (_) { }
+        window.go('attendance');
+        window.KTAttendance.setMeeting('M-OB');
+        window.KTAttendance.render();
+      });
+      await p.waitForTimeout(500);
+      const badge = () => p.evaluate(() => {
+        const b = document.getElementById('offlineBadge');
+        const t = b && b.querySelector('span');
+        return { hidden: !!(b && b.hidden), text: t ? (t.textContent || '').replace(/\s+/g, ' ').trim() : '',
+          queued: (window.KTData && window.KTData.pendingInfo) ? (window.KTData.pendingInfo().count || 0) : -1 };
+      });
+      out.before = await badge();
+      out.steps = [];
+      const sids = ['S-OB1', 'S-OB2'];
+      for (let i = 0; i < 3; i++) {
+        await p.evaluate(sid => {
+          const b = document.querySelector('.att-row[data-sid="' + sid + '"] button[data-st="present"]');
+          if (b) b.click();
+        }, sids[i % 2]);
+        await p.waitForTimeout(120);
+        const btn = await p.evaluate(() => { const b = document.getElementById('attSaveBtn'); return { text: b ? (b.textContent || '').trim() : '', disabled: !!(b && b.disabled) }; });
+        await p.evaluate(() => { const b = document.getElementById('attSaveBtn'); if (b) b.click(); });
+        if (hold) {
+          await p.waitForTimeout(150);
+          out.busyBtn = await p.evaluate(() => { const b = document.getElementById('attSaveBtn'); return b ? (b.textContent || '').trim() : ''; });
+          /* الزر معطّل وهو بيحفظ، فالضغطة التانية مش بتوصل له — اللي بيوصل فعلًا هو علامة
+             جديدة أثناء الحفظ. لازم تفضل في الطابور وتتقال، مش تتفاجئ بعدين. */
+          await p.evaluate(() => {
+            const b = document.querySelector('.att-row[data-sid="S-OB2"] button[data-st="absent"]');
+            if (b) b.click();
+          });
+          await p.waitForTimeout(hold + 900);
+          out.lateToast = await p.evaluate(() => { const t = document.getElementById('toast'); return t ? (t.textContent || '').trim() : ''; });
+          out.latePending = await p.evaluate(() => (window.KTAttendance && window.KTAttendance.pendingCount) ? window.KTAttendance.pendingCount() : -1);
+        } else {
+          await p.waitForTimeout(700);
+        }
+        out.steps.push({ btn, badge: await badge() });
+      }
+      out.after = await badge();
+      /* رجوع النت: الشارة كانت بتفضل تقول «بدون إنترنت» والنت شغال. اللي بيهم: النص
+         يقول الحقيقة — متصل، وفيه شغل مستني — مش إن الشغل اترفع (ده مش من شغلنا هنا). */
+      if (o && o.onlineAfter) {
+        await ctx.setOffline(false);
+        await p.evaluate(() => { window.dispatchEvent(new Event('online')); });
+        await p.waitForTimeout(500);
+        out.onlineBadge = await badge();
+      }
+    } catch (e) { out.error = String((e && e.message) || e); }
+    try { await ctx.close(); } catch (_) { }
+    return out;
+  })();
+}
+
+
+/* ---------- I504: توزيع الوحدة أثناء حفظ شغال ----------
+   persist() بترجع false في حالتين: حفظ شغال، أو فشل حقيقي. الشاشة كانت بتقول «تعذر حفظ
+   التوزيع» في الأولى، أو ما تقولش حاجة خالص في «وزّع الوحدة». الفحص بيمسك حفظ شغال
+   (trySave متبطّأة) ويضغط مرتين، ويقرا اللي الخادم بيشوفه. */
+function roundsBusyCase(browser, base) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    await ctx.route('**/*.supabase.co/**', r => r.abort());
+    await ctx.route('**/supabase.co/**', r => r.abort());
+    await ctx.addInitScript(uid => {
+      let real;
+      Object.defineProperty(window, 'KTDB', {
+        configurable: true,
+        get() { return real; },
+        set(v) { real = v; try { v.session = () => Promise.resolve({ user: { id: uid, email: 'offline@example.test' }, expires_at: Math.floor(Date.now() / 1000) + 3600, access_token: 'x' }); } catch (_) { } },
+      });
+      try {
+        localStorage.setItem('kt-session-uid-v1', uid);
+        localStorage.setItem('kt-account-scope-v1', uid);
+        localStorage.setItem('kt-me-cache-v1', JSON.stringify({ userId: uid, role: 'admin', name: 'admin', canManageAccounts: true }));
+      } catch (_) { }
+    }, 'u-offline-check');
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', e => errs.push(e.message));
+    const out = { errs };
+    try {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.waitForSelector('#dashboardView', { timeout: 20000 });
+      await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
+      await p.evaluate(() => {
+        const st = window.KTData.state;
+        const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        st.students = [
+          { id: 'S-RB1', name: 'مينا', grade: 'أولى ثانوي', gender: 'ولد', active: true },
+          { id: 'S-RB2', name: 'بيشوي', grade: 'أولى ثانوي', gender: 'ولد', active: true },
+          { id: 'S-RB3', name: 'مارينا', grade: 'أولى ثانوي', gender: 'بنت', active: true }
+        ];
+        st.servants = [{ id: 'V1', name: 'خادم أول', active: true }];
+        st.rounds = [{ id: 'R1', name: 'جولة', from: iso, to: iso, status: 'open' }];
+        st.roundItems = [];
+        if (window.KTRole && window.KTRole.set) window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        try { window.markAllDirty(); } catch (_) { }
+        window.go('outreach');
+      });
+      await p.waitForTimeout(600);
+      out.opened = await p.evaluate(() => {
+        const b = document.querySelector('[data-rd-open="R1"]');
+        if (!b) return false;
+        b.click();
+        return true;
+      });
+      await p.waitForTimeout(500);
+      out.hasFill = await p.evaluate(() => !!document.querySelector('[data-rd-fill]'));
+      if (out.hasFill) {
+        await p.evaluate(() => {
+          /* وحدتين: ولاد وبنات. الأولى بتتحفظ (والحفظ متبطّأ)، والتانية بتتضغط وهي شغالة */
+          document.querySelectorAll('[data-rd-unit-sv]').forEach(sel => { sel.value = 'V1'; });
+          window.__toasts = []; window.__saves = 0;
+          const t = document.getElementById('toast');
+          if (t) new MutationObserver(() => { const x = (t.textContent || '').trim(); if (x) window.__toasts.push(x); }).observe(t, { childList: true, characterData: true, subtree: true });
+          const real = window.trySave;
+          window.trySave = async function () { window.__saves++; await new Promise(r => setTimeout(r, 1500)); return real.apply(this, arguments); };
+        });
+        const readToast = () => p.evaluate(() => { const t = document.getElementById('toast'); return t ? (t.textContent || '').replace(/\s+/g, ' ').trim() : ''; });
+        out.unitCount = await p.evaluate(() => document.querySelectorAll('[data-rd-fill]').length);
+        await p.evaluate(() => { const bs = document.querySelectorAll('[data-rd-fill]'); if (bs[0]) bs[0].click(); });
+        await p.waitForTimeout(200);
+        out.firstToast = await readToast();
+        await p.evaluate(() => { const bs = document.querySelectorAll('[data-rd-fill]'); if (bs[1]) bs[1].click(); });
+        await p.waitForTimeout(250);
+        out.secondToast = await readToast();
+        await p.waitForTimeout(2200);
+        out.items = await p.evaluate(() => (window.KTData.state.roundItems || []).length);
+        out.toasts = await p.evaluate(() => window.__toasts || []);
+        out.saves = await p.evaluate(() => window.__saves || 0);
+      }
+    } catch (e) { out.error = String((e && e.message) || e); }
+    try { await ctx.close(); } catch (_) { }
+    return out;
+  })();
+}
+
 /* ---------- I462: التطبيق رجع للمقدمة، والشغل اللي على الجهاز لازم يطلع ----------
    التطبيق في الخلفية بيضيّع حدث online، وتيمر إعادة المحاولة مش بيشتغل وهو متجمّد،
    فالشغل اللي اتسجل من غير نت بيفضل على الجهاز. الفحص بيعمل ده على صفحة حقيقية:
@@ -4065,6 +4257,36 @@ export async function runBrowser(opts = {}) {
        الطفرة اللي بتثبت ده: BACKOFF_MS[2] من 15000 لـ3000 ← الفحص بيسقط على
        timerOutsideWindow. والطفرة الأصلية (شيل retry(true) من onReturn) لسه بتسقطه —
        والتانية هي اللي بتخلّي الأولى معناها حقيقي. */
+    /* I502: الشارة بتتقري من الطابور، فلازم تتجدد لما الطابور يتغيّر. ثلاث حفظات والنت قاطع:
+       العدد على الشارة بعد كل حفظة لازم يساوي عدد اللي مستني فعلًا. */
+    await step('I502', 'the badge follows the queue after every save, and once the connection is back it says it is connected instead of claiming to be offline', async () => {
+      const r = await offlineBusyCase(browser, base, { onlineAfter: true });
+      const bad = (r.steps || []).filter(s => !new RegExp(String(s.badge.queued) + '\\s*معلّق').test(s.badge.text || '')).map(s => ({ text: s.badge.text, queued: s.badge.queued }));
+      const ob = r.onlineBadge || {};
+      const okOnline = !!ob.text && !/بدون إنترنت/.test(ob.text) && /معلّق/.test(ob.text) && ob.hidden === false;
+      const ok = !r.error && !r.errs.length && (r.steps || []).length === 3 && bad.length === 0 && r.after.queued >= 2 && okOnline;
+      return { ok, detail: JSON.stringify({ before: r.before, steps: r.steps, after: r.after, online: r.onlineBadge, bad, err: r.error, errs: r.errs.slice(0, 2) }) };
+    });
+
+    /* I503: الضغطة التانية والحفظ شغال: الزر بيقول «جارٍ الحفظ — n» والضغطة بتقول إن فيه حفظ
+       شغال، بدل ما تختفي في صمت أو تتقال كفشل. */
+    await step('I503', 'while a save is in flight the button shows the batch count, and a mark made during the save stays queued and is announced', async () => {
+      const r = await offlineBusyCase(browser, base, { holdMs: 1200 });
+      const first = (r.steps || [])[0] || {};
+      const ok = !r.error && !r.errs.length && /جارٍ الحفظ — \d+/.test(r.busyBtn || '')
+        && /أثناء الحفظ/.test(r.lateToast || '') && (r.latePending || 0) >= 1;
+      return { ok, detail: JSON.stringify({ busyBtn: r.busyBtn, lateToast: r.lateToast, latePending: r.latePending, first: first.badge, err: r.error, errs: r.errs.slice(0, 2) }) };
+    });
+
+    /* I504: التوزيع أثناء حفظ شغال: الخادم لازم يعرف إن فيه حفظ شغال، مش «تعذر» ومش صمت */
+    await step('I504', 'filling a unit while a save is already running tells the servant a save is in progress instead of a failure or silence', async () => {
+      const r = await roundsBusyCase(browser, base);
+      const second = (r.toasts || []).join(' | ');
+      const ok = !r.error && !r.errs.length && r.opened === true && r.hasFill === true
+        && r.unitCount >= 2 && r.saves === 1 && /جارٍ الحفظ/.test(second) && !/تعذر/.test(second);
+      return { ok, detail: JSON.stringify({ toasts: r.toasts, saves: r.saves, first: r.firstToast, second, items: r.items, units: r.unitCount, opened: r.opened, hasFill: r.hasFill, err: r.error, errs: r.errs.slice(0, 2) }) };
+    });
+
     await step('I462', 'a servant coming back to the app sends the edits waiting on the device, without pressing retry', async () => {
       const res = await foregroundResyncCase(browser, base);
       const carried = res.return.sent.join(' ').indexOf('مينا بعد التعديل') >= 0;
