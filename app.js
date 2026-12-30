@@ -162,7 +162,10 @@ const VIEW_RENDER={
   outreach:()=>{if(window.KTOutreachUI)(KTOutreachUI.refresh||KTOutreachUI.render).call(KTOutreachUI);},
   contests:()=>{if(window.KTContestUI)KTContestUI.render();},
   regularity:()=>{if(window.KTRegularityUI)KTRegularityUI.render();},
-  promotion:()=>{if(window.KTPromotionUI)KTPromotionUI.render();}
+  promotion:()=>{if(window.KTPromotionUI)KTPromotionUI.render();},
+  /* الإعدادات ما كانتش في الخريطة: كانت بتترسم مرة واحدة وقت الفتح، فلو ملفاتها
+     (الفريق/مركز البيانات/النسخ على Drive) وصلت بعد كده ما كانش فيه حاجة تعيد رسمها. */
+  settings:()=>{if(window.KTSettings&&KTSettings.render)KTSettings.render();}
 };
 function renderViewNow(view,force){
   if(!force&&!dirtyViews.has(view))return;
@@ -214,8 +217,28 @@ function go(view,options={}){
   }
   document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id===view+'View'));
   document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.view===(view==='attendance'?'plans':view)));
+  /* الشاشة اللي ملفاتها لسه ما نزلتش على الجهاز: بنجيبها الأول وبعدين نرسم.
+     «الرئيسية» استثناء: بترسم باللي موجود فورًا، وملفاتها (التقويم والسنكسار) بتكمّل بعدها. */
+  let lazyWaiting=false;
+  /* شاشة ملفاتها خلصت تحميل ومفيش عليها تحميل جارٍ: أي نوتة «جارٍ تحميل» عليها بقت كدبة */
+  try{ if(window.KTLoad&&!KTLoad.missing(view).length) KTLoad.clear(view); }catch(_){ }
+  if(window.KTLoad){
+    if(KTLoad.isPost(view)){
+      /* لو ملفات «الرئيسية» ما جتش (جهاز جديد والنت مقطوع) الكروت بتكمّل ناقصة من غير ما
+         تقول ليه. نفس كلام الشاشات التانية لازم يظهر هنا كمان. */
+      KTLoad.need(view).then(()=>{KTLoad.clear(view);dirtyViews.add(view);if(activeView===view){renderViewNow(view,true);}}).catch(()=>{if(activeView===view)KTLoad.showOffline(view);});
+    }else if(KTLoad.missing(view).length){
+      lazyWaiting=true;
+      KTLoad.showLoading(view);
+      /* النوتة بتتشال أول ما الملفات توصل، مهما كان المستخدم واقف على شاشة تانية:
+         قبل كده كانت بتتشال بس وهو واقف على نفس الشاشة، فلو خرج وهو مستني كانت بتفضل
+         فوق المحتوى للأبد (شوف lazy.js: clear). */
+      KTLoad.need(view).then(()=>{KTLoad.clear(view);dirtyViews.add(view);if(activeView===view){renderViewNow(view,true);}})
+        .catch(()=>{if(activeView===view)KTLoad.showOffline(view);});
+    }
+  }
   /* الشاشة بتترسم لو متسخة (أو أول مرة)، جوه حارسها: شاشة تفشل ما تمنعش التنقل */
-  renderViewNow(view,false);
+  if(!lazyWaiting)renderViewNow(view,false); else dirtyViews.add(view);
   if(options.restorePosition){
     const saved=readNavigationState();
     const y=saved&&saved.view===view&&Number.isFinite(Number(saved.scrollY))?Math.max(0,Number(saved.scrollY)):0;
@@ -253,14 +276,21 @@ function renderDashboard(){
   const cancelledToday=todayAll&&todayAll.status==='cancelled'?todayAll:null;
   const todayM=cancelledToday?null:todayAll;
   const next=todayM||weekly.filter(m=>m.date>t&&m.status!=='cancelled').sort((a,b)=>a.date.localeCompare(b.date))[0];
+  /* «توزيعة الفقرات» شاشتها (plan.js) بتتحمّل وقت الحاجة، فكل نداء لازم يكون معاه بديل.
+     التعريف هنا فوق الفرعين: كان معرّف جوه فرع «الاجتماع القادم» بس، وفرع «اجتماع ملغي»
+     كان بينادي اسم مش موجود في نطاقه أصلًا — فالزرار كان بيرمي خطأ وما بيعملش حاجة. */
+  const planFallback=()=>{go('plans');};
+  const openPlanLazy=(id,fallback)=>{if(window.KTLoad){KTLoad.need('plans').then(()=>{go('plans');if(typeof openPlan==='function')openPlan(id);}).catch(()=>{if(fallback)fallback();});return;}if(typeof openPlan==='function'){go('plans');openPlan(id);}else if(fallback)fallback();};
   if(cancelledToday){
     $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">اجتماع اليوم</span><strong>${WEEKLY_NAME}</strong><small>ملغي · ${esc(cancelledToday.cancelledReason||'—')}${cancelledToday.cancelledBy?' · '+esc(cancelledToday.cancelledBy):''}</small></div><div class="next-actions"><button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button></div>`;
-    $('openNextPlan').addEventListener('click',()=>{if(typeof openPlan==='function'){go('plans');openPlan(cancelledToday.id);}});
+    $('openNextPlan').addEventListener('click',()=>{openPlanLazy(cancelledToday.id,planFallback);});
   } else if(next){
     const n=entriesOf(next.id).length;
     $('nextMeetingCard').innerHTML=`<div class="next-meeting-main"><span class="eyebrow">${todayM?'اجتماع اليوم':'الاجتماع القادم'}</span><strong>${WEEKLY_NAME}</strong><small>${weekdayName(next.date)} ${fmtDate(next.date)}${n?` · ${n} حالة مسجلة`:' · جاهز لتسجيل الحضور'}</small></div><div class="next-actions"><button class="primary-btn" id="openNextMeeting">${todayM?'سجّل الحضور':'فتح الاجتماع'}</button><button class="secondary-btn" id="openNextPlan">توزيعة الفقرات</button></div>`;
-    $('openNextMeeting').addEventListener('click',()=>{if(!todayM&&typeof openPlan==='function'){go('plans');openPlan(next.id);}else{KTAttendance.setMeeting(next.id);go('attendance');}});
-    $('openNextPlan').addEventListener('click',()=>{if(typeof openPlan==='function'){go('plans');openPlan(next.id);}});
+    /* plan.js بقى بيتحمّل وقت الحاجة: بنجيبه الأول، ولو ما جاش (نت مقطوع) بنرجع لطريق الحضور
+     بدل ما الزرار ما يعملش حاجة خالص. */
+  $('openNextMeeting').addEventListener('click',()=>{if(!todayM)openPlanLazy(next.id,()=>{KTAttendance.setMeeting(next.id);go('attendance');});else{KTAttendance.setMeeting(next.id);go('attendance');}});
+    $('openNextPlan').addEventListener('click',()=>{openPlanLazy(next.id,planFallback);});
   } else $('nextMeetingCard').innerHTML='';
   /* زرار «تسجيل حضور» بياخد الاجتماع اللي البطاقة بتسمّيه، مش الافتراضي بتاع شاشة الحضور.
      كان فيه مُنتقيين مختلفين: البطاقة بتقرا آخر اجتماع مسجّل، والزرار بيروح لشاشة الحضور
@@ -548,7 +578,7 @@ async function trySave(){
     /* التعارض مش حفظ: العملية اترفضت على السيرفر لحد ما المستخدم يختار نسخته.
        الرجوع بـ true هنا كان بيخلّي كل مستدعي يقول «تم» فوق رسالة الرفض. */
     if (r && ((r.conflicts || 0) > 0 || r.kind === 'conflict')) {
-      toast('فيه تعارض: حد تاني عدّل نفس الحاجة. تعديلك محفوظ على الجهاز ومحتاج تختار نسختك من «التعديلات المرفوضة».');
+      toast('فيه تعارض: نسختك أقدم من نسخة السيرفر. تعديلك محفوظ على الجهاز ومحتاج تختار نسختك من «شوف السبب».');
       return false;
     }
     if (r && r.ok === false) {
@@ -609,6 +639,7 @@ async function bootApp(){
     refreshAll();
     // استعادة آخر صفحة من عنوان الموقع بعد اكتمال تحميل IndexedDB.
     try{go(routeViewFromHash(),{restorePosition:true});}catch(routeErr){console.error('route failed',routeErr);try{go('dashboard');}catch(_){ }}
+    try{if(window.KTLoad&&KTLoad.afterBoot)KTLoad.afterBoot();}catch(_){}
     window.dispatchEvent(new CustomEvent('kt:ready',{detail:info}));
     const m=info.migration||{};
     if(m.status==='complete'&&m.at&&Date.now()-Date.parse(m.at)<15000)toast('تم نقل بياناتك القديمة إلى قاعدة البيانات الجديدة بنجاح');

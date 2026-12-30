@@ -10,6 +10,8 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const D = () => root.KTData.state;
+  /* الصورة وتعديل البيانات لأمين الخدمة بس — نفس شرط السيرفر، عشان الواجهة ما تعرضش حاجة هتُرفض */
+  const canAdmin = () => !!(root.KTRole && root.KTRole.isAdmin && root.KTRole.isAdmin());
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const PREFIX = 'KT1:';
   const TOKEN_RE = /^[A-Za-z0-9_\-]{16,80}$/;
@@ -593,7 +595,7 @@
     const lastRound = lastItem ? (st.rounds || []).find(r => r.id === lastItem.roundId) : null;
     $('qpBody').innerHTML = `
       <div class="qp-head"><button type="button" class="close-btn" id="qpClose" aria-label="إغلاق"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
-        <div class="qp-av ${s.gender === 'ولد' ? 'boy' : s.gender === 'بنت' ? 'girl' : ''}">${s.photo ? `<img alt="" src="${esc(s.photo)}">` : initial(s)}<button type="button" class="qp-cam" id="qpPhoto" aria-label="تغيير الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg></button><input type="file" id="qpPhotoIn" accept="image/*" hidden>${s.photo && root.KTRole && root.KTRole.isAdmin() ? `<button type="button" class="qp-cam qp-del" id="qpPhotoDel" aria-label="حذف الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>` : ''}</div>
+        <div class="qp-av ${s.gender === 'ولد' ? 'boy' : s.gender === 'بنت' ? 'girl' : ''}">${s.photo ? `<img alt="" src="${esc(s.photo)}">` : initial(s)}${canAdmin() ? `<button type="button" class="qp-cam admin-only" id="qpPhoto" aria-label="تغيير الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg></button><input type="file" id="qpPhotoIn" accept="image/*" hidden>` : ''}${s.photo && canAdmin() ? `<button type="button" class="qp-cam qp-del" id="qpPhotoDel" aria-label="حذف الصورة"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button>` : ''}</div>
         <div class="qp-id"><h2>${esc(s.name)}</h2><div class="qp-chips"><span class="chip">${esc(s.grade || '')}</span>${s.education ? `<span class="chip">تعليم ${esc(s.education)}</span>` : ''}${s.active === false ? '<span class="chip orange">غير نشط</span>' : ''}${cat ? `<span class="qp-cat ${cat[1]}">${cat[0]}</span>` : ''}</div></div>
         <div class="qp-qr" title="كود الكارنيه">${svgQr(payload(s))}</div></div>
       <div class="qp-stats"><div><b>${pctTxt}</b><span>نسبة الحضور</span></div><div><b>${row ? row.present : 0}</b><span>حاضر</span></div><div><b>${row ? row.absent : 0}</b><span>غائب</span></div><div><b>${row ? row.excused : 0}</b><span>بعذر</span></div></div>
@@ -607,7 +609,11 @@
       <div class="qp-acts"><button type="button" class="secondary-btn admin-only" id="qpCard">كارنيه PDF</button><button type="button" class="secondary-btn admin-only" id="qpEdit">تعديل البيانات</button></div>`;
     if (!dlg.open) dlg.showModal();
     $('qpClose').addEventListener('click', () => dlg.close());
-    $('qpPhoto').addEventListener('click', () => $('qpPhotoIn').click());
+    /* صورة المخدوم لأمين الخدمة بس: السيرفر بيرفضها من الخادم (kt__protect_student_fields)
+       وkt_pull بيشيلها من بياناته أصلًا، فالزر ما ينفعش يتعرض له ويوعد بحاجة هتُرفض.
+       الزر ما بيترسمش للخادم، والحارس ده لو العنصر اتزرع في DOM بأي طريق. */
+    const photoBtn = $('qpPhoto');
+    if (photoBtn) photoBtn.addEventListener('click', () => $('qpPhotoIn').click());
     const delBtn = $('qpPhotoDel');
     if (delBtn) delBtn.addEventListener('click', async () => {
       /* I53: حذف صورة المخدوم لأمين الخدمة بس — الزر أصلًا ما بيترسمش للخادم،
@@ -625,11 +631,12 @@
         openProfile(id);
       } catch (er) { if (typeof toast === 'function') toast(er.message || 'تعذر حذف الصورة'); }
     });
-    $('qpPhotoIn').addEventListener('change', async e => { const f = e.target.files && e.target.files[0]; if (!f) return; try { const prev = s.photo; s.photo = await resizePhoto(f); if (typeof trySave === 'function' && !(await trySave())) { s.photo = prev; return; } if (typeof refreshAll === 'function') { try { refreshAll(); } catch (e2) {} } if (typeof toast === 'function') toast(resizePhoto.lastFace ? 'اتحفظت الصورة وقرّبت على الوجه' : 'اتحفظت الصورة (مفيش وجه واضح، اتقصت من النص)'); openProfile(id); } catch (er) { if (typeof toast === 'function') toast(er.message || 'تعذر حفظ الصورة'); } });
+    const photoIn = $('qpPhotoIn');
+    if (photoIn) photoIn.addEventListener('change', async e => { const f = e.target.files && e.target.files[0]; if (!f) return; if (!canAdmin()) { if (typeof toast === 'function') toast('تغيير الصورة لأمين الخدمة بس'); return; } try { const prev = s.photo; s.photo = await resizePhoto(f); if (typeof trySave === 'function' && !(await trySave())) { s.photo = prev; return; } if (typeof refreshAll === 'function') { try { refreshAll(); } catch (e2) {} } if (typeof toast === 'function') toast(resizePhoto.lastFace ? 'اتحفظت الصورة وقرّبت على الوجه' : 'اتحفظت الصورة (مفيش وجه واضح، اتقصت من النص)'); openProfile(id); } catch (er) { if (typeof toast === 'function') toast(er.message || 'تعذر حفظ الصورة'); } });
     $('qpFollow').addEventListener('click', () => { if (root.KTFollowup) KTFollowup.open(id, {}); });
     const roundLink = $('qpRound');
     if (roundLink && lastRound) roundLink.addEventListener('click', () => { dlg.close(); if (root.KTLink) root.KTLink.openRound(lastRound.id); });
-    $('qpEdit').addEventListener('click', () => { dlg.close(); if (typeof openStudentForm === 'function') openStudentForm(id); });
+    $('qpEdit').addEventListener('click', () => { if (!canAdmin()) { if (typeof toast === 'function') toast('تعديل البيانات لأمين الخدمة بس'); return; } dlg.close(); if (typeof openStudentForm === 'function') openStudentForm(id); });
     $('qpCard').addEventListener('click', () => { dlg.close(); previewCards([s]); });
   }
 

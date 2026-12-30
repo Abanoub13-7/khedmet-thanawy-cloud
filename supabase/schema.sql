@@ -169,6 +169,14 @@ create table public.kt_token_failures (
   src text default ''::text not null
 );
 
+create table public.kt_tombstones (
+  store text not null,
+  id text not null,
+  rev bigint default 0 not null,
+  deleted_at timestamp with time zone default now() not null,
+  deleted_by uuid
+);
+
 -- ============================ Constraints ============================
 alter table public.kt_admin_rate add constraint kt_admin_rate_pkey PRIMARY KEY (admin_uid);
 alter table public.kt_attendance add constraint kt_attendance_pkey PRIMARY KEY (id);
@@ -192,6 +200,7 @@ alter table public.kt_staging add constraint kt_staging_pkey PRIMARY KEY (batch,
 alter table public.kt_student_tokens add constraint kt_student_tokens_pkey PRIMARY KEY (student_id);
 alter table public.kt_student_tokens add constraint kt_student_tokens_token_key UNIQUE (token);
 alter table public.kt_students add constraint kt_students_pkey PRIMARY KEY (id);
+alter table public.kt_tombstones add constraint kt_tombstones_pkey PRIMARY KEY (store, id);
 
 -- ============================== Indexes ==============================
 -- (indexes backing PK/UNIQUE constraints are created by the constraints above)
@@ -227,6 +236,7 @@ alter table public.kt_staging enable row level security;
 alter table public.kt_student_tokens enable row level security;
 alter table public.kt_students enable row level security;
 alter table public.kt_token_failures enable row level security;
+alter table public.kt_tombstones enable row level security;
 
 create policy "kt_read_admin" on public.kt_attendance for select to authenticated
   using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
@@ -255,7 +265,7 @@ create policy "kt_read_admin" on public.kt_settings for select to authenticated
 create policy "kt_read_admin" on public.kt_students for select to authenticated
   using ((kt__role() = 'admin'::text) AND (NOT kt__is_test(id, data)));
 
--- RLS enabled with no policies (direct access denied; security-definer RPCs only): kt_admin_rate, kt_exam_attempts, kt_push_cfg, kt_push_subs, kt_staging, kt_student_tokens, kt_token_failures
+-- RLS enabled with no policies (direct access denied; security-definer RPCs only): kt_admin_rate, kt_exam_attempts, kt_push_cfg, kt_push_subs, kt_staging, kt_student_tokens, kt_token_failures, kt_tombstones
 
 -- ============================ Table grants ============================
 -- kt_admin_rate: RLS on and no policies (counter only through the security-definer RPC),
@@ -294,6 +304,10 @@ grant insert, select, update, delete on public.kt_pulse to anon;
 grant insert, select, update, delete on public.kt_pulse to authenticated;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_pulse to service_role;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_push_cfg to service_role;
+-- kt_tombstones: RLS on and no policies — the only writer is kt_apply (security-definer),
+-- so no direct access for public/anon/authenticated (migration 0031).
+revoke all on public.kt_tombstones from public, anon, authenticated;
+grant delete, insert, references, select, trigger, truncate, update on public.kt_tombstones to service_role;
 grant insert, select, update, delete, truncate, references, trigger, maintain on public.kt_push_subs to service_role;
 grant insert, select, update, delete on public.kt_round_items to anon;
 grant insert, select, update, delete on public.kt_round_items to authenticated;
@@ -354,6 +368,7 @@ declare
   -- ليكتب السيرفر سطر change_attendance بنفسه (meetingId -> {name,date,changes})
   reopen_changes jsonb := '{}'::jsonb; am jsonb; chg jsonb; mk text; mv jsonb;
   is_test_role boolean; kv_key text; ref text;
+  del_rev bigint;
 begin
   if auth.uid() is null then raise exception 'not authenticated'; end if;
   me_role := public.kt__role();
@@ -444,9 +459,17 @@ begin
     end if;
 
     if op->>'o' = 'clear' then
+      /* FIX-058 (b): المسح الكامل بيسيب أثر لكل صف بيمسحه. من غيره الاستعادة أو
+         التصفير بيمسح صفوف من غير أي سجل، وطابور جهاز تاني بيرجّعها. */
       if tbl in ('kt_settings', 'kt_metadata') then
         execute format('delete from public.%I where starts_with(key, ''test:'') = $1', tbl) using is_test_role;
       else
+        execute format('insert into public.kt_tombstones(store, id, rev, deleted_at, deleted_by)
+                        select $1, t.id, coalesce((to_jsonb(t)->>''rev'')::bigint, 0), now(), auth.uid()
+                        from public.%I t where public.kt__is_test(t.id, t.data) = $2
+                        on conflict (store, id) do update
+                          set rev = excluded.rev, deleted_at = now(), deleted_by = excluded.deleted_by', tbl)
+          using (op->>'s'), is_test_role;
         execute format('delete from public.%I where public.kt__is_test(id, data) = $1', tbl) using is_test_role;
       end if;
       touched := true;
@@ -470,11 +493,24 @@ begin
         kv_key := case when is_test_role then 'test:' || (op->>'id') else op->>'id' end;
         execute format('delete from public.%I where key = $1', tbl) using kv_key;
       else
+        /* FIX-058: الحذف بيسيب أثر — رقم النسخة اللي الصف كان عليها وقت المسح.
+           من غيره الكتابة اللي جاية من جهاز تاني بترجّع الصف من غير ما حد يعرف. */
+        del_rev := null;
+        execute format('select rev from public.%I where id = $1', tbl) into del_rev using (op->>'id');
         execute format('delete from public.%I where id = $1', tbl) using (op->>'id');
+        if del_rev is not null then
+          insert into public.kt_tombstones(store, id, rev, deleted_at, deleted_by)
+            values (op->>'s', op->>'id', del_rev, now(), auth.uid())
+            on conflict (store, id) do update
+              set rev = excluded.rev, deleted_at = now(), deleted_by = excluded.deleted_by;
+        end if;
       end if;
       touched := true;
 
     elsif op->>'o' = 'put' then
+      /* أي كتابة بتوصل هنا عدّت فحص kt_apply، فالأثر القديم لها بيتمسح — وإلا صف
+         حي (del + put في نفس الدفعة) تفضل كل كتابة عليه مرفوضة للأبد. */
+      delete from public.kt_tombstones where store = op->>'s' and id = op->>'id';
       if tbl in ('kt_settings','kt_metadata') then
         kv_key := case when is_test_role then 'test:' || (op->>'id') else op->>'id' end;
         execute format('insert into public.%I (key, value, updated_at) values ($1, $2, now())
@@ -570,7 +606,7 @@ begin
               if target is not null and target <> auth.uid() then
                 insert into public.kt_notifications (user_id, kind, title, body, meeting_id)
                   values (target, 'placed', 'اتحطيت في توزيعة اجتماع', mname || coalesce(E'\n' || nullif(public.kt__placement_text(d, psid),''), ''), op->>'id')
-                  on conflict (user_id, kind, meeting_id) where read_at is null
+                  on conflict (user_id, kind, meeting_id) where read_at is null and round_id = ''
                   do update set body = excluded.body, created_at = now();
               end if;
               target := null;
@@ -1542,6 +1578,33 @@ begin
       continue;
     end if;
 
+    /* FIX-058: الصف ده اتمسح على جهاز تاني. الكتابة اللي جاية من طابور جهاز
+       لسه شايف الصف القديم ما تعملوش من جديد — تترفض بالسبب، والعميل يعزلها
+       ويوري السبب. الاستعادة الصريحة (restore) هي الوحيدة اللي بتعدّي. */
+    /* الاستعادة الصريحة صلاحية أمين الخدمة وحساب الاختبار بس — الخادم ما يقدرش
+       يمسح أثر حذف ويعيد إنشاء صف بنفسه. */
+    if coalesce(op->>'restore','false') = 'true'
+       and coalesce(public.kt__role(), '') not in ('admin', 'test_admin') then
+      raise exception 'الاستعادة لأمين الخدمة بس';
+    end if;
+
+    if coalesce(op->>'o','') = 'put'
+       and coalesce(op->>'restore','false') <> 'true'
+       and tbl not in ('kt_settings', 'kt_metadata') then
+      select t.rev into cur_rev from public.kt_tombstones t
+        where t.store = op->>'s' and t.id = op->>'id';
+      if found then
+        /* نفس فحص الصلاحية اللي أي كتابة بتعدّي عليه — قبل بناء صف التعارض */
+        perform public.kt__conflict_guard(op, tbl, null);
+        conflicts := conflicts || jsonb_build_array(jsonb_build_object(
+          'store', op->>'s', 'id', op->>'id', 'rev', coalesce(cur_rev, 0),
+          'why', 'deleted-on-another-device',
+          'partial', true, 'fields', '[]'::jsonb, 'server', jsonb_build_object(),
+          'at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')));
+        continue;
+      end if;
+    end if;
+
     /* كارت اتقرأ بالـ QR: العميل بيبعت بصمة الرمز (مش الرمز نفسه)، والسيرفر بيتأكد إن الكارت
        بتاع نفس المخدوم قبل أي كتابة. الرمز نفسه عمره ما بيرجع في أي رد، ولا بيتخزن على جهاز
        الخادم — ده اللي بيخلّي كارنيه مخدوم ما يبقاش مفتاح دخول على جهاز حد تاني. */
@@ -2071,8 +2134,8 @@ revoke execute on function public.kt_notif_read(p_ids uuid[]) from public;
 grant execute on function public.kt_notif_read(p_ids uuid[]) to authenticated;
 grant execute on function public.kt_notif_read(p_ids uuid[]) to service_role;
 
--- kt_pull()
-CREATE OR REPLACE FUNCTION public.kt_pull()
+-- kt__pull_base()
+CREATE OR REPLACE FUNCTION public.kt__pull_base()
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -2168,6 +2231,129 @@ begin
                      from public.kt_metadata x
                     where x.key in ('dataVersion','migration'))
   );
+end $function$;
+revoke execute on function public.kt__pull_base() from public, anon, authenticated;
+grant execute on function public.kt__pull_base() to service_role;
+
+-- kt__pull_revs()
+CREATE OR REPLACE FUNCTION public.kt__pull_revs() RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  r text; sid text; grades text[]; is_test boolean; out jsonb := '{}'::jsonb;
+begin
+  if auth.uid() is null then raise exception 'not authenticated'; end if;
+  r := public.kt__role();
+  if r is null then raise exception 'no_profile'; end if;
+  if r not in ('admin', 'servant', 'test_admin') then raise exception 'unknown_role'; end if;
+  is_test := r = 'test_admin';
+
+  if r = 'servant' then
+    sid := public.kt__sid();
+    grades := public.kt__my_grades(sid);
+    out := out || coalesce((select jsonb_object_agg('students|' || s.id, s.rev)
+              from public.kt_students s
+             where not public.kt__is_test(s.id, s.data)
+               and ((s.data->>'grade') = any(grades) or public.kt__round_has(s.id, sid))), '{}'::jsonb);
+    out := out || coalesce((select jsonb_object_agg('servants|' || v.id, v.rev)
+              from public.kt_servants v
+             where not public.kt__is_test(v.id, v.data)), '{}'::jsonb);
+    out := out || coalesce((select jsonb_object_agg('meetings|' || m.id, m.rev)
+              from public.kt_meetings m
+             where not public.kt__is_test(m.id, m.data)), '{}'::jsonb);
+    out := out || coalesce((select jsonb_object_agg('rounds|' || rr.id, rr.rev)
+              from public.kt_rounds rr
+             where not public.kt__is_test(rr.id, rr.data)
+               and exists (select 1 from public.kt_round_items i
+                            where i.data->>'roundId' = rr.id
+                              and i.data->>'servantId' = sid
+                              and not public.kt__is_test(i.id, i.data))), '{}'::jsonb);
+    out := out || coalesce((select jsonb_object_agg('roundItems|' || i.id, i.rev)
+              from public.kt_round_items i
+             where not public.kt__is_test(i.id, i.data)
+               and i.data->>'servantId' = sid), '{}'::jsonb);
+    return out;
+  end if;
+
+  out := out || coalesce((select jsonb_object_agg('students|' || s.id, s.rev)
+            from public.kt_students s where public.kt__is_test(s.id, s.data) = is_test), '{}'::jsonb);
+  out := out || coalesce((select jsonb_object_agg('servants|' || v.id, v.rev)
+            from public.kt_servants v where public.kt__is_test(v.id, v.data) = is_test), '{}'::jsonb);
+  out := out || coalesce((select jsonb_object_agg('meetings|' || m.id, m.rev)
+            from public.kt_meetings m where public.kt__is_test(m.id, m.data) = is_test), '{}'::jsonb);
+  out := out || coalesce((select jsonb_object_agg('rounds|' || rr.id, rr.rev)
+            from public.kt_rounds rr where public.kt__is_test(rr.id, rr.data) = is_test), '{}'::jsonb);
+  out := out || coalesce((select jsonb_object_agg('roundItems|' || i.id, i.rev)
+            from public.kt_round_items i where public.kt__is_test(i.id, i.data) = is_test), '{}'::jsonb);
+  return out;
+end $function$;
+revoke execute on function public.kt__pull_revs() from public, anon, authenticated;
+grant execute on function public.kt__pull_revs() to service_role;
+
+-- kt_student_photo(p_id text)
+CREATE OR REPLACE FUNCTION public.kt_student_photo(p_id text) RETURNS jsonb
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare r text; sid text; g text[]; d jsonb; p text;
+begin
+  if auth.uid() is null then return jsonb_build_object('ok', false, 'reason', 'anon'); end if;
+  r := public.kt__role();
+  if r is null then return jsonb_build_object('ok', false, 'reason', 'no_profile'); end if;
+  select x.data into d from public.kt_students x where x.id = p_id;
+  if d is null then return jsonb_build_object('ok', false, 'reason', 'missing'); end if;
+  /* عزل المعمل: أمين الاختبار على صفوف الاختبار، وأي دور تاني على الصفوف الحقيقية */
+  if public.kt__is_test(p_id, d) then
+    if r <> 'test_admin' then return jsonb_build_object('ok', false, 'reason', 'scope'); end if;
+  else
+    if r = 'test_admin' then return jsonb_build_object('ok', false, 'reason', 'scope'); end if;
+    if r <> 'admin' then
+      sid := public.kt__sid();
+      if sid is null then return jsonb_build_object('ok', false, 'reason', 'scope'); end if;
+      g := public.kt__my_grades(sid);
+      /* coalesce مقصود: صف بلا صف دراسي، أو مصفوفة صفوف فيها null، بتخلّي = any(g) بـNULL
+         مش false، و«not NULL» بـNULL، وIF بتعتبر NULL مش متحققة — فالبوابة كانت بتتفتح
+         لخادم بره فصوله. التحقق لازم يبقى true صريح، مش «مش false». */
+      if not (coalesce((d->>'grade') = any(g), false) or coalesce(public.kt__round_has(p_id, sid), false)) then
+        return jsonb_build_object('ok', false, 'reason', 'scope');
+      end if;
+    end if;
+  end if;
+  p := d->>'photo';
+  if coalesce(p, '') = '' then return jsonb_build_object('ok', false, 'reason', 'none'); end if;
+  return jsonb_build_object('ok', true, 'photo', p);
+end $function$;
+revoke execute on function public.kt_student_photo(text) from public;
+revoke execute on function public.kt_student_photo(text) from anon;
+grant execute on function public.kt_student_photo(text) to authenticated;
+grant execute on function public.kt_student_photo(text) to service_role;
+
+-- kt_pull()
+CREATE OR REPLACE FUNCTION public.kt_pull() RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare v jsonb; r text; sid text; g text[]; pids jsonb;
+begin
+  v := public.kt__pull_base();
+  if v is null then return null; end if;
+  /* 0035: أسماء المخدومين اللي ليهم صورة في نطاق الخادم — أسماء بس، مفيش بايت صورة هنا */
+  r := public.kt__role();
+  if r = 'servant' then
+    sid := public.kt__sid();
+    g := public.kt__my_grades(sid);
+    select coalesce(jsonb_agg(x.id order by x.id), '[]'::jsonb) into pids
+      from public.kt_students x
+     where not public.kt__is_test(x.id, x.data)
+       and coalesce(x.data->>'photo', '') <> ''
+       and ((x.data->>'grade') = any(g) or public.kt__round_has(x.id, sid));
+    v := v || jsonb_build_object('photoIds', pids);
+  end if;
+  return v || jsonb_build_object('revs', public.kt__pull_revs());
 end $function$;
 revoke execute on function public.kt_pull() from public;
 grant execute on function public.kt_pull() to authenticated;
@@ -2368,8 +2554,8 @@ revoke execute on function public.kt_stage_commit(batch uuid) from public;
 grant execute on function public.kt_stage_commit(batch uuid) to authenticated;
 grant execute on function public.kt_stage_commit(batch uuid) to service_role;
 
--- kt_student_home(p_token text)
-CREATE OR REPLACE FUNCTION public.kt_student_home(p_token text)
+-- kt__student_home_base(p_token text)
+CREATE OR REPLACE FUNCTION public.kt__student_home_base(p_token text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -2435,10 +2621,48 @@ begin
     ), '[]'::jsonb)
   );
 end $function$;
-revoke execute on function public.kt_student_home(p_token text) from public;
-grant execute on function public.kt_student_home(p_token text) to anon;
-grant execute on function public.kt_student_home(p_token text) to authenticated;
-grant execute on function public.kt_student_home(p_token text) to service_role;
+revoke execute on function public.kt__student_home_base(text) from public;
+revoke execute on function public.kt__student_home_base(text) from anon;
+revoke execute on function public.kt__student_home_base(text) from authenticated;
+grant execute on function public.kt__student_home_base(text) to service_role;
+
+-- kt_student_home(p_token text)
+CREATE OR REPLACE FUNCTION public.kt_student_home(p_token text)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+declare
+  v jsonb; sid text; g text; nx jsonb;
+begin
+  v := public.kt__student_home_base(p_token);
+  if v is null or v ? 'error' then return v; end if;
+  sid := public.kt__student_by_token(p_token);
+  select s.data->>'grade' into g from public.kt_students s where s.id = sid;
+  select to_jsonb(m) into nx from (
+    select x.data->>'id' as id, x.data->>'date' as date, x.data->>'name' as name,
+           coalesce(x.data->>'startTime', '') as "startTime"
+      from public.kt_meetings x
+     where not public.kt__is_test(x.id, x.data)
+       and coalesce(x.data->>'status', '') <> 'cancelled'
+       and coalesce(x.data->>'lifecycle', '') not in ('completed', 'legacy_review', 'legacy_approved')
+       and (
+         coalesce(x.data->>'date', '') > to_char(now() at time zone 'Africa/Cairo', 'YYYY-MM-DD')
+         or (coalesce(x.data->>'date', '') = to_char(now() at time zone 'Africa/Cairo', 'YYYY-MM-DD')
+             and (coalesce(x.data->>'startTime', '') = ''
+                  or coalesce(x.data->>'startTime', '') >= to_char(now() at time zone 'Africa/Cairo', 'HH24:MI')))
+       )
+       and (coalesce(x.data->>'grade', '') = '' or x.data->>'grade' = g)
+     order by x.data->>'date', coalesce(x.data->>'startTime', ''), x.id
+     limit 1
+  ) m;
+  return v || jsonb_build_object('next', coalesce(nx, 'null'::jsonb));
+end $function$;
+revoke execute on function public.kt_student_home(text) from public;
+grant execute on function public.kt_student_home(text) to anon;
+grant execute on function public.kt_student_home(text) to authenticated;
+grant execute on function public.kt_student_home(text) to service_role;
 
 
 -- ---- الدوال دي كانت في الإنتاج ومش في المرآة — اتضافت في 0027 مع إعادة

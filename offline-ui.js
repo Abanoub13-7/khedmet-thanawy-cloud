@@ -10,6 +10,9 @@
   let wasOnline = navigator.onLine !== false;
 
   /* الشارة مش زينة: بتقول تاريخ آخر مزامنة وعدد اللي مستني، عشان اللي شغال يشوفهم وهو شغال */
+  function pendingCount() {
+    try { const info = root.KTData && root.KTData.pendingInfo ? root.KTData.pendingInfo() : null; return (info && info.count) || 0; } catch (_) { return 0; }
+  }
   function badgeText() {
     let at = '', n = 0;
     try { const info = root.KTData && root.KTData.pendingInfo ? root.KTData.pendingInfo() : null; n = (info && info.count) || 0; at = (info && info.snapshot && info.snapshot.at) || ''; } catch (_) { }
@@ -17,18 +20,23 @@
     if (at) { try { when = new Date(at).toLocaleString('ar-EG', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (_) { when = String(at).slice(0, 16); } }
     /* العدد قبل الوقت: في RTL القصّ بياكل الآخر، والعدد هو اللي بيهم اللي بيسجّل —
        فوقت آخر مزامنة هو اللي يتقصّ، مش عدد اللي مستني. */
-    return 'بدون إنترنت' + (n ? ' · ' + n + ' معلّق' : '') + (when ? ' · آخر مزامنة ' + when : '');
+    /* الشارة بتقول حالة الاتصال الحقيقية. «بدون إنترنت» والنت شغال جملة غلط على الشاشة،
+       ولو فيه شغل مستني والنت رجع فالصح «متصل · n معلّق» مش «بدون إنترنت». */
+    const on = navigator.onLine !== false;
+    return (on ? 'متصل' : 'بدون إنترنت') + (n ? ' · ' + n + ' معلّق' : '') + (when ? ' · آخر مزامنة ' + when : '');
   }
   function paint(first) {
     const on = navigator.onLine !== false;
     document.body.classList.toggle('is-offline', !on);
     const b = $('offlineBadge');
     if (b) {
-      b.hidden = on;
+      /* متصل ومفيش حاجة مستنية: الشارة تختفي. متصل وفيه شغل مستني: تفضل، وتقول الحقيقة. */
+      const queued = pendingCount();
+      b.hidden = on && queued === 0;
       const t = b.querySelector('span');
       /* النص بيتقص على الشاشات الضيقة عشان ما يوسّعش الصفحة، فالنص الكامل لازم يفضل متاح:
          في title للمتصفح، وبلمسة الشارة بتظهر في رسالة. آخر مزامنة هو سبب وجودها. */
-      if (!on) {
+      if (!b.hidden) {
         const full = badgeText();
         if (t) t.textContent = full;
         b.title = full;
@@ -117,6 +125,10 @@
   root.KTOffline = { status, fill, refreshStorage, storageLine, usage, persistState: () => persistState };
   addEventListener('online', () => paint(false));
   addEventListener('offline', () => paint(false));
+  /* الشارة بتتقري من الطابور، فلازم تتجدد لما الطابور يتغيّر — مش على أحداث الاتصال بس.
+     من غير السطرين دول: ثلاث حفظات والنت قاطع، والعدد على الشاشة بيفضل عند لحظة الانقطاع.
+     kt:pending بيتبعت من كل تغيير في الطابور، ومن مسار الإرسال نفسه بعد كل دفعة. */
+  addEventListener('kt:pending', () => paint(true));
   paint(true); refreshStorage();
   /* تحديث جديد للتطبيق: الملفات الجديدة تصبح جاهزة بعد إعادة الفتح */
   if ('serviceWorker' in navigator) {

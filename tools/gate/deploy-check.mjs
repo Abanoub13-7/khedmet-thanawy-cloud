@@ -11,11 +11,23 @@
  * Exit 0 only if everything matches. Nothing is written to the site.
  */
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ROOT } from './lib/harness.mjs';
 
 const SITE = process.env.KTGATE_SITE || 'https://khedmet-thanawy-cloud.vercel.app';
+
+/* The version/bytes rule runs here, in the deploy layer, so it is wired to something instead of
+   being a script someone has to remember. It is a child process because it exits on its own. */
+function versionBytesRule() {
+  try {
+    const out = execFileSync(process.execPath, [path.join(ROOT, 'tools/gate/check-deployed.mjs'), '--url', SITE, '--strict'], { encoding: 'utf8', timeout: 120000 });
+    return { ok: true, detail: out.trim().split('\n').slice(-1)[0] };
+  } catch (e) {
+    return { ok: false, detail: String((e && (e.stdout || e.message)) || e).slice(0, 300) };
+  }
+}
 const FILES = ['service-worker.js', 'index.html', 'cloud-config.js', 'roles.js', 'attendance.js', 'manifest.webmanifest'];
 
 const sha = buf => createHash('sha256').update(buf).digest('hex');
@@ -89,6 +101,12 @@ if (!chromium) {
     await ctx.close().catch(() => {});
     await browser.close().catch(() => {});
   }
+}
+
+/* the version/bytes rule, wired into the deploy layer rather than left as a script to remember */
+{
+  const r = versionBytesRule();
+  say(r.ok, 'the live bundle is the tree under its own version (version/bytes rule)', r.detail);
 }
 
 console.log(bad ? '\nDEPLOY CHECK RED' : '\nDEPLOY CHECK GREEN');

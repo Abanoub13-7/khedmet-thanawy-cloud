@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs';
 import vm from 'node:vm';
-import { ROOT, read, createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
+import { execFileSync } from 'node:child_process';
+import { ROOT, read, exists, createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
 
 const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
 const past = '2020-01-03';
@@ -37,6 +38,29 @@ function meeting(over = {}) {
 
 export async function runUnit() {
   const r = createRun('L2 unit');
+
+  /* I505: منح PUBLIC في الإنتاج وبس كان بيعدّي المقارنة وهو أوسع منح على الجدول.
+     الفحص بيشغّل سكربت الانحراف على تصديرين مصطنعين: واحد فيه PUBLIC على جدول والتاني لأ.
+     لازم يقول الأول ويقولش التاني — من غير الاتنين الفحص بيعدّي وهو مش بيميّز حاجة. */
+  r.check('I505', 'the drift comparison reports a PUBLIC grant that exists only in production, and stays quiet when it does not', () => {
+    const dir = fs.mkdtempSync('/tmp/kt-drift-');
+    const base = { functions: {}, triggers: {}, tables: ['kt_students'], rls: { kt_students: true }, policies: {}, maintain: [] };
+    const withPublic = Object.assign({}, base, { grants: { kt_students: ['authenticated', 'public'] }, grants_detail: { 'kt_students:authenticated': ['SELECT'] } });
+    const without = Object.assign({}, base, { grants: { kt_students: ['authenticated'] }, grants_detail: { 'kt_students:authenticated': ['SELECT'] } });
+    const run = (name, data) => {
+      const fx = dir + '/' + name + '.json';
+      fs.writeFileSync(fx, JSON.stringify(data));
+      try { return { out: execFileSync('node', ['tools/gate/check-schema-drift.mjs', fx], { cwd: ROOT, encoding: 'utf8' }), status: 0 }; }
+      catch (e) { return { out: String((e && e.stdout) || '') + String((e && e.stderr) || ''), status: (e && e.status) || 1 }; }
+    };
+    const a = run('with-public', withPublic);
+    const b = run('without-public', without);
+    const line = /DRIFT grant: kt_students production grants public, the repo does not/;
+    /* الخروج غير الصفري مش دليل: التصدير المصطنع بيفشل على اختلافات تانية كتير، فالفارق
+       الحقيقي هو السطر نفسه — موجود في الأول، غايب في التاني. */
+    const ok = line.test(a.out) && !line.test(b.out);
+    return { ok, detail: JSON.stringify({ withPublic: { found: line.test(a.out), status: a.status }, withoutPublic: { found: line.test(b.out), status: b.status } }) };
+  });
 
   /* ==================== مفيش توليد رموز ولا حفظ على فتح التطبيق (I348–I349)
      كان فيه مستمع kt:ready بيولّد رمز كارنيه لأي مخدوم رمزه مش بالشكل المتوقع، وبعدها
@@ -1637,6 +1661,27 @@ export async function runUnit() {
       return { ok: !got.rec, detail: JSON.stringify({ which: got.which, role: got.rec && got.rec.role }) };
     });
 
+    await runS('I479', 'a servant snapshot carries no member photo at all, and stays under the cap at the member limit', async () => {
+      store.clear();
+      /* ٤٥٬٠٠٠ = سقف الصورة في face-crop.js، و٦٣ = أقصى عدد مخدومين في الدفعة. اللقطة دي
+         مالهاش صورة خالص (الصورة بتتجاب عند الضغط)، فالفحص ده بيصرخ أول واحد لو حد رجّع
+         photo لقايمة الحجب أو ضافها للسجل. الحجم مع الصور كان ٣٫٧٩ م.ب مقابل سقف ٤ م.ب،
+         يعني الفرق مش كبير: من غير الفحص ده، رجوع الصورة بيعدّي هادي لحد ما اللقطة ترفض. */
+      const CAP = 45000, N = 63;
+      const students = [];
+      for (let i = 0; i < N; i++) students.push({ id: 'S' + i, name: 'مخدوم ' + i, grade: 'أولى ثانوي', phone: '0100000' + i, address: 'عنوان ' + i, notes: 'ملاحظة ' + i, examToken: 'T' + i, photo: 'data:image/jpeg;base64,' + 'A'.repeat(CAP) });
+      const attendance = [];
+      for (let i = 0; i < 3000; i++) attendance.push({ id: 'A' + i, studentId: 'S' + (i % N), meetingId: 'M' + (i % 60), status: 'present', at: '2026-01-01T00:00:00Z' });
+      const data = { version: 7, students, meetings: [], attendance, servants: [], auditLog: [], outreach: [], settings: {} };
+      const stripped = K.stripForRole('servant', data);
+      const carrying = stripped.students.filter(x => Object.prototype.hasOwnProperty.call(x, 'photo')).length;
+      const bytes = JSON.stringify(stripped).length;
+      const saved = await K.snapshotSave(rec('u-10', 'servant', { data: stripped }));
+      const cur = store.get('snapshot:u-10');
+      const onDisk = cur ? JSON.stringify(cur.data).length : 0;
+      return { ok: carrying === 0 && bytes < 4 * 1024 * 1024 && saved && saved.ok === true && onDisk === bytes, detail: JSON.stringify({ carrying, bytes, onDisk, saved }) };
+    });
+
     await runS('I106', 'a current snapshot with a corrupt shape falls back to the healthy previous one', async () => {
       store.clear();
       await K.snapshotSave(rec('u-9', 'admin'));
@@ -1702,13 +1747,16 @@ export async function runUnit() {
         state: store,
         async snapshotPersisted() { return { data: clone(store), meta: { migration: { status: 'complete', at: '2026-12-01T00:00:00Z' } } }; },
         async readAll() { return clone(store); },
-        async replaceAll(d) {
+        async replaceAll(d, meta, opts) {
           store.servants = clone(d.servants || []);
           store.students = clone(d.students || []);
           if (flags.corrupt && store.students[0]) store.students[0].name = 'اسم غلط';
           store.meetings = clone(d.meetings || []);
           store.attendance = stamped(clone(d.attendance || []));
-          store.auditLog = stamped(clone(d.auditLog || []));
+          /* REV-164: السجل ملحق — ما بيتمسحش وما بيتستبدلش بسجلات الملف، وبيتضاف له سطر
+             الاستعادة لو الجهة اللي بتستدعي كتبته. نفس اللي writeFull بيعمله. */
+          const e = opts && opts.restore && opts.restore.entry;
+          if (e) { const cp = stamped([clone(e)])[0]; const i = store.auditLog.findIndex(r => r && r.id === cp.id); if (i >= 0) store.auditLog[i] = cp; else store.auditLog.push(cp); }
           store.outreach = stamped(clone(d.outreach || []));
           store.settings = clone(d.settings || {});
           return { students: store.students.length, auditLog: store.auditLog.length };
@@ -1732,14 +1780,16 @@ export async function runUnit() {
       if (!parsed.ok) return { ok: false, detail: 'parse: ' + parsed.error };
       let res = null, err = null;
       try { res = await env.B.restore(parsed); } catch (e) { err = e; }
-      const stored = env.store.auditLog[0] || {};
+      /* REV-164: السجل ملحق — سطر الجهاز بيفضل، وسطر الاستعادة بيتضاف. الملف ما بيعيدش كتابته. */
+      const kept = env.store.auditLog.find(r => r && r.id === 'AU-1') || {};
+      const restoreLine = env.store.auditLog.find(r => r && r.eventType === 'restore') || {};
       return {
-        ok: !err && !!res && res.verified === true && env.store.auditLog.length === 1 && stored.recordedBy === 'ا.ابانوب اسحق',
-        detail: JSON.stringify({ err: err && err.message, verified: res && res.verified, stamped: stored.recordedBy || null }),
+        ok: !err && !!res && res.verified === true && env.store.auditLog.length === 2 && !!kept.id && !!restoreLine.id,
+        detail: JSON.stringify({ err: err && err.message, verified: res && res.verified, keptDeviceRow: !!kept.id, restoreLine: restoreLine.id || null, len: env.store.auditLog.length }),
       };
     });
 
-    await run('I45', 'the sentence he saw cannot come out of a stamp-only difference', async () => {
+    await run('I45', 'the stamp-only sentence cannot come out of a diff that is only the log line the restore appended', async () => {
       const env = backupEnv();
       const backup = await env.B.createBackup();
       const parsed = env.B.parseText(JSON.stringify(backup));
@@ -1755,7 +1805,12 @@ export async function runUnit() {
       const forbidden = /فشلت الاستعادة|تعذر التحقق|أُعيدت نسخة الأمان|أقسام مختلفة/.test(seen);
       return {
         ok: !messages.length && !!res && res.verified === true
-          && strictDiff.join(',') === 'auditLog,outreach' && serverDiff.length === 0 && !forbidden,
+          /* الاتنين لازم يبانوا مع بعض: diffParts لوحده لسه بيقول إن auditLog مختلف
+             (السجل ملحق)، والاستعادة نجحت لأن التحقق بتاعها هو اللي بيستثنيه ويطلب
+             سطر واحد بالمُعرّف بتاعه. لو حد شال الاستثناء من التحقق، res.verified مش هتتحقق. */
+          && strictDiff.join(',') === 'auditLog,outreach' && serverDiff.indexOf('auditLog') >= 0
+          && (env.store.auditLog || []).filter(r => r && r.eventType === 'restore').length === 1
+          && !forbidden,
         detail: JSON.stringify({ threw: seen.slice(0, 80), strictDiff, serverDiff, verified: res && res.verified }),
       };
     });
@@ -2797,6 +2852,7 @@ export async function runUnit() {
         ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach', 'rounds', 'roundItems', 'settings', 'metadata'].forEach(n => {
           st[n] = {
             clear: () => { calls.clear.push(n); const r = {}; Promise.resolve().then(() => { r.result = undefined; if (r.onsuccess) r.onsuccess(); }); return r; },
+            getAll: () => { const r = {}; Promise.resolve().then(() => { r.result = n === 'auditLog' ? (d.auditLog || []) : []; if (r.onsuccess) r.onsuccess(); }); return r; },
             put: rec => { calls.put.push(n); const r = {}; Promise.resolve().then(() => { r.result = rec; if (r.onsuccess) r.onsuccess(); }); return r; },
           };
         });
@@ -2812,9 +2868,50 @@ export async function runUnit() {
       const explicit = mkStores();
       await D.writeFull(explicit.st, d, { clearFirst: true });
       return {
-        ok: plain.calls.clear.length === 0 && plain.calls.put.indexOf('students') >= 0 && explicit.calls.clear.length === 9,
+        ok: plain.calls.clear.length === 0 && plain.calls.put.indexOf('students') >= 0 && explicit.calls.clear.length === 8 && explicit.calls.clear.indexOf('auditLog') < 0,
         detail: JSON.stringify({ defaultClears: plain.calls.clear, defaultPuts: plain.calls.put, explicitClears: explicit.calls.clear.length }),
       };
+    });
+
+    /* REV-164 (condition 1): سجل العمليات ملحق على أي مسار كتابة كاملة — استعادة أو
+       تصفير. ما بيتمسحش وما بتستبدلوش سجلات الملف؛ الاستعادة بتضيف سطر واحد بس. */
+    await runS('I434', 'a full replace never clears or rewrites the audit log, and a restore appends exactly one line', async () => {
+      const sb = makeSandbox({});
+      sb.toast = () => {};
+      load(sb, 'cloud-config.js');
+      load(sb, 'db.js');
+      load(sb, 'data-service.js');
+      const D = sb.KTData;
+      D.setAccountScope('u-1');
+      const mk = () => {
+        const calls = { clear: [], put: [] };
+        const st = {};
+        ['servants', 'students', 'meetings', 'attendance', 'auditLog', 'outreach', 'rounds', 'roundItems', 'settings', 'metadata'].forEach(n => {
+          st[n] = {
+            clear: () => { calls.clear.push(n); const r = {}; Promise.resolve().then(() => { r.result = undefined; if (r.onsuccess) r.onsuccess(); }); return r; },
+            getAll: () => { const r = {}; Promise.resolve().then(() => { r.result = n === 'auditLog' ? (d.auditLog || []) : []; if (r.onsuccess) r.onsuccess(); }); return r; },
+            put: rec => { calls.put.push(n + ':' + ((rec && rec.id) || '')); const r = {}; Promise.resolve().then(() => { r.result = rec; if (r.onsuccess) r.onsuccess(); }); return r; },
+          };
+        });
+        return { st, calls };
+      };
+      const d = {
+        students: [{ id: 'S1', name: 'أحمد', grade: 'أولى ثانوي', active: true }],
+        servants: [], meetings: [], attendance: [],
+        auditLog: [{ id: 'AU-old-1' }, { id: 'AU-old-2' }], outreach: [], rounds: [], roundItems: [], settings: {},
+      };
+      const entry = { id: 'AU-restore-abc', eventType: 'restore' };
+      const restore = mk();
+      await D.writeFull(restore.st, d, { clearFirst: true, restore: { entry } });
+      const reset = mk();
+      await D.writeFull(reset.st, d, { clearFirst: true });
+      const restoreLogPuts = restore.calls.put.filter(p => p.indexOf('auditLog:') === 0);
+      const resetLogPuts = reset.calls.put.filter(p => p.indexOf('auditLog:') === 0);
+      const ok = restore.calls.clear.indexOf('auditLog') < 0 && reset.calls.clear.indexOf('auditLog') < 0
+        && restore.calls.clear.indexOf('students') >= 0 && reset.calls.clear.indexOf('students') >= 0
+        && restoreLogPuts.length === 1 && restoreLogPuts[0] === 'auditLog:AU-restore-abc'
+        && resetLogPuts.length === 0;
+      return { ok, detail: JSON.stringify({ restoreClearsAudit: restore.calls.clear.indexOf('auditLog') >= 0, resetClearsAudit: reset.calls.clear.indexOf('auditLog') >= 0, restoreLogPuts, resetLogPuts }) };
     });
   }
 
@@ -5031,9 +5128,15 @@ export async function runUnit() {
         });
 
         r.check('I310', 'the tick row is built for a phone: the whole name is the tap target and the CSS sets a 44px+ row (a layout reading of the CSS and markup, not a browser pixel measurement)', () => {
-          const css = read('redesign.css');
+          /* the page's own stylesheet list, not a file name: a split that consolidates sheets must
+             not silently unhook this check from the rules it reads */
+          const sheetNames = [...read('index.html').matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)].map(m => m[1]);
+          const css = sheetNames.map(f => (exists(f) ? read(f) : '')).join('\n');
           const rowRule = /\.promo-tick\{[^}]*min-height:44px/.test(css);
-          const mobileRule = /@media \(max-width:480px\)\{[^}]*\.promo-tick\{min-height:48px/.test(css.replace(/\n/g, ''));
+          /* the split re-wraps every kept rule in its own @media block, so the spacing inside the
+             at-rule prelude is the writer's, not the check's. The condition and the declaration are
+             what the check is about; pinning the author's spacing made it fail on a faithful move. */
+          const mobileRule = /@media\s*\(\s*max-width\s*:\s*480px\s*\)\s*\{[^}]*\.promo-tick\{min-height:48px/.test(css.replace(/\n/g, ''));
           const boxSize = /\.promo-tick input\[type=checkbox\]\{[^}]*width:22px;height:22px/.test(css);
           const nameFlexes = /\.promo-tick-name\{[^}]*flex:1 1 auto/.test(css);
           const chipStays = /\.promo-tick \.chip\{[^}]*flex:0 0 auto/.test(css);
@@ -5041,7 +5144,8 @@ export async function runUnit() {
           /* الاسم جوّه label: الضغط على الاسم نفسه بيعلّم/يشيل، مش المربع الصغير بس */
           const labelled = /<label class="promo-tick[^"]*">\s*'?\s*\+?\s*'<input type="checkbox" data-tick=/.test(ui) || /<label class="promo-tick/.test(ui);
           const inputInside = ui.indexOf('<label class="promo-tick') < ui.indexOf('<input type="checkbox" data-tick=');
-          const precached = /'\.\/redesign\.css'/.test(read('service-worker.js'));
+          const swSrc = read('service-worker.js');
+          const precached = sheetNames.length > 0 && sheetNames.every(f => swSrc.includes("'./" + f + "'"));
           return { ok: rowRule && mobileRule && boxSize && nameFlexes && chipStays && labelled && inputInside && precached,
             detail: JSON.stringify({ rowRule, mobileRule, boxSize, nameFlexes, chipStays, labelled, inputInside, precached }) };
         });
@@ -5574,8 +5678,18 @@ export async function runUnit() {
           })();
           /* والرابط القديم بيفضل يفتح: العرض موجود في VALID_VIEWS (الراوتر بيقرا منه) */
           const hashRoute = /const value=params\.get\('view'\) \|\| raw;\s*\n\s*if\(VALID_VIEWS\.has\(value\)\)/.test(app);
-          const scripts = /promotion-service\.js/.test(html) && /promotion-ui\.js/.test(html);
-          const precached = /'\.\/promotion-service\.js', '\.\/promotion-ui\.js'/.test(sw);
+          /* من B2 الملفين بيتحمّلوا مع الشاشة (lazy.js) مش مع فتح التطبيق:
+             المطلوب إنهم في خريطة الشاشة، ومش في index.html ولا في التثبيت المسبق.
+             لو رجعوا للصفحة أو للـ SHELL يبقى التقسيم اتكسر من غير ما حد ياخد باله. */
+          const lazySrc = read('lazy.js');
+          const inMap = /promotion:\s*\[[^\]]*promotion-service\.js[^\]]*promotion-ui\.js/.test(lazySrc);
+          const scripts = inMap && !/promotion-service\.js/.test(html) && !/promotion-ui\.js/.test(html);
+          /* الفحص كان بيقرا الملف كله: أي ذكر للأسماء في العامل كان بيتحسب «مثبَّت مسبقًا».
+             من 2.11.64 الأسماء موجودة في VIEW_FILES (قايمة الملفات المسموح تخزينها وقت
+             الطلب) — وهي مش تثبيت مسبق. المطلوب هو إنهم مش في SHELL. */
+          const shellBlock = /const SHELL = \[([\s\S]*?)\];/.exec(sw);
+          const shellSrc = shellBlock ? shellBlock[1] : sw;
+          const precached = !/'(\.\/)?promotion-(service|ui)\.js'/.test(shellSrc);
           return { ok: inViews && view && noSideItem && noSheetItem && card && insideSettings && hashRoute && scripts && precached,
             detail: JSON.stringify({ inViews, view, noSideItem, noSheetItem, card, insideSettings, hashRoute, scripts, precached }) };
         });
@@ -5901,6 +6015,62 @@ export async function runUnit() {
       };
     });
   }
+  /* I441: the restore's own post-write check has to be driven by the REAL replaceAll.
+     Every other restore rig here stubs replaceAll, and that is how a successful restore came to
+     be announced as failed (Muse, 27 Dec, on 23aeedb): the real replaceAll keeps the device log
+     and appends the restore line, then compared that log against the file's own log exactly. The
+     fake below is IndexedDB only — data-service and backup-service are the real files. */
+  await run('I441', 'a restore through the real replaceAll verifies, and a restore line that never landed is refused', async () => {
+    const seed = {
+      servants: [{ id: 'V1', name: 'خادم', active: true }],
+      students: [{ id: 'S1', name: 'كيرلس', grade: 'تانية ثانوي', active: true }],
+      auditLog: [{ id: 'AU-old-1', eventType: 'login', timestamp: '2026-12-19T10:00:00.000Z', actor: 'خادم' }],
+    };
+    const parsed = {
+      ok: true, kind: 'v1',
+      data: { servants: [], students: [], meetings: [], attendance: [], auditLog: [], outreach: [], rounds: [], roundItems: [], settings: {} },
+      info: { backupSchemaVersion: 3, appVersion: '2.11.60', createdAt: '2026-12-27T10:00:00.000Z', dataVersion: 1, digests: null },
+      counts: { servants: 0, students: 0, meetings: 0, attendance: 0, distributions: 0, auditLog: 0, outreach: 0, rounds: 0, roundItems: 0, settings: 0 },
+      present: {},
+    };
+    const env = dropLogPut => {
+      const db = makeFakeDB(seed);
+      if (dropLogPut) {
+        const rows = db.tables.auditLog;
+        db.tables.auditLog = new Proxy(rows, {
+          get(t, p) {
+            if (p === 'push') return () => t.length;      /* the log write that never lands */
+            const v = Reflect.get(t, p);
+            return typeof v === 'function' ? v.bind(t) : v;
+          },
+        });
+      }
+      const sb = makeSandbox({ KTDB: db.DB, migrate: d => d });
+      load(sb, 'data-service.js');
+      load(sb, 'backup-service.js');
+      return { sb, B: sb.KTBackup, db };
+    };
+
+    const good = env(false);
+    let res = null, err = null;
+    try { res = await good.B.restore(parsed, { fileName: 'rig.json' }); } catch (e) { err = e; }
+    const ids = good.db.tables.auditLog.map(r => r.id);
+    const completes = !err && !!res && res.verified === true
+      && ids.includes('AU-old-1') && ids.filter(x => String(x).startsWith('AU-restore-')).length === 1;
+
+    const dropped = env(true);
+    let err2 = '';
+    try { await dropped.B.restore(parsed, { fileName: 'rig.json' }); } catch (e) { err2 = String(e && e.message); }
+    const ids2 = dropped.db.tables.auditLog.map(r => r.id);
+    const refused = /فشلت الاستعادة/.test(err2) && /سطر مفقود/.test(err2)
+      && !ids2.some(x => String(x).startsWith('AU-restore-'));
+
+    return {
+      ok: completes && refused,
+      detail: JSON.stringify({ verified: res && res.verified, restoreErr: err && String(err.message).slice(0, 140), log: ids, dropErr: err2.slice(0, 140), logAfterDrop: ids2 }),
+    };
+  });
+
       return r;
     })();
   }

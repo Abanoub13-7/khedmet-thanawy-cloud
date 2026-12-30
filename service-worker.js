@@ -12,7 +12,7 @@
    - واجهة التطبيق تفتح بدون نت، لكن البيانات نفسها على Supabase: القراءة والكتابة محتاجة نت.
    - لا يخزّن أي بيانات للمستخدم ولا أي طلب لـ Supabase (طرف خارجي لا يعترضه هذا الملف أصلًا).
    - عند إضافة/حذف ملف في SHELL أو تعديل أي ملف: غيّر VERSION لتحديث الكاش. */
-const VERSION = 'v1-2.11.51-cloud';
+const VERSION = 'v1-2.11.85-cloud';
 const CACHE = 'khedmet-thanawy-cloud-shell-' + VERSION;
 const DOC_MARK = 'kt-app-end';          // علامة آخر index.html — بنستخدمها للتأكد إن الصفحة كاملة
 const NAV_TIMEOUT = 6000;               // ميزانية الصفحة من الشبكة لما مفيش نسخة محفوظة (هيدرز + جسم)
@@ -20,27 +20,69 @@ const SUB_TIMEOUT = 6000;               // ميزانية أي ملف: بعده�
 const INSTALL_BATCH = 6;                // التثبيت على دفعات صغيرة، عشان ما يزنقش أول فتح على نت بطيء
 const SHELL_PREFIX = 'khedmet-thanawy-cloud-shell-';
 const SHELL = [
-  './index.html', './supabase.min.js', './cloud-config.js', './cloud-auth.js', './invite.js', './roles.js', './links.js', './notifications.js', './team-ui.js', './style.css', './redesign.css', './meetings.css', './identity.css', './students.css', './meetings-pro.css', './meetings-pro.js', './birthday-pro.css', './outreach-pro.css', './contest.css', './contest-service.js', './contest-ui.js', './contest-cert.js', './exam.css', './exam-ui.js', './app-lock.js', './drive-backup.js', './drive-backup.css', './app-lock.css', './weekly-dashboard.js', './followup.js', './followup.css', './rounds-ui.js', './rounds.css', './synaxarium/synaxarium-index.js', './synaxarium.js', './synaxarium.css', './ux-pass.css', './coptic-calendar.js', './coptic-ui.js', './coptic.css', './birthday-pro.js', './motion.js',
-  './db.js', './data-service.js', './drafts.js', './contacts.js', './contacts-ui.js', './people-service.js', './xlsx-export.js', './xlsx-import.js', './outreach-service.js', './outreach-ui.js', './outreach.css', './birthday-service.js', './birthday-ui.js', './birthday.css', './design-system.css', './shell.js', './backup-service.js',
-  './app.js', './attendance.js', './jsqr.js', './qr-gen.js', './pico.js', './resume.js', './face-crop.js', './cards-render.js', './qr-attendance.js', './students-ui.js', './plan.js', './settings-ui.js', './pw-eye.js', './pw-eye.css', './data-hub.js', './data-hub.css', './save-state.js', './pdf-loader.js', './ui.js', './main.js',
-  './dialogs.js', './manager-pin.js', './meeting-service.js', './meetings-ui.js', './regularity-ui.js', './reports-pdf.js',
-  './promotion-service.js', './promotion-ui.js',
-  './pdf.js', './offline-ui.js', './manifest.webmanifest',
-  /* ملفات نص السنكسار لكل شهر (synaxarium/synaxarium-mNN.js) مش في القايمة عن قصد: بتتحمّل أول مرة يتفتح فيها
-     يوم من الشهر، وبعدها بتتخزّن في الكاش تلقائيًا (نفس سياسة الملفات التانية). كده تثبيت التطبيق ما بيستناش 1.7 ميجا. */
+  /* ملفات الفتح: اللي التطبيق محتاجها عشان يفتح ويرسم أول شاشة. أي ملف مش هنا
+     بيتحمّل أول مرة يحتاجه (شاشة تتفتح، زرار يتضغط) وبيتخزّن وقتها في الكاش
+     تلقائيًا، لأن كل طلب GET من نفس الموقع بيتخزّن (شوف fetch تحت).
+     سبب التقسيم: ٦٧ سكربت كانت بتتحمّل مع أول فتح (٦٦١ ك.ب) قبل أي رسم. */
+  './index.html',
+  './dialogs.js', './supabase.min.js', './cloud-config.js', './db.js', './data-service.js', './drafts.js', './cloud-auth.js', './invite.js', './roles.js', './contacts.js', './people-service.js', './outreach-service.js', './birthday-service.js', './meeting-service.js', './manager-pin.js', './backup-service.js', './contacts-ui.js', './lazy.js', './app.js', './attendance.js', './settings-ui.js', './offline-ui.js', './app-lock.js', './links.js', './notifications.js', './ui.js', './shell.js', './pw-eye.js', './save-state.js', './main.js', './motion.js', './resume.js',
+  './base.css', './attendance.css', './dashboard.css',
+  './base.css', './attendance.css', './dashboard.css',
+  './base.css', './attendance.css', './dashboard.css',
+  './base.css', './attendance.css', './dashboard.css',
+  './base.css', './students.css', './attendance.css', './dashboard.css',
+  './manifest.webmanifest',
   './assets/fonts/cairo-arabic.woff2', './assets/fonts/cairo-latin.woff2',
   './assets/logo-khedmet-thanawy.png', './assets/logo-khedmet-thanawy-sm.png',
   './assets/icon-192.png'
-  /* أصول مش محتاجة عشان التطبيق يفتح، وشيلناها من التثبيت المسبق (كانت ~440 ك.ب بتتنزّل مع أول فتح):
-     facefinder.bin (قص الوش، 240 ك.ب)، وأيقونات 512/512-maskable/192-pwa (بتتحمّل وقت التثبيت من المتصفح)،
-     وبتتخزّن تلقائيًا في الكاش أول مرة تُستخدم. */
-  
-  /* صفحة المخدوم (student.html/student.js/student.css) مش في الكاش عن قصد: دي صفحة عامة بتتفتح على موبايل المخدوم
-     (مش بتسجّل الـ SW أصلًا)، وسيبها خارج الكاش يضمن إنها دايمًا بآخر نسخة من الشبكة على أجهزة الخدام. */
+  /* أصول مش محتاجة عشان التطبيق يفتح: facefinder.bin (قص الوش، ٢٤٠ ك.ب)،
+     وأيقونات 512/512-maskable/192-pwa، وملفات نص السنكسار لكل شهر، وصفحة المخدوم
+     (student.html/student.js/student.css) — كلها بتتخزّن تلقائيًا أول مرة تُستخدم. */
 ];
 
 /* ملفات بتتحمل عند الحاجة (مش وقت التثبيت) — بنحسبها في فحص «جاهز للعمل بدون نت» بس */
 const OPTIONAL = ['./pdf-assets.js'];
+
+/* ملفات الشاشات اللي بتتحمّل وقت الحاجة: العامل بيقبل يخزّنها لما الصفحة تطلب.
+   القائمة دي نسخة من خريطة lazy.js، وفي فحص في البوابة (I454) بيفشل لو اختلفوا. */
+const VIEW_FILES = [
+  'students-ui.js',
+  'face-view.js',
+  'xlsx-export.js',
+  'xlsx-import.js',
+  'cards-render.js',
+  'qr-gen.js',
+  'jsqr.js',
+  'qr-attendance.js',
+  'exam-ui.js',
+  'meetings-ui.js',
+  'meetings-pro.js',
+  'rounds-ui.js',
+  'plan.js',
+  'pdf-loader.js',
+  'pdf.js',
+  'reports-pdf.js',
+  'team-ui.js',
+  'pico.js',
+  'face-crop.js',
+  'regularity-ui.js',
+  'followup.js',
+  'birthday-ui.js',
+  'birthday-pro.js',
+  'outreach-ui.js',
+  'contest-service.js',
+  'contest-cert.js',
+  'contest-ui.js',
+  'data-hub.js',
+  'drive-backup.js',
+  'promotion-service.js',
+  'promotion-ui.js',
+  'weekly-dashboard.js',
+  'synaxarium/synaxarium-index.js',
+  'coptic-calendar.js',
+  'synaxarium.js',
+  'coptic-ui.js',
+];
 
 /* هل الصفحة المحفوظة كاملة؟ (وجود علامة النهاية في آخر الملف) */
 async function docIsComplete(res) {
@@ -255,6 +297,46 @@ self.addEventListener('message', e => {
 });
 
 
+
+/* الصفحة بتطلب من العامل إنه يخلّي ملفات شاشة اتفتحت دائمة على الجهاز.
+   السبب المقاس: في أول ثواني الجلسة الصفحة مش مسيطر عليها العامل، فملفات الشاشات
+   اللي بتتحمّل في الثواني دي ما بتوصلش للعامل أصلًا وما بتتخزّنش — شاشة تقيلة كانت
+   تفتح أونلاين وتقول «مش على الجهاز» أول ما النت يقطع. الطلب ده بيسدّ الفجوة. */
+self.addEventListener('message', e => {
+  const d = e.data || {};
+  if (d.type !== 'kt-cache-view' || !Array.isArray(d.urls)) return;
+  /* مش بنثق في اللي جاي: بنقبل بس ملفات الشاشات اللي التطبيق بيعلنها (VIEW_FILES)،
+     بنفس أصل الصفحة، وبنفس استثناء /data/ اللي في معالج الطلبات — البيانات الأولية
+     عمرها ما تدخل الكاش. */
+  const urls = [];
+  for (const u of d.urls) {
+    if (typeof u !== 'string' || urls.length >= 80) continue;
+    let parsed;
+    try { parsed = new URL(u); } catch (_) { continue; }
+    if (parsed.origin !== self.location.origin) continue;
+    if (/\/data\//.test(parsed.pathname)) continue;
+    const name = parsed.pathname.split('/').pop();
+    if (!VIEW_FILES.includes(name)) continue;
+    /* المسار الكامل مش نسبي: new Request('/x.js') بيرمي في المتصفح، وطلب الشبكة لازم يبقى مطلق */
+    if (!urls.includes(parsed.href)) urls.push(parsed.href);
+  }
+  if (!urls.length) return;
+  e.waitUntil((async () => {
+    try {
+      const cache = await caches.open(CACHE);
+      for (const u of urls) {
+        /* الفحص جوه اللوب زي مسار الطلبات: عامل اتبدّل في نص الكتابة ما يكمّلش يكتب
+           في كاش بايظ */
+        if (await isSuperseded()) return;
+        try {
+          if (await cache.match(u, { ignoreSearch: true })) continue;
+          const res = await fetchBounded(new Request(u, { credentials: 'same-origin' }), SUB_TIMEOUT);
+          if (res && res.ok && res.type === 'basic') await cache.put(u, res.clone());
+        } catch (_) { }
+      }
+    } catch (_) { }
+  })());
+});
 
 /* ---------- Web Push (باتش 1.2.0): تنبيه حقيقي حتى والتطبيق مقفول ---------- */
 self.addEventListener('push', e => {

@@ -13,7 +13,7 @@
 import http from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
-import { ROOT, createRun } from '../lib/harness.mjs';
+import { ROOT, createRun, read } from '../lib/harness.mjs';
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -125,6 +125,492 @@ async function coldOpenCase(browser, base, o) {
   } finally { try { await ctx.close(); } catch (_) { } }
 }
 
+/* A device that has never opened a screen, with the network cut for that screen's files.
+   Two silent paths shipped in 2.11.62 and neither said anything: the plans button on the
+   dashboard did nothing, and the dashboard's own late cards never arrived. This case drives
+   both through the real buttons and requires a note the user can read. */
+async function offlineNoteCase(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+  await ctx.route('**/*.supabase.co/**', r => r.abort());
+  await ctx.route('**/supabase.co/**', r => r.abort());
+  /* never downloaded on this device */
+  await ctx.route('**/plan.js*', r => r.abort());
+  await ctx.route('**/weekly-dashboard.js*', r => r.abort());
+  const p = await ctx.newPage();
+  try {
+    await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await p.waitForSelector('#dashboardView', { timeout: 20000 });
+    await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
+    const seeded = await p.evaluate(() => {
+      const st = window.KTData.state;
+      const t = new Date();
+      const friday = new Date(t.getTime() + 7 * 86400000);
+      /* «اليوم» عند التطبيق بتوقيت القاهرة، مش UTC (I319): التاريخ من toISOString كان
+         بيختلف يوم بين ٢٢:٠٠ و٢٤:٠٠ UTC. */
+      const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(friday);
+      st.meetings = [{ id: 'M-OFF', name: 'اجتماع', date: iso, type: 'weekly', status: 'upcoming', grade: '' }];
+      if (window.KTRole && window.KTRole.set) window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+      try { window.markAllDirty(); } catch (_) { }
+      window.go('dashboard');
+      return { meetings: st.meetings.length, date: iso };
+    });
+    await p.waitForTimeout(900);
+    const dashNote = await p.evaluate(() => {
+      const n = document.querySelector('#dashboardView .kt-lazy-note');
+      return n ? (n.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 140) : '';
+    });
+    const clicked = await p.evaluate(() => {
+      const b = document.getElementById('openNextPlan');
+      if (!b) return false;
+      b.click();
+      return true;
+    });
+    await p.waitForTimeout(1400);
+    const after = await p.evaluate(() => {
+      const n = document.querySelector('#plansView .kt-lazy-note') || document.getElementById('ktLazyNote-plans');
+      const active = document.querySelector('.view.active');
+      return {
+        planNote: n ? (n.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 140) : '',
+        active: active ? active.id : '',
+        body: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 200),
+      };
+    });
+    return { seeded, clicked, dashNote, ...after };
+  } finally { try { await ctx.close(); } catch (_) { } }
+}
+
+/* I458: offline, the settings storage card must say so at once. The card used to await
+   KTData.diagnostics(), which reads the cloud and never settles without a network, so it drew
+   nothing at all. With the fix it reads navigator.onLine and paints one honest line immediately;
+   the 2.5 s bound is only for a slow cloud. The timing matters: a card that appears after a
+   timeout has still failed the person looking at it. */
+async function offlineSettingsCase(browser, base) {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+  const p = await ctx.newPage();
+  try {
+    await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 });
+    await p.evaluate(async () => { try { await navigator.serviceWorker.ready; } catch (_) { } });
+    await p.evaluate(async () => { await window.go('settings'); });
+    await p.waitForTimeout(1200);
+    await ctx.setOffline(true);
+    await p.reload({ waitUntil: 'domcontentloaded', timeout: 30000 });
+    await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 });
+    const t0 = Date.now();
+    await p.evaluate(async () => { await window.go('settings'); });
+    let text = '';
+    let ms = 0;
+    for (let i = 0; i < 40; i++) {
+      text = await p.evaluate(() => { const b = document.getElementById('storageInfo'); return b ? (b.innerText || '').trim() : ''; });
+      if (text.includes('\u0645\u0634 \u0645\u062a\u0627\u062d \u0628\u062f\u0648\u0646 \u0646\u062a')) { ms = Date.now() - t0; break; }
+      await p.waitForTimeout(100);
+    }
+    const details = await p.evaluate(() => { const b = document.getElementById('storageInfo'); const d = b && b.querySelector('details'); return d ? (d.textContent || '') : ''; });
+    return { said: text.includes('\u0645\u0634 \u0645\u062a\u0627\u062d \u0628\u062f\u0648\u0646 \u0646\u062a'), ms, hasVersion: /\d+\.\d+\.\d+/.test(details), card: text.replace(/\s+/g, ' ').slice(0, 140) };
+  } finally { try { await ctx.close(); } catch (_) { } }
+}
+
+/* ---------- I460/I461: الامتحان الحقيقي من صفحة المخدوم ----------
+   student.js كله closure واحد من غير أي نقطة دخول مصدّرة، فالسؤال «الامتحان بيمشي
+   من أوله لآخره؟» ما ينفعش يتجاوب عليه بنداء دالة في sandbox: لازم الصفحة نفسها،
+   والأزرار الحقيقية، والسيرفر بيترد عليه على حدود الشبكة (نفس حدود التسجيل والدخول
+   اللي الطبقة دي بتشتغل عليها). الفحص بيحل امتحان كامل: يبدأ، يجاوب، الحفظ التلقائي
+   يوصل للسيرفر، يسلّم بالزرار، ويشوف درجته. والحالة التانية: الوقت بيخلص لوحده
+   فالصفحة بتسلّم من غير ما تسأل حد. */
+function studentExamCase(browser, base, o) {
+  const QUESTIONS = [
+    { text: 'عاصمة مصر هي؟', type: 'mcq', options: ['الإسكندرية', 'القاهرة', 'أسوان'], correct: 1 },
+    { text: 'الصلاة أهم من الدراسة', type: 'tf', options: ['صح', 'غلط'], correct: 0 },
+  ];
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const calls = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const req = route.request();
+      const u = new URL(req.url());
+      const name = (u.pathname.split('/rpc/')[1] || '').trim();
+      let body = null; try { body = req.postDataJSON(); } catch (_) { }
+      calls.push({ name, body });
+      let data = {};
+      if (name === 'kt_exam_active') data = { active: [] };
+      else if (name === 'kt_student_home') {
+        data = {
+          name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'عام', photo: null,
+          attendance: { present: 3, absent: 1, excused: 0, recent: [] },
+          exams: [{ id: 'E-1', title: 'امتحان الترم', count: QUESTIONS.length, durationMin: 10, status: 'open' }],
+          results: [],
+        };
+      } else if (name === 'kt_exam_start') {
+        data = { attemptId: 'A-GATE-1', title: 'امتحان الترم', durationMin: 10, secondsLeft: o.secondsLeft, questions: QUESTIONS, answers: {} };
+      } else if (name === 'kt_exam_save') data = { ok: true };
+      else if (name === 'kt_exam_submit') data = { score: 2, max: 2 };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const page = await ctx.newPage();
+    const dialogs = [];
+    page.on('dialog', async d => { dialogs.push(d.message()); if (o.dismiss) await d.dismiss(); else await d.accept(); });
+    const pageErrors = [];
+    page.on('pageerror', e => pageErrors.push(e.message));
+    const seen = { home: false, questions: 0, selected: 0, result: '', timer: '' };
+    const waitFor = async (fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (fn()) return true; await page.waitForTimeout(100); } return fn(); };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('[data-exam="E-1"]', { timeout: 10000 });
+      seen.home = true;
+      await page.click('[data-exam="E-1"]');
+      /* الظرف مقفول لحد الدوسة: الدوسة الأولى بتفتح الكارت (exam-card.open) وبتغيّر
+         نص الزر لـ«ابدأ الامتحان»، والدوسة التانية على نفس الزر بتطلع تأكيد البدء،
+         والتالتة على [data-go] هي اللي بتبدأ فعلًا. */
+      await page.waitForSelector('.exam-card.open', { timeout: 10000 });
+      await page.click('#examBtn');
+      await page.waitForSelector('.stu-confirm [data-go]', { timeout: 10000 });
+      seen.startLabel = await page.evaluate(() => { const b = document.getElementById('examBtn'); return b ? (b.textContent || '').trim() : ''; });
+      await page.click('.stu-confirm [data-go]');
+      await page.waitForSelector('.ex-q', { timeout: 10000 });
+      seen.questions = await page.$$eval('.ex-q', els => els.length);
+      for (const [q, opt] of o.pick) await page.click('.ex-opt[data-q="' + q + '"][data-o="' + opt + '"]');
+      seen.selected = await page.$$eval('.ex-opt.sel', els => els.length);
+      /* the label the button carries before anything is pressed: a cancel has to leave it as it was */
+      seen.btnBefore = await page.evaluate(() => { const b = document.getElementById('exSubmit'); return b ? (b.textContent || '').trim() : ''; });
+      /* الحفظ التلقائي (markDirty → flushSave بعد 1.2 ثانية) لازم يوصل السيرفر */
+      await waitFor(() => calls.some(c => c.name === 'kt_exam_save'), 6000);
+      seen.timer = await page.evaluate(() => (document.getElementById('exTimer') || {}).textContent || '');
+      if (o.auto) {
+        await waitFor(() => calls.some(c => c.name === 'kt_exam_submit'), (o.secondsLeft + 12) * 1000);
+      } else {
+        await page.click('#exSubmit');
+        if (o.dismiss) {
+          /* cancel: nothing should reach the server, and the page should come back to itself */
+          await page.waitForTimeout(1200);
+          seen.after = await page.evaluate(() => {
+            const b = document.getElementById('exSubmit');
+            return { questions: document.querySelectorAll('.ex-q').length, btn: b ? (b.textContent || '').trim() : '', disabled: b ? !!b.disabled : null };
+          });
+        } else {
+          await waitFor(() => calls.some(c => c.name === 'kt_exam_submit'), 8000);
+        }
+      }
+      await page.waitForTimeout(600);
+      seen.result = await page.evaluate(() => (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 160));
+      seen.timerAfter = await page.evaluate(() => (document.getElementById('exTimer') || {}).textContent || '');
+    } finally { try { await ctx.close(); } catch (_) { } }
+    const saves = calls.filter(c => c.name === 'kt_exam_save');
+    const submits = calls.filter(c => c.name === 'kt_exam_submit');
+    return {
+      seen, dialogs, pageErrors,
+      saveAnswers: saves.length ? (saves[saves.length - 1].body || {}).p_answers || {} : null,
+      submitAnswers: submits.length ? (submits[submits.length - 1].body || {}).p_answers || {} : null,
+      submitAttempt: submits.length ? (submits[submits.length - 1].body || {}).p_attempt_id || '' : '',
+    };
+  })();
+}
+
+/* الجملة اللي التطبيق بيقولها لما الشبكة ميتة: أي خطأ تاني في السيناريوهات دي معناه عيب مش سيناريو */
+const NET_SAID = /مفيش اتصال بالسيرفر|مشكلة في الاتصال بالسيرفر|تعذر الاتصال/;
+
+
+/* ---------- offline: الشارة والحفظ الشغال ----------
+   الحالتين دول مش قابلين للقياس من غير متصفح: الشارة نص على الشاشة بيتقري من الطابور،
+   و«حفظ شغال» حالة زمنية لازم الضغطة التانية تجيها وهي شغالة. */
+function offlineBusyCase(browser, base, o) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const hold = (o && o.holdMs) || 0;
+    const route = async r => { if (hold) await new Promise(x => setTimeout(x, hold)); return r.abort(); };
+    await ctx.route('**/*.supabase.co/**', route);
+    await ctx.route('**/supabase.co/**', route);
+    /* الجهاز مسجّل دخول من قبل: البوابة السحابية مش موضوع الفحص ده، والشبكة مقطوعة فمش هتقدر تتحقق */
+    await ctx.addInitScript(uid => {
+      let real;
+      Object.defineProperty(window, 'KTDB', {
+        configurable: true,
+        get() { return real; },
+        set(v) {
+          real = v;
+          try { v.session = () => Promise.resolve({ user: { id: uid, email: 'offline@example.test' }, expires_at: Math.floor(Date.now() / 1000) + 3600, access_token: 'x' }); } catch (_) { }
+        },
+      });
+      try {
+        localStorage.setItem('kt-session-uid-v1', uid);
+        localStorage.setItem('kt-account-scope-v1', uid);
+        localStorage.setItem('kt-me-cache-v1', JSON.stringify({ userId: uid, role: 'admin', name: 'admin', canManageAccounts: true }));
+      } catch (_) { }
+    }, 'u-offline-check');
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', e => errs.push(e.message));
+    const out = { errs };
+    try {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await ctx.setOffline(true);
+      await p.waitForSelector('#dashboardView', { timeout: 20000 });
+      await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
+      /* الحفظ الشغال حالة زمنية: بنبطّأ الحفظ نفسه بدل ما نستنى الشبكة، لأن الطابور بيحفظ
+         على الجهاز من غير شبكة أصلًا فالحفظ بيلحق يخلص قبل ما نقيس. */
+      if (hold) await p.evaluate(ms => {
+        const real = window.trySave;
+        window.trySave = async function () { await new Promise(r => setTimeout(r, ms)); return real.apply(this, arguments); };
+      }, hold);
+      await p.evaluate(() => {
+        const st = window.KTData.state;
+        const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        st.students = [
+          { id: 'S-OB1', name: 'مينا', grade: 'أولى ثانوي', active: true },
+          { id: 'S-OB2', name: 'كيرلس', grade: 'أولى ثانوي', active: true }
+        ];
+        st.meetings = [{ id: 'M-OB', name: 'اجتماع', date: iso, type: 'weekly', status: 'open', grade: '' }];
+        st.attendance = []; st.outreach = []; st.servants = [];
+        if (window.KTRole && window.KTRole.set) window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        try { window.markAllDirty(); } catch (_) { }
+        window.go('attendance');
+        window.KTAttendance.setMeeting('M-OB');
+        window.KTAttendance.render();
+      });
+      await p.waitForTimeout(500);
+      const badge = () => p.evaluate(() => {
+        const b = document.getElementById('offlineBadge');
+        const t = b && b.querySelector('span');
+        return { hidden: !!(b && b.hidden), text: t ? (t.textContent || '').replace(/\s+/g, ' ').trim() : '',
+          queued: (window.KTData && window.KTData.pendingInfo) ? (window.KTData.pendingInfo().count || 0) : -1 };
+      });
+      out.before = await badge();
+      out.steps = [];
+      const sids = ['S-OB1', 'S-OB2'];
+      for (let i = 0; i < 3; i++) {
+        await p.evaluate(sid => {
+          const b = document.querySelector('.att-row[data-sid="' + sid + '"] button[data-st="present"]');
+          if (b) b.click();
+        }, sids[i % 2]);
+        await p.waitForTimeout(120);
+        const btn = await p.evaluate(() => { const b = document.getElementById('attSaveBtn'); return { text: b ? (b.textContent || '').trim() : '', disabled: !!(b && b.disabled) }; });
+        await p.evaluate(() => { const b = document.getElementById('attSaveBtn'); if (b) b.click(); });
+        if (hold) {
+          await p.waitForTimeout(150);
+          out.busyBtn = await p.evaluate(() => { const b = document.getElementById('attSaveBtn'); return b ? (b.textContent || '').trim() : ''; });
+          /* الزر معطّل وهو بيحفظ، فالضغطة التانية مش بتوصل له — اللي بيوصل فعلًا هو علامة
+             جديدة أثناء الحفظ. لازم تفضل في الطابور وتتقال، مش تتفاجئ بعدين. */
+          await p.evaluate(() => {
+            const b = document.querySelector('.att-row[data-sid="S-OB2"] button[data-st="absent"]');
+            if (b) b.click();
+          });
+          await p.waitForTimeout(hold + 900);
+          out.lateToast = await p.evaluate(() => { const t = document.getElementById('toast'); return t ? (t.textContent || '').trim() : ''; });
+          out.latePending = await p.evaluate(() => (window.KTAttendance && window.KTAttendance.pendingCount) ? window.KTAttendance.pendingCount() : -1);
+        } else {
+          await p.waitForTimeout(700);
+        }
+        out.steps.push({ btn, badge: await badge() });
+      }
+      out.after = await badge();
+      /* رجوع النت: الشارة كانت بتفضل تقول «بدون إنترنت» والنت شغال. اللي بيهم: النص
+         يقول الحقيقة — متصل، وفيه شغل مستني — مش إن الشغل اترفع (ده مش من شغلنا هنا). */
+      if (o && o.onlineAfter) {
+        await ctx.setOffline(false);
+        await p.evaluate(() => { window.dispatchEvent(new Event('online')); });
+        await p.waitForTimeout(500);
+        out.onlineBadge = await badge();
+      }
+    } catch (e) { out.error = String((e && e.message) || e); }
+    try { await ctx.close(); } catch (_) { }
+    return out;
+  })();
+}
+
+
+/* ---------- I504: توزيع الوحدة أثناء حفظ شغال ----------
+   persist() بترجع false في حالتين: حفظ شغال، أو فشل حقيقي. الشاشة كانت بتقول «تعذر حفظ
+   التوزيع» في الأولى، أو ما تقولش حاجة خالص في «وزّع الوحدة». الفحص بيمسك حفظ شغال
+   (trySave متبطّأة) ويضغط مرتين، ويقرا اللي الخادم بيشوفه. */
+function roundsBusyCase(browser, base) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    await ctx.route('**/*.supabase.co/**', r => r.abort());
+    await ctx.route('**/supabase.co/**', r => r.abort());
+    await ctx.addInitScript(uid => {
+      let real;
+      Object.defineProperty(window, 'KTDB', {
+        configurable: true,
+        get() { return real; },
+        set(v) { real = v; try { v.session = () => Promise.resolve({ user: { id: uid, email: 'offline@example.test' }, expires_at: Math.floor(Date.now() / 1000) + 3600, access_token: 'x' }); } catch (_) { } },
+      });
+      try {
+        localStorage.setItem('kt-session-uid-v1', uid);
+        localStorage.setItem('kt-account-scope-v1', uid);
+        localStorage.setItem('kt-me-cache-v1', JSON.stringify({ userId: uid, role: 'admin', name: 'admin', canManageAccounts: true }));
+      } catch (_) { }
+    }, 'u-offline-check');
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', e => errs.push(e.message));
+    const out = { errs };
+    try {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.waitForSelector('#dashboardView', { timeout: 20000 });
+      await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
+      await p.evaluate(() => {
+        const st = window.KTData.state;
+        const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        st.students = [
+          { id: 'S-RB1', name: 'مينا', grade: 'أولى ثانوي', gender: 'ولد', active: true },
+          { id: 'S-RB2', name: 'بيشوي', grade: 'أولى ثانوي', gender: 'ولد', active: true },
+          { id: 'S-RB3', name: 'مارينا', grade: 'أولى ثانوي', gender: 'بنت', active: true }
+        ];
+        st.servants = [{ id: 'V1', name: 'خادم أول', active: true }];
+        st.rounds = [{ id: 'R1', name: 'جولة', from: iso, to: iso, status: 'open' }];
+        st.roundItems = [];
+        if (window.KTRole && window.KTRole.set) window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        try { window.markAllDirty(); } catch (_) { }
+        window.go('outreach');
+      });
+      await p.waitForTimeout(600);
+      out.opened = await p.evaluate(() => {
+        const b = document.querySelector('[data-rd-open="R1"]');
+        if (!b) return false;
+        b.click();
+        return true;
+      });
+      await p.waitForTimeout(500);
+      out.hasFill = await p.evaluate(() => !!document.querySelector('[data-rd-fill]'));
+      if (out.hasFill) {
+        await p.evaluate(() => {
+          /* وحدتين: ولاد وبنات. الأولى بتتحفظ (والحفظ متبطّأ)، والتانية بتتضغط وهي شغالة */
+          document.querySelectorAll('[data-rd-unit-sv]').forEach(sel => { sel.value = 'V1'; });
+          window.__toasts = []; window.__saves = 0;
+          const t = document.getElementById('toast');
+          if (t) new MutationObserver(() => { const x = (t.textContent || '').trim(); if (x) window.__toasts.push(x); }).observe(t, { childList: true, characterData: true, subtree: true });
+          const real = window.trySave;
+          window.trySave = async function () { window.__saves++; await new Promise(r => setTimeout(r, 1500)); return real.apply(this, arguments); };
+        });
+        const readToast = () => p.evaluate(() => { const t = document.getElementById('toast'); return t ? (t.textContent || '').replace(/\s+/g, ' ').trim() : ''; });
+        out.unitCount = await p.evaluate(() => document.querySelectorAll('[data-rd-fill]').length);
+        await p.evaluate(() => { const bs = document.querySelectorAll('[data-rd-fill]'); if (bs[0]) bs[0].click(); });
+        await p.waitForTimeout(200);
+        out.firstToast = await readToast();
+        await p.evaluate(() => { const bs = document.querySelectorAll('[data-rd-fill]'); if (bs[1]) bs[1].click(); });
+        await p.waitForTimeout(250);
+        out.secondToast = await readToast();
+        await p.waitForTimeout(2200);
+        out.items = await p.evaluate(() => (window.KTData.state.roundItems || []).length);
+        out.toasts = await p.evaluate(() => window.__toasts || []);
+        out.saves = await p.evaluate(() => window.__saves || 0);
+      }
+    } catch (e) { out.error = String((e && e.message) || e); }
+    try { await ctx.close(); } catch (_) { }
+    return out;
+  })();
+}
+
+/* ---------- I462: التطبيق رجع للمقدمة، والشغل اللي على الجهاز لازم يطلع ----------
+   التطبيق في الخلفية بيضيّع حدث online، وتيمر إعادة المحاولة مش بيشتغل وهو متجمّد،
+   فالشغل اللي اتسجل من غير نت بيفضل على الجهاز. الفحص بيعمل ده على صفحة حقيقية:
+   يفتح التطبيق على نسخة محفوظة (الطريق اللي الخادم بيسلكه فعلًا)، يعدّل وهو مقفول
+   عن السيرفر، يستنى لحد ما تكون إعادة المحاولة التلقائية بعيدة (15 ثانية)، وبعدين
+   يرجّع التطبيق للمقدمة والنت شغّال — والسيرفر لازم يستقبل العملية. الخادم (servant)
+   مقصود: مسار app.js بيرجع بدري لغير الأمين، فالمسار الوحيد اللي بيشتغل هنا هو
+   مسار save-state نفسه. */
+function foregroundResyncCase(browser, base) {
+  const WINDOW_MS = 4000;   /* مدة الرصد بعد الرجوع */
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    let online = false;
+    const server = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const req = route.request();
+      const u = new URL(req.url());
+      const name = (u.pathname.split('/rpc/')[1] || u.pathname).trim();
+      if (!online) { server.push({ name, blocked: true }); return route.abort(); }
+      let body = null; try { body = req.postDataJSON(); } catch (_) { }
+      server.push({ name, blocked: false, body });
+      const data = name === 'kt_apply' ? { ok: true, ops: 1, revs: [] }
+        : name === 'kt_pull' ? { students: [], servants: [], meetings: [], attendance: [], outreach: [], rounds: [], roundItems: [], auditLog: [], settings: {} }
+          : {};
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const uid = 'u-resync-check';
+    await ctx.addInitScript(({ uid }) => {
+      /* الدخول والسيرفر حدود الطبقة دي: مفيش Supabase حقيقي هنا، فالجلسة بترد على
+         getSession زي ما coldOpenCase بيعمل مع KTDB.session — والباقي كود التطبيق. */
+      const wrap = c => {
+        const sess = { access_token: 'tok', token_type: 'bearer', expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: { id: uid, email: 'offline@example.test', aud: 'authenticated', role: 'authenticated' } };
+        try { c.auth.getSession = async () => ({ data: { session: sess }, error: null }); } catch (_) { }
+        const realRpc = c.rpc.bind(c);
+        window.__rpc = [];
+        c.rpc = (n, a) => { try { window.__rpc.push(n); } catch (_) { } return realRpc(n, a); };
+        return c;
+      };
+      let real;
+      Object.defineProperty(window, 'supabase', {
+        configurable: true,
+        get() { return real; },
+        set(v) { real = v; if (v && typeof v.createClient === 'function') { const rc = v.createClient.bind(v); v.createClient = (...args) => wrap(rc(...args)); } },
+      });
+      /* الخلفية: العلامة اللي المتصفح بيقراها من غير ما الصفحة تتقفل. الحدث نفسه حقيقي. */
+      window.__HIDDEN = false;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__HIDDEN });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (window.__HIDDEN ? 'hidden' : 'visible') });
+    }, { uid });
+    const page = await ctx.newPage();
+    const seen = {};
+    try {
+      await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('#dashboardView', { timeout: 15000 });
+      await page.evaluate(async ({ uid }) => {
+        const me = { userId: uid, role: 'servant', servantId: 'V1', name: 'خادم أول', canManageAccounts: false };
+        localStorage.setItem('kt-session-uid-v1', uid);
+        localStorage.setItem('kt-account-scope-v1', uid);
+        localStorage.setItem('kt-me-cache-v1', JSON.stringify(me));
+        await window.KTDB.snapshotSave({
+          uid, role: 'servant', me, at: new Date().toISOString(), appVersion: 'gate', dataVersion: 8, counts: { students: 1 },
+          data: { version: 8, students: [{ id: 'S-1', name: 'مينا', grade: 'أولى ثانوي', active: true }], meetings: [], servants: [{ id: 'V1', name: 'خادم أول', active: true }], attendance: [], outreach: [], settings: {}, auditLog: [] },
+        });
+      }, { uid });
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 });
+      seen.boot = await page.evaluate(() => ({
+        admin: window.KTRole.isAdmin(), saveState: !!document.getElementById('saveState'),
+        students: (window.KTData.state.students || []).length,
+      }));
+      /* تعديل حقيقي على الجهاز والسيرفر مقفول: بيتحفظ في الطابور، مش بيضيع */
+      seen.edit = await page.evaluate(async () => {
+        window.KTData.state.students[0].name = 'مينا بعد التعديل';
+        try { window.markAllDirty(); } catch (_) { }
+        const r = await window.KTData.commitQueued();
+        return { ok: !!(r && r.ok), kind: (r && r.kind) || '', count: window.KTData.pendingInfo().count, bar: ((document.getElementById('saveState') || {}).textContent || '').slice(0, 90) };
+      });
+      /* نستنى لحد ما إعادة المحاولة التلقائية تبقى بعيدة (تاني محاولة عند 5 ثواني، اللي بعدها 15)،
+         وإلا الفحص ما بيثبتش إن اللي بعت هو الرجوع للمقدمة مش التيمر. */
+      const t0 = Date.now();
+      while (Date.now() - t0 < 14000) {
+        const r = await page.evaluate(() => (window.KTData.retryState ? window.KTData.retryState() : null));
+        if (r && r.tries >= 2) break;
+        await page.waitForTimeout(250);
+      }
+      seen.beforeReturn = await page.evaluate(() => ({ count: window.KTData.pendingInfo().count, retry: window.KTData.retryState ? window.KTData.retryState() : null }));
+      seen.windowMs = WINDOW_MS;
+      seen.sentWhileOffline = server.filter(c => c.name === 'kt_apply' && !c.blocked).length;
+      online = true;
+      await page.evaluate(() => { window.__rpc = []; });
+      const t1 = Date.now();
+      await page.evaluate(() => { window.__HIDDEN = true; document.dispatchEvent(new Event('visibilitychange')); window.__HIDDEN = false; document.dispatchEvent(new Event('visibilitychange')); });
+      let flushedMs = -1;
+      /* نافذة الرصد: أي إرسال جوّاها لازم يكون من مسار الرجوع مش من التيمر — والخطوة
+         بتتأكد من العلاقة دي بنفسها (بتقرا BACKOFF_MS الحقيقي من data-service.js). */
+      for (let i = 0; i < Math.round(WINDOW_MS / 100); i++) {
+        if (server.some(c => c.name === 'kt_apply' && !c.blocked)) { flushedMs = Date.now() - t1; break; }
+        await page.waitForTimeout(100);
+      }
+      await page.waitForTimeout(500);
+      seen.return = {
+        flushedMs,
+        pending: await page.evaluate(() => window.KTData.pendingInfo().count),
+        bar: await page.evaluate(() => ((document.getElementById('saveState') || {}).textContent || '').trim()),
+        sent: server.filter(c => c.name === 'kt_apply' && !c.blocked).map(c => JSON.stringify(c.body || {}).slice(0, 300)),
+      };
+    } finally { try { await ctx.close(); } catch (_) { } }
+    return seen;
+  })();
+}
+
 /* opts.only: قائمة IDs لتشغيل جزء من الطبقة محليًا أثناء التطوير.
    السكربت في CI بينادي من غير أي باراميتر، فبتشتغل كلها. */
 export async function runBrowser(opts = {}) {
@@ -149,6 +635,18 @@ export async function runBrowser(opts = {}) {
     await ctx.route('**/supabase.co/**', route => route.abort());
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(e.message));
+
+    /* الشاشات بقت بتتحمّل وقت الحاجة (lazy.js). الجهاز اللي استخدم التطبيق شوية بيبقى عنده
+       ملفات كل الشاشات، وده اللي الفحوصات دي بتفترضه: كل صفحة بتفتح الشاشات مرة واحدة
+       من نفس مسار الإنتاج (KTLoad.need)، مش بتحميل خاص بالاختبار. */
+    const loadAllViews = async (p) => p.evaluate(async () => {
+      if (!window.KTLoad || !window.KTLoad._map) return [];
+      const done = [];
+      for (const v of Object.keys(window.KTLoad._map)) {
+        try { await window.KTLoad.need(v); done.push(v); } catch (_) { }
+      }
+      return done;
+    });
 
     const step = async (id, label, fn) => {
       if (only && !only.has(id)) return true;
@@ -187,7 +685,12 @@ export async function runBrowser(opts = {}) {
     });
 
     /* ---------- 2.11.9: الروابط السبعة وإصلاح البدء البارد ---------- */
-    const linkPage = async (p) => { await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 }); await p.waitForSelector('#dashboardView', { timeout: 15000 }); };
+    const linkPage = async (p) => {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
+      await loadAllViews(p);
+    };
     const seedLinks = async (p, role) => p.evaluate((role) => {
       const st = window.KTData.state;
       const mk = (id, name, grade, num) => ({ id, name, grade, active: true, gender: 'ولد', education: '', notes: '', address: '',
@@ -543,6 +1046,227 @@ export async function runBrowser(opts = {}) {
       };
     });
 
+    /* ---------- 2.11.75: صف مستني قرار مش «اتحفظ» ----------
+       الحالة اللي بتضيّع شغل: السيرفر يرفض تعديل، والعميل يسيب قيمته على الجهاز. قبل الإصلاح
+       كان أي حفظ بعد كده بيرجع «تم» من غير ما يبعت الصف، فالخادم يشوف «اتحفظ» والسيرفر ما شافهوش. */
+    const conflictHarness = async (p, opt = {}) => {
+      /* كل هارنس بيسجّل معترض على نفس العنوان: من غير ما نشيل اللي قبله، الفحص اللي بعده
+         بيبعت لمعترض قديم و«bodies» بتاعه يفضل فاضي — وده كان بيخلّي الفحص يبان أحمر مرة
+         وأخضر مرة على نفس الكود. */
+      try { await p.unroute('**/rest/v1/rpc/kt_apply'); } catch (_) { }
+      await p.addInitScript(() => {
+        try {
+          const now = Math.floor(Date.now() / 1000);
+          localStorage.setItem('sb-ljucxyyfyuyybrlvhawm-auth-token', JSON.stringify({
+            access_token: 'gate-token', token_type: 'bearer', expires_in: 3600, expires_at: now + 3600,
+            refresh_token: 'gate-refresh',
+            user: { id: 'u-gate', aud: 'authenticated', role: 'authenticated', email: 'gate@test' },
+          }));
+        } catch (_) { }
+      });
+      await linkPage(p);
+      /* مخازن الحساب (الطابور، المرفوض، أرقام النسخ، اللقطة) بتعيش على نفس الأصل، فالفحص
+         اللي بعده كان بيشوف شغل اللي قبله. بنفضّيها مرة ونعيد الفتح، فكل هارنس يبدأ نضيف. */
+      await p.evaluate(() => {
+        try {
+          Object.keys(localStorage).forEach(k => {
+            if (/^(kt-rejected-writes-v1|kt-pending-writes-v1|kt-row-revs-v1|queue:|snapshot:|kt-scan-hash-v1)/.test(k)) localStorage.removeItem(k);
+          });
+        } catch (_) { }
+      });
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      const bodies = [];
+      let conflicted = false;
+      const rev = opt.rev || 7;
+      const why = opt.why || 'field';
+      const target = opt.target || 'S1';
+      const kind = opt.del ? 'del' : 'put';
+      await p.route('**/rest/v1/rpc/kt_apply', async route => {
+        const body = route.request().postData() || '';
+        bodies.push(body);
+        let report = { ok: true, applied: 1, revs: [], conflicts: [], ignored: [], unknownBase: [] };
+        try {
+          const j = JSON.parse(body);
+          const ops = Array.isArray(j.ops) ? j.ops : [];
+          const hit = ops.find(o => o && o.s === 'students' && String(o.id) === target && String(o.o || 'put') === kind);
+          if (hit && !conflicted) {
+            conflicted = true;
+            report = {
+              ok: true, applied: Math.max(0, ops.length - 1), revs: [], ignored: [], unknownBase: [],
+              conflicts: [{
+                store: 'students', id: target, rev, why,
+                partial: true, fields: why === 'field' ? ['photo'] : [], readable: why === 'field' ? 1 : 0,
+                server: why === 'field' ? { id: target, photo: '' } : {},
+                at: '2026-12-29T12:00:00Z',
+              }],
+            };
+          }
+        } catch (_) { }
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(report) });
+      });
+      const firstSave = await p.evaluate(async (o) => {
+        const st = window.KTData.state;
+        if (o.del) {
+          /* الحذف بيتولد من فرق بين الذاكرة واللقطة، فلازم الصف يبقى في اللقطة الأول */
+          await window.KTData.commitQueued();
+          const i = st.students.findIndex(x => x.id === o.target);
+          if (i >= 0) { st.students.splice(i, 1); window.KTData.markDelete && window.KTData.markDelete('students', o.target); }
+          const r = await window.KTData.commitQueued();
+          const info = window.KTData.pendingInfo();
+          return { ok: !!(r && r.ok), kind: (r && r.kind) || '', conflicts: (r && r.conflicts) || 0, rejected: info.rejected, lastRejected: info.lastRejected, rowGone: !st.students.find(x => x.id === o.target) };
+        }
+        const s = st.students.find(x => x.id === o.target);
+        s.photo = o.photo;
+        const r = await window.KTData.commitQueued();
+        const info = window.KTData.pendingInfo();
+        return { ok: !!(r && r.ok), kind: (r && r.kind) || '', conflicts: (r && r.conflicts) || 0, rejected: info.rejected, lastRejected: info.lastRejected };
+      }, { del: !!opt.del, target, photo: opt.photo || 'data:image/png;base64,QUFBQQ==' });
+      return { bodies, firstSave, rev, target, why };
+    };
+
+    await step('I470', 'a refused edit leaves memory on the server value, survives an unrelated save, the foreground autosave, and a reopen, and never rides out', async p => {
+      const h = await conflictHarness(p);
+      const adopted = await p.evaluate(() => {
+        const s1 = window.KTData.state.students.find(x => x.id === 'S1');
+        return { photo: (s1 && s1.photo) || '', rejected: window.KTData.pendingInfo().rejected };
+      });
+      const unrelated = await p.evaluate(async () => {
+        const st = window.KTData.state;
+        st.students.find(x => x.id === 'S2').name = 'مريم بعد التعديل';
+        const ok = await window.trySave();
+        document.dispatchEvent(new Event('visibilitychange'));
+        await new Promise(r => setTimeout(r, 400));
+        const ok2 = await window.trySave();
+        return { ok, ok2, rejected: window.KTData.pendingInfo().rejected, bar: (document.getElementById('saveState') || {}).textContent || '' };
+      });
+      /* إعادة فتح: نسخة محفوظة على الجهاز، والكارت في التخزين — الصف في الذاكرة هو نسخة السيرفر،
+         فأول حفظ بعد الفتح ما يمسحش الكارت ولا يبعت حاجة عنه. */
+      const reopen = await p.evaluate(async () => {
+        try { await window.KTData.saveSnapshot('gate'); } catch (_) { }
+        return true;
+      });
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const after = await p.evaluate(async () => {
+        const before = window.KTData.pendingInfo().rejected;
+        const st = window.KTData.state;
+        /* تعديل على صف تاني خالص — الصف اللي عليه الكارت ما يتلمسش */
+        let s2 = st.students.find(x => x.id === 'S2');
+        if (!s2) { s2 = { id: 'S2', name: 'مريم', grade: 'أولى ثانوي', active: true }; st.students.push(s2); }
+        s2.name = 'اسم بعد الفتح';
+        const ok = await window.trySave();
+        return { before, ok, rejected: window.KTData.pendingInfo().rejected };
+      });
+      const leaked = h.bodies.slice(1).some(b => {
+        try { const j = JSON.parse(b); return (j.ops || []).some(o => o && o.s === 'students' && String(o.id) === 'S1'); } catch (_) { return false; }
+      });
+      return {
+        ok: h.firstSave.conflicts === 1 && h.firstSave.rejected === 1
+          && adopted.photo === '' && adopted.rejected === 1
+          && unrelated.ok === true && unrelated.rejected === 1 && /رفض/.test(unrelated.bar)
+          && reopen === true && after.before === 1 && after.rejected === 1
+          && !leaked,
+        detail: JSON.stringify({ first: h.firstSave, adopted, unrelated, after, leaked, bodies: h.bodies.length }),
+      };
+    });
+
+    await step('I471', 'after a reopen «خلّي نسختي» sends the card value on the card revision, and «خلّي نسخته» keeps the server value and writes nothing', async p => {
+      const h = await conflictHarness(p);
+      await p.evaluate(async () => { try { await window.KTData.saveSnapshot('gate'); } catch (_) { } });
+      await p.reload({ waitUntil: 'domcontentloaded' });
+      await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      const mine = await p.evaluate(async () => {
+        const id = window.KTData.rejectedInfo()[0].id;
+        const retry = window.KTData.retryRejected
+          || (async (ids) => { window.KTData.requeueRejected(ids); return window.KTData.flushPending(); });
+        const r = await retry([id]);
+        return { ok: !!(r && r.ok), rejected: window.KTData.pendingInfo().rejected, pending: (r && r.pending) || 0, photo: (window.KTData.state.students.find(x => x.id === 'S1') || {}).photo || '' };
+      });
+      const sentMine = h.bodies.slice(1).map(b => { try { return JSON.parse(b); } catch (_) { return null; } })
+        .flatMap(j => (j && Array.isArray(j.ops) ? j.ops : []))
+        .find(o => o && o.s === 'students' && String(o.id) === 'S1');
+      const h2 = await conflictHarness(p);
+      const theirs = await p.evaluate(async () => {
+        const id = window.KTData.rejectedInfo()[0].id;
+        window.KTData.dropRejected([id]);
+        const ok = await window.trySave();
+        return { photo: (window.KTData.state.students.find(x => x.id === 'S1') || {}).photo || '', ok, rejected: window.KTData.pendingInfo().rejected };
+      });
+      const sentTheirs = h2.bodies.slice(1).some(b => { try { const j = JSON.parse(b); return (j.ops || []).some(o => o && o.s === 'students' && String(o.id) === 'S1'); } catch (_) { return false; } });
+      return {
+        ok: mine.ok && mine.rejected === 0 && !!sentMine && Number(sentMine.baseRev) === h.rev && /^data:image\//.test((sentMine.d && sentMine.d.photo) || '')
+          && theirs.rejected === 0 && theirs.photo === '' && !sentTheirs,
+        detail: JSON.stringify({ mine, sentBaseRev: sentMine && sentMine.baseRev, bodies: h.bodies.length, theirs, sentTheirs }),
+      };
+    });
+
+    await step('I472', 'a genuine new edit replaces the refused value on the conflict revision and clears the card in the same save', async p => {
+      const h = await conflictHarness(p);
+      const out = await p.evaluate(async () => {
+        const s1 = window.KTData.state.students.find(x => x.id === 'S1');
+        s1.photo = 'data:image/png;base64,QkJCQg==';
+        const ok = await window.trySave();
+        const info = window.KTData.pendingInfo();
+        return { ok, rejected: info.rejected, pending: info.count, photo: (window.KTData.state.students.find(x => x.id === 'S1') || {}).photo || '' };
+      });
+      const sent = h.bodies.slice(1).map(b => { try { return JSON.parse(b); } catch (_) { return null; } })
+        .flatMap(j => (j && Array.isArray(j.ops) ? j.ops : []))
+        .find(o => o && o.s === 'students' && String(o.id) === 'S1');
+      const photo = sent && sent.d && sent.d.photo;
+      return {
+        ok: out.ok === true && out.rejected === 0 && !!sent && Number(sent.baseRev) === h.rev && photo === 'data:image/png;base64,QkJCQg==',
+        detail: JSON.stringify({ out, baseRev: sent && sent.baseRev, photo: photo ? photo.slice(0, 24) : null }),
+      };
+    });
+
+    await step('I476', 'a row deleted on another device leaves no row in memory, offers no retry, and keeps its card when someone presses it anyway', async p => {
+      const h = await conflictHarness(p, { why: 'deleted-on-another-device', target: 'S1' });
+      const out = await p.evaluate(async () => {
+        const info = window.KTData.pendingInfo();
+        const id = window.KTData.rejectedInfo()[0] && window.KTData.rejectedInfo()[0].id;
+        await window.KTSettings.renderRejectedCard();
+        const card = (document.getElementById('rejectedCard') || {}).textContent || '';
+        const retry = await window.KTData.retryRejected([id]);
+        const after = window.KTData.pendingInfo();
+        return {
+          rowGone: !window.KTData.state.students.find(x => x.id === 'S1'),
+          rejected: info.rejected, cardHasReason: /اتمسح على جهاز تاني/.test(card), cardNoRoleAsk: !/أمين الخدمة/.test(card),
+          cardHasRetry: card.includes('خلّي نسختي'), cardHasDismiss: card.includes('تمام'),
+          moved: (retry && retry.moved) || 0, rejectedAfter: after.rejected,
+        };
+      });
+      const sentAfter = h.bodies.slice(1).some(b => { try { const j = JSON.parse(b); return (j.ops || []).some(o => o && o.s === 'students' && String(o.id) === 'S1'); } catch (_) { return false; } });
+      return {
+        ok: h.firstSave.conflicts === 1 && h.firstSave.rejected === 1 && out.rowGone === true
+          && out.cardHasReason && out.cardNoRoleAsk === true && out.cardHasRetry === false && out.cardHasDismiss === true
+          && out.moved === 0 && out.rejectedAfter === 1 && !sentAfter,
+        detail: JSON.stringify({ first: h.firstSave, out, sentAfter }),
+      };
+    });
+
+    await step('I477', 'a delete refused because the row changed elsewhere still goes out on the card revision when he keeps his version', async p => {
+      const h = await conflictHarness(p, { why: 'edited-after-delete', del: true, target: 'S3' });
+      const out = await p.evaluate(async () => {
+        const first = window.KTData.rejectedInfo()[0];
+        if (!first) return { ok: false, rejected: window.KTData.pendingInfo().rejected, missing: true, pending: window.KTData.pendingInfo().count };
+        const id = first.id;
+        const retry = window.KTData.retryRejected || (async (ids) => { window.KTData.requeueRejected(ids); return window.KTData.flushPending(); });
+        const r = await retry([id]);
+        return { ok: !!(r && r.ok), rejected: window.KTData.pendingInfo().rejected, moved: (r && r.moved) || 0, rowGone: !window.KTData.state.students.find(x => x.id === 'S3') };
+      });
+      /* آخر عملية حذف هي محاولة «خلّي نسختي» — الأولى كانت اللي اترفضت */
+      const sent = h.bodies.slice(1).map(b => { try { return JSON.parse(b); } catch (_) { return null; } })
+        .flatMap(j => (j && Array.isArray(j.ops) ? j.ops : []))
+        .filter(o => o && o.s === 'students' && String(o.id) === 'S3' && String(o.o || '') === 'del').pop();
+      return {
+        ok: h.firstSave.conflicts === 1 && out.rejected === 0 && !!sent && Number(sent.baseRev) === h.rev && out.rowGone === true,
+        detail: JSON.stringify({ first: h.firstSave, out, baseRev: sent && sent.baseRev, sent: !!sent,
+          dels: h.bodies.map(b => { try { return (JSON.parse(b).ops || []).filter(o => o.o === 'del').map(o => o.id + '@' + o.baseRev); } catch (_) { return []; } }),
+          ops: h.bodies.map(b => { try { return (JSON.parse(b).ops || []).map(o => o.s + ':' + o.id + ':' + (o.o || 'put')); } catch (_) { return ['?']; } }) }),
+      };
+    });
+
     await step('I167', 'a boot that lost its account mid-load shows no mixed screen and asks to reload', async p => {
       await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
       await p.waitForSelector('#dashboardView', { timeout: 15000 });
@@ -672,6 +1396,8 @@ export async function runBrowser(opts = {}) {
     /* I193/I194: الكارنيه المرفوض من السيرفر لازم يظهر رفضًا على الشاشة، والمسحة تفضل
        «بنتحقق» لحد ما السيرفر يرد — مش علامة صح قبل التأكيد. */
     await step('I193', 'a card the server refuses is refused on the screen with the server\'s own words', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const today = (() => { const d = new Date(); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); })();
         const rec = {
@@ -721,6 +1447,8 @@ export async function runBrowser(opts = {}) {
     });
 
     await step('I194', 'a scan shows as pending until the server confirms, then as recorded', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const KEY = 'kt-rejected-writes-v1';
         localStorage.removeItem(KEY);
@@ -784,6 +1512,8 @@ export async function runBrowser(opts = {}) {
     /* I199: مسودة الامتحان ما تتمسحش على حفظ مرفوض. الحالة اللي Muse سماها الأسوأ في المرحلة:
        الطالب بيكتب إجابات، السيرفر يرفض الحفظ، والتطبيق يمسح المسودة ويقول «اتحفظ». */
     await step('I199', 'a rejected save keeps the exam draft, a saved one clears it', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const keys = () => Object.keys(localStorage).filter(k => /draft/i.test(k));
@@ -840,6 +1570,8 @@ export async function runBrowser(opts = {}) {
 
     /* I224: درجات المسابقة سطح كتابة تاني: اللي اتكتب ولسه ما اتحفظش بيرجع بعد إعادة الرسم */
     await step('I224', 'contest marks typed but not saved come back from the device draft', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         window.KTData.setAccountScope('gate-account');
@@ -882,6 +1614,8 @@ export async function runBrowser(opts = {}) {
 
     /* I223: من غير pendingInfo ما نعرفش إذا كانت المسحة اتحفظت — إجابة ناقصة مش نجاح */
     await step('I223', 'a scan with no pending answer is not reported as saved', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const real = { pend: window.KTData.pendingInfo, commit: window.KTData.commitQueued, has: window.KTData.pendingHas, rej: window.KTData.rejectionFor };
         window.KTData.commitQueued = async () => ({ ok: false, kind: 'permanent', rejected: 1 });
@@ -907,6 +1641,8 @@ export async function runBrowser(opts = {}) {
     /* I206: المسحة اللي اتحفظت على الجهاز بس (الرد false، والعملية لسه في الطابور) لازم تقول
        «اتسجل على الجهاز». الفرع ده كان بيقرا متغير مش في نطاقه، فكان بيرمي ReferenceError. */
     await step('I206', 'a scan saved on the device only says so instead of throwing', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const real = { commit: window.KTData.commitQueued, pend: window.KTData.pendingHas, rej: window.KTData.rejectionFor };
@@ -972,6 +1708,8 @@ export async function runBrowser(opts = {}) {
     /* I209: مسحة اتقبلت في دفعة فيها عملية تانية اترفضت — الحكم على المسحة نفسها: مقبولة،
        مش فاشلة. (البصمة بتتشال أول ما العملية تخرج من الطابور، فغيابها مش دليل فشل.) */
     await step('I209', 'a scan accepted in a batch where another op was rejected is not reported as failed', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const real = { commit: window.KTData.commitQueued, pend: window.KTData.pendingHas, rej: window.KTData.rejectionFor };
@@ -1040,6 +1778,8 @@ export async function runBrowser(opts = {}) {
 
     /* I210: «تراجع عن الأخير» بحفظ فاشل ما تقولش «تم التراجع» وما تسيبش الحالة متقدّمة */
     await step('I210', 'undo does not announce an undo that was not saved', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const guard = new Promise(r => setTimeout(() => r({ timeout: true }), 8000));
@@ -1112,6 +1852,8 @@ export async function runBrowser(opts = {}) {
 
     /* I32 runs after I31 on purpose: it injects bad records and expects NO banner. */
     await step('I32', 'one bad record does not break any screen', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const res = await p.evaluate(() => {
         const x = document.getElementById('ktRenderErrorX'); if (x) x.click();
         const st = window.KTData && window.KTData.state;
@@ -1147,7 +1889,11 @@ export async function runBrowser(opts = {}) {
     await step('I74', 'the outreach page initialises on first open: four tabs and a member list', async p => {
       await p.evaluate(() => { try { location.hash = '#view=outreach'; } catch (_) { } });
       await p.reload({ waitUntil: 'domcontentloaded' }).catch(() => { });
-      await new Promise(r => setTimeout(r, 1500));
+      /* أول فتح حقيقي: الشاشة بتتفتح من مسار التطبيق نفسه (نفس اللي بيحصل لما المستخدم
+         يدوس «التواصل والافتقاد»)، والملفات بتيجي معاها. من غير ما نفترض إن التطبيق
+         خلص فتح بالكامل — الفحص ده عن الشاشة، مش عن الإقلاع. */
+      await p.evaluate(async () => { try { await window.KTLoad.need('outreach'); } catch (_) { } window.go('outreach'); });
+      await p.waitForFunction(() => !!document.querySelector('#outTabs .tab.active'), null, { timeout: 20000 }).catch(() => { });
       const res = await p.evaluate(() => {
         try { window.KTDiag && window.KTDiag.go('outreach'); } catch (_) { }
         const tabs = [...document.querySelectorAll('#outTabs .tab')];
@@ -1170,6 +1916,8 @@ export async function runBrowser(opts = {}) {
     /* I78: the cards dialog searches by name, and the selection lives outside the rendered
        rows — filtering or searching must not wipe what was already picked. */
     await step('I78', 'the cards dialog searches by name and keeps the selection across filters', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const res = await p.evaluate(async () => {
         const st = window.KTData.state;
         const seed = [
@@ -1425,6 +2173,8 @@ export async function runBrowser(opts = {}) {
     /* I53 in a real DOM: servant export/photo block, scoped-complete wording,
        and select-my-classes staying inside the assigned scope. */
     await step('I53', 'servant sees no export buttons and guardExport refuses; admin keeps both', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       await reqSetup(p);
       const r = await p.evaluate(async () => {
         const disp = id => { const e = document.getElementById(id); return e ? getComputedStyle(e).display : 'missing'; };
@@ -1712,6 +2462,25 @@ export async function runBrowser(opts = {}) {
       return { ok: r.cached > 0 && r.seen.gate && said && r.seen.rows === 0, detail: JSON.stringify(r) };
     });
 
+    /* I450/I451: a screen that was never downloaded says so, on both silent paths of 2.11.62.
+       One boot serves both checks: each boot is a full app start and CI pays for it. */
+    let offlineNoteRun = null;
+    const offlineNote = () => (offlineNoteRun ||= offlineNoteCase(browser, base));
+    await step('I450', 'the plans button on the dashboard tells the user the screen is not on this device', async () => {
+      const r = await offlineNote();
+      const said = /\u0644\u0633\u0647 \u0645\u0627 \u0646\u0632\u0644\u062a\u0634|\u062c\u0627\u0631\u064a \u062a\u062d\u0645\u064a\u0644/.test(r.planNote);
+      return { ok: r.clicked && r.active === 'plansView' && said, detail: JSON.stringify(r) };
+    });
+    await step('I451', 'the dashboard cards that arrive late say so instead of silently staying empty', async () => {
+      const r = await offlineNote();
+      const said = /\u0644\u0633\u0647 \u0645\u0627 \u0646\u0632\u0644\u062a\u0634|\u062c\u0627\u0631\u064a \u062a\u062d\u0645\u064a\u0644/.test(r.dashNote);
+      return { ok: said, detail: JSON.stringify(r) };
+    });
+    await step('I458', 'offline, the settings storage card says so at once instead of staying empty', async () => {
+      const r = await offlineSettingsCase(browser, base);
+      return { ok: r.said && r.ms > 0 && r.ms < 1500 && r.hasVersion, detail: JSON.stringify(r) };
+    });
+
     /* I248 (FIX-049): a successful open must clear any error card painted before it. The session
        call here takes 12s, the boot watchdog paints at 7s, and the snapshot open finishes at ~13s.
        Before the fix the user saw «مفيش رد من السيرفر» over a working app — what happened on the
@@ -1768,24 +2537,29 @@ export async function runBrowser(opts = {}) {
     });
 
     await step('I44', 'one stylesheet missing from the cache still paints on a stalled network', async p => {
+      /* the sheet to delete comes from the page's own <link> list, not from a file name: the first
+         version named './style.css', the split deleted that file, and the check went on deleting
+         nothing while its detail said had:false. */
+      const sheets = [...readFileSync(path.join(ROOT, 'index.html'), 'utf8').matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)].map(m => m[1]);
+      const victim = './' + (sheets[0] || '');
       await p.reload({ waitUntil: 'load', timeout: 30000 }).catch(() => { });
       await p.waitForTimeout(1500);
-      const del = await p.evaluate(async () => {
+      const del = await p.evaluate(async (victim) => {
         const ks = await caches.keys();
         const k = ks.find(x => x.startsWith('khedmet-thanawy-cloud-shell-'));
         if (!k) return { had: false, gone: false };
         const c = await caches.open(k);
-        const had = !!(await c.match('./style.css'));
-        await c.delete('./style.css');
-        return { had, gone: !(await c.match('./style.css')) };
-      });
+        const had = !!(await c.match(victim));
+        await c.delete(victim);
+        return { had, gone: !(await c.match(victim)), victim };
+      }, victim);
       await stall(true);
       p.reload({ waitUntil: 'commit', timeout: 30000 }).catch(() => { });
       await p.waitForTimeout(9000);
       const st = await frame(p);
       await stall(false);
       await p.reload({ waitUntil: 'load', timeout: 30000 }).catch(() => { });   /* refill the cache */
-      return { ok: del.had && del.gone && st.raf === 1 && !!st.text, detail: JSON.stringify({ del, ...st }) };
+      return { ok: sheets.length > 0 && del.had && del.gone && st.raf === 1 && !!st.text, detail: JSON.stringify({ sheets: sheets.length, del, ...st }) };
     });
 
     /* I216: كارت المسودات في الإعدادات بيرسم فعلاً. العيب اللي كان: الدالة موجودة
@@ -1853,6 +2627,8 @@ export async function runBrowser(opts = {}) {
     /* I225: المسودة بتحمل الفرق بس — مسح درجة محفوظة يفضل ممسوح بعد إعادة الرسم،
        والخانة اللي المستخدم ما لمسهاش ما تدخلش المسودة أصلًا */
     await step('I225', 'a cleared contest mark stays cleared, and an untouched mark never enters the draft', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         window.KTData.setAccountScope('gate-account');
@@ -1900,6 +2676,8 @@ export async function runBrowser(opts = {}) {
     /* I228: علامة حضور معلّقة (لسه ما اتحفظتش) ترجع بعد إعادة فتح الاجتماع، والشاشة تقول إنها
        رجعت من مسودة — مش ترجع في الخفاء */
     await step('I228', 'attendance marks not yet saved come back from the draft, and the screen says so', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         window.KTData.setAccountScope('gate-account');
@@ -1984,6 +2762,8 @@ export async function runBrowser(opts = {}) {
     /* I230: مسودة الحضور تتمسح من كل طريق بيخرج من الشاشة، مش من زرار «تجاهل» اللي جوه الشاشة بس.
        لكل طريق: نزرع مسودة + علامة معلّقة، نعمل الطريق، ونسأل: فيه مسودة فاضلة؟ */
     await step('I230', 'every exit from the attendance screen clears its draft', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         window.KTData.setAccountScope('gate-account');
@@ -2135,6 +2915,8 @@ export async function runBrowser(opts = {}) {
     /* I234: إعادة تحميل على شاشة الحضور — الشاشة بتختار الاجتماع الافتراضي بنفسها، والمسار
        ده ما كانش بيمر على setMeeting، فالمسودة ما كانتش ترجع إلا لو المستخدم غيّر الاجتماع. */
     await step('I234', 'reloading onto the attendance screen restores the draft of the meeting it opens on', async p => {
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         window.KTData.setAccountScope('gate-account');
@@ -2428,6 +3210,8 @@ export async function runBrowser(opts = {}) {
     await step('I249', 'rounds live in the outreach tab, and its report button previews the real PDF before the export downloads it', async p => {
       await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
       await p.waitForSelector('#dashboardView', { timeout: 15000 });
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       const seeded = await p.evaluate(() => {
         const st = window.KTData.state;
         st.servants = [{ id: 'V1', name: 'خادم أول', active: true }];
@@ -2580,6 +3364,8 @@ export async function runBrowser(opts = {}) {
 
     await step('I251', 'a visitation record shows which round it belongs to', async p => {
       await freshRoundPage(p);
+      /* الشاشات بقت بتتحمّل وقت الحاجة: الفحص ده بيلمس موديول، فلازم يتأكد إنه موجود */
+      await loadAllViews(p);
       await seedRound(p, { items: 2 });
       await p.evaluate(() => {
         const st = window.KTData.state;
@@ -3204,6 +3990,78 @@ export async function runBrowser(opts = {}) {
 
     /* I356: المسابقات للقراءة للخادم. الزرار ما بيتعرضش، والفعل نفسه بيترفض في الموزّع،
        وأمين الخدمة بيفضل عنده كل حاجة. */
+    /* ---------- 2.11.67: الرجوع للمقدمة والتطبيق متفتح على نسخة محفوظة ---------- */
+    await step('I463', 'coming back to the app on a saved copy, with the network back and no online event, reloads it so what another device changed is on screen', async () => {
+      const res = await returnReloadCase(browser, base, {});
+      const ok = res.booted && res.boot.fromSnapshot === true && res.boot.online === true
+        && res.navigated === true
+        && res.after && res.after.fromSnapshot === false && res.after.name === 'مينا من جهاز تاني'
+        && res.errors.every(e => NET_SAID.test(e));
+      return { ok, detail: JSON.stringify({ boot: res.boot, navigated: res.navigated, navs: res.navs, after: res.after, errs: res.errors }) };
+    });
+
+    await step('I464', 'the reload waits for work still on the device: with edits queued it does not reload, and with nothing queued it does', async () => {
+      const blocked = await returnReloadCase(browser, base, { pending: true });
+      const free = await returnReloadCase(browser, base, {});
+      const ok = blocked.setup && blocked.setup.pending === 1 && blocked.navigated === false
+        && blocked.after && blocked.after.pending === 0          /* اترفع بدل ما الصفحة تتحمّل */
+        && blocked.after.name === 'مينا بعد التعديل'
+        && free.navigated === true                               /* والفحص بيفرّق: من غير حارس بيتحمّل */
+        && blocked.errors.every(e => NET_SAID.test(e)) && free.errors.every(e => NET_SAID.test(e));
+      return { ok, detail: JSON.stringify({ blocked: { pending: blocked.setup && blocked.setup.pending, navigated: blocked.navigated, after: blocked.after }, free: { navigated: free.navigated } }) };
+    });
+
+    await step('I465', 'the reload waits for a half-written note and for an open dialog, and still happens when neither is there', async () => {
+      const draft = await returnReloadCase(browser, base, { draft: true });
+      const dlg = await returnReloadCase(browser, base, { dialog: true });
+      const free = await returnReloadCase(browser, base, {});
+      const ok = draft.setup && draft.setup.drafts >= 1 && draft.navigated === false
+        && dlg.setup && dlg.setup.dialogOpen === true && dlg.navigated === false
+        && free.navigated === true
+        && draft.errors.every(e => NET_SAID.test(e)) && dlg.errors.every(e => NET_SAID.test(e)) && free.errors.every(e => NET_SAID.test(e));
+      return { ok, detail: JSON.stringify({ draft: { drafts: draft.setup && draft.setup.drafts, navigated: draft.navigated }, dialog: { open: dlg.setup && dlg.setup.dialogOpen, navigated: dlg.navigated }, free: { navigated: free.navigated } }) };
+    });
+
+    await step('I466', 'the return reload happens once, not in a loop: a reload that lands back on a saved copy does not reload again', async () => {
+      /* الشبكة «شغالة» (navigator.onLine) بس السحب مستحيل، فالتحميل بيرجع على نسخة محفوظة
+         تاني — وده بالظبط اللي بيعمل حلقة لو مفيش علامة بتمنع التكرار. */
+      const res = await returnReloadCase(browser, base, { keepBlocked: true, secondReturn: true, secondWaitMs: 5000 });
+      const ok = res.booted && res.boot.fromSnapshot === true
+        && res.navigated === true && res.navs === res.navsBefore + 1
+        && res.secondNavigated === false && res.navs === res.navsBefore + 1
+        && res.errors.every(e => NET_SAID.test(e));
+      return { ok, detail: JSON.stringify({ boot: res.boot, navigated: res.navigated, secondNavigated: res.secondNavigated, navsBefore: res.navsBefore, navs: res.navs, errs: res.errors }) };
+    });
+    /* الصفحة اللي وقعت على نسخة محفوظة والشبكة «شغالة» وهي ميتة: العلامة بتحترق عند أول رجوع،
+       ومفيش حدث online جاي لأن onLine كان true طول الوقت، فالتاب بيفضل قديم للأبد. أول رد ناجح
+       من السيرفر بيشيل العلامة، فالرجوع اللي بعده بيجدّد — والصفحة اللي ما وصلتش لرد ما بتشيلش
+       العلامة، فالحلقة لسه ممنوعة. */
+    await step('I468', 'a tab that lands on a saved copy with the network up but dead does not loop, and reloads on the next return once the server has actually answered', async () => {
+      const res = await returnReloadCase(browser, base, { keepBlocked: true, secondReturn: true, secondWaitMs: 5000, recover: true });
+      const ok = res.booted && res.boot.fromSnapshot === true
+        && res.navigated === true
+        && res.secondNavigated === false
+        && res.recovered === true && res.recoveredNavigated === true
+        && res.errors.every(e => NET_SAID.test(e));
+      /* الصفحة هنا بتقول إن مفيش اتصال، وده متوقع: السيناريو كله شبكة شغالة وميتة. الصمت مش
+         المطلوب — المطلوب إن كل خطأ يكون جملة التطبيق نفسها، عشان TypeError شارد في الهاندلر
+         ما يعدّيش. (I463–I466 لسه ما بتفحصش الأخطاء؛ الاتفاق ده بيتغيّر هنا الأول.) */
+      return { ok, detail: JSON.stringify({ boot: res.boot, navigated: res.navigated, secondNavigated: res.secondNavigated, recovered: res.recovered, recoveredNavigated: res.recoveredNavigated, navsBefore: res.navsBefore, navs: res.navs, errs: res.errors }) };
+    });
+
+    /* نداء صغير بيرد على لينك متقطّع، والسحب بيفشل: ده مش دليل إن بيانات جديدة بتنزل. لو أي رد
+       ناجح شال العلامة، تاب زي ده كان هيتجدّد في كل رجوع — وهي الشكوى اللي الشغل ده بدأ منها. */
+    await step('I469', 'a call that answers while the pull fails does not clear the return flag: the tab renews only after a pull has actually succeeded', async () => {
+      const res = await returnReloadCase(browser, base, { keepBlocked: true, secondReturn: true, secondWaitMs: 4000, recoverPull: true });
+      const ok = res.booted && res.boot.fromSnapshot === true
+        && res.navigated === true
+        && res.secondNavigated === false
+        && res.rpcWhilePullBlocked === true && res.navigatedAfterRpc === false
+        && res.pullOk === true && res.navigatedAfterPull === true
+        && res.errors.every(e => NET_SAID.test(e));
+      return { ok, detail: JSON.stringify({ boot: res.boot, navigated: res.navigated, secondNavigated: res.secondNavigated, rpcOk: res.rpcWhilePullBlocked, navigatedAfterRpc: res.navigatedAfterRpc, pullOk: res.pullOk, navigatedAfterPull: res.navigatedAfterPull, navs: res.navs, errs: res.errors }) };
+    });
+
     await step('I356', 'a servant can open a contest and read every tab, but every mutating action is refused and none of its buttons render in any mode, while the admin keeps them', async p => {
       await linkPage(p);
       await seedLinks(p, 'admin');
@@ -3354,10 +4212,536 @@ export async function runBrowser(opts = {}) {
         detail: JSON.stringify({ hasSession, saved, bodies: bodies.length, carried: carried ? { S1: carried.S1, S2: carried.S2 } : null, here: cmp.here, there: cmp.there }),
       };
     });
+
+    /* ---------- 2.11.x: الامتحان الحقيقي، والرجوع للمقدمة ---------- */
+    await step('I460', 'a student starts a real exam, answers it, and submits it from the page: the answers reach the server and the score comes back', async () => {
+      const res = await studentExamCase(browser, base, { secondsLeft: 600, pick: [[0, 1], [1, 0]], auto: false });
+      const a = res.submitAnswers || {}, s = res.saveAnswers || {};
+      const ok = res.seen.home && res.seen.questions === 2 && res.seen.selected === 2
+        && !!res.saveAnswers && s['0'] === 1 && s['1'] === 0            /* الحفظ التلقائي وصل بإجاباته */
+        && res.dialogs.length === 1 && /تسلّم/.test(res.dialogs[0] || '')
+        && res.submitAttempt === 'A-GATE-1' && a['0'] === 1 && a['1'] === 0
+        && /2 \/ 2/.test(res.seen.result) && !res.pageErrors.length;
+      return { ok, detail: JSON.stringify({ seen: res.seen, dialogs: res.dialogs, saved: res.saveAnswers, sent: res.submitAnswers, attempt: res.submitAttempt, errs: res.pageErrors.slice(0, 2) }) };
+    });
+
+    /* Cancelling the confirmation has to stop the submit. The step above pins that the dialog
+       appears and accepts it, so a change that made the confirmation decorative would submit a
+       student's paper against their will and every check would stay green. The button matters as
+       much as the payload: without it this could pass on a page that hung instead of declining. */
+    await step('I467', 'cancelling the confirmation stops the submit: nothing reaches the server, the questions stay, and the button comes back to its own label', async () => {
+      const res = await studentExamCase(browser, base, { secondsLeft: 600, pick: [[0, 1], [1, 0]], auto: false, dismiss: true });
+      const after = res.seen.after || {};
+      const ok = res.dialogs.length === 1 && /تسلّم/.test(res.dialogs[0] || '')
+        && res.submitAttempt === '' && res.submitAnswers === null
+        && res.seen.questions === 2 && after.questions === 2
+        && after.disabled === false && !!after.btn && after.btn === res.seen.btnBefore
+        && !res.pageErrors.length;
+      return { ok, detail: JSON.stringify({ dialogs: res.dialogs, attempt: res.submitAttempt, sent: res.submitAnswers, before: res.seen.btnBefore, after, errs: res.pageErrors.slice(0, 2) }) };
+    });
+
+    await step('I461', 'when the exam time runs out the page submits by itself, with no confirmation and the answers it already has', async () => {
+      const res = await studentExamCase(browser, base, { secondsLeft: 2, pick: [[0, 1]], auto: true });
+      const a = res.submitAnswers || {};
+      const ok = res.seen.home && res.seen.questions === 2 && res.seen.selected === 1
+        && res.dialogs.length === 0                                     /* الوقت خلص: مفيش سؤال للمخدوم */
+        && res.submitAttempt === 'A-GATE-1' && a['0'] === 1 && !('1' in a)
+        && /2 \/ 2/.test(res.seen.result) && /^00:0[0-3]$/.test(res.seen.timer) && !res.pageErrors.length;
+      return { ok, detail: JSON.stringify({ seen: res.seen, dialogs: res.dialogs, sent: res.submitAnswers, attempt: res.submitAttempt, errs: res.pageErrors.slice(0, 2) }) };
+    });
+
+    /* I462: العلاقة اللي بتخلّي الفحص بيفرّق — نافذة الرصد لازم تكون أقصر من الـbackoff
+       اللي الحالة مستنياها فعلًا، وإلا الإرسال جوّه النافذة ممكن يكون من التيمر والفحص
+       يبقى أخضر وهو بيقيس حاجة تانية. الرقمين (nextTimerMs وwindowMs) بيطلعوا في تفصيل
+       الفحص، والخطوة بتقرا BACKOFF_MS من data-service.js بدل ما تفترضه.
+       الطفرة اللي بتثبت ده: BACKOFF_MS[2] من 15000 لـ3000 ← الفحص بيسقط على
+       timerOutsideWindow. والطفرة الأصلية (شيل retry(true) من onReturn) لسه بتسقطه —
+       والتانية هي اللي بتخلّي الأولى معناها حقيقي. */
+    /* I502: الشارة بتتقري من الطابور، فلازم تتجدد لما الطابور يتغيّر. ثلاث حفظات والنت قاطع:
+       العدد على الشارة بعد كل حفظة لازم يساوي عدد اللي مستني فعلًا. */
+    await step('I502', 'the badge follows the queue after every save, and once the connection is back it says it is connected instead of claiming to be offline', async () => {
+      const r = await offlineBusyCase(browser, base, { onlineAfter: true });
+      const bad = (r.steps || []).filter(s => !new RegExp(String(s.badge.queued) + '\\s*معلّق').test(s.badge.text || '')).map(s => ({ text: s.badge.text, queued: s.badge.queued }));
+      const ob = r.onlineBadge || {};
+      const okOnline = !!ob.text && !/بدون إنترنت/.test(ob.text) && /معلّق/.test(ob.text) && ob.hidden === false;
+      const ok = !r.error && !r.errs.length && (r.steps || []).length === 3 && bad.length === 0 && r.after.queued >= 2 && okOnline;
+      return { ok, detail: JSON.stringify({ before: r.before, steps: r.steps, after: r.after, online: r.onlineBadge, bad, err: r.error, errs: r.errs.slice(0, 2) }) };
+    });
+
+    /* I503: الضغطة التانية والحفظ شغال: الزر بيقول «جارٍ الحفظ — n» والضغطة بتقول إن فيه حفظ
+       شغال، بدل ما تختفي في صمت أو تتقال كفشل. */
+    await step('I503', 'while a save is in flight the button shows the batch count, and a mark made during the save stays queued and is announced', async () => {
+      const r = await offlineBusyCase(browser, base, { holdMs: 1200 });
+      const first = (r.steps || [])[0] || {};
+      const ok = !r.error && !r.errs.length && /جارٍ الحفظ — \d+/.test(r.busyBtn || '')
+        && /أثناء الحفظ/.test(r.lateToast || '') && (r.latePending || 0) >= 1;
+      return { ok, detail: JSON.stringify({ busyBtn: r.busyBtn, lateToast: r.lateToast, latePending: r.latePending, first: first.badge, err: r.error, errs: r.errs.slice(0, 2) }) };
+    });
+
+    /* I504: التوزيع أثناء حفظ شغال: الخادم لازم يعرف إن فيه حفظ شغال، مش «تعذر» ومش صمت */
+    await step('I504', 'filling a unit while a save is already running tells the servant a save is in progress instead of a failure or silence', async () => {
+      const r = await roundsBusyCase(browser, base);
+      const second = (r.toasts || []).join(' | ');
+      const ok = !r.error && !r.errs.length && r.opened === true && r.hasFill === true
+        && r.unitCount >= 2 && r.saves === 1 && /جارٍ الحفظ/.test(second) && !/تعذر/.test(second);
+      return { ok, detail: JSON.stringify({ toasts: r.toasts, saves: r.saves, first: r.firstToast, second, items: r.items, units: r.unitCount, opened: r.opened, hasFill: r.hasFill, err: r.error, errs: r.errs.slice(0, 2) }) };
+    });
+
+    await step('I462', 'a servant coming back to the app sends the edits waiting on the device, without pressing retry', async () => {
+      const res = await foregroundResyncCase(browser, base);
+      const carried = res.return.sent.join(' ').indexOf('مينا بعد التعديل') >= 0;
+      /* العلاقة اللي بتخلّي الفحص بيفرّق: الإرسال اللي جوّه نافذة الرصد ما ينفعش يكون من
+         التيمر. ده كان مفترضًا من غير ما يتأكد منه، فأي تغيير في الـbackoff كان بيخلّي
+         الفحص أخضر وهو بيقيس التيمر. بنقرا BACKOFF_MS الحقيقي من data-service.js وبنطلب
+         إن المحاولة التلقائية الجاية أبعد من نافذة الرصد. */
+      const backoff = (() => { const m = /const BACKOFF_MS = \[([^\]]+)\]/.exec(read('data-service.js')); return m ? m[1].split(',').map(x => Number(String(x).trim())).filter(n => n > 0) : []; })();
+      const tries = (res.beforeReturn.retry && res.beforeReturn.retry.tries) || 0;
+      const nextTimerMs = backoff.length ? backoff[Math.min(tries, backoff.length - 1)] : 0;
+      const timerOutsideWindow = nextTimerMs > res.windowMs;
+      const ok = res.boot.admin === false && res.boot.saveState && res.boot.students === 1
+        && res.edit.ok === false && res.edit.count === 1 && /تعديل محفوظ على الجهاز/.test(res.edit.bar)
+        && res.beforeReturn.count === 1 && res.beforeReturn.retry && res.beforeReturn.retry.tries >= 2
+        && res.sentWhileOffline === 0 && timerOutsideWindow
+        && res.return.flushedMs >= 0 && carried && res.return.pending === 0 && res.return.bar === '';
+      return { ok, detail: JSON.stringify({ boot: res.boot, edit: res.edit, beforeReturn: res.beforeReturn, offline: res.sentWhileOffline, flushedMs: res.return.flushedMs, nextTimerMs, windowMs: res.windowMs, pending: res.return.pending, bar: res.return.bar, carried }) };
+    });
+
+    /* شريط وضع الاختبار (test-lab / staging) هو أول عنصر في body، وbody عند 900px
+       بقى display:flex صف واحد. flex:0 0 100% عليه معناه إنه واخد سطر كامل لوحده،
+       ولو الصف مش بيلف (flex-wrap:nowrap) السايدبار والعمود الرئيسي بيتزقوا برّه
+       الشاشة: 2.11.73 كانت بتطلع الصفحة أوسع من الشاشة بـ308px على كل عرض.
+       الفحص بيقيس العرض نفسه، مش قاعدة CSS: scrollWidth لازم يساوي clientWidth. */
+    await step('I351', 'the test-lab banner never widens the page: scrollWidth equals clientWidth at 1280, 1440, 1585 and 1920', async p => {
+      const rows = [];
+      for (const w of [1280, 1440, 1585, 1920]) {
+        await p.setViewportSize({ width: w, height: 900 });
+        await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+        await p.waitForSelector('#dashboardView', { timeout: 15000 });
+        const m = await p.evaluate(async () => {
+          try { window.KTRole.set({ role: 'test_admin', name: 'gate' }); } catch (_) { }
+          await new Promise(r => setTimeout(r, 250));
+          const de = document.documentElement;
+          const b = document.getElementById('ktStagingBanner');
+          const br = b ? b.getBoundingClientRect() : null;
+          return { vw: de.clientWidth, sw: de.scrollWidth, bannerLeft: br ? Math.round(br.left) : null, bannerW: br ? Math.round(br.width) : 0, bannerH: br ? Math.round(br.height) : 0 };
+        });
+        rows.push({ w, ...m });
+      }
+      /* الشريط لازم يكون موجود فعلًا، وإلا الفحص بيمر على صفحة مفيهاش الشريط */
+      const bannerPresent = rows.every(x => x.bannerW > 0 && x.bannerH > 0);
+      const overflow = rows.filter(x => x.sw !== x.vw).map(x => ({ w: x.w, over: x.sw - x.vw }));
+      const bannerAtEdge = rows.every(x => x.bannerLeft === 0 && x.bannerW === x.vw);
+      return { ok: bannerPresent && overflow.length === 0 && bannerAtEdge, detail: JSON.stringify({ rows, overflow, bannerPresent, bannerAtEdge }) };
+    });
+    await step('I478', 'a member photo opens on a tap only for a member who has one, and closes on Escape with focus back', async p => {
+      const res = await photoPreviewCase(browser, base);
+      const askedOne = res.asked.length === 1 && /S-1/.test(res.asked[0]);
+      return { ok: res.hasHandler && !res.noHandler && res.bOpensNothing && res.opened && res.srcOk && res.closed && res.focusBack && askedOne && !res.errors.length, detail: JSON.stringify(res) };
+    });
+
+    await step('I495', 'the next-meeting counter actually ticks when the meeting carries a real time', async p => {
+      const res = await countdownCase(browser, base, '18:00');
+      const four = res.ids.join(',') === 'cdD,cdH,cdM,cdS';
+      const noDash = res.cells.every(c => c.t !== '—' && c.t !== '');
+      const ok = !res.error && !res.errs.length && four && noDash && res.ticked === true && !res.hasSeparator;
+      return { ok, detail: JSON.stringify(res) };
+    });
+
+    await step('I496', 'with no time on the meeting the counter states the date alone: no cells, no zeroes, no stray separator', async p => {
+      const res = await countdownCase(browser, base, '');
+      const noCells = res.ids.length === 1 && res.ids[0] === '';
+      const hasDate = /يناير|فبراير|مارس|أبريل|مايو|يونيو|يوليو|أغسطس|سبتمبر|أكتوبر|نوفمبر|ديسمبر/.test(res.text);
+      const noZeroClock = !/\d{2}:\d{2}/.test(res.text);
+      const ok = !res.error && !res.errs.length && noCells && hasDate && noZeroClock && !res.hasSeparator;
+      return { ok, detail: JSON.stringify(res) };
+    });
+
+    await step('I497', 'الصفحة مبتطلعش لبره الشاشة على أي عرض، والكارنيه بحجم كارنيه، والشرائط بعرض الشاشة والشريط السفلي ثابت', async p => {
+      const res = await responsiveCase(browser, base);
+      const overflow = res.rows.filter(r => r.over !== 0).map(r => r.w + ':' + r.over);
+      const phone = res.rows.filter(r => r.w < 600);
+      /* تنسيق Muse: الكارت بياخد عرض المحتوى على الموبايل (مش w-80 من إطار المعاينة)،
+         وعلى الواسع بيقف عند حجم كارنيه بدل بانر ممتد بعرض الصفحة. */
+      const cardOk = phone.length > 0 && phone.every(r => r.cardW >= r.w - 32 && r.cardW <= 560);
+      const wide = res.rows.filter(r => r.w >= 600);
+      const barsOk = res.rows.length > 0 && res.rows.every(r => r.topLeft === 0 && r.topRight === r.vw && r.navLeft === 0 && r.navRight === r.vw);
+      /* الشريط السفلي في student.css بيفضل fixed لحد 900px وبعدها بيتحوّل sticky (media min-width:900px)،
+         فالتوقّع لازم يتبع نفس الـbreakpoint — مش 600 اللي بيقسّم باقي الفحوصات. */
+      const navOk = res.rows.length > 0 && res.rows.every(r => r.w >= 900 ? r.navPos === 'sticky' : r.navPos === 'fixed');
+      const bannerOk = wide.every(r => r.cardW <= 560);
+      const rowsOk = wide.every(r => r.rowsFull);
+      return { ok: !res.error && !res.errs.length && overflow.length === 0 && cardOk && barsOk && navOk && bannerOk && rowsOk,
+        detail: JSON.stringify({ overflow, cardOk, barsOk, navOk, bannerOk, rowsOk, error: res.error, rows: res.rows }) };
+    });
   } finally {
     try { if (ctx) await ctx.close(); } catch { /* ignore */ }
     try { await browser.close(); } catch { /* ignore */ }
     server.close();
   }
   return r;
+}
+
+/* ---------- I462–I465: الرجوع للمقدمة والتطبيق متفتح على نسخة محفوظة ----------
+   الحالة اللي الفحص بيعملها هي اللي التطبيق بيعيشها: المخدوم فتح التطبيق من غير نت
+   (النسخة المحفوظة)، وقفل الشاشة، والنت رجع وهو في الخلفية — فحدث online ما وصلش
+   للصفحة، وهي لسه شايفة إنها على النسخة القديمة. الرجوع للمقدمة لازم يعمل اللي الحدث
+   كان هيعمله: تحميل جديد. والحرّاس جزء من السلوك: تحميل صفحة فيها شغل لسه ما اترفعش أو
+   نص مكتوب أو نافذة مفتوحة أسوأ من قائمة قديمة.
+
+   الفحص بيشتغل على صفحة حقيقية، والسيرفر مقفول/شغّال على حدود الشبكة (نفس حدود
+   الطبقة دي)، والدخول حقيقي في مخزن العميل نفسه — لا getSession مزيّف: العميل اللي
+   حالته بتقول «خارج» وgetSession بتقول «داخل» بيروح في حلقة تحميل (37 تنقّل في 14
+   ثانية، من غير أي خطأ). الطريقة الصح في FAKE-CLOUD-BOOT.md. */
+function returnReloadCase(browser, base, o) {
+  o = o || {};
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    let online = !!o.startOnline;
+    let failPull = false;   /* الشبكة بترد على النداءات الصغيرة وبس: السحب بيفشل */
+    const rpc = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const req = route.request();
+      const u = new URL(req.url());
+      if (!online) { rpc.push('blocked'); return route.abort(); }
+      const isRpc = u.pathname.indexOf('/rest/v1/rpc/') >= 0;
+      const name = isRpc ? (u.pathname.split('/rpc/')[1] || '').trim() : 'table';
+      rpc.push(name);
+      if (failPull && name === 'kt_pull') return route.abort();
+      let data = [];
+      if (isRpc) {
+        if (name === 'kt_pull') data = { students: [{ id: 'S-1', name: 'مينا من جهاز تاني', grade: 'أولى ثانوي', active: true, rev: 2 }], servants: [{ id: 'V1', name: 'خادم أول', active: true, rev: 1 }], meetings: [], attendance: [], outreach: [], rounds: [], roundItems: [], auditLog: [], settings: {} };
+        else if (name === 'kt_me') data = { role: 'servant', servantId: 'V1', name: 'خادم أول', email: 'v1@thanawy.local' };
+        else if (name === 'kt_apply') data = { ok: true, ops: 1, revs: [] };
+        else data = {};
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const uid = 'u-return-check';
+    await ctx.addInitScript(({ uid }) => {
+      try {
+        const ref = 'ljucxyyfyuyybrlvhawm';
+        const sess = { access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: { id: uid, email: 'v1@thanawy.local', aud: 'authenticated', role: 'authenticated' } };
+        localStorage.setItem('sb-' + ref + '-auth-token', JSON.stringify(sess));
+      } catch (_) { }
+      window.__HIDDEN = false;
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__HIDDEN });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (window.__HIDDEN ? 'hidden' : 'visible') });
+    }, { uid });
+    const page = await ctx.newPage();
+    let navs = 0;
+    page.on('framenavigated', f => { if (f === page.mainFrame()) navs++; });
+    const errors = [];
+    page.on('pageerror', e => errors.push(String(e.message || '').slice(0, 120)));
+    const out = { navs: 0 };
+    const ready = () => page.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).then(() => true).catch(() => false);
+    const fireReturn = () => page.evaluate(() => { window.__HIDDEN = true; document.dispatchEvent(new Event('visibilitychange')); window.__HIDDEN = false; document.dispatchEvent(new Event('visibilitychange')); });
+    try {
+      await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('#dashboardView', { timeout: 15000 });
+      await page.evaluate(async ({ uid }) => {
+        const me = { userId: uid, role: 'servant', servantId: 'V1', name: 'خادم أول', canManageAccounts: false };
+        localStorage.setItem('kt-session-uid-v1', uid);
+        localStorage.setItem('kt-account-scope-v1', uid);
+        localStorage.setItem('kt-me-cache-v1', JSON.stringify(me));
+        await window.KTDB.snapshotSave({ uid, role: 'servant', me, at: new Date().toISOString(), appVersion: 'gate', dataVersion: 8, counts: { students: 1 },
+          data: { version: 8, students: [{ id: 'S-1', name: 'مينا', grade: 'أولى ثانوي', active: true }], meetings: [], servants: [{ id: 'V1', name: 'خادم أول', active: true }], attendance: [], outreach: [], settings: {}, auditLog: [] } });
+      }, { uid });
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 20000 });
+      out.booted = await ready();
+      out.boot = await page.evaluate(() => ({ fromSnapshot: document.body.classList.contains('from-snapshot'), name: (window.KTData.state.students[0] || {}).name, online: navigator.onLine !== false }));
+
+      /* الحالة اللي قبل الرجوع: شغل لسه على الجهاز، أو نص مكتوب، أو نافذة مفتوحة */
+      if (o.pending) {
+        out.setup = await page.evaluate(async () => {
+          window.KTData.state.students[0].name = 'مينا بعد التعديل';
+          try { window.markAllDirty(); } catch (_) { }
+          const r = await window.KTData.commitQueued();
+          return { ok: !!(r && r.ok), pending: window.KTData.pendingInfo().count };
+        });
+      }
+      if (o.draft) out.setup = await page.evaluate(() => {
+        window.KTDrafts.setNow('attendance', 'M-GATE', { marks: { 'S-1': 'present' } });
+        return { drafts: window.KTDrafts.list().length };
+      });
+      if (o.dialog) out.setup = await page.evaluate(() => {
+        const d = document.createElement('dialog');
+        d.id = 'gateReturnDlg';
+        document.body.appendChild(d);
+        d.showModal();
+        return { dialogOpen: !!document.querySelector('dialog[open]') };
+      });
+      out.before = await page.evaluate(() => ({ pending: window.KTData.pendingInfo().count, drafts: window.KTDrafts.list().length, dialog: !!document.querySelector('dialog[open]') }));
+      out.navsBefore = navs;
+
+      /* النت رجع والتطبيق في الخلفية: مفيش حدث online */
+      if (!o.keepBlocked) online = true;
+      await fireReturn();
+      const t0 = Date.now();
+      while (Date.now() - t0 < (o.waitMs || 6000)) { if (navs > out.navsBefore) break; await page.waitForTimeout(100); }
+      out.navigated = navs > out.navsBefore;
+      if (out.navigated) {
+        await ready();
+        await page.waitForTimeout(900);
+        out.after = await page.evaluate(() => ({ fromSnapshot: document.body.classList.contains('from-snapshot'), name: (window.KTData.state.students[0] || {}).name }));
+      } else {
+        await page.waitForTimeout(1200);
+        out.after = await page.evaluate(() => ({ pending: window.KTData.pendingInfo().count, name: (window.KTData.state.students[0] || {}).name }));
+      }
+      /* رجوع تاني: بيتحسب بس لما نكون بنختبر منع الحلقة */
+      if (o.secondReturn) {
+        const n1 = navs;
+        await fireReturn();
+        await page.waitForTimeout(o.secondWaitMs || 4000);
+        out.secondNavigated = navs > n1;
+      }
+      /* الشبكة بقت شغالة فعلًا: أول رد ناجح من السيرفر لازم يشيل علامة الحلقة، والرجوع اللي بعده
+         لازم يجدّد. الصفحة اللي ما وصلتش لرد ما بتشيلش العلامة، فما بتدخلش حلقة. */
+      if (o.recover) {
+        online = true;
+        /* السحب هو اللي بيشيل العلامة، فالسحب هو اللي بنسميه هنا */
+        out.recovered = await page.evaluate(() => window.KTDB.rpc('kt_pull').then(() => true).catch(() => false));
+        const n2 = navs;
+        await fireReturn();
+        const t2 = Date.now();
+        while (Date.now() - t2 < (o.recoverWaitMs || 6000)) { if (navs > n2) break; await page.waitForTimeout(100); }
+        out.recoveredNavigated = navs > n2;
+        if (out.recoveredNavigated) { await ready(); await page.waitForTimeout(600); }
+      }
+      /* نداء صغير بينجح والسحب بيفشل: ده مش دليل إن بيانات جديدة بتنزل، فما ينفعش يشيل العلامة.
+         السحب لما ينجح، الرجوع اللي بعده لازم يجدّد. */
+      if (o.recoverPull) {
+        online = true;
+        failPull = true;
+        out.rpcWhilePullBlocked = await page.evaluate(() => window.KTDB.rpc('kt_me').then(() => true).catch(() => false));
+        const n3 = navs;
+        await fireReturn();
+        await page.waitForTimeout(3000);
+        out.navigatedAfterRpc = navs > n3;
+        failPull = false;
+        out.pullOk = await page.evaluate(() => window.KTDB.rpc('kt_pull').then(() => true).catch(() => false));
+        const n4 = navs;
+        await fireReturn();
+        const t4 = Date.now();
+        while (Date.now() - t4 < (o.recoverWaitMs || 6000)) { if (navs > n4) break; await page.waitForTimeout(100); }
+        out.navigatedAfterPull = navs > n4;
+        if (out.navigatedAfterPull) { await ready(); await page.waitForTimeout(600); }
+      }
+      out.navs = navs;
+    } finally {
+      /* القايمة كلها بترجع زي ما هي، ومفيش قص في أي مكان: الفحوصات بتقارنها كلها بجملة التطبيق،
+         فلو رجّعنا أول تلاتة بس، خطأ رابع مش من جملة التطبيق بيعدّي. */
+      out.errors = errors;
+      try { await ctx.close(); } catch (_) { }
+    }
+    return out;
+  })();
+}
+
+/* ---------- I478: صورة المخدوم بتفتح بالضغط وبس، واللي ملوش صورة ما بيتفتحش ----------
+   الخادم مالوش صورة في السجل: kt_pull بيبعت أسماء اللي ليهم صورة (photoIds)، والصورة نفسها
+   بتتجاب من kt_student_photo عند الضغط. الفحص بيمشي على المسار ده بالحرف: مخدوم ليه صورة،
+   ومخدوم ملوش، ومحاولة ضغط على التاني لازم ما تفتحش حاجة. */
+function photoPreviewCase(browser, base) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const asked = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const u = new URL(route.request().url());
+      const isRpc = u.pathname.indexOf('/rest/v1/rpc/') >= 0;
+      const name = isRpc ? (u.pathname.split('/rpc/')[1] || '').trim() : 'table';
+      let data = [];
+      if (isRpc) {
+        if (name === 'kt_pull') data = {
+          students: [
+            { id: 'S-1', name: 'مينا', grade: 'أولى ثانوي', active: true, rev: 1 },
+            { id: 'S-2', name: 'مارك', grade: 'أولى ثانوي', active: true, rev: 1 },
+          ],
+          servants: [{ id: 'V1', name: 'خادم', active: true, rev: 1 }],
+          meetings: [], attendance: [], outreach: [], rounds: [], roundItems: [], auditLog: [], settings: {},
+          photoIds: ['S-1'],
+        };
+        else if (name === 'kt_me') data = { role: 'servant', servantId: 'V1', name: 'خادم', email: 'v1@thanawy.local' };
+        else if (name === 'kt_student_photo') {
+          asked.push(route.request().postData() || '');
+          data = { ok: true, photo: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==' };
+        } else data = {};
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const uid = 'u-photo-check';
+    await ctx.addInitScript(({ uid }) => {
+      try {
+        const ref = 'ljucxyyfyuyybrlvhawm';
+        const sess = { access_token: 't', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r', user: { id: uid, email: 'v1@thanawy.local', aud: 'authenticated', role: 'authenticated' } };
+        localStorage.setItem('sb-' + ref + '-auth-token', JSON.stringify(sess));
+      } catch (_) { }
+    }, { uid });
+    const page = await ctx.newPage();
+    const errs = [];
+    page.on('pageerror', e => errs.push(String((e && e.message) || e)));
+    try {
+      await page.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('#dashboardView', { timeout: 15000 });
+      const out = await page.evaluate(async () => {
+        const wait = ms => new Promise(r => setTimeout(r, ms));
+        await wait(500);
+        /* الشاشة نفسها، زي ما المخدوم بيشوفها: التطبيق بينقل على تبويب المخدومين، وساعتها
+           الملفات بتتحمّل والكروت بتترسم. التركيز ما بيتحطش على عنصر مخفي. */
+        const nav = document.querySelector('[data-view="students"]');
+        if (nav) nav.click();
+        await wait(600);
+        if (window.KTLoad && typeof window.KTLoad.need === 'function') { try { await window.KTLoad.need('students'); } catch (_) { } }
+        const st = window.KTData && window.KTData.state;
+        const list = (st && st.students) || [];
+        if (!document.querySelector('[data-photo-open]')) { window.KTStudentsUI.render(list); await wait(400); }
+        const a = document.querySelector('[data-photo-open="S-1"]');
+        const b = document.querySelector('[data-photo-open="S-2"]');
+        const res = {
+          students: list.length, hasHandler: !!a, noHandler: !!b,
+          aLabel: a ? a.getAttribute('aria-label') : '', aRole: a ? a.getAttribute('role') : '',
+          aCursor: a ? getComputedStyle(a).cursor : '', bCursor: b ? getComputedStyle(b).cursor : '',
+          opened: false, srcOk: false, closed: false, focusBack: false, bOpensNothing: false,
+        };
+        if (b) { b.click(); await wait(300); }
+        const ov0 = document.getElementById('ktPhotoView');
+        res.bOpensNothing = !ov0 || ov0.hidden;
+        if (a) {
+          a.click();
+          await wait(800);
+          const ov = document.getElementById('ktPhotoView');
+          res.opened = !!ov && !ov.hidden;
+          const img = ov && ov.querySelector('.pv-img');
+          res.srcOk = !!(img && /^data:image\//.test(img.getAttribute('src') || ''));
+          res.caption = ov ? (ov.querySelector('.pv-nm') || {}).textContent || '' : '';
+          if (ov && !ov.hidden) {
+            ov.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            await wait(200);
+            res.closed = ov.hidden;
+            res.focusBack = document.activeElement === a;
+            const ae = document.activeElement;
+            res.active = ae ? (ae.tagName + '.' + (ae.className || '') + '#' + (ae.id || '')) : 'none';
+            res.aInDoc = document.contains(a);
+            try { a.focus(); } catch (_) { }
+            res.canFocus = document.activeElement === a;
+            res.aTab = a.getAttribute('tabindex');
+            res.aHidden = a.offsetParent === null;
+          }
+        }
+        return res;
+      });
+      out.asked = asked.slice();
+      out.errors = errs.slice(0, 3);
+      return out;
+    } finally {
+      try { await ctx.close(); } catch { /* ignore */ }
+    }
+  })();
+}
+
+/* ---------- I495/I496: عدّاد الاجتماع الجاي لازم يمشي، ولازم يسكت لما مفيش وقت ----------
+   الفحص بيحط اجتماع في الـpayload بوقت وبلا وقت، وبيقيس على صفحة حقيقية: العدّاد اللي
+   مش بيدق مش عدّاد، والتاريخ لوحده لما مفيش وقت هو الحل الصح مش صفر متظاهر بالشغل. */
+function countdownCase(browser, base, startTime) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const errs = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const u = new URL(route.request().url());
+      const name = (u.pathname.split('/rpc/')[1] || '').trim();
+      let data = {};
+      if (name === 'kt_exam_active') data = { active: [] };
+      else if (name === 'kt_student_home') data = {
+        name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'عام', photo: null,
+        attendance: { present: 3, absent: 1, excused: 0, recent: [{ date: '2026-12-19', meeting: 'اجتماع الجمعة', status: 'present' }] },
+        exams: [], results: [],
+        next: { id: 'M-1', date: '2027-01-02', name: 'اجتماع الجمعة', startTime: startTime }
+      };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    const out = { errs, startTime };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('.count-card, .stu-count', { timeout: 10000 });
+      out.cells = await page.$$eval('.count-card .count-box b, .stu-count .cell b', els => els.map(e => ({ id: e.id, t: (e.textContent || '').trim() })));
+      out.ids = out.cells.map(c => c.id);
+      out.text = (await page.$eval('.count-card, .stu-count', e => (e.textContent || '').replace(/\s+/g, ' ').trim()));
+      out.hasSeparator = /(^|\s):|:\s*$/.test(out.text.replace(/\d{2}:\d{2}(:\d{2})?/g, ''));
+      if (startTime) {
+        const before = await page.$$eval('.count-card .count-box b, .stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
+        await page.waitForTimeout(1400);
+        const after = await page.$$eval('.count-card .count-box b, .stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
+        out.before = before; out.after = after; out.ticked = before !== after;
+      }
+    } catch (e) { out.error = String(e && e.message || e); }
+    try { await ctx.close(); } catch { /* ignore */ }
+    return out;
+  })();
+}
+
+/* ---------- I497: الصفحة على أي عرض ----------
+   بيقيس على صفحة حقيقية عند العروض اللي بتتكسر عادةً (مش المستديرة بس): مفيش خروج
+   أفقي، الكارت محتفظ بعرض ملفه على الموبايل (العرض ناقص 80: 14 + 10 + 16 على كل ناحية)،
+   والشرائط بعرض الشاشة فوق 600، والشريط السفلي بيرجع لآخر الصفحة على الديسكتوب. */
+function responsiveCase(browser, base) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const errs = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const u = new URL(route.request().url());
+      const name = (u.pathname.split('/rpc/')[1] || '').trim();
+      let data = {};
+      if (name === 'kt_exam_active') data = { active: [] };
+      else if (name === 'kt_student_home') data = {
+        name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
+        attendance: { present: 3, absent: 1, excused: 0, recent: [{ date: '2026-12-19', meeting: 'اجتماع الجمعة', status: 'present' }] },
+        exams: [], results: [],
+        next: { id: 'M-1', date: '2027-01-02', name: 'اجتماع الجمعة', startTime: '18:00' }
+      };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    const out = { errs, rows: [] };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('.stu-v2 .flip', { timeout: 10000 });
+      for (const w of [320, 390, 430, 600, 768, 834, 1024, 1280, 1440]) {
+        await page.setViewportSize({ width: w, height: 900 });
+        await page.waitForTimeout(150);
+        out.rows.push(await page.evaluate(() => {
+          const de = document.documentElement;
+          const box = s => { const e = document.querySelector(s); if (!e) return null; return e.getBoundingClientRect(); };
+          const flip = box('.stu-v2 .flip'), top = box('.stu-v2 .topbar'), nav = box('.stu-v2 .bottom-nav');
+          return { w: de.clientWidth, vw: de.clientWidth, over: de.scrollWidth - de.clientWidth,
+            cardW: flip ? Math.round(flip.width) : -1,
+            topLeft: top ? Math.round(top.left) : -1, topRight: top ? Math.round(top.right) : -1,
+            navLeft: nav ? Math.round(nav.left) : -1, navRight: nav ? Math.round(nav.right) : -1,
+            navPos: (function () { const e = document.querySelector('.stu-v2 .bottom-nav'); return e ? getComputedStyle(e).position : 'none'; })() ,
+            inner: Math.round(document.querySelector('.stu-v2 .content').getBoundingClientRect().width - parseFloat(getComputedStyle(document.querySelector('.stu-v2 .content')).paddingLeft) - parseFloat(getComputedStyle(document.querySelector('.stu-v2 .content')).paddingRight)),
+            rowsFull: (function () {
+          const cont = document.querySelector('.stu-v2 .content');
+          const ccs = getComputedStyle(cont), ccr = cont.getBoundingClientRect();
+          const innerL = ccr.left + parseFloat(ccs.paddingLeft), innerR = ccr.right - parseFloat(ccs.paddingRight);
+          const items = [...cont.children].filter(e => /(^|\s)(card|flip-wrap|msg-strip)(\s|$)/.test(e.className || ''));
+          /* شبكة Muse على الواسع فيها كارنيه ممتد صفين، فتجميع الصفوف بالـtop
+             بيكسر. الثابت الحقيقي: كل كارت جوه حدود المحتوى ومفيش كارتين
+             بيتقاطعوا. */
+          const rs = items.map(e => e.getBoundingClientRect());
+          const inside = rs.every(r => r.left >= innerL - 1 && r.right <= innerR + 1);
+          let overlap = false;
+          for (let i = 0; i < rs.length; i++) for (let k = i + 1; k < rs.length; k++) {
+            const a = rs[i], c = rs[k];
+            if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) overlap = true;
+          }
+          const rowsFull = inside && !overlap;
+              return rowsFull;
+            })() };
+        }));
+      }
+    } catch (e) { out.error = String(e && e.message || e); }
+    try { await ctx.close(); } catch { /* ignore */ }
+    return out;
+  })();
 }

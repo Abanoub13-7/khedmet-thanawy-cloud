@@ -106,6 +106,10 @@
      لعملية حذف على السيرفر عند أول حفظ عادي — يعني جولة موجودة تتمسح من غير ما حد يمسحها.
      دلوقتي الحذف لازم نيّة صريحة: ضغطة معناها حذف. */
   const delIntents = new Set();
+  /* FIX-058: الاستعادة الصريحة (ملف نسخة احتياطية) هي الوحيدة اللي مسموح لها تعيد
+     إنشاء صف اتمسح على جهاز تاني؛ عملياتها بتحمل restore=true والسيرفر بيمسح الأثر. */
+  let restoreMode = false;
+  function setRestoreMode(on) { restoreMode = !!on; }
   const intentKey = (n, id) => n + '|' + String(id);
   function markDelete(n, ids) {
     (Array.isArray(ids) ? ids : [ids]).forEach(id => { if (id != null) delIntents.add(intentKey(n, id)); });
@@ -116,8 +120,24 @@
     ENTITY_STORES.forEach(n => (diff.dels[n] || []).forEach(id => delIntents.delete(intentKey(n, id))));
     (diff.dels.settings || []).forEach(k => delIntents.delete(intentKey('settings', k)));
   }
+  /* ---------- كروت التعارض ----------
+     من لحظة التعارض، الصف في الذاكرة هو نسخة السيرفر بالحرف (adoptServer تحت)، وقيمة المستخدم
+     المرفوضة عايشة في الكارت بس — مصدر واحد، مش نسختين بيتنافسوا على الذاكرة. فمفيش حاجة
+     «متحجزة» في الفرق، ومفيش قيمة تتبعت لوحدها في حفظ تاني، ومفيش حاجة تضيع مع إعادة فتح.
+     اللي بنحتاجه من الكارت وقت أي تعديل جديد على نفس الصف: رقم نسخته (يبقى أساس التعديل
+     الجديد) ومعرّفه (يتشال في نفس الحفظة). */
+  function cardsByKey() {
+    const map = new Map();
+    readRejected().forEach(r => {
+      const c = (r && r.kind === 'conflict') ? r.conflict : null;
+      if (!c || !c.store || c.id == null) return;
+      map.set(String(c.store) + '|' + String(c.id), { id: r.id, conflict: { store: String(c.store), id: String(c.id), rev: c.rev } });
+    });
+    return map;
+  }
   function computeDiff() {
-    const diff = { puts: {}, dels: {}, count: 0, next: freshSnap(), skipped: 0 };
+    const diff = { puts: {}, dels: {}, count: 0, next: freshSnap(), skipped: 0, replaced: [], delRows: {} };
+    const cards = cardsByKey();
     ENTITY_STORES.forEach(n => {
       const cur = diff.next[n]; const puts = []; const dels = [];
       state[n].forEach(r => {
@@ -126,9 +146,21 @@
         if (!r || r.id == null) { diff.skipped++; try { console.warn('سجل بلا معرّف في ' + n + ' — اتخطى في الحفظ'); } catch (_) { } return; }
         if (cur.has(r.id)) throw new Error('معرّف مكرر في ' + n + ': ' + r.id);
         const j = ser(r); cur.set(r.id, j);
-        if (snap[n].get(r.id) !== j) puts.push(structuredClone(r));
+        /* الصف اللي عليه كارت: أي فرق فيه بعد كده هو تعديل جديد بقرار المستخدم — بيتبعت على
+           نسخة التعارض والكارت بيتشال معاه. القيمة المرفوضة نفسها مش في الذاكرة أصلًا. */
+        if (snap[n].get(r.id) !== j) {
+          const card = cards.get(n + '|' + String(r.id));
+          if (card) diff.replaced.push(card);
+          puts.push(structuredClone(r));
+        }
       });
-      snap[n].forEach((_, id) => { if (!cur.has(id) && hasIntent(n, id)) dels.push(id); });
+      snap[n].forEach((_, id) => {
+        if (cur.has(id) || !hasIntent(n, id)) return;
+        const card = cards.get(n + '|' + String(id));
+        if (card) diff.replaced.push(card);
+        dels.push(id);
+        try { (diff.delRows[n] = diff.delRows[n] || {})[id] = JSON.parse(snap[n].get(id)); } catch (_) { }
+      });
       diff.puts[n] = puts; diff.dels[n] = dels; diff.count += puts.length + dels.length;
     });
     const curS = diff.next.settings; const sPuts = []; const sDels = [];
@@ -698,7 +730,9 @@
   function diffToOps(diff) {
     const ops = [];
     ALL_DATA_STORES.forEach(n => {
-      (diff.dels[n] || []).forEach(id => ops.push({ n, k: 'del', id }));
+      /* الحذف بياخد نسخة الصف معاه: بعد doCommit اللقطة ما بقتش شايلاه، والكارت محتاج نسخة
+         المستخدم عشان يعرضها وقاعدة الإثبات ما ترفضوش. */
+      (diff.dels[n] || []).forEach(id => ops.push({ n, k: 'del', id, rec: (diff.delRows && diff.delRows[n] && diff.delRows[n][id]) || null }));
       (diff.puts[n] || []).forEach(r => ops.push({ n, k: 'put', rec: r, id: r.id != null ? r.id : r.key }));
     });
     return ops;
@@ -1000,23 +1034,108 @@
       kind: r.kind || 'rejected', conflict: r.conflict || null,
     }));
   }
-  function dropRejected(ids) {
+  /* النسخة اللي السيرفر بعتها مع التعارض بتتسجّل وقت القرار بس — مش وقت الرفض.
+     لو سجّلناها وقت الرفض، العميل يبقى «شايف» نسخة ما قرهاش، وأول حفظ بعد كده يتبعت
+     فوق نسخة السيرفر كأنها أساس حديث. */
+  function noteConflictRevs(rows) {
+    noteRevs((rows || []).map(r => (r && r.conflict)
+      ? { store: r.conflict.store, id: r.conflict.id, rev: r.conflict.rev }
+      : null).filter(x => x && x.rev != null));
+  }
+  /* «خلّي نسخته»: نسخة السيرفر هي الصح — الذاكرة واللقطة ياخدوا قيم السيرفر للحقول المتنازع
+     عليها، وإلا الصف يفضل شايل قيمة السيرفر ما خدهاش والفرق يبعتها تاني من غير ما حد يطلب. */
+  function adoptServer(c) {
+    const n = c.store, id = String(c.id);
+    const arr = state[n];
+    if (!Array.isArray(arr) || !c.theirs || typeof c.theirs !== 'object') return;
+    const i = arr.findIndex(r => r && String(r.id) === id);
+    if (i < 0) return;
+    arr[i] = Object.assign({}, arr[i], c.theirs);
+    markPersisted([{ n, k: 'put', rec: arr[i], id: arr[i].id }]);
+  }
+  /* قيمة الكارت ترجع للذاكرة زي ما كانت وقت الرفض (نسخة المستخدم كاملة) */
+  function setRow(n, rec) {
+    const arr = state[n];
+    if (!Array.isArray(arr) || !rec || rec.id == null) return;
+    const i = arr.findIndex(r => r && String(r.id) === String(rec.id));
+    if (i >= 0) arr[i] = structuredClone(rec); else arr.push(structuredClone(rec));
+  }
+  function dropRow(n, id) {
+    const arr = state[n];
+    if (!Array.isArray(arr)) return;
+    const i = arr.findIndex(r => r && String(r.id) === String(id));
+    if (i >= 0) arr.splice(i, 1);
+  }
+  /* keepMine: الصف بيتشال من القايمة بس، من غير ما نسحب قيم السيرفر فوق تعديل المستخدم —
+     ده مسار «تعديل جديد على صف مستني قرار»، وقيمته هي اللي المفروض تتبعت. */
+  function dropRejected(ids, opts) {
     const set = new Set(ids || []);
-    writeRejected(readRejected().filter(r => !set.has(r.id)));
+    const list = readRejected();
+    const drop = list.filter(r => set.has(r.id));
+    noteConflictRevs(drop);
+    if (!(opts && opts.keepMine)) drop.forEach(r => { if (r && r.kind === 'conflict' && r.conflict) adoptServer(r.conflict); });
+    writeRejected(list.filter(r => !set.has(r.id)));
     return readRejected().length;
   }
+  /* «خلّي نسختي»: نسجّل نسخة السيرفر اللي جت مع التعارض كأساس، وبنرجّع الصف «تعديل مش محفوظ»
+     عشان الحفظ العادي هو اللي يبعته — على نسخة السيرفر مش على أساس قديم.
+     الكتابة اليدوية في الطابور كانت بتضيع: doCommit بيحسب اللي هيتبعت من الفرق بين الذاكرة
+     واللقطة، وبعد التعارض مفيش فرق، فالعملية كانت تقعد في الطابور من غير ما تتبعت أبدًا. */
   function requeueRejected(ids) {
     const set = new Set(ids || []);
     const list = readRejected();
-    const move = list.filter(r => set.has(r.id));
+    /* «خلّي نسختي» مش موجودة في كارت الصف اللي اتمسح على جهاز تاني: إعادة إنشاء صف محتاجة
+       استعادة صريحة من أمين الخدمة (kt_apply بيرفض restore من غير دوره)، والزرار ما يوعدش بيها. */
+    const move = list.filter(r => set.has(r.id) && !(r && r.conflict && r.conflict.why === 'deleted-on-another-device'));
     if (!move.length) return 0;
-    const cur = readPending();
-    /* «خلّي نسختي»: العملية تتبعت تاني على أساس النسخة اللي السيرفر شافها دلوقتي،
-       مش على أساسها القديم — وإلا هتترفض بنفس التعارض للأبد. */
-    const ops = move.map(r => (r && r.op) ? Object.assign({}, r.op, { baseRev: baseRevFor(r.op) }) : r && r.op);
-    writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], ops), error: null, tries: 0 });
+    noteConflictRevs(move);
+    const queued = [];
+    move.forEach(r => {
+      if (r && r.kind === 'conflict' && r.conflict) {
+        const c = r.conflict;
+        /* «خلّي نسختي»: قيمة الكارت ترجع للذاكرة، واللقطة تفضل على نسخة السيرفر — فالفرق يبان
+           ويتبعت على نسخة التعارض، ولو السيرفر رفضها تاني بيتعمل كارت جديد بنفس القيمة. */
+        if (r.op && r.op.k === 'del') {
+          delIntents.add(intentKey(c.store, c.id));
+          dropRow(c.store, c.id);
+          /* الصف اتشال من اللقطة لما الحذف اتنفّذ على الجهاز؛ بنرجّعه للقطة بس (مش للذاكرة)
+             عشان الحذف يتولد تاني من فرق حقيقي — والذاكرة تفضل من غير الصف زي ما المستخدم عايز. */
+          if (r.op.rec && snap[c.store]) snap[c.store].set(String(c.id), ser(r.op.rec));
+        }
+        else if (r.op && r.op.rec) { setRow(c.store, r.op.rec); }
+        return;
+      }
+      /* رفض صلاحية: مفيش نسخة سيرفر تتناقش، فالعملية ترجع للطابور زي الأول */
+      if (r && r.op) queued.push(r.op);
+    });
+    if (queued.length) {
+      const cur = readPending();
+      writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], queued), error: null, tries: 0 });
+    }
     writeRejected(list.filter(r => !set.has(r.id)));
     return move.length;
+  }
+  /* واجهة واحدة للشاشة: «حاول تاني» / «خلّي نسختي». التعارض بيتبعت من الفرق (commitQueued)،
+     ورفض الصلاحية بيتبعت من الطابور (flushPending) — والاتنين من غير ما الشاشة تعرف الفرق. */
+  async function retryRejected(ids) {
+    const t = scopeTicket();
+    const moved = requeueRejected(ids);
+    if (!moved) return { ok: true, moved: 0, pending: 0, rejected: (readRejected() || []).length };
+    const a = await commitQueued();
+    /* الحساب ممكن يتبدّل في نص الإرسال: النتيجة تخص الحساب اللي بدأ */
+    if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, moved };
+    const b = await flushPending();
+    if (!scopeStill(t)) return { ok: false, kind: 'scope', scopeChanged: true, moved };
+    const r = (a && ((a.conflicts || 0) > 0 || a.kind === 'conflict')) ? a : (b || a);
+    return Object.assign({}, r, { moved });
+  }
+  /* اللقطة ترجع لقيم السيرفر في الحقول المتنازع عليها، والذاكرة تفضل بقيمة المستخدم — فالفرق يبان */
+  function resetSnapshotToServer(c) {
+    const n = c.store, id = String(c.id);
+    if (!snap[n] || !c.theirs || typeof c.theirs !== 'object') return;
+    let base = {};
+    try { const cur = snap[n].get(id); base = cur ? JSON.parse(cur) : {}; } catch (_) { base = {}; }
+    snap[n].set(id, ser(Object.assign({}, base, c.theirs)));
   }
   /* اسم مقروء للسجل، عشان الشاشة تقول «المخدوم فلان» مش معرّف داخلي */
   function opLabel(op) {
@@ -1147,25 +1266,50 @@
     /* دليل الكارنيه على المسار المباشر كمان (مش الطابور بس): db.js بينده decorateOp على كل عملية
        قبل kt_apply، فالبصمة بتركب هنا وعلى toBuffer في نفس اللحظة اللي بتتحسب فيها baseRev. */
     if (op.s === 'attendance') { const th = scanHashOf(op.id); if (th) out.th = th; }
+    if (restoreMode && op.o === 'put') out.restore = 'true';
     return out;
   }
 
   /* ---------- التوفيق من تقرير kt_apply ----------
      التقرير بيقول لكل عملية put رقم نسختها بعد الكتابة، وأي تعارض مع نسخة حد تاني.
      القرار هنا بيعدّي من نقطة الاختناق: صف تعارض من غير نسخة الطرف التاني بيترفض. */
-  function conflictReason(entry) {
-    const who = (entry && (entry.by || entry.actor)) || '';
-    return 'حد تاني عدّل نفس الحقل بعد آخر نسخة عندك' + (who ? ' (' + who + ')' : '') + '. نسختك ونسخته ظاهرين تحت — اختر اللي يفضل.';
+  /* الحقول اللي بين نسختي ونسخته فرق حقيقي فيها. نسخة السيرفر بتيجي جزئية (حقول العملية بس)،
+     والفرق بيتقاس على اللي بعته العملية مش على كل حقول نسختي. */
+  function conflictFieldKeys(mine, theirs, partial) {
+    const a = mine || {}, b = theirs || {};
+    const keys = new Set(partial ? Object.keys(b) : [...Object.keys(a), ...Object.keys(b)]);
+    const out = [];
+    keys.forEach(k => { if (CONFLICT_IGNORED.has(k)) return; if (ser(a[k]) === ser(b[k])) return; out.push(k); });
+    return out;
+  }
+  function conflictReason(entry, mine) {
+    /* FIX-058: الصف اللي اتمسح على جهاز تاني مش «حقل مختلف» — السبب لازم يقول الحقيقة */
+    if (entry && entry.why === 'deleted-on-another-device') {
+      return 'الصف ده اتمسح على جهاز تاني، فالتعديل اللي كان مستني على الجهاز ده ما اتحفظش — الصف ما رجعش.';
+    }
+    /* الجملة القديمة كانت بتقول إن حد تاني عدّل الحقل — على كل حالة: على صف ناقص مفاتيح، وعلى
+       صف مفيش فيه فرق ظاهر، وعلى تعديل المستخدم بعد ما نسخته بقت قديمة. والسيرفر ما بيبعتش اسم
+       اللي عدّل أصلًا، فالجملة كانت بتخترع فاعل. دلوقتي السبب بيقول الحالة، والحقول في التفصيل. */
+    if (entry && entry.why === 'missing-keys') return 'نسخة السيرفر فيها حقول مش في نسختك.';
+    const fields = conflictFieldKeys(mine, (entry && entry.server) || null, !!(entry && entry.partial));
+    if (fields.length) return 'نسختك أقدم من نسخة السيرفر.';
+    return 'نسختك أقدم من نسخة السيرفر، ومفيش حاجة باينة اتغيرت.';
+  }
+  /* صف اللقطة: الحذف مالوش rec، والكارت محتاج نسخة المستخدم عشان يعرضها ويقدر يقرر */
+  function snapshotRow(n, id) {
+    try { const raw = snap[n] && snap[n].get(String(id)); return raw ? JSON.parse(raw) : null; } catch (_) { return null; }
   }
   function conflictRow(op, entry) {
     const label = opLabel(op);
-    const mine = (op && op.rec) || null;
+    /* الحذف: نسختي هي الصف اللي كان عندي قبل المسح — من غيرها الصف ما كانش بيتسجل أصلًا
+       (قاعدة الإثبات بترفض صف تعارض من غير نسختين)، فحذف اترفض على السيرفر كان بيضيع في صمت. */
+    const mine = (op && op.rec) || (op && op.k === 'del' ? snapshotRow(op.n, op.id) : null);
     const server = (entry && entry.server) || null;
     if (!decide('conflict', { from: 'server-report', server: server, client: mine }, label)) return false;
     const list = readRejected();
     list.push({
       id: 'cf-' + (++rejectedSeq) + '-' + Date.now().toString(36), at: nowIso(), label, kind: 'conflict',
-      reason: conflictReason(entry), op, tries: 1,
+      reason: conflictReason(entry, mine), op, tries: 1,
       conflict: {
         store: (entry && entry.store) || (op && op.n) || '',
         id: String((entry && entry.id != null) ? entry.id : (op && op.id)),
@@ -1175,9 +1319,25 @@
         why: (entry && entry.why) || '',
         who: (entry && (entry.by || entry.actor)) || '',
         at: (entry && entry.at) || '',
+        /* نسخة الصف على السيرفر وقت الرفض: أساس «خلّي نسختي» وأي تعديل جديد على الصف */
+        rev: (entry && entry.rev != null) ? Number(entry.rev) : null,
       },
     });
     writeRejected(list);
+    const st = (entry && entry.store) || (op && op.n) || '';
+    const sid = String((entry && entry.id != null) ? entry.id : (op && op.id));
+    if (entry && entry.why === 'deleted-on-another-device') {
+      /* الصف مش موجود على السيرفر خلاص، ونسخة السيرفر جاية فاضية: مفيش حاجة نتبنّاها.
+         الحقيقة إن الصف مش موجود — فالذاكرة واللقطة الاتنين يشيلوه، وإلا العميل يفضل شايل
+         صف عمره ما هيتحفظ، و«خلّي نسختي» تبقى زرار بيوعد بحاجة مش موجودة. */
+      dropRow(st, sid);
+      markPersisted([{ n: st, k: 'del', id: sid }]);
+    } else {
+      /* الذاكرة تاخد نسخة السيرفر في الحقول المتنازع عليها من لحظة الرفض: هي الحقيقة اللي على
+         السيرفر، ونسخة المستخدم محفوظة في الكارت. من غير كده الصف يفضل شايل قيمة ما اتحفظتش،
+         وأي إعادة فتح أو سحب بيمسحها في صمت. */
+      adoptServer({ store: st, id: sid, theirs: server });
+    }
     return true;
   }
   /* أسماء الحقول بالعربي لصف التعارض: المستخدم لازم يشوف «العنوان» مش «address» */
@@ -1205,26 +1365,18 @@
     const c = row && row.conflict;
     if (!c) return [];
     const a = c.mine || {}, b = c.theirs || {};
-    /* نسخة السيرفر الجزئية: الفرق بيتقاس على الحقول اللي بعتها العملية، مش على كل حقول نسختي —
-       وإلا كل حقل ما لمستهوش يظهر كأن السيرفر شاله. */
-    const keys = new Set(c.partial ? Object.keys(b) : [...Object.keys(a), ...Object.keys(b)]);
-    const out = [];
-    keys.forEach(k => {
-      if (CONFLICT_IGNORED.has(k)) return;
-      if (ser(a[k]) === ser(b[k])) return;
-      out.push({ field: k, label: CONFLICT_FIELD_LABELS[k] || k, mine: conflictValue(a[k]), theirs: conflictValue(b[k]) });
-    });
-    return out;
+    return conflictFieldKeys(a, b, c.partial).map(k => ({
+      field: k, label: CONFLICT_FIELD_LABELS[k] || k, mine: conflictValue(a[k]), theirs: conflictValue(b[k]),
+    }));
   }
 
   /* بيرجّع اللي اتسجل من النسخ واللي اتحوّل لصفوف تعارض (بالمفتاح) عشان المستدعي يستثنيهم */
   function reconcileReport(ops, report) {
-    const out = { revs: 0, conflicts: 0, rows: [] };
+    const out = { revs: 0, conflicts: 0, rows: [], ops: [] };
     if (!report || typeof report !== 'object') return out;
     out.revs = noteRevs(report.revs);
     const list = Array.isArray(report.conflicts) ? report.conflicts : [];
-    /* نسخة الصف كما شافها السيرفر وقت التعارض: «ابعت نسختي» بيتبني عليها، مش على نسخة قديمة */
-    noteRevs(list.map(c => ({ store: c && c.store, id: c && c.id, rev: c && c.rev })));
+    /* نسخة التعارض ما بتتسجّلش هنا: بتتسجّل وقت قرار المستخدم (noteConflictRevs). */
     if (!list.length) return out;
     const byKey = new Map();
     list.forEach(c => { if (c && c.id != null) byKey.set(String(c.store || '') + '|' + String(c.id), c); });
@@ -1232,7 +1384,7 @@
       if (!op || !op.n) return;
       const c = byKey.get(String(op.n) + '|' + String(op.id));
       if (!c) return;
-      if (conflictRow(op, c)) { out.conflicts++; out.rows.push(opPrint(op)); }
+      if (conflictRow(op, c)) { out.conflicts++; out.rows.push(opPrint(op)); out.ops.push(op); }
     });
     return out;
   }
@@ -1240,9 +1392,9 @@
   function reconcileReports(ops) {
     const take = (root.KTDB && typeof root.KTDB.takeApplyReports === 'function') ? root.KTDB.takeApplyReports.bind(root.KTDB) : null;
     const reports = take ? take() : [];
-    let revs = 0, conflicts = 0; const rows = [];
-    reports.forEach(x => { const r = reconcileReport(ops, x && x.report); revs += r.revs; conflicts += r.conflicts; rows.push(...r.rows); });
-    return { revs, conflicts, rows, reports: reports.length };
+    let revs = 0, conflicts = 0; const rows = []; const held = [];
+    reports.forEach(x => { const r = reconcileReport(ops, x && x.report); revs += r.revs; conflicts += r.conflicts; rows.push(...r.rows); held.push(...(r.ops || [])); });
+    return { revs, conflicts, rows, held, reports: reports.length };
   }
   /* بعد ما نرسل عمليات لوحدها، لازم اللقطة (snap) تعرف إنها اتحفظت، وإلا هتتبعت تاني */
   function markPersisted(ops) {
@@ -1427,6 +1579,7 @@
     return withWriteLock(async () => {
       const t = scopeTicket();
       const diff = computeDiff();
+      takeOverCards(diff);          /* نفس معالجة commitQueued: الأساس من الكارت والكارت يتشال */
       const cur = readPending();
       if (!diff.count) return { ok: !pendingStoreFailed, notStored: pendingStoreFailed, pending: (cur ? cur.ops.length : 0), written: 0 };
       writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], diffToOps(diff)), error: null, tries: cur ? (cur.tries || 0) : 0 });
@@ -1438,12 +1591,27 @@
     });
   }
 
+  /* تعديل جديد على صف عليه كارت: الأساس من الكارت (نسخة السيرفر اللي جت مع التعارض)، والكارت
+     بيتشال في نفس الحفظة — فمفيش كارت بيفضل بيتهم المستخدم بعد ما تعديله اتحفظ.
+     keepMine: الذاكرة فيها تعديل المستخدم الجديد، فما نسحبش قيم السيرفر فوقه قبل الإرسال.
+     كل مسار بيحسب فرق (commitQueued وqueueNow) لازم يعدّي من هنا، وإلا تعديل على صف عليه كارت
+     يتبعت على أساس قديم والكارت يفضل مكانه. */
+  function takeOverCards(diff) {
+    if (!diff || !diff.replaced || !diff.replaced.length) return 0;
+    noteConflictRevs(diff.replaced);
+    dropRejected(diff.replaced.map(h => h.id), { keepMine: true });
+    return diff.replaced.length;
+  }
+
   function commitQueued() { return withQueueLock(commitQueuedInner); }
   async function commitQueuedInner() {
     const t = scopeTicket();
     /* ١) التعديل الجديد يتسجل في الطابور قبل أي محاولة إرسال، مدموجًا مع اللي قبله.
           (قبل كده كان بيبعت القديم الأول، وإعادة تطبيقه على الذاكرة كانت بترجّع الصف لقيمة أقدم.) */
     const diff = computeDiff();
+    /* المستخدم عدّل صف مستني قرار: تعديله الجديد بياخد مكان المرفوض — صف الرفض بيتشال (وبيسجّل
+       نسخة السيرفر اللي جت مع التعارض)، فالعملية الجديدة تتبعت على الأساس الصح مش على القديم. */
+    takeOverCards(diff);
     if (diff.count) {
       const cur = readPending();
       writePending({ at: (cur && cur.at) || nowIso(), ops: mergeOps(cur ? cur.ops : [], diffToOps(diff)), error: null, tries: cur ? (cur.tries || 0) : 0 });
@@ -1759,11 +1927,29 @@
   /* ---------- كتابة حالة كاملة داخل معاملة واحدة (تُستخدم في الترحيل والاستعادة والتهيئة) ---------- */
   /* الافتراضي «ما تمسحش». كل مستدعي بيقول نيته صريح: الإقلاع والترحيل false،
      والاستعادة/إعادة الضبط true. أي نداء جديد ينسى المعامل يبقى آمن بدل ما يمسح. */
-  async function writeFull(s, d, { clearFirst = false } = {}) {
-    if (clearFirst) for (const n of ALL_DATA_STORES) await DB.reqP(s[n].clear());
-    for (const n of ENTITY_STORES) for (const r of (d[n] || [])) await DB.reqP(s[n].put(r));
+  async function writeFull(s, d, { clearFirst = false, restore = null } = {}) {
+    /* سجل العمليات ملحق فقط (REV-164): أي كتابة كاملة — استعادة أو تصفير — ما بتمسحوش
+       وما بتستبدلوش بسجلات الملف. السطر الوحيد اللي بيتكتب هو سطر الاستعادة نفسه،
+       ومُعرّفه من محتواه مش من الثانية اللي حصل فيها. الحارس على السيرفر بيرفض مسح
+       السجل أصلًا، فكل كتابة كانت بتحاول تمسحه كانت بتفشل عند الإرسال. */
+    /* سجل الجهاز قبل الكتابة: التحقق بعده بيقارن بيه بدل ما يقارن بعدد سجلات الملف،
+       لأن الكتابة بتحتفظ بالسجل وبتضيف سطر واحد. من غيره كل استعادة ناجحة كانت
+       بتتقال عليها «فشلت الاستعادة». */
+    /* لو المخزن ما بيوفرش getAll فالتحقق ما يقدرش يقارن السجل، وده ما ينفعش يعدي
+       بصمت: استعادة مش قادرة تتحقق من نفسها لازم تفشل بصوت عالي، مش تعلن نجاح. */
+    if (clearFirst && (!s.auditLog || typeof s.auditLog.getAll !== 'function')) {
+      throw new Error('writeFull: مش قادر أقرا سجل العمليات قبل الكتابة، فالتحقق بعدها ما يقدرش يتأكد إن السطر اتكتب.');
+    }
+    const logBefore = clearFirst ? (await DB.reqP(s.auditLog.getAll())).map(r => r && r.id) : null;
+    if (clearFirst) for (const n of ALL_DATA_STORES) { if (n === 'auditLog') continue; await DB.reqP(s[n].clear()); }
+    for (const n of ENTITY_STORES) {
+      if (clearFirst && n === 'auditLog') continue;
+      for (const r of (d[n] || [])) await DB.reqP(s[n].put(r));
+    }
+    if (restore && restore.entry) await DB.reqP(s.auditLog.put(restore.entry));
     for (const r of settingsRows(d.settings)) await DB.reqP(s.settings.put(r));
     await DB.reqP(s.metadata.put({ key: 'dataVersion', value: hooks.dataVersion }));
+    return { logBefore };
   }
   const countsOf = d => ({ servants: d.servants.length, students: d.students.length, meetings: d.meetings.length, attendance: d.attendance.length, auditLog: (d.auditLog || []).length, outreach: (d.outreach || []).length, rounds: (d.rounds || []).length, roundItems: (d.roundItems || []).length, settings: Object.keys(d.settings || {}).length });
 
@@ -1771,16 +1957,44 @@
      exact=false: كل صف متوقّع موجود، والزيادة مسموحة — للإقلاع، اللي بقى بيكتب بدون مسح،
      فصفوف قديمة على الجهاز بتفضل مكانها وما تخلّيش الترحيل يفشل. */
   async function verifyAgainst(d, opts) {
-    const exact = !opts || opts.exact !== false;
+    const o = opts || {};
+    const exact = o.exact !== false;
+    /* logBefore: الكتابة دي بتمسح وبتحتفظ بسجل العمليات (REV-164)، فمقارنة السجل بعدد
+       سجلات الملف غلط من الأساس. المقارنة بتبقى دقيقة: السجل بعد الكتابة = سجل الجهاز
+       اللي كان قبلها + سطر الاستعادة وحده، لا أكتر ولا أقل. سطر ضاع أو سطر زاد بيترصد،
+       وهو ده الغرض من التحقق أصلًا. */
+    const logBefore = o.logBefore || null;
+    const logEntry = o.logEntry || null;
     const got = await readAll();
     const exp = countsOf(d), act = countsOf(got);
     for (const k of Object.keys(exp)) {
+      if (logBefore && k === 'auditLog') continue;
       if (exact ? exp[k] !== act[k] : act[k] < exp[k]) return { ok: false, detail: k + ': ' + exp[k] + ' ≠ ' + act[k] };
     }
     /* مطابقة المعرّفات أيضًا وليس الأعداد فقط */
     for (const n of ENTITY_STORES) {
+      if (logBefore && n === 'auditLog') continue;
       const ids = new Set(got[n].map(r => r.id));
       for (const r of (d[n] || [])) if (!ids.has(r.id)) return { ok: false, detail: 'سجل مفقود في ' + n + ': ' + r.id };
+      if (logBefore && exact) {
+        const want = new Set((d[n] || []).map(r => r.id));
+        const extra = [...ids].filter(id => !want.has(id));
+        if (extra.length) return { ok: false, detail: 'سجل زائد بعد المسح في ' + n + ': ' + extra.slice(0, 3).join(', ') };
+      }
+    }
+    if (logBefore) {
+      const expected = new Set(logBefore);
+      if (logEntry && logEntry.id) expected.add(logEntry.id);
+      const stored = got.auditLog || [];
+      const ids = stored.map(r => r.id);
+      const missing = [...expected].filter(id => !ids.includes(id));
+      const extra = ids.filter(id => !expected.has(id));
+      if (missing.length) return { ok: false, detail: 'سجل العمليات: سطر مفقود بعد الكتابة (' + missing.slice(0, 3).join(', ') + ')' };
+      if (extra.length) return { ok: false, detail: 'سجل العمليات: سطر مش متوقع بعد الكتابة (' + extra.slice(0, 3).join(', ') + ')' };
+      if (logEntry && logEntry.id) {
+        const row = stored.find(r => r.id === logEntry.id) || {};
+        if (row.eventType !== logEntry.eventType || row.timestamp !== logEntry.timestamp) return { ok: false, detail: 'سجل العمليات: سطر الاستعادة اتكتب بمحتوى مختلف' };
+      }
     }
     return { ok: true };
   }
@@ -1930,15 +2144,17 @@
   }
 
   /* ---------- استبدال كامل للحالة (الاستعادة / إعادة الضبط) — معاملة واحدة ---------- */
-  async function replaceAll(d, extraMeta) {
+  async function replaceAll(d, extraMeta, opts) {
+    const entry = (opts && opts.restore && opts.restore.entry) || null;
     const run = async () => {
-      await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
-        await writeFull(s, d, { clearFirst: true });
+      const wrote = await DB.transaction([...ALL_DATA_STORES, 'metadata'], 'readwrite', async s => {
+        const w = await writeFull(s, d, { clearFirst: true, restore: (opts && opts.restore) || null });
         const stamp = nowIso();
         await DB.reqP(s.metadata.put({ key: 'lastSave', value: stamp }));
         for (const k of Object.keys(extraMeta || {})) await DB.reqP(s.metadata.put({ key: k, value: extraMeta[k] }));
+        return w;
       });
-      const v = await verifyAgainst(d);
+      const v = await verifyAgainst(d, { logBefore: wrote && wrote.logBefore, logEntry: entry });
       if (!v.ok) throw new Error('فشل التحقق بعد الكتابة: ' + v.detail);
       await reload();
       notifyOthers();
@@ -1995,8 +2211,8 @@
     LEGACY_KEY, ENTITY_STORES, INITIAL_DATA_URL, KTMigrationError,
     state, init, reload, reconcile, commit, commitOrRollback, commitQueued, queueNow, queueScan, flushPending, pendingInfo,
     accountScopeId,
-    noteScanHash, dropScanHash, scanHashOf, scanSeen, pendingHas, pruneScanHashes, rejectionFor, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, resetToInitial, diagnostics,
-    readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp,
+    noteScanHash, dropScanHash, scanHashOf, scanSeen, pendingHas, pruneScanHashes, rejectionFor, snapshotNow, saveSnapshot, openFromSnapshot, initFromSnapshot, clearLegacyQueue, loadQueue, __withQueueLock, mergeQueueSources, queueDeletionLog, inspectQueueStore, snapshotAttempt, decide, decisionTrace, awaitQueuePersist, queueBackendInfo, scheduleRetry, clearRetry, retryState, setAccountScope, dropPending, legacyPending, corruptKeys, legacyCorruptKeys, readCorrupt, clearCorrupt, blockedRaw, discardCorruptInPlace, replaceAll, snapshotPersisted, classifySaveError, serverReason, rejectedInfo, rejectedDropped, dropRejected, requeueRejected, retryRejected, resetToInitial, diagnostics,
+    readAll, fetchInitialData, countsOf, settingsRows, readLegacyRaw, conflictDiff, revOf, noteRevs, reconcileReport, decorateOp, setRestoreMode,
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
     lastSaveAt: () => lastSaveAt,

@@ -159,5 +159,6 @@
   root.KTCopticUI = { render, openCalendar, openGroup, groupDefault, waUrl, occById, suggestions, greetFor, nextMeeting, customs };
   const prev = root.renderDashboard; if (typeof prev === 'function' && !prev._co) { const w = function () { const r = prev.apply(this, arguments); try { render(); } catch (_) { } return r; }; w._co = true; root.renderDashboard = w; }
   window.addEventListener('kt:ready', render);
+  if (window.__ktAppReady) render();   /* اتحمّل بعد ما التطبيق بقى جاهز */
 })(window);
 

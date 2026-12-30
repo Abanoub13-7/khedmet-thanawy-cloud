@@ -10,6 +10,13 @@
 -- carries an Authorization header secret; it is documented in schema.sql
 -- without the secret and checked by name in the baseline instead.
 select json_build_object(
+  /* الجداول: مجموعة الأسماء بس. من غيرها كان جدول ناقص في المرآة بيعدّي البوابة،
+     لأن المقارنة كانت بتغطي الدوال والـRLS والصلاحيات على الجداول اللي الريبو بيسَمّيها. */
+  'tables', (
+    select coalesce(json_agg(c.relname order by c.relname), '[]'::json)
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relkind = 'r'
+  ),
   'functions', (
     select coalesce(json_object_agg(sig, def), '{}'::json)
     from (

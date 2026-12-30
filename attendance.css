@@ -1,0 +1,124 @@
+/* B3a: rules that match elements in the attendance view and nowhere else. Loads after base.css. */
+.form-panel{padding:15px}
+.attendance-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:20px 0 10px}
+.quick-actions{display:flex;gap:6px}
+.roster{display:grid;gap:7px}
+@media(max-width:380px) {
+  .attendance-toolbar{align-items:flex-start;flex-direction:column}
+}
+.plan-banner{background:#fff6e5;border:1px solid #f0dfb5;color:#7a5410;border-radius:12px;padding:10px 12px;font-size:12px;margin-bottom:10px}
+/* ========== 6. Attendance ========== */
+.roster{grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
+.attendance-toolbar{flex-wrap:wrap}
+.quick-actions{flex-wrap:wrap}
+.att-stat{background:var(--tint);border-radius:var(--r-sm);padding:8px 4px;text-align:center;min-width:0}
+.att-stat strong{display:block;font-size:20px;line-height:1.2;color:var(--navy)}
+.att-stat span{font-size:var(--fs-xs);color:var(--muted)}
+.att-stat.present{background:#E3F4EB}
+.att-stat.present strong{color:#17684A}
+.att-stat.absent{background:#FDECEC}
+.att-stat.absent strong{color:#A3333A}
+.att-stat.excused{background:#FDF0DC}
+.att-stat.excused strong{color:#8C5A14}
+.att-stat.unrec{background:#EEF0F4}
+.att-stat.unrec strong{color:#55657B}
+.att-search{margin-top:4px}
+.att-select-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 8px;font-size:var(--fs-sm)}
+.att-select-bar .checkbox-label{display:inline-flex!important;margin:0}
+.att-sel-count{color:var(--muted);font-size:var(--fs-sm);flex:1}
+.att-apply{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:var(--gold-soft);border:1px solid #EAD9A7;border-radius:var(--r-md);padding:8px 10px;margin-bottom:10px;font-size:var(--fs-sm);font-weight:700;color:var(--gold-d)}
+.st-btn{min-height:44px;min-width:46px;padding:0 9px;border-radius:10px;border:1px solid #D8DFEA;background:#fff;color:#55657B;font-size:12.5px;font-weight:700}
+.st-btn.present[aria-pressed="true"],.att-apply .st-btn.present{background:#E3F4EB;border-color:#BFE3CF;color:#17684A}
+.st-btn.absent[aria-pressed="true"],.att-apply .st-btn.absent{background:#FDECEC;border-color:#F4C9CB;color:#A3333A}
+.st-btn.excused[aria-pressed="true"],.att-apply .st-btn.excused{background:#FDF0DC;border-color:#F0D7A8;color:#8C5A14}
+.roster{grid-template-columns:1fr}
+@media(min-width:900px) {
+  .roster{grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr))}
+}
+.meeting-bar{margin-bottom:6px}
+.st-btn:disabled,.status-select:disabled{opacity:.45;cursor:not-allowed}
+/* ---------- 9. الحضور ---------- */
+.att-stat span{font-size:var(--fs-xs)}
+.st-btn{font-size:var(--fs-sm);min-height:var(--tap)}
+.plan-banner{font-size:var(--fs-sm)}
+@media(max-width:379px) {
+  .st-btn{padding:0 6px;min-width:42px}
+}
+/* ===== حضور بالـ QR (v1) ===== */
+.qr-scan-btn{gap:8px}
+/* ============ تسجيل الحضور ============ */
+#attendanceView .att-panel{background:transparent;border:0;box-shadow:none;padding:0}
+#attendanceView .att-panel>.form-grid{margin:0 0 8px;padding:12px;background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);animation:mpUp .5s .08s both}
+#attendanceView .att-panel>.form-grid label{font-size:11.5px;font-weight:700;color:var(--muted)}
+#attendanceView .att-panel>.form-grid select{border-radius:12px;font-weight:700;color:var(--navy);min-height:44px}
+#attendanceView .extra-btn{border-radius:14px;border:1px dashed #D6C48F;background:var(--gold-soft);color:var(--gold-d);font-weight:800;margin:0 0 10px}
+.att-prog{position:relative;display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center;padding:14px;margin:0 0 10px;background:#fff;border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow);animation:mpUp .55s .12s both;overflow:hidden}
+.att-prog::after{content:"";position:absolute;inset-inline:0;top:0;height:3px;background:linear-gradient(90deg,var(--gold),transparent)}
+.mp-ring{position:relative;width:84px;height:84px;flex:0 0 auto}
+.mp-ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+.mp-ring circle{fill:none;stroke-width:9;stroke-linecap:round}
+.mp-ring .trk{stroke:#EDF0F6}
+.mp-ring .seg{transition:stroke-dasharray .9s cubic-bezier(.2,.8,.2,1),stroke-dashoffset .9s cubic-bezier(.2,.8,.2,1)}
+.mp-ring .mid{position:absolute;inset:0;display:grid;place-content:center;text-align:center;line-height:1.1}
+.mp-ring .mid b{font-size:17px;font-weight:800;color:var(--navy);font-variant-numeric:tabular-nums}
+.mp-ring .mid small{font-size:9.5px;color:var(--muted);font-weight:700}
+.att-prog-txt{display:grid;gap:7px;min-width:0}
+.att-prog-txt strong{font-size:14.5px;color:var(--navy);font-weight:800}
+.att-prog-txt span{font-size:12px;color:var(--muted)}
+.mp-meter{height:8px;border-radius:8px;background:#EDF0F6;overflow:hidden;display:flex;flex-direction:row-reverse}
+.mp-meter i{display:block;height:100%;transition:width .8s cubic-bezier(.2,.8,.2,1)}
+.mp-meter .p{background:var(--mp-ok)}
+.mp-meter .e{background:var(--mp-warn)}
+.mp-meter .a{background:var(--mp-bad)}
+.att-stat{position:relative;padding:9px 2px 8px;border-radius:14px;background:#fff;border:1px solid var(--line);border-top:3px solid #C3CCDD;box-shadow:var(--shadow);animation:mpUp .5s both}
+.att-stat:nth-child(2){animation-delay:.04s}
+.att-stat:nth-child(3){animation-delay:.08s}
+.att-stat:nth-child(4){animation-delay:.12s}
+.att-stat:nth-child(5){animation-delay:.16s}
+.att-stat strong{font-size:21px;font-weight:800;font-variant-numeric:tabular-nums}
+.att-stat span{font-size:10.5px;font-weight:700}
+.att-stat.total{border-top-color:var(--navy)}
+.att-stat.present{border-top-color:var(--mp-ok);background:linear-gradient(180deg,#F1FAF5,#fff)}
+.att-stat.absent{border-top-color:var(--mp-bad);background:linear-gradient(180deg,#FDF3F2,#fff)}
+.att-stat.excused{border-top-color:var(--mp-warn);background:linear-gradient(180deg,#FEF7E8,#fff)}
+.att-stat.unrec{border-top-color:#9AA6BA;background:linear-gradient(180deg,#F5F6F9,#fff)}
+#attendanceView .search-box{box-shadow:var(--shadow);border-radius:14px}
+#attendanceView .attendance-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin:10px 0 6px}
+#attendanceView .attendance-toolbar strong{font-size:15px;color:var(--navy);font-weight:800}
+#attendanceView .quick-actions{display:flex;gap:6px;flex-wrap:wrap}
+#attendanceView .quick-actions .soft-btn{min-height:36px;padding:0 12px;font-size:12px;border-radius:999px;font-weight:700;border:1px solid var(--line);background:#fff;color:var(--navy);transition:transform .15s,background .2s,border-color .2s}
+#attendanceView .att-select-bar{background:#fff;border:1px dashed #D9CFB8;border-radius:12px;padding:6px 10px}
+.att-apply{background:var(--gold-soft);border:1px solid #E9D49B;border-radius:14px;padding:9px 10px;animation:mpUp .3s both}
+#attendanceRoster.roster{display:grid;gap:8px;margin-top:8px}
+#attLockBanner.plan-banner{border-radius:14px;animation:mpUp .4s both}
+@media(min-width:760px) {
+  #attendanceRoster.roster{grid-template-columns:repeat(2,1fr)}
+}
+@media(min-width:1080px) {
+  #attendanceRoster.roster{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:360px) {
+  .att-prog{grid-template-columns:1fr;justify-items:center;text-align:center}
+}
+@media (prefers-reduced-motion:reduce) {
+  .meeting-unified-head,.meeting-tabs,.meeting-statusbar,.att-prog,.att-stat,.att-row,.plan-stat,.dist-meter,.plan-table tr,.plan-notes,.seg-row,.rp-hero,.rp-grades,#planBody>.panel,.att-apply,#attLockBanner{animation:none!important}
+}
+@media (prefers-reduced-motion:reduce) {
+  .mp-ring .seg,.mp-meter i,.att-row,.att-row .st-btn,.plan-table tr{transition:none!important}
+}
+@media (max-width: 899px) {
+  /* أزرار الحضور الجماعي: القاعدة اللي كانت بتغلبنا هي #attendanceView .quick-actions .soft-btn في meetings-pro.css */
+  #attendanceView .quick-actions .soft-btn { min-height: 44px; }
+}
+@media (max-width: 899px) {
+  /* مربعات الاختيار: الصندوق نفسه 24×24 (حجم مقروء)، والصف اللي بيتلمس 44px */
+  #attendanceView input[type="checkbox"], #outreachView input[type="checkbox"] { width: 24px; height: 24px; }
+}
+@media (max-width: 899px) {
+  #attendanceView .att-row, #attendanceView .attendance-toolbar,
+  #outreachView .out-row, #outreachView .outreach-toolbar { min-height: 44px; }
+}
+/* كان 38: identity.css:158 */
+#attendanceView .quick-actions .soft-btn { min-height: 44px; }
+/* كان 36: meetings-pro.css:69 */
+#attendanceView input[type="checkbox"], #outreachView input[type="checkbox"] { width: 24px; height: 24px; }

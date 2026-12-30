@@ -312,6 +312,7 @@
         const back = () => { if (navigator.onLine !== false) { removeEventListener('online', back); location.reload(); } };
         try { addEventListener('online', back); } catch (_) { }
         try { root.dispatchEvent(new CustomEvent('kt:snapshot-open', { detail: { at: rec.at, which: snap.which, role: rec.role } })); } catch (_) { }
+        watchReturnWhileOffline();   /* الحدث online هو اللي بيجدّد؛ لو ضاع، الرجوع بيعمل شغله */
         return snapInfo;
       }
       /* مفيش لقطة: بنكمّل المسار القديم. لو الذاكرة المحلية كفاية التطبيق بيفتح، ولو لأ بيقول السبب بنفسه */
@@ -326,6 +327,7 @@
       try { toast('مفيش إنترنت — بتشوف آخر بيانات محفوظة على الجهاز.'); } catch (_) { }
       const back = () => { if (navigator.onLine !== false) { removeEventListener('online', back); location.reload(); } };
       try { addEventListener('online', back); } catch (_) { }
+      watchReturnWhileOffline();
     } else startSync();
     return info;
   };
@@ -393,6 +395,7 @@
   function startSync() {
     if (syncStarted) return;
     syncStarted = true;
+    clearReturnReload();   /* إقلاع أونلاين حقيقي: العلامة اللي بتمنع حلقة التحميل بتتشال هنا */
     try { root.KTDB.startRealtime(); } catch (_) { /* تجاهل */ }
     installAuthWatch();
     window.addEventListener('online', () => { try { root.KTDB.notifyChanged(); } catch (_) { /* تجاهل */ } });
@@ -401,6 +404,40 @@
     /* مزامنة احتياطية كل 5 دقايق والتطبيق مفتوح، لو إشعار لحظي ضاع */
     if (syncTimer) clearInterval(syncTimer);
     syncTimer = setInterval(() => { if (!document.hidden) { try { root.KTDB.notifyChanged(); } catch (_) { /* تجاهل */ } } }, 5 * 60000);
+  }
+
+  /* ---------- الرجوع للمقدمة والتطبيق متفتح على نسخة محفوظة ----------
+     التطبيق اللي فتح من غير نت بيتجدّد بحدث online: النت يرجع ← الصفحة تتحمّل من جديد.
+     لو النت رجع والتطبيق في الخلفية، الحدث بيضيع (وده اللي تعليق startSync نفسه بيحذّر
+     منه: السوكيت بيتقطع والإشعارات بتضيع)، والصفحة تفضل على النسخة المحفوظة وهي مش
+     عارفة إنها بقت متصلة. الرجوع للمقدمة بيعمل اللي الحدث كان هيعمله: تحميل جديد.
+     الحرّاس مهمين أكتر من التحميل نفسه: تحميل صفحة فيها شغل لسه ما اترفعش أو نص مكتوب
+     أسوأ من قائمة قديمة. والعلامة في sessionStorage هي اللي بتمنع الحلقة: التحميل بيرجّع
+     الصفحة على نفس الحالة (نسخة محفوظة و«متصلة»)، فمن غير علامة بتفضل تحمّل نفسها. */
+  const RETURN_RELOAD_KEY = 'kt-return-reload-v1';
+  let returnReloadArmed = true;
+  let returnWatchBound = false;
+  function clearReturnReload() { returnReloadArmed = true; try { sessionStorage.removeItem(RETURN_RELOAD_KEY); } catch (_) { } }
+  function watchReturnWhileOffline() {
+    if (returnWatchBound) return;   /* مستمع واحد: الفرعين بيستدعوها */
+    returnWatchBound = true;
+    /* أول رد ناجح من السيرفر بيشيل العلامة: صفحة عدّت مرة تقدر تتجدّد في الرجوع الجاي، وصفحة ما
+       عدّتش ما بتقدرش تدخل حلقة لأنها ما بتشيلش العلامة أصلًا. */
+    try { root.__ktServerAnswered = clearReturnReload; } catch (_) { }
+    try { returnReloadArmed = sessionStorage.getItem(RETURN_RELOAD_KEY) !== '1'; } catch (_) { returnReloadArmed = true; }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible') return;   /* الخروج مش وقته: التحميل وقتها بيضيّع مكانه */
+      if (!returnReloadArmed) return;
+      if (navigator.onLine === false) return;
+      if (!document.body.classList.contains('from-snapshot')) return;
+      /* الحرّاس: أي شغل لسه على الجهاز، أو نص مكتوب، أو نافذة مفتوحة ← ما نحمّلش */
+      try { if (root.KTData && root.KTData.pendingInfo && (root.KTData.pendingInfo().count || 0) > 0) return; } catch (_) { return; }
+      try { if (root.KTDrafts && typeof root.KTDrafts.list === 'function' && root.KTDrafts.list().length > 0) return; } catch (_) { return; }
+      if (document.querySelector('dialog[open]')) return;
+      returnReloadArmed = false;
+      try { sessionStorage.setItem(RETURN_RELOAD_KEY, '1'); } catch (_) { }
+      location.reload();
+    });
   }
 
   /* ---------- كارت «الحساب السحابي» في الإعدادات ---------- */

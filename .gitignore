@@ -16,3 +16,4 @@ Thumbs.db
 
 # Supabase CLI local state
 supabase/.temp/
+gate-summary.txt

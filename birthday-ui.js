@@ -410,7 +410,9 @@
     $('bdTplText').addEventListener('input', editorPreview);
     $('bdTplInsertName').addEventListener('click', () => { const ta = $('bdTplText'), a = ta.selectionStart == null ? ta.value.length : ta.selectionStart, b = ta.selectionEnd == null ? a : ta.selectionEnd, v = '{اسم_المخدوم}'; ta.value = ta.value.slice(0, a) + v + ta.value.slice(b); ta.focus(); ta.selectionStart = ta.selectionEnd = a + v.length; editorPreview(); });
   }
-  root.addEventListener('kt:ready', () => { wireOnce(); refresh(); });
+  const onReady = () => { wireOnce(); refresh(); };
+  root.addEventListener('kt:ready', onReady);
+  if (window.__ktAppReady) onReady();   /* اتحمّل بعد ما التطبيق بقى جاهز */
   root.KTBirthdayUI = { refresh, render, renderDashboard, renderReport, setReportTab, openTemplates, _F: F, _R: R, _selected: () => selected, _selectedItems: selectedItems };
 })(window);
 

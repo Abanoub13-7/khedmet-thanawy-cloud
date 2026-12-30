@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.11.51-cloud">
+  <meta name="kt-version" content="v1-2.11.85-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -94,28 +94,25 @@
   <link rel="dns-prefetch" href="https://ljucxyyfyuyybrlvhawm.supabase.co">
   <link rel="icon" type="image/png" href="assets/icon-192.png">
   <link rel="apple-touch-icon" href="assets/pwa-icon-192.png">
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="redesign.css">
-<link rel="stylesheet" href="meetings.css">
-<link rel="stylesheet" href="outreach.css">
-<link rel="stylesheet" href="birthday.css">
-<link rel="stylesheet" href="design-system.css">
-  <link rel="stylesheet" href="identity.css">
+  <link rel="stylesheet" href="base.css">
+
   <link rel="stylesheet" href="students.css">
-  <link rel="stylesheet" href="meetings-pro.css">
-  <link rel="stylesheet" href="birthday-pro.css">
-  <link rel="stylesheet" href="outreach-pro.css">
-  <link rel="stylesheet" href="contest.css">
-  <link rel="stylesheet" href="exam.css">
-  <link rel="stylesheet" href="app-lock.css">
-  <link rel="stylesheet" href="drive-backup.css">
-  <link rel="stylesheet" href="pw-eye.css">
-  <link rel="stylesheet" href="data-hub.css">
-  <link rel="stylesheet" href="followup.css">
-  <link rel="stylesheet" href="rounds.css">
-  <link rel="stylesheet" href="coptic.css">
-  <link rel="stylesheet" href="synaxarium.css">
-  <link rel="stylesheet" href="ux-pass.css">
+
+  <link rel="stylesheet" href="attendance.css">
+
+  <link rel="stylesheet" href="dashboard.css">
+
+
+
+
+
+
+
+
+
+
+
+
   <!-- أول رسمة: شاشة القفل أو شاشة الافتتاح تظهر قبل تحميل أي ملف، وقبل أي جزء من التطبيق -->
   <style>
     html.kt-locked{background:#0D2147}
@@ -409,20 +406,23 @@
       <div id="sdKpis" class="sd-kpis" aria-live="polite"></div>
       <div class="sd-bar">
         <label class="search-box sd-search"><span class="search-ico" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></span><input id="studentSearch" type="search" placeholder="ابحث بالاسم أو رقم الموبايل" autocomplete="off"><button type="button" id="sdClearSearch" class="sd-x" aria-label="مسح البحث" hidden><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button></label>
-        <div id="sdTabs" class="sd-tabs" role="tablist" aria-label="الصف الدراسي"></div>
-        <div id="sdQuick" class="sd-quick" aria-label="فلاتر سريعة"></div>
-        <div class="sd-tools">
-          <label class="sd-sort"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-chevrons"/></svg><span>الترتيب</span>
-            <select id="sdSort" aria-label="ترتيب القائمة"><option value="name">الاسم</option><option value="pct-asc">الأقل انتظامًا</option><option value="pct-desc">الأكثر انتظامًا</option><option value="bday">أقرب ميلاد</option><option value="new">الأحدث إضافة</option></select></label>
-          <button type="button" id="sdGroupBtn" class="sd-tool" title="تجميع القائمة حسب الصف" aria-pressed="false"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-layers"/></svg><span>تجميع</span></button>
-          <div class="sd-seg" role="group" aria-label="طريقة العرض"><button type="button" id="sdViewCards" aria-pressed="true" aria-label="عرض بطاقات"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg></button><button type="button" id="sdViewTable" aria-pressed="false" aria-label="عرض جدول"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-list"/></svg></button></div>
-        </div>
-        <details class="sd-adv" id="sdAdv"><summary><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-sliders"/></svg><span>تصفية متقدمة</span><b id="sdAdvCount" hidden></b></summary>
+        <button type="button" class="sd-chip sd-follow" id="sdFollowChip" data-quick="follow"><span>يحتاج افتقاد</span><b></b></button>
+        <select id="gradeFilter" class="sd-classsel" aria-label="فلتر الصف"><option value="">كل الصفوف</option><option>أولى ثانوي</option><option>تانية ثانوي</option><option>تالتة ثانوي</option></select>
+        <details class="sd-adv" id="sdAdv"><summary><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-sliders"/></svg><span>خيارات وترتيب</span><b id="sdAdvCount" hidden></b></summary>
+          <div class="sd-adv-panel">
+          <div id="sdTabs" class="sd-tabs" role="tablist" aria-label="الصف الدراسي"></div>
+          <div id="sdQuick" class="sd-quick" aria-label="فلاتر سريعة"></div>
+          <div class="sd-tools">
+            <label class="sd-sort"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-chevrons"/></svg><span>الترتيب</span>
+              <select id="sdSort" aria-label="ترتيب القائمة"><option value="name">الاسم</option><option value="pct-asc">الأقل انتظامًا</option><option value="pct-desc">الأكثر انتظامًا</option><option value="bday">أقرب ميلاد</option><option value="new">الأحدث إضافة</option></select></label>
+            <button type="button" id="sdGroupBtn" class="sd-tool" title="تجميع القائمة حسب الصف" aria-pressed="false"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-layers"/></svg><span>تجميع</span></button>
+            <div class="sd-seg" role="group" aria-label="طريقة العرض"><button type="button" id="sdViewCards" aria-pressed="true" aria-label="عرض بطاقات"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg></button><button type="button" id="sdViewTable" aria-pressed="false" aria-label="عرض جدول"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-list"/></svg></button></div>
+          </div>
           <div class="filter-row">
-            <select id="genderFilter" aria-label="فلتر النوع"><option value="">كل الأنواع</option><option>ولد</option><option>بنت</option><option>غير محدد</option></select>
-            <select id="gradeFilter" aria-label="فلتر الصف"><option value="">كل الصفوف</option><option>أولى ثانوي</option><option>تانية ثانوي</option><option>تالتة ثانوي</option></select>
-            <select id="educationFilter" aria-label="فلتر نوع التعليم"><option value="">كل أنواع التعليم</option><option>عام</option><option>صناعي</option><option>زراعي</option><option>تجاري</option><option value="__none">غير محدد</option></select>
-            <select id="statusFilter" aria-label="فلتر الحالة"><option value="active">نشط</option><option value="inactive">غير نشط</option><option value="all">الكل</option></select>
+            <label class="sd-field"><span>النوع</span><select id="genderFilter" aria-label="فلتر النوع"><option value="">كل الأنواع</option><option>ولد</option><option>بنت</option><option>غير محدد</option></select></label>
+            <label class="sd-field"><span>التعليم</span><select id="educationFilter" aria-label="فلتر نوع التعليم"><option value="">كل أنواع التعليم</option><option>عام</option><option>صناعي</option><option>زراعي</option><option>تجاري</option><option value="__none">غير محدد</option></select></label>
+            <label class="sd-field"><span>الحالة</span><select id="statusFilter" aria-label="فلتر الحالة"><option value="active">نشط</option><option value="inactive">غير نشط</option><option value="all">الكل</option></select></label>
+          </div>
           </div>
         </details>
       </div>
@@ -673,7 +673,7 @@
         <div><h3>نسخة التطبيق</h3><p>الرقم ده هو اللي بيتقال لو حصلت مشكلة: <b id="appVersionText" dir="ltr">—</b></p></div>
         <button type="button" class="secondary-btn" id="appVersionCheck">تحقق من التحديث</button>
       </div>
-      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.51 · Supabase + PWA</div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.85 · Supabase + PWA</div>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>
@@ -879,8 +879,6 @@
   </dialog>
   <div id="printArea" aria-hidden="true"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <script defer src="pdf-loader.js"></script>
-  <script defer src="pdf.js"></script>
 <script defer src="dialogs.js"></script>
   <script defer src="supabase.min.js"></script>
   <script defer src="cloud-config.js"></script>
@@ -892,55 +890,23 @@
   <script defer src="roles.js"></script>
   <script defer src="contacts.js"></script>
   <script defer src="people-service.js"></script>
-  <script defer src="xlsx-export.js"></script>
-  <script defer src="xlsx-import.js"></script>
   <script defer src="outreach-service.js"></script>
   <script defer src="birthday-service.js"></script>
   <script defer src="meeting-service.js"></script>
 <script defer src="manager-pin.js"></script>
 <script defer src="backup-service.js"></script>
   <script defer src="contacts-ui.js"></script>
+  <script defer src="lazy.js"></script>
   <script defer src="app.js"></script>
-  <script defer src="jsqr.js"></script>
-  <script defer src="qr-gen.js"></script>
   <script defer src="attendance.js"></script>
-  <script defer src="plan.js"></script>
-<script defer src="reports-pdf.js"></script>
-<script defer src="meetings-ui.js"></script>
-<script defer src="regularity-ui.js"></script>
-  <script defer src="outreach-ui.js"></script>
-  <script defer src="birthday-ui.js"></script>
-  <script defer src="promotion-service.js"></script>
-  <script defer src="promotion-ui.js"></script>
   <script defer src="settings-ui.js"></script>
-  <script defer src="pico.js"></script>
-  <script defer src="face-crop.js"></script>
-  <script defer src="cards-render.js"></script>
-  <script defer src="qr-attendance.js"></script>
-  <script defer src="students-ui.js"></script>
   <script defer src="offline-ui.js"></script>
-  <script defer src="meetings-pro.js"></script>
-  <script defer src="birthday-pro.js"></script>
-  <script defer src="contest-service.js"></script>
-  <script defer src="contest-cert.js"></script>
-  <script defer src="contest-ui.js"></script>
-  <script defer src="exam-ui.js"></script>
   <script defer src="app-lock.js"></script>
   <script defer src="links.js"></script>
   <script defer src="notifications.js"></script>
-  <script defer src="team-ui.js"></script>
-  <script defer src="drive-backup.js"></script>
-  <script defer src="synaxarium/synaxarium-index.js"></script>
-  <script defer src="coptic-calendar.js"></script>
-  <script defer src="synaxarium.js"></script>
-  <script defer src="coptic-ui.js"></script>
-  <script defer src="followup.js"></script>
-  <script defer src="rounds-ui.js"></script>
-  <script defer src="weekly-dashboard.js"></script>
   <script defer src="ui.js"></script>
   <script defer src="shell.js"></script>
   <script defer src="pw-eye.js"></script>
-  <script defer src="data-hub.js"></script>
   <script defer src="save-state.js"></script>
   <script defer src="main.js"></script>
   <script defer src="motion.js"></script>

@@ -1,5 +1,14 @@
 {
     "$schema": "https://openapi.vercel.sh/vercel.json",
+    "outputDirectory": ".",
+    "git": {
+        "deploymentEnabled": {
+            "*": false,
+            "**": false,
+            "main": true,
+            "staging": true
+        }
+    },
     "headers": [
         {
             "headers": [

@@ -5,6 +5,7 @@
  */
 import { read, exists, sha256, createRun, eq, truthy, falsy, contains, ROOT } from '../lib/harness.mjs';
 import * as nodeFs from 'node:fs';
+import vm from 'node:vm';
 import * as nodePath from 'node:path';
 import * as nodeCrypto from 'node:crypto';
 import path from 'node:path';
@@ -74,9 +75,124 @@ export function runStatic({ updateManifest = false } = {}) {
       ({ ok: changed.length === 0 && added.length === 0, detail: changed.concat(added).join(', ') }));
   }
 
+  /* ---- I9, the one a commit cannot launder ----------------------------------------------
+     The manifest above is a file the same commit can regenerate, so "changed a shell file without
+     bumping" could be satisfied by running --update-manifest at the old VERSION. This compares
+     against the PR's merge-base with main instead: history is the one thing a commit cannot
+     rewrite. If VERSION is the same on both sides, no covered file may differ.
+     Coverage is everything the version-tied cache holds: SHELL, the page, the worker, the lazy
+     view files and the student page — not just the manifest's list. */
+  const gitOut = (args) => {
+    try { return execFileSync('git', ['-C', ROOT, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }); }
+    catch (e) { return null; }
+  };
+  const treeOf = (rev) => {
+    const out = gitOut(['ls-tree', '-r', '-z', rev]);
+    if (out === null) return null;
+    const m = new Map();
+    for (const entry of out.split('\0')) {
+      if (!entry) continue;
+      const tab = entry.indexOf('\t');
+      if (tab < 0) continue;
+      const meta = entry.slice(0, tab).split(' ');
+      m.set(entry.slice(tab + 1), meta[2]);
+    }
+    return m;
+  };
+  const versionAt = (rev) => {
+    const src = gitOut(['show', rev + ':service-worker.js']);
+    const m = src && /const VERSION = '([^']+)'/.exec(src);
+    return m ? m[1] : null;
+  };
+  const lazyMapBlock = /var MAP = \{([\s\S]*?)\n  \};/.exec(read('lazy.js'));
+  const lazyViewFiles = lazyMapBlock ? [...new Set([...lazyMapBlock[1].matchAll(/'([^']+\.(?:js|css))'/g)].map(m => m[1]))] : [];
+
+  r.check('I9', 'a covered file changed only together with a VERSION bump (against the merge-base with main)', () => {
+    let mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim();
+    if (!mb) mb = (gitOut(['merge-base', 'HEAD', 'main']) || '').trim();
+    if (!mb) {
+      /* A shallow clone has no history to find a merge-base in. The job has network and a remote,
+         so the check fetches what it needs instead of depending on a checkout setting someone has
+         to remember. Only a fetch that fails makes this a failure, because then the check genuinely
+         cannot answer — and it says that rather than passing. */
+      gitOut(['fetch', '--no-tags', 'origin', '+refs/heads/main:refs/remotes/origin/main']);
+      mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim();
+      if (!mb) { gitOut(['fetch', '--unshallow', 'origin']); mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim(); }
+      if (!mb) { gitOut(['fetch', '--deepen=500', 'origin']); mb = (gitOut(['merge-base', 'HEAD', 'origin/main']) || '').trim(); }
+    }
+    if (!mb) return { ok: false, detail: 'merge-base with origin/main not found even after fetching it — the check cannot answer, so it does not pass' };
+    const baseTree = treeOf(mb);
+    const headTree = treeOf('HEAD');
+    if (!baseTree || !headTree) return { ok: false, detail: 'git ls-tree failed for ' + mb + ' or HEAD (shallow clone?)' };
+    const vBase = versionAt(mb);
+    const vHead = versionAt('HEAD');
+    if (!vBase || !vHead) return { ok: false, detail: 'VERSION unreadable at ' + mb + ' or HEAD' };
+    const coveredPaths = new Set([...SHELL, 'index.html', 'service-worker.js', ...lazyViewFiles, 'student.html', 'student.js', 'student.css']);
+    const changed = [], added = [], removed = [];
+    for (const f of coveredPaths) {
+      const a = baseTree.get(f), b = headTree.get(f);
+      if (a && !b) removed.push(f);
+      else if (!a && b) added.push(f);
+      else if (a && b && a !== b) changed.push(f);
+    }
+    const moved = changed.length + added.length + removed.length;
+    /* The number has to go UP. "Different" let a commit set the version back to an older number
+       with a changed file and pass: the cache name goes backwards and every device installs a
+       bundle labelled older than the one it had. That is worse than the same-version case. */
+    const num = (v) => {
+      const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(v || ''));
+      return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+    };
+    const cmp = (a, b) => {
+      for (let i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] - b[i]; }
+      return 0;
+    };
+    const nb = num(vBase), nh = num(vHead);
+    if (!nb || !nh) return { ok: false, detail: 'VERSION is not a number at ' + mb.slice(0, 8) + ' or HEAD: ' + vBase + ' → ' + vHead };
+    const order = cmp(nh, nb);
+    if (order < 0) {
+      return { ok: false, detail: 'the version went backwards: ' + vBase + ' → ' + vHead + ', with ' + moved + ' covered file(s) moved. Bump forward.' };
+    }
+    if (order === 0) {
+      return { ok: moved === 0, detail: JSON.stringify({ version: vHead, mergeBase: mb.slice(0, 8), changed, added, removed }) };
+    }
+    return { ok: true, detail: JSON.stringify({ from: vBase, to: vHead, coveredFilesMoved: moved }) };
+  });
+
+  /* ---- I459: a check that names a file must name one that exists -------------------------
+     I310 read `redesign.css` by name; the split deleted that file and the check went on reading
+     an empty string. Any check that hardcodes a stylesheet path is one deletion away from testing
+     nothing, so this scans the gate's own source for those literals and requires each to exist. */
+  r.check('I459', 'every stylesheet a gate check reads by name exists in the tree', () => {
+    const sources = ['tools/gate/checks/static.mjs', 'tools/gate/checks/unit.mjs', 'tools/gate/checks/browser.mjs']
+      .filter(f => exists(f)).map(f => read(f)).join('\n');
+    /* any quoted stylesheet name in a check, not only a read('...css') call: the first version of
+       this looked for read() and missed browser.mjs naming './style.css' to delete it from the
+       cache, which is exactly the same failure one layer down. */
+    /* every filename a check mentions, not just stylesheets: the same property that broke I310,
+       I44 and this check is that the gate hardcodes file names, so any change that moves a file
+       breaks checks in layers nobody is looking at. One place, all three layers. A name that is
+       deliberately absent from the tree is listed with its reason instead of being skipped. */
+    const ABSENT_ON_PURPOSE = new Set([
+      'package.json',          /* deliberately not in the repo: a root package.json changes how Vercel builds */
+      'normalize-grants.sql',  /* named as data, not as a path: a substring of the deploy script's text */
+      'rig.json',              /* named as data: a fileName argument handed to restore() in a unit check */
+    ]);
+    const named = [...new Set([...sources.matchAll(/['"]([A-Za-z0-9][A-Za-z0-9_.\/-]*\.(?:css|js|mjs|html|json|sql))['"]/g)]
+      .map(m => m[1].replace(/^\.\//, ''))
+      .filter(f => !f.includes('/') || f.startsWith('tools/') || f.startsWith('supabase/'))) ]
+      .filter(f => !ABSENT_ON_PURPOSE.has(f));
+    const missing = named.filter(f => !exists(f));
+    /* and the sheets the page actually links, so this cannot pass by finding nothing to check */
+    const linked = htmlCss;
+    const linkedMissing = linked.filter(f => !exists(f));
+    return { ok: missing.length === 0 && linkedMissing.length === 0 && linked.length > 0,
+      detail: JSON.stringify({ namedInChecks: named.length, missing, linked: linked.length, linkedMissing }) };
+  });
+
   /* ---- script order: the dependency graph ---- */
   const order = ['supabase.min.js', 'cloud-config.js', 'db.js', 'data-service.js', 'cloud-auth.js', 'roles.js',
-    'app.js', 'qr-attendance.js', 'ui.js', 'main.js'];
+    'app.js', 'ui.js', 'main.js'];
   const idx = f => htmlScripts.indexOf(f);
   const badOrder = [];
   for (let i = 1; i < order.length; i++) if (idx(order[i]) < idx(order[i - 1])) badOrder.push(order[i - 1] + ' → ' + order[i]);
@@ -86,6 +202,289 @@ export function runStatic({ updateManifest = false } = {}) {
     const bad = need.filter(f => idx(f) > idx('main.js'));
     return { ok: bad.length === 0, detail: 'after main.js: ' + bad.join(', ') };
   });
+  /* ---- I442: the payload split stays a split ----
+     lazy.js owns which view loads which file; index.html owns what is fetched on first paint.
+     If the two drift apart, either a file downloads twice or the install set quietly grows back
+     to 2.5 MB and nobody notices until a slow phone does. */
+  const lazySrc = read('lazy.js');
+  const mapBlock = (/var MAP = \{([\s\S]*?)\n  \};/.exec(lazySrc) || [])[1] || '';
+  const lazyFiles = [...new Set([...mapBlock.matchAll(/'([^']+\.(?:js|css))'/g)].map(m => m[1]))];
+  r.check('I443', 'the lazy map is readable and names real files', () =>
+    ({ ok: lazyFiles.length > 0 && lazyFiles.every(f => exists(f)), detail: lazyFiles.length + ' files, missing: ' + lazyFiles.filter(f => !exists(f)).join(', ') }));
+  r.check('I444', 'no lazily loaded file is also loaded eagerly by index.html', () =>
+    eq(lazyFiles.filter(f => htmlScripts.includes(f)).join(', '), '', 'loaded twice'));
+  r.check('I445', 'every eager script exists on disk', () =>
+    eq(htmlScripts.filter(f => !exists(f)).join(', '), '', 'missing'));
+  r.check('I446', 'the worker actually requests every shell file at install and no lazy file (behavioural, plus the list)', () => {
+    const shell = SHELL.map(f => f.replace(/^\.\//, ''));
+    const notCached = htmlScripts.filter(f => !shell.includes(f));
+    const leaked = lazyFiles.filter(f => shell.includes(f));
+    let out = '';
+    try {
+      out = execFileSync(process.execPath, [nodePath.join(ROOT, 'tools/gate/sw-install.test.mjs')], { encoding: 'utf8', timeout: 60000 });
+    } catch (e) {
+      return { ok: false, detail: 'install behaviour: ' + String((e && (e.stdout || e.message)) || e).slice(0, 300) };
+    }
+    const behavioural = /ALL PASS/.test(out);
+    return { ok: notCached.length === 0 && leaked.length === 0 && behavioural,
+      detail: JSON.stringify({ notCached, leaked, behavioural }) };
+  });
+  r.check('I447', 'each late kt:ready module also names __ktAppReady (source text: the pattern, not a run)', () => {
+    /* التطبيق بيبعت kt:ready مرة واحدة. أي ملف بيتحمّل بعد كده وبيستنى الحدث ده بس
+       كان بيبقى ميت: مستمع مسجّل على حدث فات. لازم يبص على __ktAppReady وينفّذ نفسه. */
+    const late = lazyFiles.filter(f => /\.js$/.test(f) && exists(f))
+      .filter(f => /addEventListener\(\s*['"]kt:ready/.test(read(f)) && !/__ktAppReady/.test(read(f)));
+    return { ok: late.length === 0, detail: late.join(', ') || 'every late module re-runs itself' };
+  });
+  r.check('I442', 'index.html lists lazy.js as an eager script (source text: presence, not load order)', () =>
+    truthy(htmlScripts.includes('lazy.js'), 'lazy.js in index.html'));
+
+  /* ---- I448/I449: the offline promise is a branch, not a comment ----
+     A view that has never been downloaded has exactly one honest outcome: tell the user.
+     These two checks fail if a call site loses its fallback or a catch goes back to
+     swallowing the failure — the mutation that shipped green once already. */
+  const argsAt = (src, open) => {
+    let depth = 0, i = open;
+    for (; i < src.length; i++) {
+      const c = src[i];
+      if (c === '(') depth++;
+      else if (c === ')') { depth--; if (depth === 0) return src.slice(open + 1, i); }
+    }
+    return null;
+  };
+  const topLevelArgs = (argstr) => {
+    const out = [];
+    let depth = 0, buf = '';
+    for (const c of argstr || '') {
+      if ('([{'.includes(c)) depth++;
+      if (')]}'.includes(c)) depth--;
+      if (c === ',' && depth === 0) { out.push(buf); buf = ''; } else buf += c;
+    }
+    if (buf.trim()) out.push(buf);
+    return out.filter(x => x.trim());
+  };
+
+  r.check('I448', 'every openPlanLazy call site passes a fallback and the catch calls it (source text: arguments; I450/I451 are the behavioural pair that clicks the button and requires the note)', () => {
+    const src = read('app.js');
+    const def = /const\s+openPlanLazy\s*=\s*\(([^)]*)\)\s*=>/.exec(src);
+    if (!def) return { ok: false, detail: 'openPlanLazy is gone: the plans button has no single owner' };
+    if (topLevelArgs(def[1]).length < 2) return { ok: false, detail: 'openPlanLazy takes no fallback parameter' };
+    /* the loader body must actually call it, otherwise the parameter is decoration */
+    const bodyOpen = src.indexOf('{', def.index + def[0].length - 1);
+    let depth = 0, end = bodyOpen;
+    for (; end < src.length; end++) {
+      if (src[end] === '{') depth++;
+      else if (src[end] === '}') { depth--; if (depth === 0) break; }
+    }
+    const body = src.slice(bodyOpen, end + 1);
+    /* the production path is the KTLoad one: its catch is the branch that has to call the
+       fallback. A parameter used only on the no-KTLoad path is decoration. */
+    const catchAt = body.indexOf('.catch(');
+    if (catchAt === -1) return { ok: false, detail: 'the loader has no catch on its lazy path' };
+    const catchArgs = argsAt(body, catchAt + '.catch'.length);
+    if (!/fallback/.test(catchArgs || '')) return { ok: false, detail: 'the loader catch does not call the fallback' };
+    const bad = [];
+    const re = /openPlanLazy\s*\(/g;
+    let m;
+    while ((m = re.exec(src))) {
+      if (/const\s+$/.test(src.slice(Math.max(0, m.index - 8), m.index))) continue;
+      const args = topLevelArgs(argsAt(src, m.index + m[0].length - 1));
+      if (args.length < 2) bad.push(src.slice(m.index, m.index + 55).replace(/\s+/g, ' '));
+    }
+    return { ok: bad.length === 0, detail: bad.join(' | ') || 'all call sites pass a fallback' };
+  });
+
+  /* I452: the working tree can show a file's length before its bytes have landed. On this
+     machine that produced a commit whose blob for docs/INVARIANTS.md was 193,651 bytes with
+     the first 131,072 of them zeros — the size was there, the data was not. The blob is what
+     ships, so the blob is what gets checked: no NUL bytes and valid UTF-8, for every tracked
+     text file at HEAD. */
+  r.check('I452', 'no committed text file is zero-filled or invalid UTF-8 (the working tree can lie; the blob cannot)', () => {
+    const TEXTY = /\.(js|mjs|css|html|json|md|sql|txt|yml|yaml|sh|svg|webmanifest)$/i;
+    let listing = '';
+    try { listing = execFileSync('git', ['-C', ROOT, 'ls-tree', '-r', '-z', 'HEAD'], { maxBuffer: 64 * 1024 * 1024, encoding: 'utf8' }); }
+    catch (e) { return { ok: false, detail: 'git ls-tree HEAD failed: ' + String(e.message || e).slice(0, 120) }; }
+    const want = [];
+    for (const entry of listing.split('\0')) {
+      if (!entry) continue;
+      const tab = entry.indexOf('\t');
+      if (tab < 0) continue;
+      const meta = entry.slice(0, tab).split(' ');
+      const path = entry.slice(tab + 1);
+      if (meta[1] !== 'blob' || !TEXTY.test(path)) continue;
+      want.push({ path, sha: meta[2] });
+    }
+    /* one git process, not one per file: the static layer has to stay cheap */
+    let raw;
+    try {
+      raw = execFileSync('git', ['-C', ROOT, 'cat-file', '--batch'], {
+        input: want.map(w => w.sha).join('\n') + '\n', maxBuffer: 256 * 1024 * 1024,
+      });
+    } catch (e) { return { ok: false, detail: 'git cat-file --batch failed: ' + String(e.message || e).slice(0, 120) }; }
+    const blobs = new Map();
+    let off = 0;
+    while (off < raw.length) {
+      const nl = raw.indexOf(10, off);
+      if (nl < 0) break;
+      const header = raw.slice(off, nl).toString('utf8');
+      const parts = header.split(' ');
+      if (parts.length < 3) break;
+      const size = Number(parts[2]);
+      const bodyStart = nl + 1;
+      blobs.set(parts[0], raw.slice(bodyStart, bodyStart + size));
+      off = bodyStart + size + 1;
+    }
+    const bad = [];
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    for (const w of want) {
+      const buf = blobs.get(w.sha);
+      if (!buf) { bad.push(w.path + ': blob missing from cat-file output'); continue; }
+      const nul = buf.indexOf(0);
+      if (nul !== -1) { bad.push(w.path + ': NUL byte at offset ' + nul); continue; }
+      try { decoder.decode(buf); } catch (_) { bad.push(w.path + ': invalid UTF-8'); }
+    }
+
+    /* A zero-filled PNG, font or icon has no text to fail on, so the text check above would
+       wave it through. Two rules for everything else: a blob that is nothing but NUL is
+       corrupt whatever its type, and an asset small enough to hash is compared against the
+       file on disk, which is where the zero window shows first. */
+    const all = [];
+    for (const entry of listing.split('\0')) {
+      if (!entry) continue;
+      const tab = entry.indexOf('\t');
+      if (tab < 0) continue;
+      const meta = entry.slice(0, tab).split(' ');
+      if (meta[1] !== 'blob') continue;
+      all.push({ path: entry.slice(tab + 1), sha: meta[2] });
+    }
+    const rest = all.filter(w => !want.some(x => x.sha === w.sha));
+    let raw2;
+    try {
+      raw2 = rest.length ? execFileSync('git', ['-C', ROOT, 'cat-file', '--batch'], {
+        input: rest.map(w => w.sha).join('\n') + '\n', maxBuffer: 512 * 1024 * 1024,
+      }) : Buffer.alloc(0);
+    } catch (e) { return { ok: false, detail: 'git cat-file --batch (assets) failed: ' + String(e.message || e).slice(0, 120) }; }
+    const blobs2 = new Map();
+    let off2 = 0;
+    while (off2 < raw2.length) {
+      const nl = raw2.indexOf(10, off2);
+      if (nl < 0) break;
+      const header = raw2.slice(off2, nl).toString('utf8').split(' ');
+      if (header.length < 3) break;
+      const size = Number(header[2]);
+      blobs2.set(header[0], raw2.slice(nl + 1, nl + 1 + size));
+      off2 = nl + 1 + size + 1;
+    }
+    let assets = 0;
+    for (const w of rest) {
+      const buf = blobs2.get(w.sha);
+      if (!buf) continue;
+      assets++;
+      if (buf.length && buf.every(b => b === 0)) { bad.push(w.path + ': blob is entirely NUL'); continue; }
+      if (buf.length && buf.length <= 512 * 1024) {
+        let onDisk = null;
+        try { onDisk = nodeFs.statSync(nodePath.join(ROOT, w.path)); } catch (_) { onDisk = null; }
+        if (onDisk && onDisk.size !== buf.length) bad.push(w.path + ': blob ' + buf.length + ' bytes, file on disk ' + onDisk.size);
+      }
+    }
+    return { ok: bad.length === 0, detail: bad.slice(0, 8).join(' | ') || ('every committed blob is clean (' + want.length + ' text files, ' + assets + ' other files)') };
+  });
+
+  /* I453: in the first seconds of a session the page is not yet controlled by the service
+     worker, so the modules a view fetches then never reach the worker's cache. Measured:
+     controller false and 18 cache entries at app-ready, 61 entries four seconds later, and a
+     failing heavy view's cache count that never grew. The page now asks the worker to make a
+     view's files durable once it has opened. Delete either half and this goes red. */
+  /* I454: the worker only accepts a cache request for a file the app declares as a view
+     module. The list lives in two places (lazy.js's map and the worker's VIEW_FILES), so this
+     fails the moment they drift — the same shape as I444 for index.html. */
+  /* I455: the cache-request handler, driven for real, in a child process so the check stays
+     synchronous. I454 only proves the list matches lazy.js and that the guard words are present
+     — the reviewer put `false && …` in front of both guards and I454 stayed green, because it
+     asserts on source text. tools/gate/sw-cache-view.test.mjs loads the worker with a fake self,
+     posts what a hostile or buggy page could post, and looks at what reached the cache. */
+  r.check('I455', 'the worker refuses /data/, undeclared files and other origins, and stops writing when superseded (behavioural)', () => {
+    let out = '';
+    try {
+      out = execFileSync(process.execPath, [nodePath.join(ROOT, 'tools/gate/sw-cache-view.test.mjs')], { encoding: 'utf8', timeout: 30000 });
+    } catch (e) {
+      return { ok: false, detail: String((e && (e.stdout || e.message)) || e).slice(0, 300) };
+    }
+    return { ok: /ALL PASS/.test(out), detail: out.trim().split('\n').slice(-1)[0] };
+  });
+
+  /* I456: no per-view "already sent" flag. The first version of this fix marked a view as
+     durable BEFORE postMessage, so a failed send, a timeout or a dropped network left the view
+     marked done for the rest of the session and it was never retried until a reload — the
+     guarantee failing silently in exactly the flaky case it was built for. The worker already
+     skips what it has cached, so the flag bought a lookup and cost the promise. This fails if
+     any such flag comes back in front of the send. */
+  /* I457: the class, not the spelling. I456 looks for the name `durable` and for a flag set
+     before the send; a flag called `sent`, set after the send and read before the next one,
+     walks straight past it. This runs lazy.js against a fake controller: open a view, fire
+     controllerchange twice, and require a post every time. Any "already done" state fails it. */
+  r.check('I457', 'lazy.js re-sends on every controllerchange and every open (behavioural)', () => {
+    let out = '';
+    try {
+      out = execFileSync(process.execPath, [nodePath.join(ROOT, 'tools/gate/lazy-durable.test.mjs')], { encoding: 'utf8', timeout: 30000 });
+    } catch (e) {
+      return { ok: false, detail: String((e && (e.stdout || e.message)) || e).slice(0, 300) };
+    }
+    return { ok: /ALL PASS/.test(out), detail: out.trim().split('\n').slice(-1)[0] };
+  });
+
+  r.check('I456', 'lazy.js contains no per-view sent-flag and still calls markOpened (source text: the class is I457)', () => {
+    const lazy = read('lazy.js');
+    const flagBeforeSend = /\w+\s*\[[^\]]*\]\s*=\s*true\s*;[\s\S]{0,200}?postMessage\(\{\s*type:\s*'kt-cache-view'/.test(lazy)
+      || /if\s*\(\s*durable\[/.test(lazy)
+      || /\bdurable\s*\[/.test(lazy);
+    const resend = /addEventListener\('controllerchange',\s*flushDurable\)/.test(lazy)
+      && /markOpened\(view\)/.test(lazy)
+      && /postMessage\(\{\s*type:\s*'kt-cache-view'/.test(lazy);
+    return { ok: !flagBeforeSend && resend, detail: JSON.stringify({ flagBeforeSend, resend }) };
+  });
+
+  r.check('I454', 'VIEW_FILES matches lazy.js MAP and the handler names it (source text: the refusals are I455, behavioural)', () => {
+    const sw = read('service-worker.js');
+    const lazy = read('lazy.js');
+    const block = /const VIEW_FILES = \[([\s\S]*?)\];/.exec(sw);
+    if (!block) return { ok: false, detail: 'VIEW_FILES is gone: the handler would trust whatever it is sent' };
+    const declared = [...block[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+    const mapBlock = /var MAP = \{([\s\S]*?)\n  \};/.exec(lazy);
+    if (!mapBlock) return { ok: false, detail: 'lazy.js MAP not parseable' };
+    const mapped = [...new Set([...mapBlock[1].matchAll(/'([^']+\.(?:js|css))'/g)].map(m => m[1]))];
+    const missing = mapped.filter(f => !declared.includes(f));
+    const extra = declared.filter(f => !mapped.includes(f));
+    const guarded = /VIEW_FILES\.includes\(name\)/.test(sw) && /\/data\//.test(sw);
+    return { ok: missing.length === 0 && extra.length === 0 && guarded,
+      detail: JSON.stringify({ missing, extra, guarded, declared: declared.length, mapped: mapped.length }) };
+  });
+
+  r.check('I453', 'lazy.js posts kt-cache-view on open and the worker has a handler (source text: wiring; the behaviour is I457)', () => {
+    const sw = read('service-worker.js');
+    const lazy = read('lazy.js');
+    const handler = /'kt-cache-view'/.test(sw) && /cache\.put\(/.test(sw);
+    const poster = /postMessage\(\{\s*type:\s*'kt-cache-view'/.test(lazy);
+    const onOpen = /markOpened\(view\)/.test(lazy) && /function\s+flushDurable/.test(lazy);
+    return { ok: handler && poster && onOpen, detail: JSON.stringify({ handler, poster, onOpen }) };
+  });
+
+  r.check('I449', 'every KTLoad.need catch calls showOffline (source text: the call; I450/I451 are the behavioural pair that requires the note on screen)', () => {
+    const src = read('app.js');
+    const bad = [];
+    let idx = src.indexOf('KTLoad.need(view)');
+    while (idx !== -1) {
+      const catchAt = src.indexOf('.catch(', idx);
+      if (catchAt === -1 || catchAt - idx > 400) { bad.push(src.slice(idx, idx + 40) + ' … no catch'); }
+      else {
+        const args = argsAt(src, catchAt + '.catch'.length);
+        if (!/showOffline/.test(args || '')) bad.push(src.slice(idx, idx + 40).replace(/\s+/g, ' ') + ' → catch without showOffline');
+      }
+      idx = src.indexOf('KTLoad.need(view)', idx + 1);
+    }
+    return { ok: bad.length === 0, detail: bad.join(' | ') || 'every view-switch catch says something' };
+  });
+
   r.check('I26', 'only display-only scripts load after main.js', () => {
     const tail = htmlScripts.slice(htmlScripts.indexOf('main.js') + 1);
     const allowed = ['motion.js', 'resume.js'];
@@ -1013,15 +1412,202 @@ export function runStatic({ updateManifest = false } = {}) {
     return { ok: ungated.length === 0, detail: ungated.join(', ') };
   });
 
+  /* ---- I481–I484: الوعود اللي اتقالت لصاحب الخدمة عن صفحة المخدوم ---- */
+  {
+    const stu = read('student.js');
+    const stuCss = read('student.css');
+
+    r.check('I481', 'the member page reads that member and nothing else: one token call, no roster and no pull', () => {
+      const rpcs = [...stu.matchAll(/call\(\s*['"]([a-z_]+)['"]/g)].map(m => m[1]);
+      const allowed = new Set(['kt_student_home', 'kt_exam_active', 'kt_exam_start', 'kt_exam_save', 'kt_exam_submit', 'kt_exam_resume', 'kt_exam_review', 'kt_exam_rank']);
+      const foreign = [...new Set(rpcs.filter(x => !allowed.has(x)))];
+      const pulls = /kt_pull|kt_apply|KTData\.state/.test(stu);
+      return { ok: foreign.length === 0 && !pulls, detail: JSON.stringify({ rpcs: [...new Set(rpcs)], foreign, pulls }) };
+    });
+
+    r.check('I482', 'the card QR still opens student.html#t=<token>: the page parses that shape and the card writes it', () => {
+      const parse = /#t=\(\[A-Za-z0-9_/.test(stu);
+      const writes = /student\.html#t=/.test(read('qr-gen.js')) || /student\.html#t=/.test(read('cards-render.js'));
+      return { ok: parse && writes, detail: JSON.stringify({ parse, writes }) };
+    });
+
+    r.check('I483', 'the page is complete and readable before any animation: no hiding rules, no stu-anim mechanism, reduced-motion guard present', () => {
+      /* الحركة مش مسموح تخبّي حاجة: مفيش opacity:0 على كارت قبل الكلاس، فالصفحة مقروءة
+         سواء الـrAF اشتغل أو لأ (تبويب في الخلفية الـrAF فيه مش بيشتغل). */
+      /* فخ الاختفاء مش .stu-anim بس: ملف معاينة Abn كان فيه .anim و.reveal بـopacity:0
+         مستنيين كلاس تاني يظهرهم، واتشالوا. الفحص بيمنع رجوعهم بأي اسم. */
+      const hidingRules = [...stuCss.matchAll(/\.(anim|reveal|fade-in|js-hide)[^{]*\{[^}]*opacity\s*:\s*0/g)].map(m => m[0]);
+      const noHiding = hidingRules.length === 0;
+      /* آلية stu-anim/lift اتشالت مع إعادة كتابة تنسيق Muse (2.11.80): الصفحة
+         ما عادتش بتخبي ولا بتحرك كروت قبل أول رسم أصلًا، فالضمان هو غياب
+         الإخفاء وغياب الآلية نفسها، مع بقاء حارس تقليل الحركة في الـCSS. */
+      const mechanismGone = !/stu-anim|stu-in|\.lift/.test(stuCss) && !/stu-anim|stu-in/.test(stu);
+      const reducedGuard = /@media \(prefers-reduced-motion:reduce\)/.test(stuCss);
+      return { ok: noHiding && mechanismGone && reducedGuard, detail: JSON.stringify({ noHiding, hidingRules: hidingRules.slice(0, 3), mechanismGone, reducedGuard }) };
+    });
+
+    r.check('I484', 'the 3D tilt is off for reduced motion and for a low-end device, and the page still renders without it', () => {
+      const guard = /prefers-reduced-motion: reduce/.test(stu) && /hardwareConcurrency/.test(stu) && /deviceMemory/.test(stu);
+      const tiltOnlyHero = /querySelector\('\.stu-hero'\)/.test(stu);
+      /* الكلمة في تعليق مش كود: بنشوف استدعاء فعلي بس */
+      const noWebgl = !/getContext\(\s*['"]webgl|new\s+THREE\.|import\s+.*three/i.test(stu);
+      return { ok: guard && tiltOnlyHero && noWebgl, detail: JSON.stringify({ guard, tiltOnlyHero, noWebgl }) };
+    });
+
+    r.check('I485', 'the open-exam line reads only fields the home payload carries: count, title, durationMin, id', () => {
+      /* العيب اللي عدّى: الكلاينت كان بيقرا x.questions.length والـpayload بيحمل count بس،
+         فعدد الأسئلة اختفى من غير ما حد ياخد باله. الفحص بيربط حقول الكلاينت بمفاتيح
+         الـpayload نفسها اللي في جسم الدالة في المرآة. */
+      const sql = read('supabase/schema.sql');
+      const at = sql.indexOf("'exams', coalesce((");
+      const payload = at < 0 ? '' : sql.slice(at, at + 900);
+      const keys = new Set([...payload.matchAll(/(?<!->)'([a-zA-Z]+)',/g)].map(m => m[1]));
+      const tpl = (stu.match(/const exx = \(st\.k === 'open' && open\[0\]\) \? open\[0\] : null;[\s\S]{0,400}/) || [''])[0];
+      const reads = [...new Set([...tpl.matchAll(/\b(?:exx|x)\.([a-zA-Z]+)/g)].map(m => m[1]))];
+      const missing = reads.filter(k => !keys.has(k));
+      return { ok: reads.length > 0 && missing.length === 0, detail: JSON.stringify({ reads, keys: [...keys], missing }) };
+    });
+
+    r.check('I486', 'the mirror never grants or revokes a function before it defines it: a fresh restore cannot stop on a function that does not exist yet', () => {
+      const sql = read('supabase/schema.sql');
+      const defined = new Map();
+      for (const m of sql.matchAll(/create\s+or\s+replace\s+function\s+public\.([a-z0-9_]+)\s*\(/gi)) {
+        const k = m[1].toLowerCase();
+        if (!defined.has(k)) defined.set(k, m.index);
+      }
+      const early = [];
+      for (const m of sql.matchAll(/(revoke|grant)\s+execute\s+on\s+function\s+public\.([a-z0-9_]+)\s*\(/gi)) {
+        const k = m[2].toLowerCase();
+        const where = defined.get(k);
+        if (where === undefined) early.push(k + ':never-defined');
+        else if (m.index < where) early.push(k + ':before-def');
+      }
+      return { ok: early.length === 0, detail: JSON.stringify({ early: [...new Set(early)].slice(0, 10), functions: defined.size }) };
+    });
+
+    r.check('I487', "the next-meeting query skips old-record lifecycles and a today meeting whose time has passed, in the migration and the mirror alike", () => {
+      const mig = read('supabase/migrations/0036_student_next_meeting.sql');
+      const sql = read('supabase/schema.sql');
+      const shape = f => ({
+        lifecycle: /lifecycle',\s*''\)\s*not in\s*\(\s*'completed',\s*'legacy_review',\s*'legacy_approved'\s*\)/.test(f),
+        timeGuard: /'HH24:MI'/.test(f) && /startTime',\s*''\)\s*>=/.test(f)
+      });
+      const a = shape(mig), b = shape(sql);
+      const ok = a.lifecycle && a.timeGuard && b.lifecycle && b.timeGuard;
+      return { ok, detail: JSON.stringify({ migration: a, mirror: b }) };
+    });
+
+    r.check('I488', 'the exam card has the four approved states, its exact copy, and no button in the empty state', () => {
+      const copy = {
+        empty: /مفيش امتحان متاح دلوقتي — هنعرفك هنا أول ما ينزل امتحان جديد/.test(stu),
+        running: /الامتحان مفتوح، وفاضل على قفله/.test(stu),
+        closing: /خد بالك، فاضل على قفل الامتحان/.test(stu),
+        soon: /الامتحان هيفتح /.test(stu)
+      };
+      const soonNoStart = /هيبدأ قريب/.test(stu) && !/ذكّرني لما يبدأ|ذكرني لما يبدأ/.test(stu);
+      const threshold = /const SOON_S = 300/.test(stu);
+      /* الحالة الفاضية بقت بتشيل الزرار من الكارت بدل ما ترسم بلوك من غيره */
+      /* في ماركب Abn الزرار موجود وبيتشال قبل الرسم في حالة «مفيش امتحان».
+         فالضمان بقى «اتشال قبل الرسم» — والفحص بيطلب الحالتين: الزرار بيتشال،
+         ونص الحالة الفاضية بيتكتب في نفس الفرع. */
+      const emptyNoButton = /if \(st\.k === 'none'\) btn\.remove\(\);/.test(stu)
+        && /if \(st\.k === 'none'\) \{\s*if \(line\) line\.textContent = 'مفيش امتحان متاح دلوقتي/.test(stu);
+      const ok = copy.empty && copy.running && copy.closing && copy.soon && soonNoStart && threshold && emptyNoButton;
+      return { ok, detail: JSON.stringify({ copy, soonNoStart, threshold, emptyNoButton }) };
+    });
+
+    r.check('I489', 'a missing or failed photo falls back to the name initial: the letter is always behind, and a broken image is removed', () => {
+      const guard = stu.indexOf('^data:image\\/') >= 0;
+      /* «الحرف دايمًا تحت الصورة» — بنعدّ خانات الصورة في التمبليت وبنطلب إن
+         كل واحدة ليها بديل بالحرف وإزالة للصورة المكسورة، مش نص واحد بيظهر مرة. */
+      const slots = (stu.match(/class="student-photo"/g) || []).length;
+      /* خانة واحدة بس في التمبليت، والكود بيملاها بـq(). لو ظهرت خانة تانية الفحص لازم
+         يحمر لحد ما الكود يملا الاتنين — وإلا الخانة الجديدة بتفضل من غير بديل والفحص أخضر. */
+      const slotsOk = slots === 1;
+      const letterBehind = slotsOk
+        && /else medal\.innerHTML = `<b class="init">\$\{esc\(initial\)\}<\/b>`/.test(stu);
+      const onError = slots > 0
+        && /if \(photo\) medal\.innerHTML = `<img alt="" src="\$\{esc\(photo\)\}" onerror="this\.remove\(\)">`/.test(stu);
+      const noEmptySrc = !/<img alt="" src="\$\{esc\(photo\)\}">/.test(stu);
+      const ok = slotsOk && guard && letterBehind && onError && noEmptySrc;
+      return { ok, detail: JSON.stringify({ slots, guard, letterBehind, onError, noEmptySrc }) };
+    });
+
+    r.check('I490', 'starting an exam is always two steps: the first press opens a confirmation and only its button starts', () => {
+      const confirm = /className = 'stu-confirm'/.test(stu) && /data-go="1"/.test(stu) && /data-back="1"/.test(stu);
+      const guarded = /if \(q\('\.stu-confirm'\)\) return;/.test(stu);
+      const startOnlyFromConfirm = /c\.querySelector\('\[data-go\]'\)\.addEventListener\('click', \(\) => startExam\(rb\.getAttribute\('data-exam'\)\)\)/.test(stu);
+      const firstPressDoesNotStart = !/addEventListener\('click', \(\) => startExam\(b\.getAttribute\('data-exam'\)\)\)/.test(stu);
+      const ok = confirm && guarded && startOnlyFromConfirm && firstPressDoesNotStart;
+      return { ok, detail: JSON.stringify({ confirm, guarded, startOnlyFromConfirm, firstPressDoesNotStart }) };
+    });
+
+    r.check('I491', 'the page exposes no way to record attendance or send a reminder: the two buttons the owner removed are gone', () => {
+      const words = !/أنا جاي|ذكّرني قبلها|ذكرني قبلها/.test(stu);
+      const paths = !/rsvp|remind|notifyMe/i.test(stu);
+      const calls = [...stu.matchAll(/call\(\s*['"]([a-z_]+)['"]/g)].map(m => m[1]);
+      const allowed = new Set(['kt_student_home', 'kt_exam_active', 'kt_exam_start', 'kt_exam_save', 'kt_exam_submit', 'kt_exam_resume', 'kt_exam_review', 'kt_exam_rank']);
+      const extra = [...new Set(calls.filter(x => !allowed.has(x)))];
+      const ok = words && paths && extra.length === 0;
+      return { ok, detail: JSON.stringify({ words, paths, extra }) };
+    });
+
+    r.check('I492', 'the entry gate never stands between the member and the page: it exists only when motion is allowed, and opens on its own', () => {
+      const gate = /className = 'stu-gate'/.test(stu);
+      const guard = /if \(!reduce && !weak && !seen\) \{/.test(stu);
+      const autoOpen = /setTimeout\(open, 6000\)/.test(stu);
+      const clickOpen = /g\.addEventListener\('click', open\)/.test(stu);
+      const nothingHidden = !/(\.stu-card|\.lift)[^{]*\{[^}]*opacity\s*:\s*0/.test(stuCss);
+      const ok = gate && guard && autoOpen && clickOpen && nothingHidden;
+      return { ok, detail: JSON.stringify({ gate, guard, autoOpen, clickOpen, nothingHidden }) };
+    });
+
+    r.check('I493', 'the next-meeting counter runs only on a real time, and states the date alone when the meeting has none', () => {
+      const timeGate = /cd\.setAttribute\('data-time', nx\.startTime \|\| ''\)/.test(stu);
+      const cellsOnlyWithTime = /if \(!nxTime\) \{\s*const grid = q\('\.count-grid'\);/.test(stu);
+      const dateOnly = /count-box wide"><b>\$\{esc\(whenAr\(nx\.date\)\)\}/.test(stu);
+      const tickGuard = /if \(cdc && cdc\.getAttribute\('data-time'\)\) \{/.test(stu);
+      const ok = timeGate && cellsOnlyWithTime && dateOnly && tickGuard;
+      return { ok, detail: JSON.stringify({ timeGate, cellsOnlyWithTime, dateOnly, tickGuard }) };
+    });
+
+    r.check('I494', 'the month calendar is built from the date: weekday names come from one list and the days from the month itself', () => {
+      const wd = /const WD = \['أحد', 'اتنين', 'تلات', 'أربع', 'خميس', 'جمعة', 'سبت'\]/.test(stu);
+      const built = /new Date\(y, mo \+ 1, 0\)\.getDate\(\)/.test(stu) && /new Date\(y, mo, 1\)\.getDay\(\)/.test(stu);
+      const loop = /for \(let day = 1; day <= dim; day\+\+\)/.test(stu);
+      const ok = wd && built && loop;
+      return { ok, detail: JSON.stringify({ wd, built, loop }) };
+    });
+  }
+
   /* ---- every RPC the client calls exists in a repo SQL file (with the known drift allowlisted) ---- */
+  /* الجرد بقى يقرا الهجرات كمان: الدوال اللي بتتولد في supabase/migrations مش لازم تتحط في
+     قايمة السماح، لأن القايمة دي للحاجات اللي في قاعدة البيانات ومش في الريبو — مش العكس. */
+  const migDir = path.join(ROOT, 'supabase/migrations');
+  const migSql = (nodeFs.existsSync(migDir) ? readdirSync(migDir).filter(f => f.endsWith('.sql')) : [])
+    .map(f => read(path.join('supabase/migrations', f))).join('\n');
   const sqlAll = ['supabase-setup.sql', 'supabase-patch-1.0.4.sql', 'supabase-patch-1.1.0.sql', 'supabase-patch-2.0.0.sql']
-    .map(f => read(f)).join('\n');
+    .map(f => read(f)).join('\n') + '\n' + migSql;
   const defined = new Set([...sqlAll.matchAll(/function public\.([a-z_]+)/g)].map(m => m[1]));
   const jsFiles = ['db.js', 'student.js', 'qr-attendance.js', 'cloud-auth.js', 'notifications.js', 'team-ui.js', 'exam-ui.js'];
   const used = new Set();
   for (const f of jsFiles) for (const m of read(f).matchAll(/(?:rpc|call)\(\s*'(kt_[a-z_]+)'/g)) used.add(m[1]);
   const unknown = [...used].filter(n => !defined.has(n) && !RPC_DRIFT_ALLOWLIST.includes(n));
   r.check('I23', 'every RPC the client calls exists in a repo SQL file', () => eq(unknown.length, 0, 'undefined: ' + unknown.join(', ')));
+
+  /* ---- I480: the photo gate must fail closed on NULL, not only on false ----
+     `= any(array)` is NULL when the value or an element is NULL; `not NULL` is NULL; a PL/pgSQL
+     IF treats NULL as not satisfied, so a bare `if not ((d->>'grade') = any(g) ...)` lets a
+     servant outside his grades through for a member with no grade. The guard has to be an
+     explicit true, which coalesce makes plain. Checked in the migration AND the mirror, because
+     the drift gate compares signatures, not bodies. */
+  r.check('I480', 'the member-photo scope guard treats a NULL grade as out of scope, in the migration and in the mirror', () => {
+    const mig = read('supabase/migrations/0035_student_photo.sql');
+    const mirror = read('supabase/schema.sql');
+    const guard = s2 => /if not \(coalesce\(\(d->>'grade'\) = any\(g\), false\) or coalesce\(public\.kt__round_has\(p_id, sid\), false\)\) then/.test(s2);
+    const bare = s2 => /if not \(\(d->>'grade'\) = any\(g\)/.test(s2);
+    return { ok: guard(mig) && guard(mirror) && !bare(mig) && !bare(mirror), detail: JSON.stringify({ migrationGuard: guard(mig), mirrorGuard: guard(mirror), migrationBare: bare(mig), mirrorBare: bare(mirror) }) };
+  });
 
   /* ---- every JS file parses ---- */
   const jsFilesAll = SHELL.filter(f => f.endsWith('.js') && !f.startsWith('assets/'));
@@ -1114,6 +1700,29 @@ export function runStatic({ updateManifest = false } = {}) {
   });
 
   
+  /* ---- I440: only main and staging may deploy ----
+   * On 27 Dec 2026 Vercel built a deployment for every branch push (~30 in a day) and the
+   * Hobby daily cap of 100 stopped the production deploy of the guard fix from being
+   * created at all. vercel.json now names the two branches that deploy. Two mistakes this
+   * check exists to catch: `{"main": true}` alone is a no-op, because an unlisted branch
+   * defaults to true; and dropping `staging` stops the separate staging project, which
+   * deploys from branch `staging` in this same repo (docs/STAGING.md).
+   * The wildcards alone are not enough: Vercel's rule is that a branch matching any `true`
+   * rule deploys, so one named branch set to true re-opens exactly the case this check
+   * exists to stop. Every key other than main and staging must be false. */
+  r.check('I440', 'vercel.json deploys only main and staging, never a feature branch', () => {
+    const de = (JSON.parse(read('vercel.json')).git || {}).deploymentEnabled;
+    if (!de || typeof de !== 'object') return { ok: false, detail: 'git.deploymentEnabled is missing from vercel.json' };
+    const bad = [];
+    if (de['**'] !== false) bad.push('no "**": false rule, so a branch with a slash (feat/…, chore/…) would still deploy');
+    if (de['*'] !== false) bad.push('no "*": false rule');
+    if (de.main !== true) bad.push('main is not explicitly true');
+    if (de.staging !== true) bad.push('staging is not explicitly true — the staging project deploys from that branch');
+    const reopens = Object.keys(de).filter(k => k !== 'main' && k !== 'staging' && de[k] !== false);
+    if (reopens.length) bad.push('these rules let another branch deploy: ' + reopens.map(k => k + '=' + JSON.stringify(de[k])).join(', '));
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'only main and staging deploy; ' + Object.keys(de).length + ' rules, the rest false' };
+  });
+
   /* ---- I48: one version everywhere (meta, service worker, about, APP_VERSION) ---- */
   r.check('I48', 'app version is unified across meta/SW/about/APP_VERSION', () => {
     const meta = (/meta name="kt-version" content="v1-([0-9.]+)-cloud"/.exec(html) || [])[1];
@@ -1358,11 +1967,15 @@ export function runStatic({ updateManifest = false } = {}) {
         && (read('settings-ui.js').match(/guardExport\(\)/g) || []).length >= 2
         && (qr.match(/guardExport\(\)/g) || []).length >= 2,
         'guardExport must sit in Excel/CSV/people/backup/regularity/birthday/meeting-report/cards/drive paths'));
-    r.check('I53', 'photo delete is not rendered for servants and is guarded if planted', () =>
-      truthy(qr.includes("s.photo && root.KTRole && root.KTRole.isAdmin()")
+    /* الصورة: أمين الخدمة بس — الإضافة والحذف. الخادم ما يشوفش الصورة أصلًا (السيرفر بيشيلها)،
+       فالزر ما ينفعش يتعرض له ويوعد بحاجة kt__protect_student_fields هيرفضها. */
+    r.check('I53', 'photo add and delete are not rendered for servants and are guarded if planted', () =>
+      truthy(/class="qp-cam admin-only" id="qpPhoto"/.test(qr)
+        && /(s\.photo && (root\.KTRole && root\.KTRole\.isAdmin\(\)|canAdmin\(\)))/.test(qr)
         && qr.includes('حذف الصورة لأمين الخدمة بس')
+        && qr.includes('تغيير الصورة لأمين الخدمة بس')
         && qr.includes('class="secondary-btn admin-only" id="qpCard"'),
-        'qpPhotoDel render condition + click guard + qpCard admin-only'));
+        'qpPhoto + qpPhotoDel render condition, both click guards, and qpCard admin-only'));
     r.check('I53', 'scoped attendance completion says it is not closing the meeting', () =>
       truthy(html.includes('id="attScopeNote"')
         && att.includes('renderScopeNote')
@@ -1452,7 +2065,10 @@ export function runStatic({ updateManifest = false } = {}) {
     r.check('I53', 'every download/share/fetch/print sink is guarded or explicitly excepted (FIX-011)', () => {
       const problems = [];
       const used = new Map();
-      for (const file of htmlScripts.filter(f => !VENDOR.has(f))) {
+      /* كل سكربتات التطبيق، سواء اتلّقت مع الفتح أو وقت الحاجة: السطح اللي بيصدّر
+         بيانات هو الملف نفسه، مش طريقة تحميله. */
+      const sinkFiles = [...new Set([...htmlScripts, ...lazyFiles])].filter(f => !VENDOR.has(f));
+      for (const file of sinkFiles) {
         if (!exists(file)) continue;
         const src = read(file);
         for (const [kind, re] of SINKS) {
@@ -2151,16 +2767,53 @@ export function runStatic({ updateManifest = false } = {}) {
   r.check('I175', 'the conflict card diffs only the fields the server sent', () => {
     const ds = read('data-service.js');
     const i = ds.indexOf('function conflictDiff(');
-    const block = i < 0 ? '' : ds.slice(i, i + 900);
+    const k = ds.indexOf('function conflictFieldKeys(');
+    /* الحقول بتتحسب في مكان واحد (conflictFieldKeys) وبيستخدموه الاتنين: كارت التعارض
+       وسطر السبب. الفحص بيدوّر على القاعدة نفسها، مش على مكانها. */
+    const block = (i < 0 ? '' : ds.slice(i, i + 900)) + (k < 0 ? '' : ds.slice(k, k + 700));
     const parts = [
-      truthy(!!block, 'conflictDiff not found'),
-      truthy(/c\.partial\s*\?\s*Object\.keys\(b\)/.test(block), 'a partial server copy is diffed against every key of my copy'),
+      truthy(!!block, 'conflictDiff/conflictFieldKeys not found'),
+      truthy(/partial\s*\?\s*Object\.keys\(b\)/.test(block), 'a partial server copy is diffed against every key of my copy'),
+      truthy(i >= 0 && /conflictFieldKeys\(/.test(ds.slice(i, i + 900)), 'conflictDiff does not use the shared key walker'),
       truthy(/partial:\s*!!\(entry && entry\.partial\)/.test(ds), 'the row does not keep the partial flag'),
       truthy(/why:\s*\(entry && entry\.why\)/.test(ds), 'the row does not keep the reason'),
     ];
     return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'partial diff' };
   });
 
+
+  /* ---- 2.11.75: النسخ من السحب، والصف المستني قرار، وكارت بيقول الحقيقة ---- */
+  r.check('I473', 'the pull seeds row revisions, and a conflict report never teaches one', () => {
+    const db = read('db.js'), ds = read('data-service.js');
+    const parts = [
+      truthy(/d\.revs/.test(db) && /noteRevs\(list\)/.test(db), 'the pull does not seed the revision map'),
+      truthy(/kt-row-revs-v1/.test(ds) && /function noteRevs/.test(ds), 'the revision map is gone'),
+      truthy(!/noteRevs\(list\.map/.test(ds), 'a conflict report still teaches a revision it never read'),
+      truthy(/rev:\s*\(entry && entry\.rev != null\)/.test(ds), 'the conflict row does not keep the server revision'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'revisions come from the pull only' };
+  });
+  r.check('I474', 'the conflict card states the case and never names an editor the server did not send', () => {
+    const ds = read('data-service.js'), st = read('settings-ui.js');
+    const parts = [
+      truthy(ds.includes('نسختك أقدم من نسخة السيرفر.'), 'the plain conflict sentence is gone'),
+      truthy(ds.includes('نسخة السيرفر فيها حقول مش في نسختك.'), 'the missing-keys sentence is gone'),
+      truthy(ds.includes('ومفيش حاجة باينة اتغيرت.'), 'the no-visible-difference sentence is gone'),
+      truthy(!ds.includes('حد تاني عدّل نفس الحقل'), 'the phantom-editor sentence is back in the data layer'),
+      truthy(st.includes('اتغيّر على السيرفر · '), 'the card does not date the server change'),
+      truthy(!/عدّله ' \+ esc\(c\.who \|\| 'حد تاني'\)/.test(st), 'the card still invents an editor'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'three cases, no phantom editor' };
+  });
+  r.check('I475', '«شوف السبب» lands on «تعديلات محتاجة قرارك» instead of leaving the user to find it', () => {
+    const ss = read('save-state.js'), st = read('settings-ui.js');
+    const parts = [
+      truthy(/root\.KTSettings && root\.KTSettings\.focusRejected/.test(ss), 'the bar does not ask the settings screen to land on the card'),
+      truthy(/function focusRejected/.test(st) && /scrollIntoView/.test(st), 'no landing helper'),
+      truthy(/focusRejected,/.test(st), 'the helper is not exported'),
+    ];
+    return { ok: parts.every(x => x.ok), detail: parts.filter(x => !x.ok).map(x => x.detail).join(' | ') || 'one click, one destination' };
+  });
 
   /* ---- FIX-032: the conflict report answers "what may this role read", not "what did the op write" ----
      اتنين migrations ورا بعض سرّبوا بيانات بعد ما نزلوا. السبب واحد: السؤال كان «العملية بتكتب إيه»
@@ -2186,7 +2839,12 @@ export function runStatic({ updateManifest = false } = {}) {
   };
   r.check('I177', 'a conflict report returns only fields the role may read, and one definition owns the hidden list', () => {
     const apply = latestFnMigration('kt_apply');
-    const pull = latestFnMigration('kt_pull');
+    const pullDirect = latestFnMigration('kt_pull');
+    const pullBase = latestFnMigration('kt__pull_base');
+    /* kt_pull بقى غلاف بيرجّع نفس الرد + revs، والجسم الحقيقي في kt__pull_base. الفحص بيمشي
+       ورا التفويض عشان يفضل بيسأل نفس السؤال: قايمة الحجب واحدة ولا فيه نسخة تانية؟ */
+    const delegated = !!(pullDirect && /kt__pull_base\(\)/.test(pullDirect.txt));
+    const pull = (delegated && pullBase) ? pullBase : pullDirect;
     const hidden = latestFnMigration('kt__hidden_fields');
     const problems = [];
     if (!hidden) problems.push('no kt__hidden_fields definition');
@@ -2195,6 +2853,7 @@ export function runStatic({ updateManifest = false } = {}) {
     if (apply && !/kt__hidden_fields\(tbl,/.test(apply.txt)) problems.push('kt_apply does not ask the hidden list');
     if (pull && !/kt__hidden_fields\('kt_students'/.test(pull.txt)) problems.push('kt_pull does not use the same hidden list');
     if (pull && /strip_student text\[\] := array\[/.test(pull.txt)) problems.push('kt_pull still carries its own literal strip list');
+    if (delegated && !/jsonb_build_object\('revs'/.test(pullDirect.txt)) problems.push('the kt_pull wrapper returns no revs');
     if (apply && /'examToken'\s*,/.test(apply.txt)) problems.push('kt_apply carries its own literal field list');
     if (apply && !/where not \(k3 = any\(hidden\)\)/.test(apply.txt)) problems.push('the server payload is not intersected with the readable set');
     return { ok: !problems.length, detail: problems.join(' | ') || 'one hidden list, used by both' };
@@ -2420,5 +3079,242 @@ export function runStatic({ updateManifest = false } = {}) {
     });
     return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'ids ' + ids.join(',') + ' all reachable' };
   });
+  /* I425: العزل بين بيانات الاختبار والبيانات الحقيقية قاعدته جملة واحدة في سياسة القراءة
+     لكل جدول. لو الجملة دي وقعت من جدول واحد، النسخة الاحتياطية اللي بتتعمل على جهاز
+     الأدمن بتحمل صفوف الاختبار، والاستعادة بترجّعها لخدمة حقيقية - من غير أي خطأ.
+     الفحص ده بيمسك كل جدول لوحده، مش وجود النص في ملف الميجريشن بس. */
+  r.check('I425', 'every data table the app backs up excludes marked rows from the admin read policy', () => {
+    const sql = read('supabase/schema.sql');
+    const tables = ['kt_attendance', 'kt_auditlog', 'kt_meetings', 'kt_outreach', 'kt_round_items', 'kt_rounds', 'kt_servants', 'kt_students'];
+    const keyed = ['kt_settings', 'kt_metadata'];
+    const bad = [];
+    for (const t of tables) {
+      const re = new RegExp('create policy "kt_read_admin" on public\\.' + t + '[^;]*;', 's');
+      const m = re.exec(sql);
+      if (!m) { bad.push(t + ': no admin read policy'); continue; }
+      if (!/NOT kt__is_test\s*\(\s*id\s*,\s*data\s*\)/.test(m[0])) bad.push(t + ': the admin read policy does not exclude marked rows');
+    }
+    for (const t of keyed) {
+      const re = new RegExp('create policy "kt_read_admin" on public\\.' + t + '[^;]*;', 's');
+      const m = re.exec(sql);
+      if (!m) { bad.push(t + ': no admin read policy'); continue; }
+      if (!/NOT starts_with\s*\(\s*key\s*,\s*'test:'\s*\)/.test(m[0])) bad.push(t + ': the admin read policy does not exclude test: keys');
+    }
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : tables.length + ' tables and ' + keyed.length + ' keyed stores all exclude test rows' };
+  });
+
+  /* I422: الملخص بيتكتب في ملف كمان، مش في الستريم بس — السجل اللي بيتقطع بيضيّع الأرقام. */
+  r.check('I422', 'the gate writes its summary to a file: every layer count, every skip with its reason, and a verdict line', () => {
+    const src = read('tools/gate/gate.mjs');
+    const bad = [];
+    if (!/KTGATE_SUMMARY/.test(src)) bad.push('no KTGATE_SUMMARY override');
+    if (!/writeFileSync\(/.test(src)) bad.push('nothing is written to a file');
+    if (!/verdict:/.test(src)) bad.push('no verdict line');
+    if (!/SKIP/.test(src)) bad.push('skips are not recorded with a reason');
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'summary file, skip reasons and verdict all present' };
+  });
+
+  /* I424: process.exit بعد طباعة كبيرة بيضيّع آخر الستريم على pipe، وexitCode لوحده بيسيب
+     العملية عايشة. الصح: اكتب الحكم، استنى الكتابة تتصرف، وبعدين اخرج بالكود. */
+  r.check('I424', 'the gate writes its verdict, waits for stdout to drain, and only then exits with its code', () => {
+    const src = read('tools/gate/gate.mjs');
+    const bad = [];
+    if (!/process\.stdout\.write\([^;]*=>\s*process\.exit\(/.test(src)) bad.push('the exit is not inside the stdout write callback');
+    if (!/GATE GREEN/.test(src)) bad.push('no verdict line');
+    const outside = src.split('process.stdout.write(').slice(1).join('');
+    if (/process\.exit\(/.test(outside.replace(/=>\s*process\.exit\(/g, ''))) bad.push('a process.exit() call sits outside the write callback');
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'verdict written, drained, then exit with the code' };
+  });
+
+  /* I426: 0031/0032/0033 غيّرت جسمين فقط. المرآة في schema.sql كانت لسه على الجسم
+     القديم، والفرق ده ما كانش بيوقفه حاجة غير بوابة الانحراف اللي بتشتغل في CI بس.
+     الفحص ده بيمسك الجسمين نفسهم: حذف بيسيب شاهد قبر، وput على صف عليه شاهد قبر بيترفض،
+     والاستعادة محصورة على admin/test_admin. */
+  r.check('I426', 'the deployed kt__apply leaves a tombstone for every deleted row and kt_apply refuses a put on a tombstoned row', () => {
+    const sql = read('supabase/schema.sql');
+    const grab = name => {
+      const m = new RegExp('create\\s+or\\s+replace\\s+function\\s+public\\.' + name + '\\s*\\(', 'i').exec(sql);
+      if (!m) return null;
+      const end = sql.indexOf('$function$;', m.index);
+      return end === -1 ? null : sql.slice(m.index, end);
+    };
+    const inner = grab('kt__apply');
+    const outer = grab('kt_apply');
+    const bad = [];
+    if (!inner) bad.push('kt__apply not found in schema.sql');
+    else if (!/insert into public\.kt_tombstones/i.test(inner)) bad.push('the clear branch does not write a tombstone');
+    else {
+      /* 0033: التعبير نفسه لازم يبقى اللي في المرآة. coalesce(t.rev, 0) بيفشل على جدول
+         من غير عمود rev، فالشاهد لازم يقرا العمود لو موجود ويرجع 0 لو مش موجود. */
+      const ins = inner.slice(inner.search(/insert into public\.kt_tombstones/i));
+      const stmt = ins.slice(0, 900);
+      const readsRev = /to_jsonb\(\s*t\s*\)\s*->>\s*(''|')rev(''|')/.test(stmt);
+      const oldForm = /coalesce\(\s*t\.rev\s*,/.test(stmt);
+      if (!readsRev) bad.push('the tombstone insert does not read the rev through to_jsonb');
+      if (oldForm) bad.push('the tombstone insert still uses coalesce(t.rev, 0)');
+    }
+    if (!outer) bad.push('kt_apply not found in schema.sql');
+    else {
+      if (!/kt_tombstones/i.test(outer)) bad.push('kt_apply does not consult kt_tombstones');
+      if (!/الاستعادة لأمين الخدمة بس/.test(outer)) bad.push('the restore refusal is not role-bound');
+    }
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'tombstone written on delete, refused on put, restore role-bound' };
+  });
+
+  /* I431: المرآة في schema.sql لازم تتبع سلسلة المايجريشنز — مش دليل إنها بتساوي الإنتاج
+     (ده شغل بوابة الانحراف اللي بتقرا من الداتابيز، والـCI مش بيوصلها). القواعد: الوسم
+     بيتقرا من النص مش بيتفترض $function$، التعليقات بتتشال قبل الاستخراج، آخر تعريف في
+     ترتيب الملف داخل أعلى مايجريشن مرقّم هو اللي بيتقارن، والمفتاح اسم + توقيع عشان
+     overload شرعي ما يعملش أحمر كاذب، والمقارنة بتضغط المسافات عشان إعادة تصدير
+     بيتغيّر فيها التنسيق بس ما تعملش أحمر كاذب. التوقيع نفسه بيتقارن كمان، عشان
+     مايجريشن بيشيل پارامتر والجسم زي ما هو ما يعدّيش. */
+  r.check('I431', 'the mirror in supabase/schema.sql follows the migration chain (it does not prove it matches production)', () => {
+    const stripComments = sql => sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '');
+    const collapse = s => String(s).replace(/\s+/g, ' ').trim();
+    /* التوقيع من التصدير بيتغيّر شكلًا: int بيطلع integer، وdefault بيتشال. المفتاح
+       بياخد الاسم والنوع بس، عشان اختلاف كتابة النوع ما يعملش أحمر كاذب، والپارامتر
+       اللي بيتشال أو يتغيّر نوعه يفضل يبان. */
+    const TYPE_ALIAS = { int: 'integer', int4: 'integer', int8: 'bigint', bool: 'boolean', varchar: 'character varying', timestamptz: 'timestamp with time zone', float8: 'double precision', float4: 'real', decimal: 'numeric', timetz: 'time with time zone', 'timestamp': 'timestamp without time zone' };
+    const splitArgs = t => {
+      const out = []; let depth = 0, cur = '';
+      for (const ch of t) {
+        if (ch === '(') depth++;
+        if (ch === ')') depth--;
+        if (ch === ',' && depth === 0) { out.push(cur); cur = ''; continue; }
+        cur += ch;
+      }
+      if (cur.trim()) out.push(cur);
+      return out;
+    };
+    const argKey = a => {
+      const t = collapse(a).toLowerCase().split(/\s+default\s+/)[0].trim();
+      if (!t) return '';
+      const parts = t.split(' ');
+      if (parts.length < 2) return t;
+      const name = parts[0], type = parts.slice(1).join(' ').replace(/\s*\(\s*/g, '(').replace(/\s*\)/g, ')').replace(/\s*,\s*/g, ',');
+      return name + ' ' + (TYPE_ALIAS[type] || type);
+    };
+    const sigKey = t => splitArgs(t).map(argKey).join(', ');
+    const sigOf = (sql, open) => {
+      let depth = 0;
+      for (let i = open; i < sql.length; i++) {
+        if (sql[i] === '(') depth++;
+        else if (sql[i] === ')') { depth--; if (depth === 0) return { text: sql.slice(open + 1, i), end: i }; }
+      }
+      return null;
+    };
+    const definitions = sql => {
+      const out = [];
+      const re = /create\s+or\s+replace\s+function\s+public\.([a-z0-9_]+)\s*\(/ig;
+      let m;
+      while ((m = re.exec(sql))) {
+        const name = m[1].toLowerCase();
+        const sig = sigOf(sql, sql.indexOf('(', m.index));
+        if (!sig) break;
+        const tagM = /\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(sig.end));
+        if (!tagM) { re.lastIndex = sig.end + 1; continue; }
+        const tag = tagM[0];
+        const bodyStart = sig.end + tagM.index + tag.length;
+        const close = sql.indexOf(tag, bodyStart);
+        if (close === -1) { re.lastIndex = bodyStart; continue; }
+        out.push({ name, sig: sigKey(sig.text), tag, body: collapse(sql.slice(bodyStart, close)) });
+        re.lastIndex = close + tag.length;
+      }
+      return out;
+    };
+    const dir = nodePath.join(ROOT, 'supabase', 'migrations');
+    const files = nodeFs.readdirSync(dir).filter(f => /^\d{4}/.test(f) && f.endsWith('.sql')).sort();
+    if (!files.length) return { ok: false, detail: 'no migration files found under supabase/migrations' };
+    const latest = new Map();
+    for (const f of files) {
+      for (const d of definitions(stripComments(nodeFs.readFileSync(nodePath.join(dir, f), 'utf8')))) {
+        latest.set(d.name + '(' + d.sig + ')', { file: f, tag: d.tag, sig: d.sig, body: d.body });
+      }
+    }
+    const mirrorDefs = definitions(stripComments(read('supabase/schema.sql')));
+    const mirror = new Map(mirrorDefs.map(d => [d.name + '(' + d.sig + ')', d]));
+    const byName = new Map();
+    for (const d of mirrorDefs) { const l = byName.get(d.name) || []; l.push(d.sig); byName.set(d.name, l); }
+    const bad = [];
+    for (const [key, v] of latest) {
+      const name = key.slice(0, key.indexOf('('));
+      if (!mirror.has(key)) {
+        const other = byName.get(name);
+        bad.push(other && other.length
+          ? name + ': the migration chain ends at (' + v.sig + ') in ' + v.file + ' but schema.sql only has (' + other.join('), (') + ')'
+          : name + ': defined in ' + v.file + ' but missing from schema.sql');
+        continue;
+      }
+      if (mirror.get(key).body !== v.body) bad.push(name + '(' + v.sig + '): schema.sql does not carry the body from ' + v.file + ' (' + v.tag + ')');
+    }
+    return { ok: bad.length === 0, detail: bad.length ? bad.slice(0, 6).join(' | ') : latest.size + ' function signatures across ' + files.length + ' migrations all match schema.sql' };
+  });
+
+  /* I432: مجموعة الجداول في المرآة هي اللي المايجريشنز بتعملها — مفيش اتجاه واحد بس.
+     الحاجات اللي الفحص ده بيتعامل معاها عن قصد:
+     - الإسقاط: create بعده drop في مايجريشن أحدث معناها الجدول مش موجود، فالمرآة اللي
+       لسه فيها الجدول بتفشل (اتحاد الـcreate لوحده كان هيبقى أخضر كاذب هنا).
+     - إعادة التسمية: alter table ... rename to بتتبع الاسم الجديد، عشان rename شرعي
+       ما يعملش أحمر في الاتجاهين.
+     - DO block باسم محسوب: بيتشال قبل المسح، فالفحص مش بيحاول يقراه ومش بيخش في أحمر
+       كاذب؛ ومعناه إنه أعمى عن الجدول ده في الاتجاهين — ده مقبول ومكتوب في العنوان.
+     - الفلترة على public. بس، فأي جدول من extension أو schema تانية مش بيدخل المقارنة.
+     الاتجاه التاني (جدول في الإنتاج ومش هنا) مش من شغل الفحص ده: قسم tables في تصدير
+     الانحراف هو اللي بيقيسه، والفحص ده ما يقدرش يشوفه. */
+  r.check('I432', "the mirror's table set is what the migrations create (a table that exists only in production is invisible here — the drift export's tables section owns that direction)", () => {
+    const stripComments = sql => sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '');
+    const stripDo = sql => sql.replace(/do\s+\$([A-Za-z_][A-Za-z0-9_]*)?\$[\s\S]*?\$\1\$/gi, ' ');
+    const dir = nodePath.join(ROOT, 'supabase', 'migrations');
+    const files = nodeFs.readdirSync(dir).filter(f => /^\d{4}/.test(f) && f.endsWith('.sql')).sort();
+    if (!files.length) return { ok: false, detail: 'no migration files found under supabase/migrations' };
+    const created = new Set();
+    const re = /(create\s+table\s+(?:if\s+not\s+exists\s+)?|drop\s+table\s+(?:if\s+exists\s+)?|alter\s+table\s+(?:if\s+exists\s+)?)((?:public\.)?)([a-z0-9_]+)([^;]*)/gi;
+    for (const f of files) {
+      const sql = stripDo(stripComments(nodeFs.readFileSync(nodePath.join(dir, f), 'utf8')));
+      let m;
+      while ((m = re.exec(sql))) {
+        const verb = m[1].toLowerCase().replace(/\s+/g, ' ');
+        if (m[2] && m[2].toLowerCase() !== 'public.') continue;
+        const name = m[3].toLowerCase();
+        if (verb.startsWith('create table')) created.add(name);
+        else if (verb.startsWith('drop table')) created.delete(name);
+        else {
+          const rn = /rename\s+to\s+(?:public\.)?([a-z0-9_]+)/i.exec(m[4] || '');
+          if (rn && created.delete(name)) created.add(rn[1].toLowerCase());
+        }
+      }
+    }
+    const mirrorSql = stripComments(read('supabase/schema.sql'));
+    const mirror = new Set([...mirrorSql.matchAll(/create\s+table\s+(?:if\s+not\s+exists\s+)?public\.([a-z0-9_]+)/gi)].map(m => m[1].toLowerCase()));
+    const missing = [...created].filter(t => !mirror.has(t)).sort();
+    const extra = [...mirror].filter(t => !created.has(t)).sort();
+    const bad = [];
+    if (missing.length) bad.push('the migrations create but schema.sql lacks: ' + missing.join(', '));
+    if (extra.length) bad.push('schema.sql carries but the migrations do not create: ' + extra.join(', '));
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : created.size + ' tables across ' + files.length + ' migrations, exactly the set in schema.sql' };
+  });
+
+
+  /* I439: حارس FIX-064 نُصّه اتشال في re-cut وعدّت البوابة خضرا لأن الفحص السلوكي
+     كان في ملف اتشال معاه. الفحص ده بيقرا النص نفسه: قائمة الأقسام الغايبة لازم
+     تحمل الستة، وشرط النسخة ما يعتمدش على وجود البصمات. */
+  r.check('I439', 'the FIX-064 guard keeps both conditions independent and its absent list carries all six sections', () => {
+    const src = read('backup-service.js');
+    const bad = [];
+    const absent = /const absent = \[([^\]]*)\]/.exec(src);
+    if (!absent) bad.push('the absent list is gone');
+    else {
+      const six = ['auditLog', 'outreach', 'rounds', 'roundItems', 'servants', 'settings'];
+      const missing = six.filter(k => absent[1].indexOf("'" + k + "'") === -1);
+      if (missing.length) bad.push('the absent list is missing: ' + missing.join(', '));
+    }
+    const ver = /const verSays = ([^;]+);/.exec(src);
+    if (!ver) bad.push('verSays is gone');
+    else if (/\bdig\b/.test(ver[1])) bad.push('verSays depends on the digests, so a digest switches the version check off');
+    const dig = /const digSays = ([^;]+);/.exec(src);
+    if (!dig) bad.push('digSays is gone');
+    return { ok: bad.length === 0, detail: bad.length ? bad.join(' | ') : 'both conditions present and independent, all six sections guarded' };
+  });
+
   return r;
 }

@@ -6,6 +6,7 @@
   const $ = id => document.getElementById(id);
   let peopleParsed = null;     // نتيجة KTPeople.parseText
   let restoreParsed = null;    // نتيجة KTBackup.parseText
+  let restoreFileName = '';    // اسم الملف المختار، بيتسجل في سطر الاستعادة
   let busy = false;
 
   const fmtDateTime = iso => { if (!iso) return '—'; const d = new Date(iso); if (isNaN(d)) return '—'; return d.toLocaleString('ar-EG', { dateStyle: 'medium', timeStyle: 'short' }); };
@@ -153,7 +154,7 @@
     throw last || new Error('لم يتم قراءة الملف');
   }
 
-  function resetRestoreBox() { restoreParsed = null; const b = $('restoreBox'); b.hidden = true; b.innerHTML = ''; $('importBackupInput').value = ''; }
+  function resetRestoreBox() { restoreParsed = null; restoreFileName = ''; const b = $('restoreBox'); b.hidden = true; b.innerHTML = ''; $('importBackupInput').value = ''; }
 
   async function onRestoreFile(e) {
     const f = e.target.files && e.target.files[0]; if (!f) return;
@@ -166,13 +167,15 @@
       box.innerHTML = `<div class="pi-error"><b>${r.unsupported ? 'إصدار غير مدعوم' : 'نسخة احتياطية غير صالحة'}</b><br><span style="white-space:pre-line">${esc(r.error)}</span><br><small>لم يتم تغيير أي بيانات.</small></div><div class="pi-actions"><button type="button" class="secondary-btn" id="rsCancel">إغلاق</button></div>`;
       $('rsCancel').onclick = resetRestoreBox; return;
     }
-    restoreParsed = r;
+    restoreParsed = r; restoreFileName = f.name || '';
     const cur = KTBackup.countsOf(KTData.state);
-    const row = (l, a, b) => `<tr><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
+    const row = (l, a, b, inFile) => inFile === false
+      ? `<tr><td>${l}</td><td class="muted">مش في الملف</td><td><b>${b}</b> <span class="muted">هيتمسح</span></td></tr>`
+      : `<tr><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
     box.innerHTML = `
       <div class="pi-file"><b>${esc(f.name)}</b><span>${r.kind === 'legacy' ? 'نسخة قديمة — ستُحوَّل تلقائيًا' : 'نسخة كاملة'} · ${r.info.createdAt ? 'أُنشئت: ' + esc(fmtDateTime(r.info.createdAt)) : ''}${r.info.appVersion ? ' · إصدار التطبيق: ' + esc(String(r.info.appVersion)) : ''}</span></div>
       <table class="pi-table"><thead><tr><th>المحتوى</th><th>في النسخة</th><th>الحالي</th></tr></thead><tbody>
-        ${restoreRows(r.counts, cur).map(x => row(x[0], x[1], x[2])).join('')}
+        ${restoreRows(r.counts, cur, r.present).map(x => row(x[0], x[1], x[2], x[3])).join('')}
       </tbody></table>
       ${r.warnings.length ? `<div class="pi-warn"><b>تنبيهات</b><ul>${r.warnings.map(m => `<li>${esc(m)}</li>`).join('')}</ul></div>` : ''}
       <p class="muted" style="font-size:12px;margin:10px 0 0">عند الاستعادة تُحفظ نسخة أمان من بياناتك الحالية على هذا الجهاز تلقائيًا، ويمكنك أيضًا تنزيلها كملف.</p>
@@ -185,9 +188,16 @@
   /* FIX-063: صف لكل قسم في countsOf - الاستعادة بتستبدل كل حاجة، فالدايلوج لازم يسمّي
      كل حاجة. أي قسم جديد يدخل countsOf بيظهر هنا لوحده، ما ينفعش يفضل مخفي. */
   const RESTORE_LABELS = { students: 'المخدومون', servants: 'الخدام', meetings: 'الاجتماعات', attendance: 'سجلات الحضور', distributions: 'فقرات التوزيعات', settings: 'الإعدادات', auditLog: 'سجل العمليات', outreach: 'سجلات التواصل والافتقاد', rounds: 'جولات الافتقاد', roundItems: 'بنود الجولات' };
-  function restoreRows(backupCounts, currentCounts) {
+  /* FIX-063 (Muse row 287): الاستعادة بتستبدل كل حاجة، فالدايلوج لازم يقول كل حاجة. الأقسام
+     العشرة بتتعرض دايمًا — اللي مش في الملف بيتعرض «مش في الملف» جنب عدد الحالي اللي هيتمسح،
+     بدل ما القسم يختفي من الجدول كأنه مش موجود أصلًا. */
+  function restoreRows(backupCounts, currentCounts, present) {
     const b = backupCounts || {}, c = currentCounts || {};
-    return Object.keys(b).filter(k => RESTORE_LABELS[k]).map(k => [RESTORE_LABELS[k], b[k], c[k]]);
+    return Object.keys(RESTORE_LABELS).map(k => {
+      /* presence من الملف نفسه، مش من counts اللي اتملت بالافتراضات */
+      const inFile = present ? !!present[k] : Object.prototype.hasOwnProperty.call(b, k);
+      return [RESTORE_LABELS[k], inFile ? b[k] : null, (c[k] === undefined ? 0 : c[k]), inFile];
+    });
   }
 
   async function applyRestore() {
@@ -209,7 +219,7 @@
       setBusy(btn, true, 'جارٍ إنشاء نسخة الأمان…');
       const safety = await KTBackup.createSafetyBackup('before-restore');
       setBusy(btn, true, 'جارٍ الاستعادة…');
-      const r = await KTBackup.restore(restoreParsed, { safety });
+      const r = await KTBackup.restore(restoreParsed, { safety, fileName: restoreFileName });
       KTAttendance.forgetAll ? KTAttendance.forgetAll() : KTAttendance.discardPending();
       resetRestoreBox(); refreshAll(); render();
       toast(`تمت الاستعادة والتحقق: ${r.counts.students} مخدوم، ${r.counts.attendance} حضور`);
@@ -225,11 +235,45 @@
     } finally { busy = false; const b2 = $('rsApply'); if (b2) setBusy(b2, false); }
   }
 
+  /* Muse row 287 (after the bridge's review): قسم مش في النسخة بيتكتب «مش في النسخة» بدل
+     صفر — الصفر بيتقري «النسخة فيها صفر»، وده مش اللي المستخدم قصده. وكل قسم في بند لوحده
+     عشان يبان على شاشة موبايل 360px بدل سطر طويل بيتكسر. */
+  function backupPresence(backup) {
+    if (backup && backup.present && typeof backup.present === 'object') return backup.present;
+    const d = (backup && backup.data) || {};
+    const out = {};
+    Object.keys(RESTORE_LABELS).forEach(k => { out[k] = d[k] !== undefined; });
+    /* التوزيعات مش مفتاح في data: بتتحسب من meetings[].segments. من غير السطر ده،
+       نسخة قديمة من غير present كانت بتقول «مش في النسخة» على القسم اللي بيتمسح
+       أوضح حاجة. */
+    out.distributions = Array.isArray(d.meetings) && d.meetings.some(m => Array.isArray(m.segments) && m.segments.length > 0);
+    return out;
+  }
+
+  function sectionLine(k, backupCounts, currentCounts, present) {
+    const b = backupCounts || {}, c = currentCounts || {};
+    const inCopy = present ? !!present[k] : Object.prototype.hasOwnProperty.call(b, k);
+    const cur = c[k] === undefined ? 0 : c[k];
+    return RESTORE_LABELS[k] + ': ' + (inCopy ? b[k] : 'مش في النسخة') + ' · حالتك الحالية: ' + cur;
+  }
+
+  function restoreSafetyRows(backup, currentCounts) {
+    const present = backupPresence(backup);
+    const counts = (backup && backup.counts) || {};
+    return Object.keys(RESTORE_LABELS).map(k => sectionLine(k, counts, currentCounts, present));
+  }
+
+  function currentSectionRows(counts) {
+    const c = counts || {};
+    return Object.keys(RESTORE_LABELS).map(k => RESTORE_LABELS[k] + ': ' + (c[k] === undefined ? 0 : c[k]));
+  }
+
   async function restoreSafety() {
     const rec = await KTBackup.getSafetyBackup();
     if (!rec) { toast('لا توجد نسخة أمان'); return; }
-    const c = rec.backup.counts;
-    if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}؟`, items: [`تحتوي ${c.students} مخدوم، ${c.meetings} اجتماع، ${c.attendance} سجل حضور.`, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
+    const now = KTBackup.countsOf(KTData.state);
+    const rows = restoreSafetyRows(rec.backup, now);
+    if (!await askDialog({ title: 'استرجاع نسخة الأمان', message: `استرجاع نسخة الأمان المحفوظة بتاريخ ${fmtDateTime(rec.createdAt)}. كل قسم: اللي في النسخة، وحالتك الحالية جنبه.`, items: [...rows, 'سيتم حفظ حالتك الحالية كنسخة أمان جديدة أولًا.'], okText: 'استرجاع', cancelText: 'إلغاء', danger: true })) return;
     if (!await requireManagerIfSet('استرجاع نسخة الأمان', 'يستبدل هذا الإجراء بياناتك الحالية.')) return;
     try { await KTBackup.restoreSafetyBackup(); KTAttendance.forgetAll ? KTAttendance.forgetAll() : KTAttendance.discardPending(); refreshAll(); render(); toast('تم استرجاع نسخة الأمان'); }
     catch (e) { console.error(e); toast('تعذر الاسترجاع: ' + errText(e)); }
@@ -237,7 +281,8 @@
 
   /* ===================== إعادة الضبط ===================== */
   async function resetData() {
-    if (!await askDialog({ title: 'إعادة ضبط البيانات', message: 'سيتم حذف الاجتماعات والحضور والتوزيعات وأي تعديلات من هذا الجهاز، ثم تحميل البيانات الأولية للمخدومين والخدام (إن وُجد ملفها).', items: ['لا يمكن التراجع إلا من نسخة احتياطية.', 'تُحفظ نسخة أمان داخل التطبيق قبل المسح ويمكن استرجاعها من هذه الصفحة.'], okText: 'متابعة', cancelText: 'إلغاء', danger: true })) return;
+    const before = KTBackup.countsOf(KTData.state);
+    if (!await askDialog({ title: 'إعادة ضبط البيانات', message: 'سيتم حذف الاجتماعات والحضور والتوزيعات وأي تعديلات من هذا الجهاز، ثم تحميل البيانات الأولية للمخدومين والخدام (إن وُجد ملفها). اللي هيتأثر دلوقتي، قسم قسم:', items: [...currentSectionRows(before), 'لا يمكن التراجع إلا من نسخة احتياطية.', 'تُحفظ نسخة أمان داخل التطبيق قبل المسح ويمكن استرجاعها من هذه الصفحة.'], okText: 'متابعة', cancelText: 'إلغاء', danger: true })) return;
     if (!await requireManagerIfSet('إعادة ضبط البيانات', 'سيُحذف كل شيء بما فيه سجل التدقيق ورمز المدير.')) return;
     if (!await askDialog({ title: 'تأكيد أخير', message: 'هل صدّرت نسخة احتياطية قبل إعادة الضبط؟', okText: 'نعم، أعد الضبط', cancelText: 'إلغاء', danger: true })) return;
     try {
@@ -255,15 +300,48 @@
   }
 
   /* ===================== حالة التخزين ===================== */
+  /* diagnostics() بيقرا من السحابة. من غير نت الوعد ما بيخلصش خالص، فالكارت كان بيفضل فاضي
+     بدل ما يقول الحقيقة. بنسابق الوعد بمؤقت، ولو عدّى بنقولها صريحة ونعرض اللي معانا من الجهاز. */
+  /* بيرجّع {state, d}: state = 'offline' (المتصفح عارف إن مفيش نت)، أو 'unknown' (فيه نت بس
+     السحابة ما ردّتش في الوقت)، أو 'ok'. الفرق مهم: «مش متاح بدون نت» على جهاز عنده نت كذبة. */
+  let lastDiag = null;                       // آخر نتيجة وصلت، عشان إعادة الرسم ما تستناش تاني
+  async function diagnosticsBounded(ms, onLate) {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return { state: 'offline', d: {} };
+    if (lastDiag) return { state: 'ok', d: lastDiag };
+    let timer;
+    const real = Promise.resolve(KTData.diagnostics());
+    const late = new Promise(res => { timer = setTimeout(() => res(undefined), ms); });
+    try {
+      const d = await Promise.race([real, late]);
+      if (d === undefined) {
+        /* الوعد الحقيقي لسه شغال: الكارت بيقول «مش معروف» دلوقتي، ولما يوصل بنرسمه فورًا.
+           الجملة كانت بتوعد بتحديث ما بيجيش — دلوقتي بيجي. */
+        real.then(r => { lastDiag = r || {}; try { if (onLate) onLate(); } catch (_) { } })
+            .catch(() => { });
+        return { state: 'unknown', d: {} };
+      }
+      lastDiag = d || {};
+      return { state: 'ok', d: lastDiag };
+    } catch (_) { return { state: 'unknown', d: {} }; }
+    finally { clearTimeout(timer); }
+  }
+
   async function renderStorageInfo() {
     const box = $('storageInfo'); if (!box) return;
-    const d = await KTData.diagnostics();
+    const diag = await diagnosticsBounded(2500, () => { if ($('storageInfo')) renderStorageInfo(); });
+    const noNet = diag.state === 'offline';
+    const unknown = diag.state === 'unknown';
+    const d = diag.d || {};
     const mig = d.migration || {};
     const migText = { complete: 'اكتمل (من البيانات القديمة)', 'fresh-install': 'تثبيت جديد', 'skipped-existing-db': 'لم يلزم (القاعدة تحتوي بيانات)', 'legacy-invalid': 'تعذر — حُفظت نسخة من القديمة', 'verification-failed': 'فشل التحقق', 'in-progress': 'غير مكتمل' }[mig.status] || 'غير معروف';
     const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
     const c = d.counts || {};
     const cur = KTData.state;
-    const head = [
+    const head = noNet ? [
+      ['حالة السحابة', '<span class="bad-dot">● مش متاح بدون نت</span> — تفاصيل المزامنة بترجع أول ما النت يرجع'],
+    ] : unknown ? [
+      ['حالة السحابة', '<span class="bad-dot">● مش معروف دلوقتي</span> — السحابة ما ردّتش، والتفاصيل هتظهر لوحدها لما ترد'],
+    ] : [
       /* «السحابة» مش «مخزن الجهاز»: الاتصال بيتقاس بجلسة حقيقية وبآخر محاولة إرسال، مش بفتح
          قاعدة الجهاز. الكارت كان بيقول «متصلة» والشريط تحته بيقول «مستني النت» في نفس اللحظة. */
       ['حالة السحابة', (d.session && !d.lastErrorText)
@@ -274,7 +352,7 @@
       ['آخر حفظ', esc(fmtDateTime(d.lastSave))],
       ['آخر نسخة احتياطية', d.lastBackup ? esc(fmtDateTime(d.lastBackup.at)) : 'لم تُنشأ بعد']
     ];
-    const rest = [
+    const restAll = [
       ['نوع التخزين', 'سحابي (Supabase): مشترك بين كل الخدام'],
       ['إصدار بيانات التطبيق', d.dataVersion],
       ['حالة الترحيل', esc(migText) + (mig.at ? ' · ' + esc(fmtDateTime(mig.at)) : '')],
@@ -285,9 +363,16 @@
       ['وضع التطبيق', (root.ktIsStandalone && root.ktIsStandalone()) ? 'مثبّت' : 'متصفح'],
       ['العمل بدون إنترنت', '<span id="offStatus">' + (sw ? 'جارٍ الفحص…' : 'مش جاهز') + '</span>']
     ];
+    /* من غير نت، الصفوف اللي بتيجي من diagnostics بتتشال بدل ما تعرض «غير معروف» كأنه قيمة */
+    const DIAG_ROWS = ['نوع التخزين', 'إصدار بيانات التطبيق', 'حالة الترحيل', 'حجم القاعدة التقريبي'];
+    const rest = (noNet || unknown) ? restAll.filter(r => !DIAG_ROWS.includes(r[0])) : restAll;
     const infoRow = r => `<div><dt>${r[0]}</dt><dd>${r[1]}</dd></div>`;
+    /* اللي فتح «تفاصيل» يلاقيها مفتوحة بعد إعادة الرسم: الرد المتأخر كان بيقفلها تحته */
+    const wasOpen = box.querySelector('details.set-more') ? box.querySelector('details.set-more').open : null;
+    /* اللي فتح «تفاصيل» يلاقيها مفتوحة بعد إعادة الرسم: الرد المتأخر كان بيقفلها تحته */
     box.innerHTML = head.map(infoRow).join('') +
       '<details class="set-more"><summary>تفاصيل</summary><dl class="info-list">' + rest.map(infoRow).join('') + '</dl></details>';
+    if (wasOpen !== null) { const det = box.querySelector('details.set-more'); if (det) det.open = wasOpen; }
     if (root.KTOffline) {
       if (sw) root.KTOffline.fill($('offStatus'));
       /* المساحة ونتيجة طلب التخزين الدائم: الرقم من المتصفح، والرفض بيتقال زي ما هو */
@@ -307,7 +392,7 @@
         const el = $('appVersion');
         if (el && e.data.version && e.data.version !== shellVersion()) el.textContent = shellVersion() + ' · العامل: ' + e.data.version;
       };
-      navigator.serviceWorker.addEventListener('message', onMsg);
+      if (!renderStorageInfo.swBound) { renderStorageInfo.swBound = true; navigator.serviceWorker.addEventListener('message', onMsg); }
       try { navigator.serviceWorker.controller.postMessage({ type: 'kt-status' }); } catch (_) { }
     }
     const safety = d.safetyBackup;
@@ -414,27 +499,40 @@
       if (r && r.kind === 'conflict') {
         const c = r.conflict || {};
         const diff = (root.KTData && typeof root.KTData.conflictDiff === 'function') ? root.KTData.conflictDiff(r) : [];
+        /* السيرفر ما بيبعتش اسم اللي عدّل، فـ«عدّله حد تاني» كانت بتسمّي فاعل مش موجود.
+           بنقول الحقيقة: الصف اتغيّر على السيرفر وامتى، والاسم بس لو السيرفر بعته فعلًا. */
         const head = '<b>' + esc(r.label || 'تعديل') + '</b>' +
-          (c.who || c.at ? '<span class="cf-who">عدّله ' + esc(c.who || 'حد تاني') + (c.at ? ' · ' + esc(fmtDateTime(c.at)) : '') + '</span>' : '');
+          (c.who ? '<span class="cf-who">عدّله ' + esc(c.who) + (c.at ? ' · ' + esc(fmtDateTime(c.at)) : '') + '</span>'
+                 : (c.at ? '<span class="cf-who">اتغيّر على السيرفر · ' + esc(fmtDateTime(c.at)) + '</span>' : ''));
         /* السبب بيقول شكل التعارض: حقل مختلف، أو نسخة السيرفر فيها حقول مش في نسختك، أو الصف اتغيّر
            بعد ما شفته وقبل ما تمسحه. التلاتة لازم يتقالوا بكلام مختلف، وإلا المستخدم يقرر وهو مش فاهم. */
         const why = c.why || '';
+        const gone = why === 'deleted-on-another-device';
+        /* الصف اللي اتمسح على جهاز تاني: السبب فوقه بيقول الحقيقة كاملة (اتمسح، والتعديل ما
+           اتحفظش، والصف ما رجعش). مفيش سطر بيقول لمين يروح — مدير النظام هو اللي بيسترجع،
+           فجملة «كلّم أمين الخدمة» كانت بتلفّه لنفسه. */
         const note = why === 'missing-keys'
-          ? '<p class="cf-empty">نسخة السيرفر فيها حقول مش موجودة في نسختك — الحفظ هيشيلها، فاتوقف.</p>'
+          ? '<p class="cf-empty">الحفظ كان هيشيلها، فاتوقف لحد ما تقرر.</p>'
           : (why === 'edited-after-delete'
               ? '<p class="cf-empty">الصف اتغيّر بعد آخر نسخة عندك، فما اتمسحش.</p>'
               : '');
-        const table = note + (diff.length
+        /* الحقول اللي اتغيرت بلغتها + الطريق: الزرارين صغيرين، والكارت بيوتر. */
+        const lead = (diff.length && why !== 'missing-keys' && why !== 'edited-after-delete')
+          ? '<p class="cf-empty">الحقول دي اتغيرت على السيرفر بعد آخر نسخة عندك: ' + esc(diff.map(x => x.label).join('، ')) + '. دوس «خلّي نسختي» لو تعديلك هو الصح.</p>'
+          : '';
+        const table = note + lead + (diff.length
           ? '<table class="cf-table"><thead><tr><th></th><th>نسختك</th><th>نسخته</th></tr></thead><tbody>' +
             diff.map(x => '<tr><th>' + esc(x.label) + '</th><td class="cf-mine">' + esc(x.mine) + '</td><td class="cf-theirs">' + esc(x.theirs) + '</td></tr>').join('') +
             '</tbody></table>'
-          : (note ? '' : '<p class="cf-empty">مفيش حقل ظاهر مختلف — الفرق في قيمة داخلية.</p>'));
+          : '');
         return '<div class="rj-row is-conflict">' +
           '<div class="rj-main">' + head + '<p>' + esc(r.reason || 'حد تاني عدّل نفس الحقل.') + '</p>' + table +
           '<span class="rj-at">' + esc(fmtDateTime(r.at)) + '</span></div>' +
           '<div class="rj-actions">' +
-            '<button type="button" class="primary-btn" data-rj-retry="' + esc(r.id) + '">خلّي نسختي</button>' +
-            '<button type="button" class="secondary-btn" data-rj-drop="' + esc(r.id) + '">خلّي نسخته</button>' +
+            (gone
+              ? '<button type="button" class="secondary-btn" data-rj-drop="' + esc(r.id) + '">تمام</button>'
+              : '<button type="button" class="primary-btn" data-rj-retry="' + esc(r.id) + '">خلّي نسختي</button>' +
+                '<button type="button" class="secondary-btn" data-rj-drop="' + esc(r.id) + '">خلّي نسخته</button>') +
           '</div>' +
         '</div>';
       }
@@ -456,6 +554,31 @@
         : 'التعديل ده مش هيتحفظ مهما استنينا. «حاول تاني» يبعته مرة كمان، و«تجاهل» يشيله من القائمة.') + '</p>' +
       droppedNote() +
       '</div></div>' + rows : '');
+  }
+
+  /* «شوف السبب» في شريط الحفظ بيوصل هنا: بنزّل على كارت «تعديلات محتاجة قرارك» نفسه وناخده
+     التركيز، بدل ما المستخدم يوصل الإعدادات ويدوّر على القسم. الكارت بيترسم بعد رندر الشاشة
+     (وممكن الشاشة تكون لسه بتحمّل ملفاتها)، فبنحاول لحد ما يبقى ظاهر — بحد أقصى ~3 ثواني. */
+  function focusRejected(tries) {
+    tries = tries || 0;
+    const box = $('rejectedCard');
+    if (box && !box.hidden && box.offsetHeight > 0) {
+      try { if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1'); } catch (_) { }
+      try { box.scrollIntoView({ block: 'start', behavior: 'auto' }); } catch (_) { try { box.scrollIntoView(); } catch (e2) { } }
+      try { box.focus({ preventScroll: true }); } catch (_) { try { box.focus(); } catch (e3) { } }
+      return true;
+    }
+    if (tries > 40) return false;
+    const again = () => setTimeout(() => focusRejected(tries + 1), 80);
+    if (tries === 0) {
+      try { Promise.resolve(renderRejectedCard()).then(again, again); } catch (_) { again(); }
+      try {
+        if (root.KTLoad && root.KTLoad.need) { Promise.resolve(root.KTLoad.need('settings')).then(again, again); return false; }
+      } catch (_) { }
+      return false;
+    }
+    again();
+    return false;
   }
 
   /* القائمة بتشيل الأقدم لما تتملي — لازم يتقال، ما ينفعش يختفي شغل في صمت */
@@ -553,8 +676,7 @@
     if (retryId) {
       setBusy(t, true, 'جارٍ المحاولة…');
       try {
-        root.KTData.requeueRejected([retryId]);
-        const r = await root.KTData.flushPending();
+        const r = await root.KTData.retryRejected([retryId]);
         if (r && r.notStored) toast('مفيش مساحة على الجهاز — التعديل في الذاكرة بس، مش محفوظ');
         else if (r && r.ok && !r.rejected) toast('تم إرسال التعديل');
         else if (r && r.kind === 'auth') toast('انتهت الجلسة — سجّل دخولك');
@@ -657,7 +779,7 @@
     window.addEventListener('kt:ready', render);
   }
 
-  root.KTSettings = { wire, render, exportFullBackup, renderRejectedCard, renderDraftsCard, _restoreRows: restoreRows };
+  root.KTSettings = { wire, render, exportFullBackup, renderRejectedCard, focusRejected, renderDraftsCard, _restoreRows: restoreRows };
 })(window);
 
 

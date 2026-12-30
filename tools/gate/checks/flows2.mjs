@@ -45,7 +45,7 @@ function backupRig({ store, meta = {}, setMetaLands = true } = {}) {
   const sb = makeSandbox({ document: doc, toast: () => {} });
   sb.KTData = {
     snapshotPersisted: async () => ({ data: JSON.parse(JSON.stringify(store.data)), meta: { migration: { status: 'complete', at: '2026-12-01T00:00:00.000Z' } } }),
-    replaceAll: async (state) => { calls.push('replaceAll'); store.data = JSON.parse(JSON.stringify(state)); return {}; },
+    replaceAll: async (state, meta, opts) => { calls.push('replaceAll'); const keepLog = JSON.parse(JSON.stringify(store.data.auditLog || [])); store.data = JSON.parse(JSON.stringify(state)); store.data.auditLog = keepLog; const e = opts && opts.restore && opts.restore.entry; if (e) { const cp = JSON.parse(JSON.stringify(e)); const i = store.data.auditLog.findIndex(r => r && r.id === cp.id); if (i >= 0) store.data.auditLog[i] = cp; else store.data.auditLog.push(cp); } return {}; },
     readAll: async () => JSON.parse(JSON.stringify(store.data)),
   };
   sb.KTDB = {
@@ -132,17 +132,20 @@ export async function runFlows2() {
   await runA('I403', 'a restore that fails after the write puts the old data back and says so, and the store ends exactly as it began', async () => {
     const store = { data: seedData() };
     const rig = backupRig({ store });
-    const before = JSON.stringify(rig.B.canonParts(store.data));
+    const strip = o => { const c = JSON.parse(JSON.stringify(o)); delete c.auditLog; return JSON.stringify(c); };
+    const before = strip(rig.B.canonParts(store.data));
     const b = await rig.B.createBackup();
     const other = seedData();
     other.students = [{ id: 'S9', name: 'مخدوم جديد', grade: 'أولى ثانوي', active: true }];
     const p = rig.B.parseText(JSON.stringify(Object.assign({}, b, { data: other, digests: await rig.B.digestsOf(other) })));
     let err = null;
     try { await rig.B.restore(p, { __failAfterWrite: true }); } catch (e) { err = e; }
-    const after = JSON.stringify(rig.B.canonParts(store.data));
+    const after = strip(rig.B.canonParts(store.data));
     const restored = !!err && err.recovered === true && err.recoveryVerified === true && /أُعيدت بياناتك/.test(err.message);
-    const sameStore = before === after;
-    return { ok: restored && sameStore, detail: JSON.stringify({ restored, sameStore, msg: err && err.message.slice(0, 140), calls: rig.calls }) };
+    /* البيانات بترجع زي ما كانت؛ السجل ملحق فبقى فيه سطرين (الاستعادة والرجوع). */
+    const sameData = before === after;
+    const logLines = (store.data.auditLog || []).filter(r => r && r.eventType === 'restore').length;
+    return { ok: restored && sameData && logLines === 2, detail: JSON.stringify({ restored, sameData, logLines, msg: err && err.message.slice(0, 140), calls: rig.calls }) };
   });
 
   await runA('I404', 'the safety copy is taken before the write, and a safety copy that does not land stops the restore', async () => {
@@ -317,7 +320,7 @@ export async function runFlows2() {
     const cut = JSON.parse(JSON.stringify(b)); delete cut.data.rounds;
     const missing = rig.B.parseText(JSON.stringify(cut));
     const emptyOk = rig.B.parseText(JSON.stringify(Object.assign({}, b, { data: Object.assign({}, b.data, { rounds: [], roundItems: [], outreach: [], auditLog: [] }) })));
-    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [], attendance: [], servants: [], settings: {} }));
+    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [{ id: 'M1', segments: [{ id: 'G1' }, { id: 'G2' }] }], attendance: [], servants: [], settings: {} }));
     const oldV1 = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 1, data: { students: [], meetings: [], attendance: [] } }));
     /* بناء 2.9 ما كانش بيكتب الجولات، وملفه ما يترفضش. نفس الملف من 2.10 يترفض. */
     /* الملف اللي 2.9.11 كانت بتكتبه فعلًا: إصدار 3 وبصمات على ستة مخازن، من غير الجولات */
@@ -361,5 +364,225 @@ export async function runFlows2() {
     const missing = keys.filter(k => !html.includes(labels[k]));
     return { ok: missing.length === 0 && /pi-table/.test(html), detail: JSON.stringify({ keys: keys.length, missing, table: /pi-table/.test(html), boxLen: html.length }) };
   });
+  /* Muse row 287: الأقسام العشرة بتتعرض دايمًا، واللي مش في الملف بيتعرض بعدد الحالي اللي
+     هيتمسح. الفحص بيمشي المسار الحقيقي: ملف قديم بيتقرا بـparseText، وباين منه presence
+     الأقسام، وباني الصفوف بياخدها زي ما الدايلوج بيعمل بالظبط. */
+  await runA('I428', 'a backup missing a section shows the current count that will be wiped, not a hidden row and not a zero', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [{ id: 'M1', segments: [{ id: 'G1' }, { id: 'G2' }] }], attendance: [], servants: [], settings: {} }));
+    const sb = makeSandbox({ document: rig.doc, toast: () => {} });
+    sb.KTData = { state: seedData(), readAll: async () => seedData(), on: () => {}, off: () => {}, setRestoreMode: () => {} };
+    sb.KTBackup = rig.B;
+    sb.KTAttendance = { hasPending: () => false };
+    sb.KTDB = rig.sb.KTDB;
+    sb.KTRole = { isAdmin: () => true, guardExport: () => true };
+    sb.askDialog = async () => false;
+    sb.KTManager = { requireIfSet: async () => true, isSet: () => false };
+    sb.fmtDateTime = x => String(x || '');
+    sb.esc = x => String(x == null ? '' : x);
+    load(sb, 'settings-ui.js');
+    const cur = { students: 5, servants: 2, meetings: 3, attendance: 9, distributions: 6, settings: 4, auditLog: 7, outreach: 6, rounds: 2, roundItems: 11 };
+    const rows = sb.KTSettings._restoreRows(legacy.counts, cur, legacy.present);
+    const byLabel = Object.fromEntries(rows.map(r => [r[0], r]));
+    const keyOf = { 'جولات الافتقاد': 'rounds', 'بنود الجولات': 'roundItems', 'سجلات التواصل والافتقاد': 'outreach', 'سجل العمليات': 'auditLog' };
+    const absent = Object.keys(keyOf).filter(l => byLabel[l] && byLabel[l][3] === false);
+    const carriesCurrent = Object.keys(keyOf).every(l => byLabel[l] && Number(byLabel[l][2]) === cur[keyOf[l]]);
+    const presentShown = ['المخدومون', 'الخدام', 'الاجتماعات', 'سجلات الحضور', 'الإعدادات'].every(l => byLabel[l] && byLabel[l][3] === true);
+    /* التوزيعات بتتحسب من meetings[].segments: الملف فيه قطعتين، فلازم تتعرض 2 ومش
+       «مش في الملف». فحص بيعدّ الصفوف بس كان بيعدّي على القسم ده وهو غلط. */
+    const dist = byLabel['فقرات التوزيعات'] || [];
+    const distOk = dist[3] === true && Number(dist[1]) === 2 && Number(dist[2]) === cur.distributions;
+    return { ok: legacy.ok === true && rows.length === 10 && absent.length === 4 && carriesCurrent && presentShown && distOk, detail: JSON.stringify({ rows: rows.length, absent: absent.length, carriesCurrent, presentShown, dist: { inFile: dist[3], copy: dist[1], current: dist[2], wantCurrent: cur.distributions }, distOk, hasPresent: !!legacy.present }) };
+  });
+
+  /* Muse row 287: استرجاع نسخة الأمان وإعادة الضبط بيستبدلوا كل حاجة، فالتأكيد لازم يسمّي
+     الأقسام العشرة وعدد كل واحد منها. الفحص بيدوس الزرار الحقيقي وبياخد items اللي
+     الدايلوج استلمها — الشكل اللي الدايلوج بيتبني منه، مش نص مرسوم. */
+  const SECTIONS = { students: 'المخدومون', servants: 'الخدام', meetings: 'الاجتماعات', attendance: 'سجلات الحضور', distributions: 'فقرات التوزيعات', settings: 'الإعدادات', auditLog: 'سجل العمليات', outreach: 'سجلات التواصل والافتقاد', rounds: 'جولات الافتقاد', roundItems: 'بنود الجولات' };
+
+  /* كل قسم بقى بند لوحده في الدايلوج، فالسطر بيتقرا بالاسم. */
+  const sectionItem = (items, label) => (items || []).find(l => String(l).startsWith(label + ':')) || '';
+  const numAfter = (line, prefix) => {
+    const i = line.indexOf(prefix);
+    if (i === -1) return null;
+    const m = /^(\d+)/.exec(line.slice(i + prefix.length).trim());
+    return m ? Number(m[1]) : null;
+  };
+  const labelOf = k => SECTIONS[k];
+
+  await runA('I429', 'the safety-copy restore confirmation gives every section its own row and says plainly when the copy does not carry one', async () => {
+    const partial = seedData();
+    delete partial.rounds; delete partial.roundItems;
+    const rig = backupRig({ store: { data: partial } });
+    await rig.B.createSafetyBackup('before-restore');
+    const cur = seedData();
+    cur.students.push({ id: 'S3', name: 'كيرلس', grade: 'ثانية ثانوي', active: true });
+    const seen = [];
+    const sb = makeSandbox({ document: rig.doc, toast: () => {} });
+    sb.KTData = { state: cur, readAll: async () => cur, on: () => {}, off: () => {}, setRestoreMode: () => {} };
+    sb.KTBackup = rig.B;
+    sb.KTAttendance = { hasPending: () => false, forgetAll: () => {} };
+    sb.KTDB = rig.sb.KTDB;
+    sb.KTRole = { isAdmin: () => true, guardExport: () => true };
+    sb.askDialog = async (o) => { seen.push(o); return false; };
+    sb.KTManager = { requireIfSet: async () => true, isSet: () => false };
+    sb.fmtDateTime = x => String(x || '');
+    sb.esc = x => String(x == null ? '' : x);
+    load(sb, 'settings-ui.js');
+    sb.KTSettings.wire();
+    rig.doc.els['restoreSafetyBtn'].click();
+    for (let i = 0; i < 10; i++) await new Promise(res => setTimeout(res, 0));
+    const items = (seen[0] || {}).items || [];
+    const wantBackup = rig.B.countsOf(partial), wantCurrent = rig.B.countsOf(cur);
+    const rows = Object.keys(SECTIONS).filter(k => sectionItem(items, labelOf(k)));
+    const wrong = [];
+    for (const k of Object.keys(SECTIONS)) {
+      const line = sectionItem(items, labelOf(k));
+      const gotCur = numAfter(line, 'حالتك الحالية:');
+      const absent = /مش في النسخة/.test(line);
+      const gotCopy = absent ? null : numAfter(line, labelOf(k) + ':');
+      const shouldAbsent = k === 'distributions' ? !(partial.meetings || []).some(m => (m.segments || []).length > 0) : !(k in partial);
+      if (gotCur !== wantCurrent[k]) wrong.push(k + ': current ' + gotCur + ' != ' + wantCurrent[k]);
+      if (shouldAbsent && !absent) wrong.push(k + ': the copy does not carry it but the row does not say so');
+      if (!shouldAbsent && gotCopy !== wantBackup[k]) wrong.push(k + ': copy ' + gotCopy + ' != ' + wantBackup[k]);
+    }
+    /* التوزيعات: القسم اللي بيتمسح أوضح حاجة لازم يتعرض بعدده، مش «مش في النسخة». */
+    const distLine = sectionItem(items, SECTIONS.distributions);
+    const distOk = !/مش في النسخة/.test(distLine) && numAfter(distLine, SECTIONS.distributions + ':') === wantBackup.distributions && wantBackup.distributions > 0;
+    if (!distOk) wrong.push('distributions: ' + distLine);
+    const ok = seen.length === 1 && rows.length === 10 && wrong.length === 0 && distOk;
+    return { ok, detail: JSON.stringify({ dialogs: seen.length, rows: rows.length, wrong: wrong.slice(0, 4), distLine, wantDist: wantBackup.distributions, sample: items.slice(0, 2), absentShown: /مش في النسخة/.test(items.join(' ')) }) };
+  });
+
+  await runA('I430', 'the reset confirmation gives every section its own row with the count that will be wiped', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const cur = seedData();
+    cur.students.push({ id: 'S3', name: 'كيرلس', grade: 'ثانية ثانوي', active: true });
+    cur.rounds.push({ id: 'R2', name: 'جولة تانية', from: '2026-12-15', to: '2026-12-28', status: 'open' });
+    const seen = [];
+    const sb = makeSandbox({ document: rig.doc, toast: () => {} });
+    sb.KTData = { state: cur, readAll: async () => cur, on: () => {}, off: () => {}, setRestoreMode: () => {} };
+    sb.KTBackup = rig.B;
+    sb.KTAttendance = { hasPending: () => false, forgetAll: () => {} };
+    sb.KTDB = rig.sb.KTDB;
+    sb.KTRole = { isAdmin: () => true, guardExport: () => true };
+    sb.askDialog = async (o) => { seen.push(o); return false; };
+    sb.KTManager = { requireIfSet: async () => true, isSet: () => false };
+    sb.fmtDateTime = x => String(x || '');
+    sb.esc = x => String(x == null ? '' : x);
+    load(sb, 'settings-ui.js');
+    sb.KTSettings.wire();
+    rig.doc.els['resetDataBtn'].click();
+    for (let i = 0; i < 10; i++) await new Promise(res => setTimeout(res, 0));
+    const items = (seen[0] || {}).items || [];
+    const want = rig.B.countsOf(cur);
+    const rows = Object.keys(SECTIONS).filter(k => sectionItem(items, labelOf(k)));
+    const wrong = Object.keys(SECTIONS).filter(k => numAfter(sectionItem(items, labelOf(k)), labelOf(k) + ':') !== want[k]);
+    const ok = seen.length === 1 && rows.length === 10 && wrong.length === 0 && want.students === 3;
+    return { ok, detail: JSON.stringify({ dialogs: seen.length, rows: rows.length, wrong: wrong.slice(0, 4), sample: items.slice(0, 2) }) };
+  });
+
+  /* Muse (FIX-064 round): رسالة اختلاف البصمة كانت بتسمّي المفاتيح بالإنجليزي
+     (students, settings) لمستخدم بيتكلم عربي. الفحص بيمشي مسار الاستعادة الحقيقي:
+     ملف سليم، بياناته اتعدلت بعد الإنشاء، فالبصمة ما بقتش مطابقة. */
+  await runA('I433', 'the digest-mismatch refusal names the sections in Arabic, not the store keys', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const tampered = JSON.parse(JSON.stringify(b));
+    tampered.data.students.push({ id: 'S9', name: 'دخيل', grade: 'أولى ثانوي', active: true });
+    const p = rig.B.parseText(JSON.stringify(tampered));
+    let err = null;
+    try { await rig.B.restore(p); } catch (e) { err = String((e && e.message) || e); }
+    const msg = err || '';
+    const saysArabic = /المخدومون/.test(msg);
+    const leaksKey = /\bstudents\b|\bsettings\b/.test(msg);
+    const ok = p.ok === true && !!err && saysArabic && !leaksKey && /اختلاف في/.test(msg);
+    return { ok, detail: JSON.stringify({ parsed: p.ok, threw: !!err, saysArabic, leaksKey, msg: msg.slice(0, 140) }) };
+  });
+
+  await runA('I427', 'a modern backup missing a section is refused whether or not the file carries digests, and servants/settings are guarded too', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const six = { servants: 'a'.repeat(64), students: 'b'.repeat(64), meetings: 'c'.repeat(64), attendance: 'd'.repeat(64), auditLog: 'e'.repeat(64), outreach: 'f'.repeat(64), settings: 'g'.repeat(64) };
+    /* (أ) قسم غايب والبصمات موجودة وبصمته موجودة جواها */
+    const withDigest = JSON.parse(JSON.stringify(b));
+    delete withDigest.data.rounds;
+    const a = rig.B.parseText(JSON.stringify(withDigest));
+    /* (ب) قسم غايب، مفيش بصمات، والملف بيعلن 2.10 */
+    const noDigest = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], settings: {} } }));
+    /* (ج) الخدام غايبين على ملف حديث — بيتغطوا كمان */
+    const noServants = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], settings: {}, auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
+    /* (د) الإعدادات غايبة على ملف حديث */
+    const noSettings = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
+    /* (و) بصمات موجودة بس من غير بصمة القسم الغايب، والملف 2.10+: الشرطين مستقلين،
+       فإصدار التطبيق لوحده كفاية للرفض. ده بالظبط اللي الكود القديم كان بيقبله. */
+    const partialDigest = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', digests: six, data: { students: [], meetings: [], attendance: [], servants: [], settings: {}, auditLog: [], outreach: [], roundItems: [] } }));
+    /* (هـ) ملف قديم وملف بأقسام فاضية لازم يعدّوا */
+    const legacy = rig.B.parseText(JSON.stringify({ students: [], meetings: [], attendance: [], servants: [], settings: {} }));
+    const emptyArrays = rig.B.parseText(JSON.stringify({ format: 'khedmet-thanawy/backup', backupSchemaVersion: 3, appVersion: '2.10.1', data: { students: [], meetings: [], attendance: [], servants: [], settings: {}, auditLog: [], outreach: [], rounds: [], roundItems: [] } }));
+    return {
+      ok: a.ok === false && /جولات الافتقاد/.test(a.error)
+        && noDigest.ok === false && /جولات الافتقاد/.test(noDigest.error)
+        && noServants.ok === false && /الخدام/.test(noServants.error)
+        && noSettings.ok === false && /الإعدادات/.test(noSettings.error)
+        && partialDigest.ok === false && /جولات الافتقاد/.test(partialDigest.error)
+        && legacy.ok === true && emptyArrays.ok === true,
+      detail: JSON.stringify({ digest: a.ok, nodigest: noDigest.ok, servants: noServants.ok, settings: noSettings.ok, partial_digest: partialDigest.ok, legacy: legacy.ok, empty_arrays: emptyArrays.ok }),
+    };
+  });
+
+  /* REV-164 (condition 2): مُعرّف سطر الاستعادة من محتواه. إعادة المحاولة بعد مهلة
+     مجهولة بنفس الملف لازم تكتب سطر واحد، واستعادتين في نفس الثانية لملفين مختلفين
+     لازم يكونوا سطرين مختلفين. الفحص بيمشي restore الحقيقي مرتين. */
+  await runA('I435', "the restore entry's id comes from the content, so a retry writes one line and two different restores in the same second do not collide", async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const p = rig.B.parseText(JSON.stringify(b));
+    const r1 = await rig.B.restore(p, { fileName: 'backup-a.json' });
+    const logAfter1 = rig.store.data.auditLog || [];
+    const id1 = (logAfter1[logAfter1.length - 1] || {}).id;
+    const r2 = await rig.B.restore(p, { fileName: 'backup-a.json' });
+    const logAfter2 = rig.store.data.auditLog || [];
+    const id2 = (logAfter2[logAfter2.length - 1] || {}).id;
+    const other = JSON.parse(JSON.stringify(b));
+    other.data.students = [{ id: 'S7', name: 'تاني', grade: 'أولى ثانوي', active: true }];
+    const po = rig.B.parseText(JSON.stringify(Object.assign({}, other, { digests: await rig.B.digestsOf(other.data) })));
+    const r3 = await rig.B.restore(po, { fileName: 'backup-b.json' });
+    const logAfter3 = rig.store.data.auditLog || [];
+    const id3 = (logAfter3[logAfter3.length - 1] || {}).id;
+    const ok = !!id1 && id1 === id2 && id3 && id3 !== id1 && logAfter2.length === logAfter1.length && r1.verified === true && r2.verified === true && r3.verified === true;
+    return { ok, detail: JSON.stringify({ id1, id2, sameOnRetry: id1 === id2, id3, differsForOtherContent: id3 !== id1, logLen1: logAfter1.length, logLen2: logAfter2.length, verified: [r1.verified, r2.verified, r3.verified] }) };
+  });
+
+  /* REV-164 (condition 3): التحقق بعد الكتابة بيستثني سجل العمليات، وبيتحقق من السطر
+     نفسه بدل ما يقارن محتواه بالملف — وإلا استعادة ناجحة تتقال عليها «فشلت». */
+  await runA('I436', 'a restore that appended its audit line still verifies as successful, and the line is there exactly once', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const p = rig.B.parseText(JSON.stringify(b));
+    let err = null, res = null;
+    try { res = await rig.B.restore(p, { fileName: 'backup-a.json' }); } catch (e) { err = String((e && e.message) || e); }
+    const log = rig.store.data.auditLog || [];
+    const restoreLines = log.filter(r => r && r.eventType === 'restore');
+    const ok = !err && res && res.verified === true && restoreLines.length === 1 && !!restoreLines[0].id && restoreLines[0].fileName === 'backup-a.json';
+    return { ok, detail: JSON.stringify({ err, verified: res && res.verified, lines: restoreLines.length, id: restoreLines[0] && restoreLines[0].id, fileName: restoreLines[0] && restoreLines[0].fileName }) };
+  });
+
+  /* REV-164: استعادة التزمت كتابتها وبعدين فشل التحقق — الحدثان حصلوا، والسجل بيقول
+     الاتنين: سطر الاستعادة وسطر إنها اترجعت. السجل ملحق، فمفيش حذف ولا إعادة كتابة. */
+  await runA('I437', 'a restore that fails verification keeps its line and appends a second one saying it was rolled back', async () => {
+    const rig = backupRig({ store: { data: seedData() } });
+    const b = await rig.B.createBackup();
+    const p = rig.B.parseText(JSON.stringify(b));
+    let err = null;
+    try { await rig.B.restore(p, { fileName: 'backup-a.json', __failAfterWrite: true }); } catch (e) { err = String((e && e.message) || e); }
+    const log = rig.store.data.auditLog || [];
+    const lines = log.filter(r => r && r.eventType === 'restore');
+    const first = lines.find(r => !r.rolledBack) || {};
+    const rolled = lines.find(r => r.rolledBack) || {};
+    const ok = !!err && /فشلت الاستعادة/.test(err) && lines.length === 2 && !!first.id && rolled.restores === first.id && rolled.id !== first.id;
+    return { ok, detail: JSON.stringify({ err: err && err.slice(0, 80), lines: lines.length, firstId: first.id, rolledId: rolled.id, restores: rolled.restores, reason: rolled.reason && rolled.reason.slice(0, 60) }) };
+  });
+
   return r;
 }
