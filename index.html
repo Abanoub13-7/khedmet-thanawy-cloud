@@ -2,7 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="kt-version" content="v1-2.11.89-cloud">
+  <meta name="kt-version" content="v1-2.11.90-cloud">
   <script>
   /* شبكة أمان مبكرة (v1-2.5.2): بتشتغل حتى لو باقي الصفحة ما وصلش خالص أو الستايل ما تحمّلش.
      لو التطبيق ما وصلش لشاشة صالحة في 12 ثانية، أو حصل خطأ قبل كده، بتظهر شاشة استرجاع
@@ -433,6 +433,7 @@
     <section class="view" id="attendanceView">
       <div class="page-heading"><div><span class="eyebrow">الاجتماعات</span><h2>تسجيل الحضور</h2><p>اضغط حالة المخدوم مباشرة، أو حدّد مجموعة وطبّق عليها حالة واحدة، ثم احفظ.</p></div><div class="btn-row"><button type="button" id="qrScanBtn" class="primary-btn qr-scan-btn"><svg class="ico ico-sm" aria-hidden="true" focusable="false"><use href="#i-qr"/></svg><span>مسح QR</span></button></div></div>
       <div id="attMeetingBar" class="meeting-bar"></div>
+      <div id="attUnassignedNote" class="plan-banner" hidden role="status"></div>
       <div id="attLockBanner" class="plan-banner" hidden role="status"></div>
       <div id="attendancePanel" class="panel form-panel att-panel">
         <div class="form-grid">
@@ -673,7 +674,7 @@
         <div><h3>نسخة التطبيق</h3><p>الرقم ده هو اللي بيتقال لو حصلت مشكلة: <b id="appVersionText" dir="ltr">—</b></p></div>
         <button type="button" class="secondary-btn" id="appVersionCheck">تحقق من التحديث</button>
       </div>
-      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.89 · Supabase + PWA</div>
+      <div class="about-line">خدمة ثانوي · النسخة السحابية 2.11.90 · Supabase + PWA</div>
 
       <div class="panel settings-card danger-card">
         <div class="settings-icon" aria-hidden="true"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-alert"/></svg></div><div><h3>إعادة ضبط البيانات</h3><p>تحذف بيانات الجهاز وترجع للأولي، بعد نسخة أمان.</p></div><button id="resetDataBtn" class="danger-btn">إعادة ضبط</button>

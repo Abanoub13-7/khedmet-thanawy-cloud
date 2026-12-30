@@ -225,7 +225,28 @@
     else if (!vis.length) box.innerHTML = '<div class="empty-hint">لا توجد نتائج مطابقة للبحث.</div>';
     else box.innerHTML = vis.map(s => rowHtml(s, saved)).join('');
     updateControls(scope, vis);
+    applyUnassignedView(m);
     if (root.KTMeetingsUI) root.KTMeetingsUI.renderAttendanceBar(meetingId);
+  }
+
+  /* خادم مش متوزّع في الاجتماع (مش في فقراته ولا في توزيع فروعه): مفيش حد يسجّله،
+     فما ينفعش الشاشة تعرض له كشف فاضي وأزرار ميتة — دايرة 0% مكتوب عليها «تم التسجيل»،
+     خمس كروت صفر، بحث، فلاتر، تحديد الكل، وشريط حفظ معطّل. السبب بيبقى هو الشاشة،
+     وفوق بانر «لسه ما بدأش» كمان. أمين الخدمة بيفضل شايف كل حاجة زي ما هو. */
+  function applyUnassignedView(m) {
+    const un = !!(m && root.KTRole && !root.KTRole.isAdmin() && !root.KTRole.scopeGrades(m).length);
+    const note = $('attUnassignedNote');
+    if (note) {
+      note.hidden = !un;
+      note.textContent = un ? 'مش متوزّع على فصل في الاجتماع ده، فمفيش مخدومين تسجّلهم فيه. التوزيعة بيحددها أمين الخدمة.' : '';
+    }
+    /* مسح QR كمان: القارئ بيسجّل حضور الاجتماع الحالي، وqr-attendance بيرفض
+       بنفس الجملة (reason: 'noscope') — يعني زرار بيعرض شغل السيرفر بيرفضه. */
+    const hide = ['.form-grid', '#attSummary', '#attScopeNote', '#attDraftNote', '.att-search', '.attendance-toolbar', '.att-select-bar', '#attApplyRow', '#attendanceRoster', '.save-row'];
+    hide.forEach(sel => { const el = document.querySelector('#attendancePanel ' + sel); if (!el) return; if (un) el.hidden = true; else if (sel !== '#attScopeNote' && sel !== '#attDraftNote' && sel !== '#attApplyRow') el.hidden = false; });
+    const qr = $('qrScanBtn');
+    if (qr) qr.hidden = un;
+    return un;
   }
 
   function updateControls(scope, vis) {
