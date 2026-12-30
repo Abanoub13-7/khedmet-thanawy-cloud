@@ -4494,6 +4494,7 @@ export async function runBrowser(opts = {}) {
         saveVisible: vis(q('.save-row')),
         rows: document.querySelectorAll('#attendanceRoster [data-sid]').length,
         noteBeforeLock: !!(note && lock && (note.compareDocumentPosition(lock) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        qrVisible: vis(document.getElementById('qrScanBtn')),
       };
     }, id);
 
@@ -4503,7 +4504,8 @@ export async function runBrowser(opts = {}) {
       const r = await unState(p, id);
       return {
         ok: r.noteVisible && /مش متوزّع/.test(r.noteText) && !r.summaryVisible && !r.searchVisible
-          && !r.toolbarVisible && !r.selectBarVisible && !r.saveVisible && r.rows === 0 && r.noteBeforeLock,
+          && !r.toolbarVisible && !r.selectBarVisible && !r.saveVisible && !r.qrVisible
+          && r.rows === 0 && r.noteBeforeLock,
         detail: JSON.stringify(r),
       };
     });
@@ -4512,17 +4514,37 @@ export async function runBrowser(opts = {}) {
       const mine = await unState(p, await unSetup(p, true));
       const admin = await p.evaluate(async mid => {
         window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
-        const sel = document.getElementById('meetingSelect');
+        let sel = document.getElementById('meetingSelect');
+        if (![...sel.options].some(o => o.value === mid)) { window.KTAttendance.render(); sel = document.getElementById('meetingSelect'); }
         sel.value = mid; sel.dispatchEvent(new Event('change', { bubbles: true }));
         await new Promise(r => setTimeout(r, 150));
+        if (window.KTAttendance.currentMeetingId && window.KTAttendance.currentMeetingId() !== mid) {
+          window.KTAttendance.setMeeting(mid); window.KTAttendance.render();
+          await new Promise(r => setTimeout(r, 150));
+        }
         const vis = el => !!el && !el.hidden && el.getBoundingClientRect().height > 0;
-        const note = document.getElementById('attUnassignedNote');
-        return { noteVisible: vis(note), summaryVisible: vis(document.querySelector('#attSummary')), saveVisible: vis(document.querySelector('.save-row')) };
+        const q = s => document.querySelector(s);
+        return {
+          noteVisible: vis(document.getElementById('attUnassignedNote')),
+          summaryVisible: vis(q('#attSummary')), searchVisible: vis(q('.att-search')),
+          toolbarVisible: vis(q('.attendance-toolbar')), selectBarVisible: vis(q('.att-select-bar')),
+          saveVisible: vis(q('.save-row')), qrVisible: vis(document.getElementById('qrScanBtn')),
+          rows: document.querySelectorAll('#attendanceRoster [data-sid]').length,
+        };
       }, 'M-UN-NONE');
+      /* الفحص بيسيب الصفحة زي ما لاقاها: المخدوم والاجتماعين اللي زرعهم بيخرجوا */
+      const cleaned = await p.evaluate(() => {
+        const st = window.KTData.state;
+        st.students = st.students.filter(s => s.id !== 'S-UN-1');
+        st.meetings = st.meetings.filter(m => m.id !== 'M-UN-NONE' && m.id !== 'M-UN-ASSIGNED');
+        window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        window.KTAttendance.render();
+        return { students: st.students.filter(s => s.id === 'S-UN-1').length, meetings: st.meetings.filter(m => /^M-UN-/.test(m.id)).length };
+      });
+      const full = r => r.summaryVisible && r.searchVisible && r.toolbarVisible && r.selectBarVisible && r.saveVisible && r.qrVisible && r.rows > 0;
       return {
-        ok: !mine.noteVisible && mine.summaryVisible && mine.searchVisible && mine.saveVisible && mine.rows > 0
-          && !admin.noteVisible && admin.summaryVisible && admin.saveVisible,
-        detail: JSON.stringify({ mine, admin }),
+        ok: !mine.noteVisible && full(mine) && !admin.noteVisible && full(admin) && cleaned.students === 0 && cleaned.meetings === 0,
+        detail: JSON.stringify({ mine, admin, cleaned }),
       };
     });
 
