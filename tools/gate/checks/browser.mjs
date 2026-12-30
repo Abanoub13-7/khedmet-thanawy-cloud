@@ -241,7 +241,11 @@ function studentExamCase(browser, base, o) {
           results: [],
         };
       } else if (name === 'kt_exam_start') {
-        data = { attemptId: 'A-GATE-1', title: 'امتحان الترم', durationMin: 10, secondsLeft: o.secondsLeft, questions: QUESTIONS, answers: {} };
+        const nth = calls.filter(c => c.name === 'kt_exam_start').length;
+        /* محاكاة سباق جهازين: النداء الأول بياخد attempt_used والمحاولة شغالة،
+           والنداء التاني بيلاقي الصف فبيرجّعها استئناف. */
+        if (o.firstStart === 'attempt_used' && nth === 1) data = { error: 'attempt_used' };
+        else data = { attemptId: 'A-GATE-1', title: 'امتحان الترم', durationMin: 10, secondsLeft: o.secondsLeft, questions: QUESTIONS, answers: {} };
       } else if (name === 'kt_exam_save') data = { ok: true };
       else if (name === 'kt_exam_submit') data = { score: 2, max: 2 };
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
@@ -4523,6 +4527,14 @@ export async function runBrowser(opts = {}) {
        timerOutsideWindow. والطفرة الأصلية (شيل retry(true) من onReturn) لسه بتسقطه —
        والتانية هي اللي بتخلّي الأولى معناها حقيقي. */
     /* I507: عضو عنده أكتر من 8 سجلات في الشهر: الأقدم من آخر 8 مش معروفة، مش «لم يُسجّل» */
+    /* I510: سباق جهازين — الخاسر بياخد attempt_used والمحاولة شغالة. لازم يدخل المحاولة
+       الشغالة، و«خلّصت الامتحان ده قبل كده» مكانها المحاولة المتسلّمة بس. */
+    await step('I510', 'a member whose start loses a race with another device lands in the running attempt instead of being told the exam was already finished', async () => {
+      const r = await studentExamCase(browser, base, { secondsLeft: 600, pick: [], auto: false, firstStart: 'attempt_used' });
+      const ok = r.starts === 2 && r.seen.questions === 2 && !/خلّصت الامتحان ده قبل كده/.test(r.seen.result || '') && !r.pageErrors.length;
+      return { ok, detail: JSON.stringify({ starts: r.starts, seen: r.seen, errs: r.pageErrors.slice(0, 2) }) };
+    });
+
     await step('I462', 'a servant coming back to the app sends the edits waiting on the device, without pressing retry', async () => {
       const res = await foregroundResyncCase(browser, base);
       const carried = res.return.sent.join(' ').indexOf('مينا بعد التعديل') >= 0;
