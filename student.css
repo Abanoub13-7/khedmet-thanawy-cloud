@@ -370,14 +370,14 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 /* الإنجازات */
 .stu-v2 .badges{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .stu-v2 .badge{border:1px solid var(--line);background:linear-gradient(180deg,#FFFDF6,#FBF4E2);
-  border-radius:17px;padding:12px 4px 12px;text-align:center;cursor:pointer;min-width:0}
+  border-radius:17px;padding:12px 8px;text-align:center;cursor:pointer;min-width:0}
 .stu-v2 .badge .medal-b{width:54px;height:54px;margin:0 auto 8px;border-radius:50%;display:grid;
   place-items:center;color:#fff;box-shadow:0 10px 20px rgba(80,60,20,.28),inset 0 -5px 10px rgba(0,0,0,.2)}
 .stu-v2 .badge .medal-b svg{width:25px;height:25px}
 .stu-v2 .badge.gold .medal-b{background:radial-gradient(circle at 32% 28%,#F7E3AC,#C9973A 62%,#8A6212);color:#2C1F04}
 .stu-v2 .badge.navy .medal-b{background:radial-gradient(circle at 32% 28%,#2A4E86,#14305F 62%,#0D2147);color:var(--gold2)}
 .stu-v2 .badge.green .medal-b{background:radial-gradient(circle at 32% 28%,#3FA96E,#2B7A57 62%,#17684A)}
-.stu-v2 .badge b{display:block;font-size:12px;color:var(--navy);line-height:1.5}
+.stu-v2 .badge b{display:block;font-size:11px;color:var(--navy);line-height:1.35}
 .stu-v2 .badge small{font-size:11px;color:var(--muted);font-weight:700}
 .stu-v2 .milestone{margin-top:12px;background:#F7F3E8;border:1px solid #EFE3C4;border-radius:13px;
   padding:8px 12px;font-size:14px;font-weight:700;color:#6B4A00;text-align:center;line-height:1.5}
@@ -491,7 +491,8 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 
 /* FIX design pass: touch targets (never the flip card, it only looks like a button) */
 .stu-v2 .chip{min-height:36px;display:inline-flex;align-items:center;padding-block:0}
-.stu-v2 button:not(.flip),.stu-v2 .btn:not(.flip),.stu-v2 a.stu-rv{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+.stu-v2 button:not(.flip):not(.badge),.stu-v2 .btn:not(.flip),.stu-v2 a.stu-rv{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+.stu-v2 .badge{min-height:44px}
 .stu-v2 .cal-day{min-height:38px}
 /* FIX design pass: contrast */
 .stu-v2 .status-pill.ok,.stu-v2 .pill-ok,.stu-v2 .chip.ok{background:#2B7A57}
