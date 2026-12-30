@@ -1365,7 +1365,11 @@
     const c = row && row.conflict;
     if (!c) return [];
     const a = c.mine || {}, b = c.theirs || {};
-    return conflictFieldKeys(a, b, c.partial).map(k => ({
+    /* الصف اللي اتمسح على جهاز تاني: مفيش نسخة سيرفر نعرضها، بس نسخته هو موجودة في
+       c.mine. الكارت لازم يعرضها قبل «تمام»، وإلا القرار بيتاخد وهو مش شايف اللي بيسيبه. */
+    const keys = conflictFieldKeys(a, b, c.partial);
+    const use = keys.length ? keys : (Object.keys(b).length ? keys : Object.keys(a));
+    return use.map(k => ({
       field: k, label: CONFLICT_FIELD_LABELS[k] || k, mine: conflictValue(a[k]), theirs: conflictValue(b[k]),
     }));
   }
