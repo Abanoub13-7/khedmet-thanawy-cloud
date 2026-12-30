@@ -559,7 +559,9 @@
       const ym = todayM.getFullYear() + '-' + String(todayM.getMonth() + 1).padStart(2, '0');
       /* المصدر: HOME.monthMeetings لو السيرفر بيرجّعه (اجتماعات الشهر الحقيقية)،
          وإلا سجلات الحضور بتاعت المخدوم — وساعتها الرقم ده سجلات مش اجتماعات. */
-      const srcList = (HOME && Array.isArray(HOME.monthMeetings)) ? HOME.monthMeetings : rec;
+      /* الاجتماع الملغي مش اجتماع يقدر المخدوم يحضره: يطلع من الصفوف ومن المقام،
+         وإلا الشريط عمره ما يوصل 100%. */
+      const srcList = (HOME && Array.isArray(HOME.monthMeetings)) ? HOME.monthMeetings.filter(m => !m.cancelled) : rec;
       const byDate = {};
       rec.forEach(m => { if (m.date) byDate[m.date] = m; });
       const monthRecs = srcList.filter(m => (m.date || '').slice(0, 7) === ym)

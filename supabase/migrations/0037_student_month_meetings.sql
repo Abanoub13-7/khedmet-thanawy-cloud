@@ -104,8 +104,11 @@ begin
 
   -- A1 additive, across the grade space: every captured token must come back byte-identical
   -- once monthMeetings is dropped. This is what proves `next` was not quietly rewritten.
+  -- The key is dropped from BOTH sides on purpose: on a database where 0037 already ran, the
+  -- captured payload carries monthMeetings itself, and subtracting it from one side only makes
+  -- the comparison fail on a file that changed nothing. Do not "simplify" the left side back.
   for pre, ntok in select p, token from _pre loop
-    if (public.kt_student_home(ntok) - 'monthMeetings') is distinct from pre then
+    if (public.kt_student_home(ntok) - 'monthMeetings') is distinct from (pre - 'monthMeetings') then
       raise exception 'A1 additive: payload for % changed outside the new key', ntok;
     end if;
   end loop;

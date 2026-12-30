@@ -4070,10 +4070,10 @@ export async function runBrowser(opts = {}) {
        فتترسم «انت خلّصت الامتحان ده قبل كده» فوق محاولة شغالة. الفحص بيضغط مرتين
        قبل أي رد من السيرفر وبيعدّ النداءات: لازم نداء واحد، والأسئلة تظهر، ومفيش
        رسالة «خلّصت» فوق المحاولة. */
-    await step('I500', 'the monthly challenge counts the month\'s meetings from monthMeetings, and falls back to the member records when the server does not send it', async () => {
+    await step('I500', 'the monthly challenge counts the month\'s meetings from monthMeetings, leaves cancelled meetings out of both the rows and the denominator, and falls back to the member records when the server does not send it', async () => {
       const withMM = await challengeCase(browser, base, true);
       const without = await challengeCase(browser, base, false);
-      const ok = !withMM.error && !withMM.errs.length && withMM.den === 5 && withMM.rows === 5
+      const ok = !withMM.error && !withMM.errs.length && withMM.den === 4 && withMM.rows === 4
         && !without.error && !without.errs.length && without.den === 3 && without.rows === 3;
       return { ok, detail: JSON.stringify({ withMonthMeetings: { den: withMM.den, rows: withMM.rows, note: withMM.note, err: withMM.error },
         fallback: { den: without.den, rows: without.rows, note: without.note, err: without.error } }) };
