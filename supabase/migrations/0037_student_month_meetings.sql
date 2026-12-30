@@ -16,10 +16,23 @@
 
 begin;
 
--- capture before the replace: the payload and the row counts
+-- capture before the replace: the payload for one token of every distinct grade, and the counts.
+-- The tokens are read inside the transaction from kt_student_tokens, one per distinct grade; no
+-- member token, id or name is written into this file.
+-- The data has three grades (أولى/تانية/تالتة ثانوي); no member has an empty grade and no
+-- member has zero attendance records (measured: 0 rows for both), so those two cases cannot be
+-- captured. Every meeting carries an empty grade, so all three tokens resolve through the
+-- empty-grade path in the next-meeting filter.
 create temp table _pre on commit drop as
-select public.kt_student_home('rRHqrDX33fPBMgBDUT29Sw') as p,
-       (select count(*) from public.kt_students)   as n_students,
+select g.token, public.kt_student_home(g.token) as p
+  from (select distinct on (s.data->>'grade') tk.token, s.data->>'grade' as grade
+          from public.kt_student_tokens tk
+          join public.kt_students s on s.id = tk.student_id
+         where tk.disabled is not true
+         order by s.data->>'grade', tk.token) g;
+
+create temp table _pre_counts on commit drop as
+select (select count(*) from public.kt_students)   as n_students,
        (select count(*) from public.kt_meetings)   as n_meetings,
        (select count(*) from public.kt_attendance) as n_attendance,
        (select count(*) from public.kt_servants)   as n_servants,
@@ -74,24 +87,30 @@ begin
      and coalesce(x.data->>'date', '') <  to_char(date_trunc('month', (now() at time zone 'Africa/Cairo')) + interval '2 month', 'YYYY-MM-DD')
      and (length(coalesce(x.data->>'grade', '')) = 0 or x.data->>'grade' = g);
   return v || jsonb_build_object('next', coalesce(nx, 'null'::jsonb), 'monthMeetings', mm);
-end $function$
+end $function$;
 
 
 -- ---------------------------------------------------------------- assertions
 do $as$
 declare
-  pre jsonb; post jsonb; mm jsonb; bad jsonb; n int;
+  pre jsonb; post jsonb; mm jsonb; bad jsonb; n int; ntok text;
   pre_n_students int; pre_n_meetings int; pre_n_attendance int; pre_n_servants int; pre_n_outreach int; pre_n_auditlog int;
 begin
-  select p, n_students, n_meetings, n_attendance, n_servants, n_outreach, n_auditlog
-    into pre, pre_n_students, pre_n_meetings, pre_n_attendance, pre_n_servants, pre_n_outreach, pre_n_auditlog
-    from _pre;
-  post := public.kt_student_home('rRHqrDX33fPBMgBDUT29Sw');
+  select n_students, n_meetings, n_attendance, n_servants, n_outreach, n_auditlog
+    into pre_n_students, pre_n_meetings, pre_n_attendance, pre_n_servants, pre_n_outreach, pre_n_auditlog
+    from _pre_counts;
+  select public.kt_student_home(token) into post from _pre limit 1;
   mm := post -> 'monthMeetings';
 
-  -- A1 additive: everything the old payload had, byte-identical, once monthMeetings is dropped
-  if (post - 'monthMeetings') is distinct from pre then
-    raise exception 'A1 additive: payload changed outside the new key';
+  -- A1 additive, across the grade space: every captured token must come back byte-identical
+  -- once monthMeetings is dropped. This is what proves `next` was not quietly rewritten.
+  for pre, ntok in select p, token from _pre loop
+    if (public.kt_student_home(ntok) - 'monthMeetings') is distinct from pre then
+      raise exception 'A1 additive: payload for % changed outside the new key', ntok;
+    end if;
+  end loop;
+  if (select count(*) from _pre) < 3 then
+    raise exception 'A1 coverage: fewer than three grade tokens were captured';
   end if;
 
   -- A2 the new key is an array
