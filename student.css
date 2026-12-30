@@ -234,7 +234,7 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 .stu-v2 .exam-pill.off{background:rgba(255,255,255,.10);color:#C7D2E4;border-color:rgba(255,255,255,.3)}
 .stu-v2 .exam-pill.off i{background:#93A3BC}
 @keyframes stuPulse{0%,100%{box-shadow:0 0 0 0 rgba(62,217,126,.5)}55%{box-shadow:0 0 0 6px rgba(62,217,126,0)}}
-.stu-v2 .id-stats{margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;position:relative;z-index:2}
+.stu-v2 .id-stats{margin-top:auto;display:grid;grid-template-columns:repeat(2,1fr);gap:8px;position:relative;z-index:2}
 .stu-v2 .id-stat{background:rgba(8,20,45,.48);border:1px solid rgba(243,230,198,.26);
   border-radius:15px;padding:8px 4px;text-align:center}
 .stu-v2 .id-stat b{display:block;font-size:20px;color:var(--gold2);line-height:1.35;direction:ltr;
@@ -499,3 +499,17 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 :root{--line-strong:#CFC0A2}
 .stu-v2 .card{border-color:#CFC0A2}
 .stu-v2 .step,.stu-v2 .grade-row,.stu-v2 .badge{border-color:#CFC0A2}
+
+/* A1: مفيش وميض أزرق من المتصفح عند اللمس، وبدله حالة ضغط حقيقية */
+html,body,.stu-v2,.stu-v2 *{-webkit-tap-highlight-color:transparent}
+.stu-v2 button,.stu-v2 .badge,.stu-v2 .chip,.stu-v2 a.stu-rv{
+  transition:transform .12s ease,box-shadow .12s ease;touch-action:manipulation}
+.stu-v2 button:active:not(.flip),.stu-v2 .badge:active,.stu-v2 .chip:active,.stu-v2 a.stu-rv:active{
+  transform:scale(.97);box-shadow:inset 0 1px 6px rgba(13,33,71,.18)}
+.stu-v2 .step:active{transform:none}
+@media (prefers-reduced-motion:reduce){
+  .stu-v2 button,.stu-v2 .badge,.stu-v2 .chip,.stu-v2 a.stu-rv{transition:none}
+  .stu-v2 button:active:not(.flip),.stu-v2 .badge:active,.stu-v2 .chip:active,.stu-v2 a.stu-rv:active{transform:scale(.97)}
+}
+/* تحدي الشهر: سطر واحد لما الشهر ملهوش اجتماعات */
+.stu-v2 .challenge-empty{margin:8px 0 0;font-size:14px;font-weight:700;color:var(--muted);text-align:center}

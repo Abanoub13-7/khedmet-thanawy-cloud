@@ -223,7 +223,6 @@
 </div>
 <div class="id-stats">
 <div class="id-stat"><b><span>75</span><span style="font-family:Arial,sans-serif;font-size:16px">%</span></b><span>نسبة الحضور</span></div>
-<div class="id-stat"><b>12</b><span>من 16 اجتماع</span></div>
 <div class="id-stat"><b>2</b><span>حضور ورا بعض</span></div>
 </div>
 </div>
@@ -239,7 +238,6 @@
 <div class="back-row"><span class="ri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="m3 8 9 6 9-6"/></svg></span><small>الامتحان</small><b id="backExamState">امتحان الميلاد · شغال دلوقتي</b></div>
 </div>
 <div class="back-foot">
-<div class="fake-qr" aria-hidden="true"><i></i><i></i><i class="off"></i><i></i><i></i><i></i><i class="off"></i><i></i><i class="off"></i><i></i><i class="off"></i><i></i><i></i><i></i><i class="off"></i><i></i><i class="off"></i><i class="off"></i><i></i><i></i><i></i><i></i><i class="off"></i><i></i><i></i></div>
 <p><b>دي بطاقتك انت بس</b><br>متشاركش صفحتك أو الكارنيه بتاعك مع حد.</p>
 </div>
 </div>
@@ -397,8 +395,8 @@
     /* الأرقام على وش الكارنيه */
     const stats = qa('.id-stat');
     if (stats[0]) { stats[0].querySelector('b').innerHTML = (pct == null ? '—' : pct) + '<span style="font-family:Arial,sans-serif;font-size:16px">%</span>'; }
-    if (stats[1]) { stats[1].querySelector('b').textContent = present; stats[1].querySelector('span').textContent = 'من ' + tot + ' اجتماع'; }
-    if (stats[2]) { stats[2].querySelector('b').textContent = streak; }
+    /* الرقم الوسط («12 من 16») اتشال بقرار المالك: النسبة هي المكان الوحيد اللي بتقول الحضور */
+    if (stats[1]) { stats[1].querySelector('b').textContent = streak; }
     /* شارة الامتحان */
     const pill = q('#cardExamPill'); const pillT = q('#cardExamPillText');
     if (pillT) pillT.textContent = stLbl[0];
@@ -509,11 +507,12 @@
       set('#examBadgeText', stLbl[0]);
       const badge = q('#examBadge'); if (badge) badge.className = 'live-badge ' + stLbl[1];
       const title = (st.k === 'open' && open[0]) ? open[0].title : (run ? run.title : (st.k === 'soon' && upcoming[0] ? (upcoming[0].title || 'امتحان') : ''));
-      set('#examName', title || 'مفيش امتحان متاح دلوقتي');
+      set('#examName', title || 'مفيش امتحان دلوقتي');
       const line = q('#examStatusLine');
       const timer = q('#examTimer');
       if (st.k === 'none') {
-        if (line) line.textContent = 'مفيش امتحان متاح دلوقتي — هنعرفك هنا أول ما ينزل امتحان جديد';
+        /* حالة «مفيش امتحان» جملة واحدة بس: العنوان نفسه بيقولها، فمفيش سطر تاني ولا شرائح */
+        if (line) line.remove();
         if (timer) timer.remove();
       } else if (st.k === 'running' || st.k === 'closing') {
         if (line) line.innerHTML = (st.k === 'closing' ? 'خد بالك، فاضل على قفل الامتحان ' : 'الامتحان مفتوح، وفاضل على قفله ') + '<b id="examTimer">' + clockTxt(st.left) + '</b>';
@@ -522,7 +521,8 @@
         if (timer) timer.remove();
       }
       const meta = q('.exam-meta');
-      if (meta) {
+      if (meta && st.k === 'none') { meta.remove(); }
+      else if (meta) {
         const exx = (st.k === 'open' && open[0]) ? open[0] : null;
         meta.innerHTML = (exx && exx.count ? `<span>${esc(exx.count)} سؤال</span>` : '') + (exx && exx.durationMin ? `<span>${esc(exx.durationMin)} دقيقة</span>` : '') + '<span>ركّز وابدأ على مهلك</span>';
       }
@@ -546,26 +546,36 @@
     badges.forEach((b, i) => { if (bData[i]) { b.className = 'badge ' + bData[i].cls; const bb = b.querySelector('b'); const ss = b.querySelector('small'); if (bb) bb.textContent = bData[i].t; if (ss) ss.textContent = bData[i].s; } });
     const mile = q('.milestone');
     if (mile) mile.innerHTML = goal ? `هدفك الجاي: <b>${goal.need}</b> اجتماع كمان وتوصل <b>${goal.target}%</b>` : 'أول اجتماع مسجّل يبدأ منه الحساب';
-    /* التحدي */
-    const steps = qa('.challenge-steps .step');
-    const examDone = !open.length && !run && results.length > 0;
-    const sData = [
-      { done: streak >= 2, t: 'سلسلة حضور اجتماعين', s: streak >= 2 ? 'خلصتها — برافو يا ' + fn : 'حاضر في اجتماعين ورا بعض' },
-      { done: examDone, t: open.length ? (open[0].title || 'امتحان') : 'سلّمت امتحان', s: examDone ? 'خلصته — راجع إجاباتك' : (open.length ? 'مفتوح دلوقتي، ادخل جرّب' : 'أول امتحان يفتح، ادخل جرّب') },
-      { done: false, t: 'حضور اجتماع الجمعة', s: nxWhen || 'مفيش اجتماع جاي مسجّل' }
-    ];
-    steps.forEach((el, i) => {
-      const s = sData[i]; if (!s) return;
-      el.className = 'step' + (s.done ? ' done' : '');
-      const p = el.querySelector('p'); if (p) p.innerHTML = esc(s.t) + '<small>' + esc(s.s) + '</small>';
-      const box = el.querySelector('.box');
-      if (box) box.innerHTML = s.done ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>' : '';
-      const tag = el.querySelector('.tag'); if (tag) { tag.textContent = s.done ? 'تم' : 'لسه'; tag.className = 'tag' + (s.done ? '' : ' wait'); }
-    });
-    const doneN = sData.filter(x => x.done).length;
-    const cb = q('#challengeBar'); if (cb) cb.style.width = Math.round(doneN / 3 * 100) + '%';
-    const cn = q('#sec-challenge .count-note');
-    if (cn) cn.innerHTML = `خلصت <b>${doneN} خطوة من 3</b>` + (doneN < 3 ? ` — فاضل ${3 - doneN} وتكمل تحدي الأسبوع` : ' — كمّلت التحدي كله');
+    /* تحدي الشهر: الهدف هو عدد اجتماعات الشهر اللي في البيانات، مش رقم مكتوب.
+       الصفوف هي اجتماعات الشهر نفسها بتاريخها وحضورها، والعدّاد من الحضور الحقيقي. */
+    const chSec = q('#sec-challenge');
+    if (chSec) {
+      const todayM = new Date();
+      const ym = todayM.getFullYear() + '-' + String(todayM.getMonth() + 1).padStart(2, '0');
+      const monthRecs = rec.filter(m => (m.date || '').slice(0, 7) === ym)
+        .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      const total = monthRecs.length;
+      const attended = monthRecs.filter(m => m.status === 'present').length;
+      const stepsBox = q('.challenge-steps');
+      const cb2 = q('#challengeBar');
+      const cn2 = q('#sec-challenge .count-note');
+      const chH = q('#sec-challenge h3');
+      if (chH) chH.innerHTML = chH.innerHTML.replace(/تحدي الأسبوع ده/, 'تحدي الشهر');
+      if (total === 0) {
+        if (stepsBox) stepsBox.innerHTML = '<p class="challenge-empty">مفيش اجتماعات متسجلة الشهر ده لسه</p>';
+        if (cb2) cb2.style.width = '0%';
+        if (cn2) cn2.remove();
+      } else {
+        if (stepsBox) stepsBox.innerHTML = monthRecs.map(m => {
+          const d = dateAr(m.date), done = m.status === 'present';
+          const lbl = (d.d || '') + ' ' + (d.mo || '');
+          const st = done ? 'حضرت' : (m.status === 'absent' ? 'غبت' : 'مأذون');
+          return '<div class="step' + (done ? ' done' : '') + '"><span class="box">' + (done ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>' : '') + '</span><p>' + esc(m.meeting || 'اجتماع') + '<small>' + esc(lbl) + '</small></p><span class="tag' + (done ? '' : ' wait') + '">' + st + '</span></div>';
+        }).join('');
+        if (cb2) cb2.style.width = Math.round(attended / total * 100) + '%';
+        if (cn2) cn2.innerHTML = 'حضرت <b>' + attended + ' من ' + total + '</b> اجتماعات الشهر';
+      }
+    }
     /* التقويم */
     const grid = q('#calGrid');
     if (grid) {
