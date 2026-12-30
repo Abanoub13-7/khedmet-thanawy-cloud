@@ -117,6 +117,10 @@
   root.KTOffline = { status, fill, refreshStorage, storageLine, usage, persistState: () => persistState };
   addEventListener('online', () => paint(false));
   addEventListener('offline', () => paint(false));
+  /* الشارة بتتقري من الطابور، فلازم تتجدد لما الطابور يتغيّر — مش على أحداث الاتصال بس.
+     من غير السطرين دول: ثلاث حفظات والنت قاطع، والعدد على الشاشة بيفضل عند لحظة الانقطاع.
+     kt:pending بيتبعت من كل تغيير في الطابور، ومن مسار الإرسال نفسه بعد كل دفعة. */
+  addEventListener('kt:pending', () => paint(true));
   paint(true); refreshStorage();
   /* تحديث جديد للتطبيق: الملفات الجديدة تصبح جاهزة بعد إعادة الفتح */
   if ('serviceWorker' in navigator) {

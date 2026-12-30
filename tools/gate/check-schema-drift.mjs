@@ -336,14 +336,16 @@ function compareRls(repo, prod) {
       failures++;
     }
   }
-  const repoOnly = new Set(['anon', 'authenticated', 'service_role']);
+  /* PUBLIC هو أوسع منح ممكن: كل دور، بما فيهم anon. من غير ما يكون في المجموعة،
+     منح PUBLIC في الإنتاج وبس بيعدّي المقارنة وهو أخطر منح على الجدول. */
+  const repoOnly = new Set(['anon', 'authenticated', 'service_role', 'public']);
   for (const [tbl, roles] of Object.entries(repo.grants)) {
     const prodRoles = (prodGrants[tbl] || []).map(r => String(r).toLowerCase());
     for (const r of roles) {
       if (!prodRoles.includes(r)) { console.log('DRIFT grant: ' + tbl + ' repo grants ' + r + ', production does not'); failures++; }
     }
     for (const r of prodRoles) {
-      if (!repoOnly.has(r)) continue;                       /* دور مش من الثلاثة: خارج نطاق المقارنة */
+      if (!repoOnly.has(r)) continue;                       /* دور مش من مجموعة المقارنة: خارج النطاق */
       if (!roles.includes(r)) { console.log('DRIFT grant: ' + tbl + ' production grants ' + r + ', the repo does not'); failures++; }
     }
   }

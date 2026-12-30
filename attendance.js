@@ -235,7 +235,9 @@
     $('dirtyBadge').textContent = n ? `${n} تغيير غير محفوظ` : '';
     const ed = curGate().editable;
     $('attSaveBtn').disabled = saving || n === 0 || !ed;
-    $('attSaveBtn').textContent = saving ? 'جارٍ الحفظ…' : (n ? `حفظ الحضور (${n})` : 'حفظ الحضور');
+    /* العدد اللي بيتحفظ دلوقتي على الزر نفسه: اللي بيسجّل في اجتماع لازم يشوف الدفعة شغالة
+       وكام علامة جوّاها، مش نقطة ونقطتين */
+    $('attSaveBtn').textContent = saving ? `جارٍ الحفظ — ${n}` : (n ? `حفظ الحضور (${n})` : 'حفظ الحضور');
     $('attDiscardBtn').hidden = n === 0;
     const sc = selected.size;
     const hiddenSel = sc - vis.filter(s => selected.has(s.id)).length;
@@ -303,7 +305,8 @@
   }
 
   async function save() {
-    if (saving) return;
+    /* ضغط تاني والحفظ شغال: مش «تم»، ومش صمت — نقول له إن الحفظ اللي شغال هيكمّل */
+    if (saving) { toast('جارٍ الحفظ — استنى ثانية، الحفظ اللي شغال هيكمّل'); return; }
     const m = meetingById(meetingId);
     if (!m) { toast('اختر اجتماعًا أولًا'); return; }
     if (!guard()) return;
@@ -341,7 +344,11 @@
       selected.clear();
       draftNote = ''; draftBase = null;
       if (root.KTDrafts) { if (pending.size) draftSave(savedMap()); else root.KTDrafts.clear('attendance', m.id); }
-      toast(queued ? `الحضور محفوظ على الجهاز (${up} حالة) ومستني النت يترفع` : `تم حفظ الحضور: ${up} حالة${del ? ' و' + del + ' مسح' : ''} في «${m.name}»`);
+      /* علامات اتسجلت والدفعة شغالة: بتفضل في pending (الشرط فوق بيحذف اللي زي ما هو بس)،
+         فلازم تتقال — مش تتفاجئ بعدين إنها ما اتحفظتش في الدفعة اللي فاتت. */
+      const late = pending.size;
+      const base = queued ? `الحضور محفوظ على الجهاز (${up} حالة) ومستني النت يترفع` : `تم حفظ الحضور: ${up} حالة${del ? ' و' + del + ' مسح' : ''} في «${m.name}»`;
+      toast(late ? `${base} — و${late} علامة اتسجلت أثناء الحفظ، في الدفعة الجاية` : base);
       refreshAll();
     } finally { saving = false; refreshChrome(); }
   }
