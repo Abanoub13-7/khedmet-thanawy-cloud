@@ -265,7 +265,13 @@ function studentExamCase(browser, base, o) {
       await page.click('#examBtn');
       await page.waitForSelector('.stu-confirm [data-go]', { timeout: 10000 });
       seen.startLabel = await page.evaluate(() => { const b = document.getElementById('examBtn'); return b ? (b.textContent || '').trim() : ''; });
-      await page.click('.stu-confirm [data-go]');
+      if (o.doubleStart) {
+        /* ضغطتان في نفس اللحظة على زر البدء جوه التأكيد (FIX-067): الحدثين بيطلعوا
+           قبل ما أي رد يرجع من السيرفر، زي دوسة مزدوجة حقيقية على موبايل. */
+        await page.evaluate(() => { const b = document.querySelector('.stu-confirm [data-go]'); b.click(); b.click(); });
+      } else {
+        await page.click('.stu-confirm [data-go]');
+      }
       await page.waitForSelector('.ex-q', { timeout: 10000 });
       seen.questions = await page.$$eval('.ex-q', els => els.length);
       for (const [q, opt] of o.pick) await page.click('.ex-opt[data-q="' + q + '"][data-o="' + opt + '"]');
@@ -298,6 +304,7 @@ function studentExamCase(browser, base, o) {
     const submits = calls.filter(c => c.name === 'kt_exam_submit');
     return {
       seen, dialogs, pageErrors,
+      starts: calls.filter(c => c.name === 'kt_exam_start').length,
       saveAnswers: saves.length ? (saves[saves.length - 1].body || {}).p_answers || {} : null,
       submitAnswers: submits.length ? (submits[submits.length - 1].body || {}).p_answers || {} : null,
       submitAttempt: submits.length ? (submits[submits.length - 1].body || {}).p_attempt_id || '' : '',
@@ -608,6 +615,45 @@ function capCase(browser, base, opts) {
       out.note = await page.evaluate(() => { const n = document.querySelector('#sec-challenge .count-note'); return n ? (n.textContent || '').replace(/\s+/g, ' ').trim() : ''; });
     } catch (e) { out.error = String((e && e.message) || e); }
     try { await ctx.close(); } catch (_) { }
+    return out;
+  })();
+}
+
+function navClearanceCase(browser, base) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo', isMobile: true, hasTouch: true });
+    const errs = [];
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
+      const data = name === 'kt_exam_active' ? { active: [] } : {
+        name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
+        attendance: { present: 3, absent: 1, excused: 0, recent: [{ date: '2026-12-19', meeting: 'اجتماع الجمعة', status: 'present' }] },
+        exams: [], results: [], next: { id: 'M-1', date: '2027-01-02', name: 'اجتماع الجمعة', startTime: '18:00' }
+      };
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    const out = { errs, rows: [] };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('.stu-v2 .flip', { timeout: 10000 });
+      for (const w of [320, 390, 768]) {
+        await page.setViewportSize({ width: w, height: 844 });
+        await page.waitForTimeout(150);
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await page.waitForTimeout(250);
+        out.rows.push(await page.evaluate(() => {
+          const nav = document.querySelector('.stu-v2 .bottom-nav');
+          const foot = document.querySelector('.stu-v2 .foot');
+          if (!nav || !foot) return { w: document.documentElement.clientWidth, gap: -9999 };
+          const n = nav.getBoundingClientRect(), f = foot.getBoundingClientRect();
+          return { w: document.documentElement.clientWidth, navTop: Math.round(n.top), navH: Math.round(n.height),
+            footBottom: Math.round(f.bottom), gap: Math.round(n.top - f.bottom) };
+        }));
+      }
+    } catch (e) { out.error = String(e && e.message || e); }
+    try { await ctx.close(); } catch { /* ignore */ }
     return out;
   })();
 }
@@ -4454,6 +4500,29 @@ export async function runBrowser(opts = {}) {
       return { ok, detail: JSON.stringify({ tags: tags.slice(0, 3), note: r.note, err: r.error, errs: (r.errs || []).slice(0, 2) }) };
     });
 
+    await step('I499', 'the last thing on the member page is never behind the fixed bottom nav: at the bottom of the scroll the footer ends above the bar', async () => {
+      const res = await navClearanceCase(browser, base);
+      const bad = res.rows.filter(r => r.gap < 1).map(r => r.w + ':' + r.gap);
+      const ok = !res.error && !res.errs.length && res.rows.length === 3 && bad.length === 0;
+      return { ok, detail: JSON.stringify({ bad, rows: res.rows, error: res.error, errs: res.errs.slice(0, 2) }) };
+    });
+
+    await step('I498', 'double-pressing the start button inside the confirmation starts one attempt only: one kt_exam_start call, questions on screen, no already-finished message over a running attempt', async () => {
+      const res = await studentExamCase(browser, base, { secondsLeft: 600, pick: [[0, 1], [1, 0]], auto: false, doubleStart: true });
+      const ok = res.starts === 1 && res.seen.questions === 2 && res.seen.selected === 2
+        && !/خلّصت الامتحان ده قبل كده/.test(res.seen.result)
+        && /2 \/ 2/.test(res.seen.result) && !res.pageErrors.length;
+      return { ok, detail: JSON.stringify({ starts: res.starts, seen: res.seen, errs: res.pageErrors.slice(0, 2) }) };
+    });
+
+    /* I462: العلاقة اللي بتخلّي الفحص بيفرّق — نافذة الرصد لازم تكون أقصر من الـbackoff
+       اللي الحالة مستنياها فعلًا، وإلا الإرسال جوّه النافذة ممكن يكون من التيمر والفحص
+       يبقى أخضر وهو بيقيس حاجة تانية. الرقمين (nextTimerMs وwindowMs) بيطلعوا في تفصيل
+       الفحص، والخطوة بتقرا BACKOFF_MS من data-service.js بدل ما تفترضه.
+       الطفرة اللي بتثبت ده: BACKOFF_MS[2] من 15000 لـ3000 ← الفحص بيسقط على
+       timerOutsideWindow. والطفرة الأصلية (شيل retry(true) من onReturn) لسه بتسقطه —
+       والتانية هي اللي بتخلّي الأولى معناها حقيقي. */
+    /* I507: عضو عنده أكتر من 8 سجلات في الشهر: الأقدم من آخر 8 مش معروفة، مش «لم يُسجّل» */
     await step('I462', 'a servant coming back to the app sends the edits waiting on the device, without pressing retry', async () => {
       const res = await foregroundResyncCase(browser, base);
       const carried = res.return.sent.join(' ').indexOf('مينا بعد التعديل') >= 0;
