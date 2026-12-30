@@ -225,6 +225,7 @@ function studentExamCase(browser, base, o) {
   return (async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
     const calls = [];
+    let raceT0 = 0;
     await ctx.route('**/*.supabase.co/**', async route => {
       const req = route.request();
       const u = new URL(req.url());
@@ -245,6 +246,7 @@ function studentExamCase(browser, base, o) {
         /* محاكاة سباق جهازين: النداء الأول بياخد attempt_used والمحاولة شغالة،
            والنداء التاني بيلاقي الصف فبيرجّعها استئناف. */
         if (o.firstStart === 'attempt_used' && nth === 1) data = { error: 'attempt_used' };
+        else if (o.raceMs && (Date.now() - (raceT0 || (raceT0 = Date.now()))) < o.raceMs) data = { error: 'attempt_used' };
         else data = { attemptId: 'A-GATE-1', title: 'امتحان الترم', durationMin: 10, secondsLeft: o.secondsLeft, questions: QUESTIONS, answers: {} };
       } else if (name === 'kt_exam_save') data = { ok: true };
       else if (name === 'kt_exam_submit') data = { score: 2, max: 2 };
@@ -4549,6 +4551,14 @@ export async function runBrowser(opts = {}) {
     await step('I510', 'a member whose start loses a race with another device lands in the running attempt instead of being told the exam was already finished', async () => {
       const r = await studentExamCase(browser, base, { secondsLeft: 600, pick: [], auto: false, firstStart: 'attempt_used' });
       const ok = r.starts === 2 && r.seen.questions === 2 && !/خلّصت الامتحان ده قبل كده/.test(r.seen.result || '') && !r.pageErrors.length;
+      return { ok, detail: JSON.stringify({ starts: r.starts, seen: r.seen, errs: r.pageErrors.slice(0, 2) }) };
+    });
+
+    /* I511: نفس السباق لكن الصف بيتكتب متأخر (900ms) — على نت الموبايل البطيء.
+       الفاصل الثابت 400ms كان بيستسلم قبل ما المحاولة تبان، فالفحص ده بيمسك التخمين. */
+    await step('I511', 'the retry after a lost start keeps asking while the winner is slow, so a member on a slow network still lands in the running attempt', async () => {
+      const r = await studentExamCase(browser, base, { secondsLeft: 600, pick: [], auto: false, raceMs: 900 });
+      const ok = r.seen.questions === 2 && !/خلّصت الامتحان ده قبل كده/.test(r.seen.result || '') && !r.pageErrors.length;
       return { ok, detail: JSON.stringify({ starts: r.starts, seen: r.seen, errs: r.pageErrors.slice(0, 2) }) };
     });
 
