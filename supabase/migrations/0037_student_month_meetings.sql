@@ -93,7 +93,7 @@ end $function$;
 -- ---------------------------------------------------------------- assertions
 do $as$
 declare
-  pre jsonb; post jsonb; mm jsonb; bad jsonb; n int; ntok text;
+  pre jsonb; post jsonb; mm jsonb; bad jsonb; n int; ntok text; ord bigint;
   pre_n_students int; pre_n_meetings int; pre_n_attendance int; pre_n_servants int; pre_n_outreach int; pre_n_auditlog int;
 begin
   select n_students, n_meetings, n_attendance, n_servants, n_outreach, n_auditlog
@@ -107,9 +107,9 @@ begin
   -- The key is dropped from BOTH sides on purpose: on a database where 0037 already ran, the
   -- captured payload carries monthMeetings itself, and subtracting it from one side only makes
   -- the comparison fail on a file that changed nothing. Do not "simplify" the left side back.
-  for pre, ntok in select p, token from _pre loop
+  for ord, pre, ntok in select row_number() over (order by token), p, token from _pre loop
     if (public.kt_student_home(ntok) - 'monthMeetings') is distinct from (pre - 'monthMeetings') then
-      raise exception 'A1 additive: payload for % changed outside the new key', ntok;
+      raise exception 'A1 additive: the payload for the captured token of one grade changed outside the new key (ordinal %)', ord;
     end if;
   end loop;
   if (select count(*) from _pre) < 3 then

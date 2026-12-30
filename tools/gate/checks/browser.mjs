@@ -4071,8 +4071,8 @@ export async function runBrowser(opts = {}) {
        قبل أي رد من السيرفر وبيعدّ النداءات: لازم نداء واحد، والأسئلة تظهر، ومفيش
        رسالة «خلّصت» فوق المحاولة. */
     await step('I500', 'the monthly challenge counts the month\'s meetings from monthMeetings, leaves cancelled meetings out of both the rows and the denominator, and falls back to the member records when the server does not send it', async () => {
-      const withMM = await challengeCase(browser, base, true);
-      const without = await challengeCase(browser, base, false);
+      const withMM = await challengeCase(browser, base, true, false, '2026-12-15T12:00:00+02:00');
+      const without = await challengeCase(browser, base, false, false, '2026-12-15T12:00:00+02:00');
       const ok = !withMM.error && !withMM.errs.length && withMM.den === 4 && withMM.rows === 4
         && !without.error && !without.errs.length && without.den === 3 && without.rows === 3;
       return { ok, detail: JSON.stringify({ withMonthMeetings: { den: withMM.den, rows: withMM.rows, note: withMM.note, err: withMM.error },
@@ -4082,10 +4082,20 @@ export async function runBrowser(opts = {}) {
     /* شهر كل اجتماعاته ملغية ≠ شهر مفيهوش اجتماعات متسجلة: الجملة الأولى حقيقة،
        والتانية بتقول للمخدوم إن مفيش حاجة اتسجلت وهو عنده اجتماعات اتلغت. */
     await step('I501', 'a month whose meetings were all cancelled says so, and does not tell the member nothing has been recorded', async () => {
-      const all = await challengeCase(browser, base, true, true);
+      const all = await challengeCase(browser, base, true, true, '2026-12-15T12:00:00+02:00');
       const ok = !all.error && !all.errs.length && all.rows === 0 && all.den === null
         && /كلها اتلغت/.test(all.emptyText || '') && !/مفيش اجتماعات متسجلة/.test(all.emptyText || '');
       return { ok, detail: JSON.stringify({ empty: all.emptyText, den: all.den, rows: all.rows, err: all.error, errs: (all.errs || []).slice(0, 2) }) };
+    });
+
+    /* I506: اجتماع عدّى ومفيش له سجل ≠ اجتماع لسه جاي. الاتنين كانوا «جاي». */
+    await step('I506', 'a past meeting with no record says so, and only a future meeting is labelled as coming', async () => {
+      const r = await challengeCase(browser, base, true, false, '2026-12-15T12:00:00+02:00',
+        [{ id: 'W-P', date: '2026-12-08', cancelled: false }, { id: 'W-F', date: '2026-12-22', cancelled: false }]);
+      const tags = (r.tags || []).map(t => t.tag);
+      const ok = !r.error && !r.errs.length && tags.includes('لم يُسجّل') && tags.includes('جاي')
+        && tags.filter(t => t === 'لم يُسجّل').length === 1 && tags.filter(t => t === 'جاي').length >= 2;
+      return { ok, detail: JSON.stringify({ tags: r.tags, err: r.error, errs: (r.errs || []).slice(0, 2) }) };
     });
 
     await step('I499', 'the last thing on the member page is never behind the fixed bottom nav: at the bottom of the scroll the footer ends above the bar', async () => {
@@ -4506,10 +4516,22 @@ function countdownCase(browser, base, startTime) {
 /* ---------- I500: عدّاد تحدي الشهر من اجتماعات الشهر مش من السجلات ----------
    العميل لازم يستخدم monthMeetings لما تيجي، ويرجع لسجلات الحضور لما ما تيجيش
    (صفحة قديمة على كاش قديم) بدل ما يرمي. */
-function challengeCase(browser, base, withMonthMeetings, allCancelled) {
+function challengeCase(browser, base, withMonthMeetings, allCancelled, clockIso, extraMeetings) {
   return (async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
     const errs = [];
+    /* الساعة بتتثبّت من الفحص، مش من تاريخ الجهاز: البايلود بيقول ديسمبر، والشاشة بتحسب
+       الشهر من Date. من غير التثبيت الفحص بيموت أول يناير — نفس يوم الإطلاق. */
+    const clock = clockIso || '2026-12-15T12:00:00+02:00';
+    await ctx.addInitScript(iso => {
+      const RealDateCtor = Date;
+      const fixed = new RealDateCtor(iso).getTime();
+      class FakeDate extends RealDateCtor {
+        constructor(...a) { if (!a.length) { super(fixed); } else { super(...a); } }
+        static now() { return fixed; }
+      }
+      window.Date = FakeDate;
+    }, clock);
     const rec = [
       { date: '2026-12-05', meeting: 'اجتماع', status: 'present' },
       { date: '2026-12-12', meeting: 'اجتماع', status: 'absent' },
@@ -4526,6 +4548,7 @@ function challengeCase(browser, base, withMonthMeetings, allCancelled) {
         { id: 'W-5', date: '2026-12-28', cancelled: true }
       ];
       if (allCancelled) payload.monthMeetings = payload.monthMeetings.map(m => ({ ...m, cancelled: true }));
+      if (extraMeetings) payload.monthMeetings = payload.monthMeetings.concat(extraMeetings);
     }
     await ctx.route('**/*.supabase.co/**', async route => {
       const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
@@ -4547,6 +4570,11 @@ function challengeCase(browser, base, withMonthMeetings, allCancelled) {
         const e = document.querySelector('#sec-challenge .challenge-empty');
         return e ? (e.textContent || '').replace(/\s+/g, ' ').trim() : '';
       });
+      out.tags = await page.evaluate(() => [...document.querySelectorAll('#sec-challenge .challenge-steps .step')].map(el => {
+        const t = el.querySelector('.tag');
+        const d = el.querySelector('small');
+        return { tag: t ? (t.textContent || '').trim() : '', when: d ? (d.textContent || '').trim() : '' };
+      }));
       out.rows = await page.evaluate(() => document.querySelectorAll('#sec-challenge .challenge-steps .step').length);
       out.den = (function () { const m = /من\s*(\d+)/.exec(out.note || ''); return m ? Number(m[1]) : null; })();
     } catch (e) { out.error = String(e && e.message || e); }

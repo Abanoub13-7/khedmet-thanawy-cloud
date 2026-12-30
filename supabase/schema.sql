@@ -2587,6 +2587,7 @@ begin
             from public.kt_attendance a2
             join public.kt_meetings m on m.id = a2.data->>'meetingId'
             where a2.data->>'studentId' = sid
+              and coalesce(m.data->>'status', '') <> 'cancelled'
               and not public.kt__is_test(a2.id, a2.data)
               and not public.kt__is_test(m.id, m.data)
             order by m.data->>'date' desc, m.data->>'name' desc
@@ -2594,7 +2595,10 @@ begin
           ) r
         ), '[]'::jsonb)
       )
-      from public.kt_attendance a where a.data->>'studentId' = sid
+      from public.kt_attendance a
+      join public.kt_meetings mx on mx.id = a.data->>'meetingId'
+     where a.data->>'studentId' = sid
+        and coalesce(mx.data->>'status', '') <> 'cancelled'
         and not public.kt__is_test(a.id, a.data)
     ),
     'exams', coalesce((

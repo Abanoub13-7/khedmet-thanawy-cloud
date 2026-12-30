@@ -567,8 +567,11 @@
         ? HOME.monthMeetings.filter(m => m.cancelled && (m.date || '').slice(0, 7) === ym).length : 0;
       const byDate = {};
       rec.forEach(m => { if (m.date) byDate[m.date] = m; });
+      /* «جاي» معناها الاجتماع لسه مجاش. اجتماع عدّى ومفيش له سجل حالة تانية خالص:
+         محدش سجّل حضرته، مش إنه جاي. التاريخ من توقيت القاهرة، زي باقي الصفحة. */
+      const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
       const monthRecs = srcList.filter(m => (m.date || '').slice(0, 7) === ym)
-        .map(m => byDate[m.date] || { date: m.date, meeting: m.name || m.meeting || '', status: m.status || 'upcoming' })
+        .map(m => byDate[m.date] || { date: m.date, meeting: m.name || m.meeting || '', status: (m.date || '') < todayIso ? 'unrecorded' : 'upcoming' })
         .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
       const total = monthRecs.length;
       const attended = monthRecs.filter(m => m.status === 'present').length;
@@ -588,7 +591,7 @@
         if (stepsBox) stepsBox.innerHTML = monthRecs.map(m => {
           const d = dateAr(m.date), done = m.status === 'present';
           const lbl = (d.d || '') + ' ' + (d.mo || '');
-          const st = done ? 'حضرت' : (m.status === 'absent' ? 'غبت' : (m.status === 'excused' ? 'مأذون' : (m.status === 'upcoming' ? 'جاي' : '—')));
+          const st = done ? 'حضرت' : (m.status === 'absent' ? 'غبت' : (m.status === 'excused' ? 'مأذون' : (m.status === 'unrecorded' ? 'لم يُسجّل' : (m.status === 'upcoming' ? 'جاي' : '—'))));
           return '<div class="step' + (done ? ' done' : '') + '"><span class="box">' + (done ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>' : '') + '</span><p>' + esc(m.meeting || 'اجتماع') + '<small>' + esc(lbl) + '</small></p><span class="tag' + (done ? '' : ' wait') + '">' + st + '</span></div>';
         }).join('');
         if (cb2) cb2.style.width = Math.round(attended / total * 100) + '%';
