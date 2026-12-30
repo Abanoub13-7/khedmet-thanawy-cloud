@@ -4603,6 +4603,25 @@ export async function runBrowser(opts = {}) {
       };
     });
 
+    /* I517: «فقرات الاجتماع الجديد» بيعدّلها أمين الخدمة بس — settings.segmentTemplate
+       مش في settings_write، فالسيرفر بيرفض حفظ الخادم. الزرار كان ظاهر له. */
+    const segTplState = async (p, asAdmin) => p.evaluate(async adm => {
+      window.KTRole.set(adm ? { role: 'admin', name: 'أمين الخدمة', servantId: '' } : { role: 'servant', name: 'خادم اختبار', servantId: 'SV-UN' });
+      if (typeof window.go === 'function') window.go('settings');
+      await new Promise(r => setTimeout(r, 500));
+      const b = document.getElementById('tplSegmentsBtn');
+      const shown = !!b && b.getBoundingClientRect().height > 0 && getComputedStyle(b).display !== 'none';
+      return { shown, cls: b ? b.className : null };
+    }, asAdmin);
+
+    await step('I517', 'a servant cannot reach the segment-template editor from settings, and an admin still can', async p => {
+      await unBoot(p);
+      const sv = await segTplState(p, false);
+      const adm = await segTplState(p, true);
+      const back = await p.evaluate(() => { window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' }); return true; });
+      return { ok: !sv.shown && adm.shown && back, detail: JSON.stringify({ sv, adm }) };
+    });
+
     await step('I461', 'when the exam time runs out the page submits by itself, with no confirmation and the answers it already has', async () => {
       const res = await studentExamCase(browser, base, { secondsLeft: 2, pick: [[0, 1]], auto: true });
       const a = res.submitAnswers || {};

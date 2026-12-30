@@ -3178,6 +3178,51 @@ export function runStatic({ updateManifest = false } = {}) {
      العرض ده ما بيرجّعش صفوف إلا لما المانح أو الممنوح له دور مفعّل، وبيغفل الجداول اللي
      بقت متاحة بمنح PUBLIC — يعني GRANT TO PUBLIC كان ما بيظهرش في التصدير خالص،
      والمقارنة تبقى حقيقية والبيانات عميا. */
+  /* I516: توكن حقيقي ما ينفعش يتكتب في ملف SQL كقيمة.
+     0037 (311e7cc) شحن توكنات مخدومين حقيقية كـ literals جوّه select، والبوابة ما قالتش
+     كلمة لأنها بتفحص الشكل بس. القاعدة هنا: أي literal بيتاكل كتوكن، وأي literal شكله
+     توكن عشوائي (16–80 من [A-Za-z0-9_-] وفيه رقم وحروف كبيرة وصغيرة)، لازم يبقى عليه
+     علامة اختبار صريحة. القيم الحقيقية ما بتتحطش هنا ولا في أي مكان جديد. */
+  r.check('I516', 'no real token literal can be committed in a .sql file: a token-shaped literal or one passed to a token function must carry an explicit test marker', () => {
+    const MARK = /test|placeholder|not-a-real|dummy|fake|sample|xxxx|<|0000/i;
+    const TOKENISH = /^[A-Za-z0-9_-]{16,80}$/;
+    const looksRandom = lit => TOKENISH.test(lit) && /[0-9]/.test(lit) && /[A-Z]/.test(lit) && /[a-z]/.test(lit);
+    const TOKEN_CALL = /\b(kt_student_home|kt_student_by_token)\s*\(\s*'([^']*)'/g;
+    const LITERAL = /'([^']{16,80})'/g;
+    const scan = (text, label) => {
+      const hits = [];
+      for (const line of text.split('\n')) {
+        const bare = line.replace(/--[^\n]*$/, '');
+        let m;
+        TOKEN_CALL.lastIndex = 0;
+        while ((m = TOKEN_CALL.exec(bare))) {
+          const lit = m[2];
+          if (lit && !MARK.test(lit)) hits.push({ label, why: 'passed to ' + m[1], at: line.trim().slice(0, 60).replace(/[A-Za-z0-9_-]{16,}/g, '<TOK>') });
+        }
+        LITERAL.lastIndex = 0;
+        while ((m = LITERAL.exec(bare))) {
+          const lit = m[1];
+          if (looksRandom(lit) && !MARK.test(lit)) hits.push({ label, why: 'random-shaped literal', at: line.trim().slice(0, 60).replace(/[A-Za-z0-9_-]{16,}/g, '<TOK>') });
+        }
+      }
+      return hits;
+    };
+    const walk = dir => nodeFs.readdirSync(dir, { withFileTypes: true }).flatMap(e => {
+      if (e.name === '.git' || e.name === 'node_modules') return [];
+      const full = nodePath.join(dir, e.name);
+      return e.isDirectory() ? walk(full) : (/\.sql$/.test(e.name) ? [full] : []);
+    });
+    const files = walk(ROOT);
+    const hits = files.flatMap(f => scan(nodeFs.readFileSync(f, 'utf8'), nodePath.relative(ROOT, f)));
+    /* الدليل إن القاعدة بتعض: قيمة عشوائية الشكل من غير علامة لازم تتقبض */
+    const probe = ['Ab3xY9', 'kQ7mZ2', 'pL5nR8'].join('');
+    const selfTest = scan("select '" + probe + "'::text as token", 'self-test');
+    return {
+      ok: hits.length === 0 && selfTest.length === 1 && files.length > 0,
+      detail: JSON.stringify({ sqlFiles: files.length, hits: hits.slice(0, 5), selfTestHits: selfTest.length }),
+    };
+  });
+
   r.check('I513', 'the schema export reads grants from relacl (grantee 0 is PUBLIC), not from information_schema, and carries every section the drift comparison requires', () => {
     const sql = read('tools/gate/schema-export.sql').replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '');
     const usesAcl = /aclexplode\s*\(\s*c\.relacl\s*\)/i.test(sql) || /aclexplode\s*\(\s*[a-z_]*\.relacl\s*\)/i.test(sql);
