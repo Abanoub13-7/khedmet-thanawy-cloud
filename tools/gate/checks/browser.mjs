@@ -4410,6 +4410,14 @@ export async function runBrowser(opts = {}) {
 
     /* شهر كل اجتماعاته ملغية ≠ شهر مفيهوش اجتماعات متسجلة: الجملة الأولى حقيقة،
        والتانية بتقول للمخدوم إن مفيش حاجة اتسجلت وهو عنده اجتماعات اتلغت. */
+    await step('I501', 'a month whose meetings were all cancelled says so, and does not tell the member nothing has been recorded', async () => {
+      const all = await challengeCase(browser, base, true, true, '2026-12-15T12:00:00+02:00');
+      const ok = !all.error && !all.errs.length && all.rows === 0 && all.den === null
+        && /كلها اتلغت/.test(all.emptyText || '') && !/مفيش اجتماعات متسجلة/.test(all.emptyText || '');
+      return { ok, detail: JSON.stringify({ empty: all.emptyText, den: all.den, rows: all.rows, err: all.error, errs: (all.errs || []).slice(0, 2) }) };
+    });
+
+    /* I506: اجتماع عدّى ومفيش له سجل ≠ اجتماع لسه جاي. الاتنين كانوا «جاي». */
     await step('I506', 'a past meeting with no record says so, and only a future meeting is labelled as coming', async () => {
       const r = await challengeCase(browser, base, true, false, '2026-12-15T12:00:00+02:00',
         [{ id: 'W-P', date: '2026-12-08', cancelled: false }, { id: 'W-F', date: '2026-12-22', cancelled: false }]);
