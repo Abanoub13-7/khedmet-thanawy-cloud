@@ -562,6 +562,9 @@
       /* الاجتماع الملغي مش اجتماع يقدر المخدوم يحضره: يطلع من الصفوف ومن المقام،
          وإلا الشريط عمره ما يوصل 100%. */
       const srcList = (HOME && Array.isArray(HOME.monthMeetings)) ? HOME.monthMeetings.filter(m => !m.cancelled) : rec;
+      /* شهر فيه اجتماعات بس كلها اتلغت ≠ شهر مفيهوش اجتماعات متسجلة أصلًا. */
+      const cancelledMonth = (HOME && Array.isArray(HOME.monthMeetings))
+        ? HOME.monthMeetings.filter(m => m.cancelled && (m.date || '').slice(0, 7) === ym).length : 0;
       const byDate = {};
       rec.forEach(m => { if (m.date) byDate[m.date] = m; });
       const monthRecs = srcList.filter(m => (m.date || '').slice(0, 7) === ym)
@@ -575,7 +578,10 @@
       const chH = q('#sec-challenge h3');
       if (chH) chH.innerHTML = chH.innerHTML.replace(/تحدي الأسبوع ده/, 'تحدي الشهر');
       if (total === 0) {
-        if (stepsBox) stepsBox.innerHTML = '<p class="challenge-empty">مفيش اجتماعات متسجلة الشهر ده لسه</p>';
+        /* حالتين مختلفتين، جملتين مختلفتين: «مفيش حاجة اتسجلت» غلط لما الاجتماعات موجودة وملغية. */
+        if (stepsBox) stepsBox.innerHTML = cancelledMonth > 0
+          ? '<p class="challenge-empty">اجتماعات الشهر ده كلها اتلغت</p>'
+          : '<p class="challenge-empty">مفيش اجتماعات متسجلة الشهر ده لسه</p>';
         if (cb2) cb2.style.width = '0%';
         if (cn2) cn2.remove();
       } else {

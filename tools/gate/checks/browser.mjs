@@ -4079,6 +4079,15 @@ export async function runBrowser(opts = {}) {
         fallback: { den: without.den, rows: without.rows, note: without.note, err: without.error } }) };
     });
 
+    /* شهر كل اجتماعاته ملغية ≠ شهر مفيهوش اجتماعات متسجلة: الجملة الأولى حقيقة،
+       والتانية بتقول للمخدوم إن مفيش حاجة اتسجلت وهو عنده اجتماعات اتلغت. */
+    await step('I501', 'a month whose meetings were all cancelled says so, and does not tell the member nothing has been recorded', async () => {
+      const all = await challengeCase(browser, base, true, true);
+      const ok = !all.error && !all.errs.length && all.rows === 0 && all.den === null
+        && /كلها اتلغت/.test(all.emptyText || '') && !/مفيش اجتماعات متسجلة/.test(all.emptyText || '');
+      return { ok, detail: JSON.stringify({ empty: all.emptyText, den: all.den, rows: all.rows, err: all.error, errs: (all.errs || []).slice(0, 2) }) };
+    });
+
     await step('I499', 'the last thing on the member page is never behind the fixed bottom nav: at the bottom of the scroll the footer ends above the bar', async () => {
       const res = await navClearanceCase(browser, base);
       const bad = res.rows.filter(r => r.gap < 1).map(r => r.w + ':' + r.gap);
@@ -4497,7 +4506,7 @@ function countdownCase(browser, base, startTime) {
 /* ---------- I500: عدّاد تحدي الشهر من اجتماعات الشهر مش من السجلات ----------
    العميل لازم يستخدم monthMeetings لما تيجي، ويرجع لسجلات الحضور لما ما تيجيش
    (صفحة قديمة على كاش قديم) بدل ما يرمي. */
-function challengeCase(browser, base, withMonthMeetings) {
+function challengeCase(browser, base, withMonthMeetings, allCancelled) {
   return (async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
     const errs = [];
@@ -4516,6 +4525,7 @@ function challengeCase(browser, base, withMonthMeetings) {
         { id: 'W-4', date: '2026-12-26', cancelled: false },
         { id: 'W-5', date: '2026-12-28', cancelled: true }
       ];
+      if (allCancelled) payload.monthMeetings = payload.monthMeetings.map(m => ({ ...m, cancelled: true }));
     }
     await ctx.route('**/*.supabase.co/**', async route => {
       const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
@@ -4532,6 +4542,10 @@ function challengeCase(browser, base, withMonthMeetings) {
       out.note = await page.evaluate(() => {
         const n = document.querySelector('#sec-challenge .count-note');
         return n ? (n.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      });
+      out.emptyText = await page.evaluate(() => {
+        const e = document.querySelector('#sec-challenge .challenge-empty');
+        return e ? (e.textContent || '').replace(/\s+/g, ' ').trim() : '';
       });
       out.rows = await page.evaluate(() => document.querySelectorAll('#sec-challenge .challenge-steps .step').length);
       out.den = (function () { const m = /من\s*(\d+)/.exec(out.note || ''); return m ? Number(m[1]) : null; })();
