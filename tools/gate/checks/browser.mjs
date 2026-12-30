@@ -1834,36 +1834,53 @@ export async function runBrowser(opts = {}) {
 
     /* I207: «حفظ والخروج» بحفظ فاشل ما تقولش «تم حفظ مكانك» وما تقفلش الجلسة */
     await step('I207', 'pause-and-exit does not announce a save that failed', async p => {
+      /* الفحص كان بيحكم على نص #toast اللحظي، فأي إشعار تاني بيوصل بعده (زي إشعار الطابور
+         لما إعادة محاولة تخلص) بيقلبه أحمر وهو مش بيمتحن الحاجة اللي بيقول عليها. اللي
+         بيهم: نداء «تعذر حفظ مكانك» حصل، وما جاءش بعده «تم حفظ مكانك». فبنسجّل كل
+         الإشعارات من لحظة الدوسة، وبنقرا الزرار وقت الدوسة نفسها مش قبله بـ350ms. */
       const out = await p.evaluate(async () => {
         const wait = ms => new Promise(r => setTimeout(r, ms));
         const guard = new Promise(r => setTimeout(() => r({ timeout: true }), 6000));
         const work = (async () => {
-        const st = window.KTData.state;
-        if (!st.students.some(x => x.id === 'SC3')) st.students.push({ id: 'SC3', name: 'مخدوم تالت', grade: 'أولى ثانوي', active: true, whatsappNumber: '+201011000003' });
-        try { window.go('outreach'); } catch (_) { }
-        await wait(300);
-        const student = st.students.find(x => x.id === 'SC3');
-        window.KTOutreachUI.startSession({ students: [student], template: 'أهلاً {{name}}' }).catch(() => { });
-        await wait(250);
-        const okBtn = document.getElementById('askOk');
-        if (okBtn) okBtn.click();
-        await wait(350);
-        const pause = document.getElementById('osPause');
-        if (!pause) return { setup: false, hasSession: window.KTOutreachUI.hasSession(), toast: (document.getElementById('toast') || {}).textContent || '' };
-        const real = window.trySave;
-        window.trySave = async () => false;
-        pause.click();
-        await wait(400);
-        const toastText = (document.getElementById('toast') || {}).textContent || '';
-        const stillIn = window.KTOutreachUI.hasSession();
-        window.trySave = real;
-        return { setup: true, toastText, stillIn };
+          const st = window.KTData.state;
+          if (!st.students.some(x => x.id === 'SC3')) st.students.push({ id: 'SC3', name: 'مخدوم تالت', grade: 'أولى ثانوي', active: true, whatsappNumber: '+201011000003' });
+          try { window.go('outreach'); } catch (_) { }
+          await wait(300);
+          const student = st.students.find(x => x.id === 'SC3');
+          window.KTOutreachUI.startSession({ students: [student], template: 'أهلاً {{name}}' }).catch(() => { });
+          await wait(250);
+          const okBtn = document.getElementById('askOk');
+          if (okBtn) okBtn.click();
+          await wait(350);
+          if (!document.getElementById('osPause')) return { setup: false, hasSession: window.KTOutreachUI.hasSession(), toast: (document.getElementById('toast') || {}).textContent || '' };
+          const seen = [];
+          const t = document.getElementById('toast');
+          const obs = t ? new MutationObserver(() => { const x = (t.textContent || '').trim(); if (x && seen[seen.length - 1] !== x) seen.push(x); }) : null;
+          if (obs && t) obs.observe(t, { childList: true, characterData: true, subtree: true });
+          const real = window.trySave;
+          window.trySave = async () => false;
+          const pause = document.getElementById('osPause');   /* الزرار وقت الدوسة، مش قبله */
+          const connectedBefore = !!(pause && pause.isConnected);
+          pause.click();
+          const connectedAfter = !!(pause && pause.isConnected);
+          await wait(500);
+          const stillIn = window.KTOutreachUI.hasSession();
+          window.trySave = real;
+          if (obs) obs.disconnect();
+          const iFail = seen.findIndex(x => x.includes('تعذر حفظ مكانك'));
+          const iDone = seen.findIndex(x => x.includes('تم حفظ مكانك'));
+          /* لو الفحص وقع في CI، السطر ده هو اللي بيجاوب: هل الضغطة وصلت للهاندلر أصلًا
+             (الزرار لسه متصل والنص جه) ولا الضغطة اتلغت في إعادة رسم (الزرار بقى منفصل)؟ */
+          return { setup: true, seen, stillIn, announced: iFail >= 0, doneAfter: iFail >= 0 && iDone > iFail,
+            connectedBefore, connectedAfter, after: seen.slice(iFail >= 0 ? iFail : 0).map(x => String(x).slice(0, 40)) };
         })();
         return Promise.race([work, guard]);
       });
       return {
-        ok: out.setup === true && out.toastText.includes('تعذر حفظ مكانك') && !out.toastText.includes('تم حفظ مكانك') && out.stillIn === true,
-        detail: JSON.stringify({ setup: out.setup, toast: (out.toastText || out.toast || '').slice(0, 80), stillIn: out.stillIn }),
+        ok: out.setup === true && out.announced === true && out.doneAfter === false && out.stillIn === true,
+        detail: JSON.stringify({ setup: out.setup, announced: out.announced, doneAfter: out.doneAfter, stillIn: out.stillIn,
+          connectedBefore: out.connectedBefore, connectedAfter: out.connectedAfter,
+          after: (out.after || []).slice(0, 4), toasts: (out.seen || []).slice(-3).map(x => String(x).slice(0, 60)), timeout: out.timeout || false }),
       };
     });
 
