@@ -4070,6 +4070,15 @@ export async function runBrowser(opts = {}) {
        فتترسم «انت خلّصت الامتحان ده قبل كده» فوق محاولة شغالة. الفحص بيضغط مرتين
        قبل أي رد من السيرفر وبيعدّ النداءات: لازم نداء واحد، والأسئلة تظهر، ومفيش
        رسالة «خلّصت» فوق المحاولة. */
+    await step('I500', 'the monthly challenge counts the month\'s meetings from monthMeetings, and falls back to the member records when the server does not send it', async () => {
+      const withMM = await challengeCase(browser, base, true);
+      const without = await challengeCase(browser, base, false);
+      const ok = !withMM.error && !withMM.errs.length && withMM.den === 5 && withMM.rows === 5
+        && !without.error && !without.errs.length && without.den === 3 && without.rows === 3;
+      return { ok, detail: JSON.stringify({ withMonthMeetings: { den: withMM.den, rows: withMM.rows, note: withMM.note, err: withMM.error },
+        fallback: { den: without.den, rows: without.rows, note: without.note, err: without.error } }) };
+    });
+
     await step('I499', 'the last thing on the member page is never behind the fixed bottom nav: at the bottom of the scroll the footer ends above the bar', async () => {
       const res = await navClearanceCase(browser, base);
       const bad = res.rows.filter(r => r.gap < 1).map(r => r.w + ':' + r.gap);
@@ -4479,6 +4488,53 @@ function countdownCase(browser, base, startTime) {
         const after = await page.$$eval('.count-card .count-box b, .stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
         out.before = before; out.after = after; out.ticked = before !== after;
       }
+    } catch (e) { out.error = String(e && e.message || e); }
+    try { await ctx.close(); } catch { /* ignore */ }
+    return out;
+  })();
+}
+
+/* ---------- I500: عدّاد تحدي الشهر من اجتماعات الشهر مش من السجلات ----------
+   العميل لازم يستخدم monthMeetings لما تيجي، ويرجع لسجلات الحضور لما ما تيجيش
+   (صفحة قديمة على كاش قديم) بدل ما يرمي. */
+function challengeCase(browser, base, withMonthMeetings) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const errs = [];
+    const rec = [
+      { date: '2026-12-05', meeting: 'اجتماع', status: 'present' },
+      { date: '2026-12-12', meeting: 'اجتماع', status: 'absent' },
+      { date: '2026-12-19', meeting: 'اجتماع', status: 'present' }
+    ];
+    const payload = { name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
+      attendance: { present: 2, absent: 1, excused: 0, recent: rec }, exams: [], results: [], next: null };
+    if (withMonthMeetings) {
+      payload.monthMeetings = [
+        { id: 'W-1', date: '2026-12-05', cancelled: false },
+        { id: 'W-2', date: '2026-12-12', cancelled: false },
+        { id: 'W-3', date: '2026-12-19', cancelled: false },
+        { id: 'W-4', date: '2026-12-26', cancelled: false },
+        { id: 'W-5', date: '2026-12-28', cancelled: true }
+      ];
+    }
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
+      await route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify(name === 'kt_exam_active' ? { active: [] } : payload) });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    const out = { errs };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('.stu-v2 .flip', { timeout: 10000 });
+      await page.waitForTimeout(400);
+      out.note = await page.evaluate(() => {
+        const n = document.querySelector('#sec-challenge .count-note');
+        return n ? (n.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      });
+      out.rows = await page.evaluate(() => document.querySelectorAll('#sec-challenge .challenge-steps .step').length);
+      out.den = (function () { const m = /من\s*(\d+)/.exec(out.note || ''); return m ? Number(m[1]) : null; })();
     } catch (e) { out.error = String(e && e.message || e); }
     try { await ctx.close(); } catch { /* ignore */ }
     return out;

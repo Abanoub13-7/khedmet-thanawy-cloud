@@ -167,7 +167,7 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 
 /* المحتوى */
 .stu-v2 .content{position:relative;max-width:520px;margin:0 auto;padding:16px 16px 22px;
-  display:flex;flex-direction:column;gap:14px}}
+  display:flex;flex-direction:column;gap:14px}
 .stu-v2 .content::before{content:"";position:absolute;inset:0;opacity:.045;pointer-events:none;
   background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56' viewBox='0 0 56 56'%3E%3Cg fill='none' stroke='%2314305F' stroke-width='1.4'%3E%3Cpath d='M28 12v32M12 28h32'/%3E%3Cpath d='M28 4l5 5-5 5-5-5zM28 42l5 5-5 5-5-5zM4 28l5-5 5 5-5 5zM42 28l5-5 5 5-5 5z'/%3E%3C/g%3E%3C/svg%3E")}
 .stu-v2 .content > *{position:relative;min-width:0}
@@ -255,7 +255,6 @@ body.ex-run .ex-q, body.ex-run .ex-top { -webkit-user-select: none; user-select:
 .stu-v2 .back-row b.gold{color:var(--gold2)}
 .stu-v2 .back-row b .ltr{direction:ltr;display:inline-block;font-variant-numeric:tabular-nums}
 .stu-v2 .back-foot{margin-top:auto;display:flex;align-items:center;gap:12px;position:relative;z-index:2;padding-top:8px}
-  display:grid;grid-template-columns:repeat(5,1fr);gap:2px}
 .stu-v2 .back-foot p{font-size:12px;color:#E3E9F4;line-height:1.5;margin:0}
 .stu-v2 .back-foot b{color:var(--gold2)}
 @media (max-width:359px){

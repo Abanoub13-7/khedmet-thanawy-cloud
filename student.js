@@ -507,8 +507,10 @@
       ex.setAttribute('data-state', st.k);
       /* الظرف يفضل مقفول بختمه لحد ما المخدوم يدوس «افتح الامتحان» بنفسه:
          دي فكرة التصميم المعتمد وخطوة الحماية من البدء بضغطة غلط. */
-      set('#examBadgeText', stLbl[0]);
-      const badge = q('#examBadge'); if (badge) badge.className = 'live-badge ' + stLbl[1];
+      /* في حالة «مفيش امتحان» الشريحة بتتشال: العنوان لوحده بيقولها، وجملة واحدة معناها جملة واحدة */
+      const badge = q('#examBadge');
+      if (st.k === 'none') { if (badge) badge.remove(); }
+      else { set('#examBadgeText', stLbl[0]); if (badge) badge.className = 'live-badge ' + stLbl[1]; }
       const title = (st.k === 'open' && open[0]) ? open[0].title : (run ? run.title : (st.k === 'soon' && upcoming[0] ? (upcoming[0].title || 'امتحان') : ''));
       set('#examName', title || 'مفيش امتحان دلوقتي');
       const line = q('#examStatusLine');
