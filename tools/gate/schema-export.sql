@@ -51,15 +51,25 @@ select json_build_object(
     join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public'
   ),
+  /* Grants are read from relacl, not from information_schema.role_table_grants.
+     That view only shows rows where the grantor or grantee is a currently enabled role,
+     and it omits tables made accessible through a grant to PUBLIC — so a GRANT TO PUBLIC
+     simply never appeared in the export and the comparison had nothing to compare.
+     In an ACL, grantee 0 IS PUBLIC. */
   'grants', (
     select coalesce(json_object_agg(tbl, roles), '{}'::json)
     from (
-      select table_name as tbl,
-             json_agg(distinct lower(grantee) order by lower(grantee)) as roles
-      from information_schema.role_table_grants
-      where table_schema = 'public'
-        and lower(grantee) in ('anon', 'authenticated', 'service_role', 'public')
-      group by table_name
+      select c.relname as tbl,
+             json_agg(distinct x.r order by x.r) as roles
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      cross join lateral (
+        select case when a.grantee = 0 then 'public' else lower(coalesce(pg_get_userbyid(a.grantee), 'unknown')) end as r
+        from aclexplode(c.relacl) a
+      ) x
+      where n.nspname = 'public' and c.relkind = 'r'
+        and x.r in ('anon', 'authenticated', 'service_role', 'public')
+      group by c.relname
     ) g
   ),
   /* Privilege by privilege, not just "this role has something here": a table that
@@ -75,14 +85,20 @@ select json_build_object(
     where n.nspname = 'public' and c.relkind in ('r', 'p', 'v', 'm', 'f')
       and has_table_privilege(r.role, c.oid, 'MAINTAIN')
   ),
+  /* نفس المصدر ونفس السبب: aclexplode على relacl، وPUBLIC هو grantee = 0 */
   'grants_detail', (
     select coalesce(json_object_agg(k, privs), '{}'::json)
     from (
-      select table_name || '|' || lower(grantee) as k,
-             json_agg(distinct privilege_type order by privilege_type) as privs
-      from information_schema.role_table_grants
-      where table_schema = 'public'
-        and lower(grantee) in ('anon', 'authenticated', 'service_role', 'public')
+      select c.relname || '|' || x.r as k,
+             json_agg(distinct a.privilege_type order by a.privilege_type) as privs
+      from pg_class c
+      join pg_namespace n on n.oid = c.relnamespace
+      cross join lateral aclexplode(c.relacl) a
+      cross join lateral (
+        select case when a.grantee = 0 then 'public' else lower(coalesce(pg_get_userbyid(a.grantee), 'unknown')) end as r
+      ) x
+      where n.nspname = 'public' and c.relkind = 'r'
+        and x.r in ('anon', 'authenticated', 'service_role', 'public')
       group by 1
     ) gd
   )

@@ -3174,6 +3174,23 @@ export function runStatic({ updateManifest = false } = {}) {
      overload شرعي ما يعملش أحمر كاذب، والمقارنة بتضغط المسافات عشان إعادة تصدير
      بيتغيّر فيها التنسيق بس ما تعملش أحمر كاذب. التوقيع نفسه بيتقارن كمان، عشان
      مايجريشن بيشيل پارامتر والجسم زي ما هو ما يعدّيش. */
+  /* I513: التصدير لازم يقرا المنح من relacl، مش من information_schema.role_table_grants.
+     العرض ده ما بيرجّعش صفوف إلا لما المانح أو الممنوح له دور مفعّل، وبيغفل الجداول اللي
+     بقت متاحة بمنح PUBLIC — يعني GRANT TO PUBLIC كان ما بيظهرش في التصدير خالص،
+     والمقارنة تبقى حقيقية والبيانات عميا. */
+  r.check('I513', 'the schema export reads grants from relacl (grantee 0 is PUBLIC), not from information_schema, and carries every section the drift comparison requires', () => {
+    const sql = read('tools/gate/schema-export.sql').replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '');
+    const usesAcl = /aclexplode\s*\(\s*c\.relacl\s*\)/i.test(sql) || /aclexplode\s*\(\s*[a-z_]*\.relacl\s*\)/i.test(sql);
+    const grantsFromView = /'grants'[\s\S]{0,400}?role_table_grants/i.test(sql) || /'grants_detail'[\s\S]{0,500}?role_table_grants/i.test(sql);
+    const sections = ['tables', 'rls', 'policies', 'grants', 'grants_detail', 'maintain'];
+    const missing = sections.filter(k => !new RegExp("'" + k + "'").test(sql));
+    const publicNote = /grantee\s*=\s*0/.test(sql);
+    return {
+      ok: usesAcl && !grantsFromView && missing.length === 0 && publicNote,
+      detail: JSON.stringify({ usesAcl, grantsFromView, missing, publicNote }),
+    };
+  });
+
   r.check('I431', 'the mirror in supabase/schema.sql follows the migration chain (it does not prove it matches production)', () => {
     const stripComments = sql => sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '');
     const collapse = s => String(s).replace(/\s+/g, ' ').trim();
