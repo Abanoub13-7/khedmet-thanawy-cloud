@@ -4563,6 +4563,8 @@ export async function runBrowser(opts = {}) {
       });
       window.KTRole.set(adm ? { role: 'admin', name: 'أمين الخدمة', servantId: '' } : { role: 'servant', name: 'خادم اختبار', servantId: 'SV-OTHER' });
       /* الطريق الحقيقي: plan.js بيتحمّل وقت الحاجة زي openPlanLazy ما بيعمل */
+      /* شريط التبويبات ممكن يكون متساب من فحص قبله: نمسحه عشان نقيس الشريط اللي إحنا فتحناه */
+      document.querySelectorAll('.meeting-tabs').forEach(n => n.remove());
       if (window.KTLoad && window.KTLoad.need) { try { await window.KTLoad.need('plans'); } catch (e) { /* الشبكة في الهارنس */ } }
       if (typeof window.go === 'function') window.go('plans');
       if (typeof window.openPlan === 'function') window.openPlan('M-DIST-1');
