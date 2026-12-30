@@ -1499,7 +1499,8 @@ export function runStatic({ updateManifest = false } = {}) {
 
     r.check('I488', 'the exam card has the four approved states, its exact copy, and no button in the empty state', () => {
       const copy = {
-        empty: /مفيش امتحان متاح دلوقتي — هنعرفك هنا أول ما ينزل امتحان جديد/.test(stu),
+        /* الحالة الفاضية بقت جملة واحدة بقرار المالك: العنوان بيقولها، ومفيش سطر تاني */
+        empty: /'مفيش امتحان دلوقتي'/.test(stu) && !/هنعرفك هنا أول ما ينزل امتحان جديد/.test(stu),
         running: /الامتحان مفتوح، وفاضل على قفله/.test(stu),
         closing: /خد بالك، فاضل على قفل الامتحان/.test(stu),
         soon: /الامتحان هيفتح /.test(stu)
@@ -1511,7 +1512,8 @@ export function runStatic({ updateManifest = false } = {}) {
          فالضمان بقى «اتشال قبل الرسم» — والفحص بيطلب الحالتين: الزرار بيتشال،
          ونص الحالة الفاضية بيتكتب في نفس الفرع. */
       const emptyNoButton = /if \(st\.k === 'none'\) btn\.remove\(\);/.test(stu)
-        && /if \(st\.k === 'none'\) \{\s*if \(line\) line\.textContent = 'مفيش امتحان متاح دلوقتي/.test(stu);
+        && /if \(st\.k === 'none'\) \{[\s\S]{0,220}?if \(line\) line\.remove\(\);/.test(stu)
+        && /if \(meta && st\.k === 'none'\) \{ meta\.remove\(\); \}/.test(stu);
       const ok = copy.empty && copy.running && copy.closing && copy.soon && soonNoStart && threshold && emptyNoButton;
       return { ok, detail: JSON.stringify({ copy, soonNoStart, threshold, emptyNoButton }) };
     });
