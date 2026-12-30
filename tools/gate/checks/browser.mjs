@@ -4495,6 +4495,8 @@ export async function runBrowser(opts = {}) {
         rows: document.querySelectorAll('#attendanceRoster [data-sid]').length,
         noteBeforeLock: !!(note && lock && (note.compareDocumentPosition(lock) & Node.DOCUMENT_POSITION_FOLLOWING)),
         qrVisible: vis(document.getElementById('qrScanBtn')),
+        dialVisible: vis(document.getElementById('attProg')),
+        dialText: (document.getElementById('attProg') || {}).innerText || '',
       };
     }, id);
 
@@ -4504,7 +4506,7 @@ export async function runBrowser(opts = {}) {
       const r = await unState(p, id);
       return {
         ok: r.noteVisible && /مش متوزّع/.test(r.noteText) && !r.summaryVisible && !r.searchVisible
-          && !r.toolbarVisible && !r.selectBarVisible && !r.saveVisible && !r.qrVisible
+          && !r.toolbarVisible && !r.selectBarVisible && !r.saveVisible && !r.qrVisible && !r.dialVisible
           && r.rows === 0 && r.noteBeforeLock,
         detail: JSON.stringify(r),
       };

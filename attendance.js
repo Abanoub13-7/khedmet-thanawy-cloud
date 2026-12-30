@@ -242,7 +242,9 @@
     }
     /* مسح QR كمان: القارئ بيسجّل حضور الاجتماع الحالي، وqr-attendance بيرفض
        بنفس الجملة (reason: 'noscope') — يعني زرار بيعرض شغل السيرفر بيرفضه. */
-    const hide = ['.form-grid', '#attSummary', '#attScopeNote', '#attDraftNote', '.att-search', '.attendance-toolbar', '.att-select-bar', '#attApplyRow', '#attendanceRoster', '.save-row'];
+    /* #attProg هي كارت «لا يوجد مخدومون في هذا الكشف» بدايرة 0% و«تم التسجيل» —
+       أوضح حاجة في الشاشة على إن التطبيق سجّل حاجة والخادم جاب صفر. */
+    const hide = ['.form-grid', '#attProg', '#attSummary', '#attScopeNote', '#attDraftNote', '.att-search', '.attendance-toolbar', '.att-select-bar', '#attApplyRow', '#attendanceRoster', '.save-row'];
     hide.forEach(sel => { const el = document.querySelector('#attendancePanel ' + sel); if (!el) return; if (un) el.hidden = true; else if (sel !== '#attScopeNote' && sel !== '#attDraftNote' && sel !== '#attApplyRow') el.hidden = false; });
     const qr = $('qrScanBtn');
     if (qr) qr.hidden = un;
