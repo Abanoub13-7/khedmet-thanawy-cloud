@@ -4148,10 +4148,10 @@ export async function runBrowser(opts = {}) {
       const navOk = res.rows.length > 0 && res.rows.every(r => r.w >= 900 ? r.navPos === 'sticky' : r.navPos === 'fixed');
       const bannerOk = wide.every(r => r.cardW <= 560);
       const rowsOk = wide.every(r => r.rowsFull);
-      /* GAP-01: كل صف بيوصل الحدين، وفوق 900 صف واحد على الأقل فيه كارتين. */
-      const spanOk = res.rows.length > 0 && res.rows.every(r => r.rowsSpan === true);
+      /* GAP-01: فوق 900 اتحاد كل الكروت بيوصل الحدين، وفيه صف بكارتين على الأقل. */
+      const spanOk = res.rows.length > 0 && res.rows.every(r => r.gridSpan === true);
       const twoUpOk = res.rows.filter(r => r.w >= 900).every(r => (r.rowGroups || []).some(g => g.n >= 2));
-      const openRows = res.rows.filter(r => r.rowsSpan !== true).map(r => r.w + ':' + JSON.stringify((r.rowGroups || []).filter(g => g.gapL > 1 || g.gapR > 1)));
+      const openRows = res.rows.filter(r => r.gridSpan !== true).map(r => r.w + ': L' + r.gridGapL + ' R' + r.gridGapR);
       return { ok: !res.error && !res.errs.length && overflow.length === 0 && cardOk && barsOk && navOk && bannerOk && rowsOk && spanOk && twoUpOk,
         detail: JSON.stringify({ overflow, cardOk, barsOk, navOk, bannerOk, rowsOk, spanOk, twoUpOk, openRows, error: res.error, rows: res.rows.map(r => ({ w: r.w, rowGroups: r.rowGroups })) }) };
     });
@@ -4517,10 +4517,11 @@ function responsiveCase(browser, base) {
             const a = rs[i], c = rs[k];
             if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) overlap = true;
           }
-          /* GAP-01: الصف مش بس «الكروت جوه الحدود ومش متقاطعة». الصف لازم يوصل
-             الحدين: اتحاد حدود الكروت في نفس الصف بيمسك innerL..innerR، وإلا يبقى
-             فيه كارت لوحده ونص الصف فاضي. وفوق 900 لازم صف واحد على الأقل فيه
-             كارتين، عشان الواسع ما يبقاش عمود واحد في نص أبيض. */
+          /* GAP-01: الشبكة كلها مش بس «الكروت جوه الحدود ومش متقاطعة». اتحاد صناديق
+             الكروت كلها (مش صف صف) لازم يوصل innerL..innerR، وفوق 900 لازم يبقى فيه
+             صف واحد على الأقل فيه كارتين جنب بعض. الاتنين مع بعض هما اللي بيمسكوا
+             «الشبكة انهارت لعمود واحد في نص أبيض». صف بكارت واحد جانب كارت طويل
+             شريكه مش عيب، فمفيش شرط على الصف لوحده. */
           const groups = [];
           for (const it of rs.slice().sort((a, b) => a.top - b.top)) {
             const h = it.bottom - it.top;
@@ -4530,9 +4531,11 @@ function responsiveCase(browser, base) {
           }
           const rowGroups = groups.map(g => ({ n: g.n, left: Math.round(g.left), right: Math.round(g.right),
             gapL: Math.round(g.left - innerL), gapR: Math.round(innerR - g.right) }));
-          const rowsSpan = rowGroups.length > 0 && rowGroups.every(g => g.gapL <= 1 && g.gapR <= 1);
+          const gridLeft = rs.length ? Math.min.apply(null, rs.map(r => r.left)) : 0;
+          const gridRight = rs.length ? Math.max.apply(null, rs.map(r => r.right)) : 0;
+          const gridSpan = rs.length > 0 && gridLeft <= innerL + 1 && gridRight >= innerR - 1;
           const rowsFull = inside && !overlap;
-              return { rowsFull, rowGroups, rowsSpan };
+              return { rowsFull, rowGroups, gridSpan, gridGapL: Math.round(gridLeft - innerL), gridGapR: Math.round(innerR - gridRight) };
             })() };
         }));
       }
