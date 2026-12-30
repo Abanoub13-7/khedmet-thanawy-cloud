@@ -555,8 +555,10 @@
        الصفوف هي اجتماعات الشهر نفسها بتاريخها وحضورها، والعدّاد من الحضور الحقيقي. */
     const chSec = q('#sec-challenge');
     if (chSec) {
-      const todayM = new Date();
-      const ym = todayM.getFullYear() + '-' + String(todayM.getMonth() + 1).padStart(2, '0');
+      /* الشهر من يوم القاهرة، زي باقي الصفحة — مش من ساعة الجهاز: تليفون في منطقة تانية
+         بيفتح يناير والسيرفر لسه في ديسمبر (أو العكس) عند نص الليل. */
+      const todayIsoCairo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const ym = todayIsoCairo.slice(0, 7);
       /* المصدر: HOME.monthMeetings لو السيرفر بيرجّعه (اجتماعات الشهر الحقيقية)،
          وإلا سجلات الحضور بتاعت المخدوم — وساعتها الرقم ده سجلات مش اجتماعات. */
       /* الاجتماع الملغي مش اجتماع يقدر المخدوم يحضره: يطلع من الصفوف ومن المقام،
@@ -569,7 +571,7 @@
       rec.forEach(m => { if (m.date) byDate[m.date] = m; });
       /* «جاي» معناها الاجتماع لسه مجاش. اجتماع عدّى ومفيش له سجل حالة تانية خالص:
          محدش سجّل حضرته، مش إنه جاي. التاريخ من توقيت القاهرة، زي باقي الصفحة. */
-      const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const todayIso = todayIsoCairo;
       /* السيرفر بيبعت آخر 8 سجلات بس (limit 8 في kt__student_home_base). لو الشهر فيه
          اجتماعات أقدم من أقدم سجل وصلنا، فإحنا مش عارفين حالتها: ما نقولش «لم يُسجّل»
          على حاجة يمكن اتحضرت، وما نعدّهاش في العدّاد كأنها غياب. */
@@ -606,8 +608,11 @@
           return '<div class="step' + (done ? ' done' : '') + '"><span class="box">' + (done ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>' : '') + '</span><p>' + esc(m.meeting || 'اجتماع') + '<small>' + esc(lbl) + '</small></p><span class="tag' + (done ? '' : ' wait') + '">' + st + '</span></div>';
         }).join('');
         if (cb2) cb2.style.width = Math.round(attended / total * 100) + '%';
+        /* السطر ده بيظهر لما الشهر المعروض نفسه فيه صف مجهول — مش لمجرد إن العضو عنده 8 سجلات،
+           وإلا يبقى أثاث دايم على الكارت وهو بيشرح حاجة مش موجودة. */
+        const hasUnknown = monthRecs.some(m => m.status === 'unknown');
         if (cn2) cn2.innerHTML = 'حضرت <b>' + attended + ' من ' + total + '</b> اجتماعات الشهر'
-          + (unknownBefore ? ' <small>(فيه اجتماعات أقدم من آخر 8 سجلات، حالتها مش معروفة)</small>' : '');
+          + (hasUnknown ? ' <small>(فيه اجتماعات أقدم من آخر 8 سجلات، حالتها مش معروفة)</small>' : '');
       }
     }
     /* التقويم */

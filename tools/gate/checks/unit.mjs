@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import * as fs from 'node:fs';
 import vm from 'node:vm';
+import { execFileSync } from 'node:child_process';
 import { ROOT, read, exists, createRun, makeSandbox, load, makeFakeDB, eq, truthy, falsy, contains, near } from '../lib/harness.mjs';
 
 const GRADES = ['أولى ثانوي', 'تانية ثانوي', 'تالتة ثانوي'];
@@ -37,6 +38,29 @@ function meeting(over = {}) {
 
 export async function runUnit() {
   const r = createRun('L2 unit');
+
+  /* I505: منح PUBLIC في الإنتاج وبس كان بيعدّي المقارنة وهو أوسع منح على الجدول.
+     الفحص بيشغّل سكربت الانحراف على تصديرين مصطنعين: واحد فيه PUBLIC على جدول والتاني لأ.
+     لازم يقول الأول ويقولش التاني — من غير الاتنين الفحص بيعدّي وهو مش بيميّز حاجة. */
+  r.check('I505', 'the drift comparison reports a PUBLIC grant that exists only in production, and stays quiet when it does not', () => {
+    const dir = fs.mkdtempSync('/tmp/kt-drift-');
+    const base = { functions: {}, triggers: {}, tables: ['kt_students'], rls: { kt_students: true }, policies: {}, maintain: [] };
+    const withPublic = Object.assign({}, base, { grants: { kt_students: ['authenticated', 'public'] }, grants_detail: { 'kt_students:authenticated': ['SELECT'] } });
+    const without = Object.assign({}, base, { grants: { kt_students: ['authenticated'] }, grants_detail: { 'kt_students:authenticated': ['SELECT'] } });
+    const run = (name, data) => {
+      const fx = dir + '/' + name + '.json';
+      fs.writeFileSync(fx, JSON.stringify(data));
+      try { return { out: execFileSync('node', ['tools/gate/check-schema-drift.mjs', fx], { cwd: ROOT, encoding: 'utf8' }), status: 0 }; }
+      catch (e) { return { out: String((e && e.stdout) || '') + String((e && e.stderr) || ''), status: (e && e.status) || 1 }; }
+    };
+    const a = run('with-public', withPublic);
+    const b = run('without-public', without);
+    const line = /DRIFT grant: kt_students production grants public, the repo does not/;
+    /* الخروج غير الصفري مش دليل: التصدير المصطنع بيفشل على اختلافات تانية كتير، فالفارق
+       الحقيقي هو السطر نفسه — موجود في الأول، غايب في التاني. */
+    const ok = line.test(a.out) && !line.test(b.out);
+    return { ok, detail: JSON.stringify({ withPublic: { found: line.test(a.out), status: a.status }, withoutPublic: { found: line.test(b.out), status: b.status } }) };
+  });
 
   /* ==================== مفيش توليد رموز ولا حفظ على فتح التطبيق (I348–I349)
      كان فيه مستمع kt:ready بيولّد رمز كارنيه لأي مخدوم رمزه مش بالشكل المتوقع، وبعدها

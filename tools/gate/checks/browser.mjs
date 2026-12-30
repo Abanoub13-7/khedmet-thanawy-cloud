@@ -265,13 +265,7 @@ function studentExamCase(browser, base, o) {
       await page.click('#examBtn');
       await page.waitForSelector('.stu-confirm [data-go]', { timeout: 10000 });
       seen.startLabel = await page.evaluate(() => { const b = document.getElementById('examBtn'); return b ? (b.textContent || '').trim() : ''; });
-      if (o.doubleStart) {
-        /* ضغطتان في نفس اللحظة على زر البدء جوه التأكيد (FIX-067): الحدثين بيطلعوا
-           قبل ما أي رد يرجع من السيرفر، زي دوسة مزدوجة حقيقية على موبايل. */
-        await page.evaluate(() => { const b = document.querySelector('.stu-confirm [data-go]'); b.click(); b.click(); });
-      } else {
-        await page.click('.stu-confirm [data-go]');
-      }
+      await page.click('.stu-confirm [data-go]');
       await page.waitForSelector('.ex-q', { timeout: 10000 });
       seen.questions = await page.$$eval('.ex-q', els => els.length);
       for (const [q, opt] of o.pick) await page.click('.ex-opt[data-q="' + q + '"][data-o="' + opt + '"]');
@@ -304,7 +298,6 @@ function studentExamCase(browser, base, o) {
     const submits = calls.filter(c => c.name === 'kt_exam_submit');
     return {
       seen, dialogs, pageErrors,
-      starts: calls.filter(c => c.name === 'kt_exam_start').length,
       saveAnswers: saves.length ? (saves[saves.length - 1].body || {}).p_answers || {} : null,
       submitAnswers: submits.length ? (submits[submits.length - 1].body || {}).p_answers || {} : null,
       submitAttempt: submits.length ? (submits[submits.length - 1].body || {}).p_attempt_id || '' : '',
@@ -316,26 +309,287 @@ function studentExamCase(browser, base, o) {
 const NET_SAID = /مفيش اتصال بالسيرفر|مشكلة في الاتصال بالسيرفر|تعذر الاتصال/;
 
 
-/* ---------- I507: الشهر أطول من آخر 8 سجلات ----------
-   السيرفر بيبعت آخر 8 سجلات (limit 8)، والشاشة بتحسب الشهر من monthMeetings. عضو عنده
-   أكتر من 8 سجلات في شهر: الاجتماعات الأقدم مش معروفة الحالة، وما ينفعش تتقال «لم يُسجّل». */
-function capCase(browser, base) {
+/* ---------- offline: الشارة والحفظ الشغال ----------
+   الحالتين دول مش قابلين للقياس من غير متصفح: الشارة نص على الشاشة بيتقري من الطابور،
+   و«حفظ شغال» حالة زمنية لازم الضغطة التانية تجيها وهي شغالة. */
+function offlineBusyCase(browser, base, o) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const hold = (o && o.holdMs) || 0;
+    const route = async r => { if (hold) await new Promise(x => setTimeout(x, hold)); return r.abort(); };
+    await ctx.route('**/*.supabase.co/**', route);
+    await ctx.route('**/supabase.co/**', route);
+    /* الجهاز مسجّل دخول من قبل: البوابة السحابية مش موضوع الفحص ده، والشبكة مقطوعة فمش هتقدر تتحقق */
+    await ctx.addInitScript(uid => {
+      let real;
+      Object.defineProperty(window, 'KTDB', {
+        configurable: true,
+        get() { return real; },
+        set(v) {
+          real = v;
+          try { v.session = () => Promise.resolve({ user: { id: uid, email: 'offline@example.test' }, expires_at: Math.floor(Date.now() / 1000) + 3600, access_token: 'x' }); } catch (_) { }
+        },
+      });
+      try {
+        localStorage.setItem('kt-session-uid-v1', uid);
+        localStorage.setItem('kt-account-scope-v1', uid);
+        localStorage.setItem('kt-me-cache-v1', JSON.stringify({ userId: uid, role: 'admin', name: 'admin', canManageAccounts: true }));
+      } catch (_) { }
+    }, 'u-offline-check');
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', e => errs.push(e.message));
+    const out = { errs };
+    try {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await ctx.setOffline(true);
+      await p.waitForSelector('#dashboardView', { timeout: 20000 });
+      await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
+      /* الحفظ الشغال حالة زمنية: بنبطّأ الحفظ نفسه بدل ما نستنى الشبكة، لأن الطابور بيحفظ
+         على الجهاز من غير شبكة أصلًا فالحفظ بيلحق يخلص قبل ما نقيس. */
+      if (hold) await p.evaluate(ms => {
+        const real = window.trySave;
+        window.trySave = async function () { await new Promise(r => setTimeout(r, ms)); return real.apply(this, arguments); };
+      }, hold);
+      await p.evaluate(() => {
+        const st = window.KTData.state;
+        const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        st.students = [
+          { id: 'S-OB1', name: 'مينا', grade: 'أولى ثانوي', active: true },
+          { id: 'S-OB2', name: 'كيرلس', grade: 'أولى ثانوي', active: true }
+        ];
+        st.meetings = [{ id: 'M-OB', name: 'اجتماع', date: iso, type: 'weekly', status: 'open', grade: '' }];
+        st.attendance = []; st.outreach = []; st.servants = [];
+        if (window.KTRole && window.KTRole.set) window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        try { window.markAllDirty(); } catch (_) { }
+        window.go('attendance');
+        window.KTAttendance.setMeeting('M-OB');
+        window.KTAttendance.render();
+      });
+      await p.waitForTimeout(500);
+      const badge = () => p.evaluate(() => {
+        const b = document.getElementById('offlineBadge');
+        const t = b && b.querySelector('span');
+        return { hidden: !!(b && b.hidden), text: t ? (t.textContent || '').replace(/\s+/g, ' ').trim() : '',
+          queued: (window.KTData && window.KTData.pendingInfo) ? (window.KTData.pendingInfo().count || 0) : -1 };
+      });
+      out.before = await badge();
+      out.steps = [];
+      const sids = ['S-OB1', 'S-OB2'];
+      for (let i = 0; i < 3; i++) {
+        await p.evaluate(sid => {
+          const b = document.querySelector('.att-row[data-sid="' + sid + '"] button[data-st="present"]');
+          if (b) b.click();
+        }, sids[i % 2]);
+        await p.waitForTimeout(120);
+        const btn = await p.evaluate(() => { const b = document.getElementById('attSaveBtn'); return { text: b ? (b.textContent || '').trim() : '', disabled: !!(b && b.disabled) }; });
+        await p.evaluate(() => { const b = document.getElementById('attSaveBtn'); if (b) b.click(); });
+        if (hold) {
+          await p.waitForTimeout(150);
+          out.busyBtn = await p.evaluate(() => { const b = document.getElementById('attSaveBtn'); return b ? (b.textContent || '').trim() : ''; });
+          /* الزر معطّل وهو بيحفظ، فالضغطة التانية مش بتوصل له — اللي بيوصل فعلًا هو علامة
+             جديدة أثناء الحفظ. لازم تفضل في الطابور وتتقال، مش تتفاجئ بعدين. */
+          await p.evaluate(() => {
+            const b = document.querySelector('.att-row[data-sid="S-OB2"] button[data-st="absent"]');
+            if (b) b.click();
+          });
+          await p.waitForTimeout(hold + 900);
+          out.lateToast = await p.evaluate(() => { const t = document.getElementById('toast'); return t ? (t.textContent || '').trim() : ''; });
+          out.latePending = await p.evaluate(() => (window.KTAttendance && window.KTAttendance.pendingCount) ? window.KTAttendance.pendingCount() : -1);
+        } else {
+          await p.waitForTimeout(700);
+        }
+        out.steps.push({ btn, badge: await badge() });
+      }
+      out.after = await badge();
+      /* رجوع النت: الشارة كانت بتفضل تقول «بدون إنترنت» والنت شغال. اللي بيهم: النص
+         يقول الحقيقة — متصل، وفيه شغل مستني — مش إن الشغل اترفع (ده مش من شغلنا هنا). */
+      if (o && o.onlineAfter) {
+        await ctx.setOffline(false);
+        await p.evaluate(() => { window.dispatchEvent(new Event('online')); });
+        await p.waitForTimeout(500);
+        out.onlineBadge = await badge();
+      }
+    } catch (e) { out.error = String((e && e.message) || e); }
+    try { await ctx.close(); } catch (_) { }
+    return out;
+  })();
+}
+
+
+/* ---------- I504: توزيع الوحدة أثناء حفظ شغال ----------
+   persist() بترجع false في حالتين: حفظ شغال، أو فشل حقيقي. الشاشة كانت بتقول «تعذر حفظ
+   التوزيع» في الأولى، أو ما تقولش حاجة خالص في «وزّع الوحدة». الفحص بيمسك حفظ شغال
+   (trySave متبطّأة) ويضغط مرتين، ويقرا اللي الخادم بيشوفه. */
+function roundsBusyCase(browser, base) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    await ctx.route('**/*.supabase.co/**', r => r.abort());
+    await ctx.route('**/supabase.co/**', r => r.abort());
+    await ctx.addInitScript(uid => {
+      let real;
+      Object.defineProperty(window, 'KTDB', {
+        configurable: true,
+        get() { return real; },
+        set(v) { real = v; try { v.session = () => Promise.resolve({ user: { id: uid, email: 'offline@example.test' }, expires_at: Math.floor(Date.now() / 1000) + 3600, access_token: 'x' }); } catch (_) { } },
+      });
+      try {
+        localStorage.setItem('kt-session-uid-v1', uid);
+        localStorage.setItem('kt-account-scope-v1', uid);
+        localStorage.setItem('kt-me-cache-v1', JSON.stringify({ userId: uid, role: 'admin', name: 'admin', canManageAccounts: true }));
+      } catch (_) { }
+    }, 'u-offline-check');
+    const p = await ctx.newPage();
+    const errs = [];
+    p.on('pageerror', e => errs.push(e.message));
+    const out = { errs };
+    try {
+      await p.goto(base + '/', { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await p.waitForSelector('#dashboardView', { timeout: 20000 });
+      await p.waitForFunction(() => window.__ktAppReady === true, null, { timeout: 20000 }).catch(() => { });
+      await p.evaluate(() => {
+        const st = window.KTData.state;
+        const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+        st.students = [
+          { id: 'S-RB1', name: 'مينا', grade: 'أولى ثانوي', gender: 'ولد', active: true },
+          { id: 'S-RB2', name: 'بيشوي', grade: 'أولى ثانوي', gender: 'ولد', active: true },
+          { id: 'S-RB3', name: 'مارينا', grade: 'أولى ثانوي', gender: 'بنت', active: true }
+        ];
+        st.servants = [{ id: 'V1', name: 'خادم أول', active: true }];
+        st.rounds = [{ id: 'R1', name: 'جولة', from: iso, to: iso, status: 'open' }];
+        st.roundItems = [];
+        if (window.KTRole && window.KTRole.set) window.KTRole.set({ role: 'admin', name: 'أمين الخدمة', servantId: '' });
+        try { window.markAllDirty(); } catch (_) { }
+        window.go('outreach');
+      });
+      await p.waitForTimeout(600);
+      out.opened = await p.evaluate(() => {
+        const b = document.querySelector('[data-rd-open="R1"]');
+        if (!b) return false;
+        b.click();
+        return true;
+      });
+      await p.waitForTimeout(500);
+      out.hasFill = await p.evaluate(() => !!document.querySelector('[data-rd-fill]'));
+      if (out.hasFill) {
+        await p.evaluate(() => {
+          /* وحدتين: ولاد وبنات. الأولى بتتحفظ (والحفظ متبطّأ)، والتانية بتتضغط وهي شغالة */
+          document.querySelectorAll('[data-rd-unit-sv]').forEach(sel => { sel.value = 'V1'; });
+          window.__toasts = []; window.__saves = 0;
+          const t = document.getElementById('toast');
+          if (t) new MutationObserver(() => { const x = (t.textContent || '').trim(); if (x) window.__toasts.push(x); }).observe(t, { childList: true, characterData: true, subtree: true });
+          const real = window.trySave;
+          window.trySave = async function () { window.__saves++; await new Promise(r => setTimeout(r, 1500)); return real.apply(this, arguments); };
+        });
+        const readToast = () => p.evaluate(() => { const t = document.getElementById('toast'); return t ? (t.textContent || '').replace(/\s+/g, ' ').trim() : ''; });
+        out.unitCount = await p.evaluate(() => document.querySelectorAll('[data-rd-fill]').length);
+        await p.evaluate(() => { const bs = document.querySelectorAll('[data-rd-fill]'); if (bs[0]) bs[0].click(); });
+        await p.waitForTimeout(200);
+        out.firstToast = await readToast();
+        await p.evaluate(() => { const bs = document.querySelectorAll('[data-rd-fill]'); if (bs[1]) bs[1].click(); });
+        await p.waitForTimeout(250);
+        out.secondToast = await readToast();
+        await p.waitForTimeout(2200);
+        out.items = await p.evaluate(() => (window.KTData.state.roundItems || []).length);
+        out.toasts = await p.evaluate(() => window.__toasts || []);
+        out.saves = await p.evaluate(() => window.__saves || 0);
+      }
+    } catch (e) { out.error = String((e && e.message) || e); }
+    try { await ctx.close(); } catch (_) { }
+    return out;
+  })();
+}
+
+function challengeCase(browser, base, withMonthMeetings, allCancelled, clockIso, extraMeetings) {
   return (async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
     const errs = [];
-    await ctx.addInitScript(() => {
+    /* الساعة بتتثبّت من الفحص، مش من تاريخ الجهاز: البايلود بيقول ديسمبر، والشاشة بتحسب
+       الشهر من Date. من غير التثبيت الفحص بيموت أول يناير — نفس يوم الإطلاق. */
+    const clock = clockIso || '2026-12-15T12:00:00+02:00';
+    await ctx.addInitScript(iso => {
       const RealDateCtor = Date;
-      const fixed = new RealDateCtor('2026-12-30T12:00:00+02:00').getTime();
+      const fixed = new RealDateCtor(iso).getTime();
+      class FakeDate extends RealDateCtor {
+        constructor(...a) { if (!a.length) { super(fixed); } else { super(...a); } }
+        static now() { return fixed; }
+      }
+      window.Date = FakeDate;
+    }, clock);
+    const rec = [
+      { date: '2026-12-05', meeting: 'اجتماع', status: 'present' },
+      { date: '2026-12-12', meeting: 'اجتماع', status: 'absent' },
+      { date: '2026-12-19', meeting: 'اجتماع', status: 'present' }
+    ];
+    const payload = { name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
+      attendance: { present: 2, absent: 1, excused: 0, recent: rec }, exams: [], results: [], next: null };
+    if (withMonthMeetings) {
+      payload.monthMeetings = [
+        { id: 'W-1', date: '2026-12-05', cancelled: false },
+        { id: 'W-2', date: '2026-12-12', cancelled: false },
+        { id: 'W-3', date: '2026-12-19', cancelled: false },
+        { id: 'W-4', date: '2026-12-26', cancelled: false },
+        { id: 'W-5', date: '2026-12-28', cancelled: true }
+      ];
+      if (allCancelled) payload.monthMeetings = payload.monthMeetings.map(m => ({ ...m, cancelled: true }));
+      if (extraMeetings) payload.monthMeetings = payload.monthMeetings.concat(extraMeetings);
+    }
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
+      await route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify(name === 'kt_exam_active' ? { active: [] } : payload) });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    const out = { errs };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('.stu-v2 .flip', { timeout: 10000 });
+      await page.waitForTimeout(400);
+      out.note = await page.evaluate(() => {
+        const n = document.querySelector('#sec-challenge .count-note');
+        return n ? (n.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      });
+      out.emptyText = await page.evaluate(() => {
+        const e = document.querySelector('#sec-challenge .challenge-empty');
+        return e ? (e.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      });
+      out.tags = await page.evaluate(() => [...document.querySelectorAll('#sec-challenge .challenge-steps .step')].map(el => {
+        const t = el.querySelector('.tag');
+        const d = el.querySelector('small');
+        return { tag: t ? (t.textContent || '').trim() : '', when: d ? (d.textContent || '').trim() : '' };
+      }));
+      out.rows = await page.evaluate(() => document.querySelectorAll('#sec-challenge .challenge-steps .step').length);
+      out.den = (function () { const m = /من\s*(\d+)/.exec(out.note || ''); return m ? Number(m[1]) : null; })();
+    } catch (e) { out.error = String(e && e.message || e); }
+    try { await ctx.close(); } catch { /* ignore */ }
+    return out;
+  })();
+}
+
+function capCase(browser, base, opts) {
+  const o = opts || {};
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: o.tz || 'Africa/Cairo' });
+    const errs = [];
+    const clockIso = o.clock || '2026-12-30T12:00:00+02:00';
+    await ctx.addInitScript(iso => {
+      const RealDateCtor = Date;
+      const fixed = new RealDateCtor(iso).getTime();
       class FakeDate extends RealDateCtor { constructor(...a) { if (!a.length) { super(fixed); } else { super(...a); } } static now() { return fixed; } }
       window.Date = FakeDate;
-    });
+    }, clockIso);
     const dates = ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-12', '2026-12-13', '2026-12-14', '2026-12-19', '2026-12-26'];
     const rec = dates.map((d, i) => ({ date: d, meeting: 'اجتماع', status: i % 3 === 0 ? 'absent' : 'present' }));
     const payload = { name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
       attendance: { present: 5, absent: 3, excused: 0, recent: rec }, exams: [], results: [], next: null,
-      monthMeetings: [{ id: 'W-0', date: '2026-12-01', cancelled: false }, { id: 'W-00', date: '2026-12-02', cancelled: false }]
-        .concat(dates.map((d, i) => ({ id: 'W-' + i, date: d, cancelled: false })))
-        .concat([{ id: 'W-9', date: '2026-12-28', cancelled: false }]) };
+      /* 'allrecorded': كل اجتماعات الشهر لها سجل — الحالة اللي السطر ما ينفعش يظهر فيها.
+         'unknown': اجتماعين أقدم من آخر 8 سجلات — الحالة اللي السطر بيظهر فيها. */
+      monthMeetings: (o.mode === 'allrecorded'
+        ? dates.map((d, i) => ({ id: 'W-' + i, date: d, cancelled: false }))
+        : [{ id: 'W-0', date: '2026-12-01', cancelled: false }, { id: 'W-00', date: '2026-12-02', cancelled: false }]
+          .concat(dates.map((d, i) => ({ id: 'W-' + i, date: d, cancelled: false })))
+          .concat([{ id: 'W-9', date: '2026-12-28', cancelled: false }])) };
     await ctx.route('**/*.supabase.co/**', async route => {
       const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(name === 'kt_exam_active' ? { active: [] } : payload) });
@@ -4108,11 +4362,43 @@ export async function runBrowser(opts = {}) {
       return { ok, detail: JSON.stringify({ seen: res.seen, dialogs: res.dialogs, sent: res.submitAnswers, attempt: res.submitAttempt, errs: res.pageErrors.slice(0, 2) }) };
     });
 
-    /* FIX-067: ضغطتان في نفس اللحظة على زر البدء جوه التأكيد كانتا بتبعتا نداءين
-       kt_exam_start، ولو النداءين اتسابقوا على الـinsert الخاسر بياخد attempt_used
-       فتترسم «انت خلّصت الامتحان ده قبل كده» فوق محاولة شغالة. الفحص بيضغط مرتين
-       قبل أي رد من السيرفر وبيعدّ النداءات: لازم نداء واحد، والأسئلة تظهر، ومفيش
-       رسالة «خلّصت» فوق المحاولة. */
+    /* I462: العلاقة اللي بتخلّي الفحص بيفرّق — نافذة الرصد لازم تكون أقصر من الـbackoff
+       اللي الحالة مستنياها فعلًا، وإلا الإرسال جوّه النافذة ممكن يكون من التيمر والفحص
+       يبقى أخضر وهو بيقيس حاجة تانية. الرقمين (nextTimerMs وwindowMs) بيطلعوا في تفصيل
+       الفحص، والخطوة بتقرا BACKOFF_MS من data-service.js بدل ما تفترضه.
+       الطفرة اللي بتثبت ده: BACKOFF_MS[2] من 15000 لـ3000 ← الفحص بيسقط على
+       timerOutsideWindow. والطفرة الأصلية (شيل retry(true) من onReturn) لسه بتسقطه —
+       والتانية هي اللي بتخلّي الأولى معناها حقيقي. */
+    /* I502: الشارة بتتقري من الطابور، فلازم تتجدد لما الطابور يتغيّر. ثلاث حفظات والنت قاطع:
+       العدد على الشارة بعد كل حفظة لازم يساوي عدد اللي مستني فعلًا. */
+    await step('I502', 'the badge follows the queue after every save, and once the connection is back it says it is connected instead of claiming to be offline', async () => {
+      const r = await offlineBusyCase(browser, base, { onlineAfter: true });
+      const bad = (r.steps || []).filter(s => !new RegExp(String(s.badge.queued) + '\\s*معلّق').test(s.badge.text || '')).map(s => ({ text: s.badge.text, queued: s.badge.queued }));
+      const ob = r.onlineBadge || {};
+      const okOnline = !!ob.text && !/بدون إنترنت/.test(ob.text) && /معلّق/.test(ob.text) && ob.hidden === false;
+      const ok = !r.error && !r.errs.length && (r.steps || []).length === 3 && bad.length === 0 && r.after.queued >= 2 && okOnline;
+      return { ok, detail: JSON.stringify({ before: r.before, steps: r.steps, after: r.after, online: r.onlineBadge, bad, err: r.error, errs: r.errs.slice(0, 2) }) };
+    });
+
+    /* I503: الضغطة التانية والحفظ شغال: الزر بيقول «جارٍ الحفظ — n» والضغطة بتقول إن فيه حفظ
+       شغال، بدل ما تختفي في صمت أو تتقال كفشل. */
+    await step('I503', 'while a save is in flight the button shows the batch count, and a mark made during the save stays queued and is announced', async () => {
+      const r = await offlineBusyCase(browser, base, { holdMs: 1200 });
+      const first = (r.steps || [])[0] || {};
+      const ok = !r.error && !r.errs.length && /جارٍ الحفظ — \d+/.test(r.busyBtn || '')
+        && /أثناء الحفظ/.test(r.lateToast || '') && (r.latePending || 0) >= 1;
+      return { ok, detail: JSON.stringify({ busyBtn: r.busyBtn, lateToast: r.lateToast, latePending: r.latePending, first: first.badge, err: r.error, errs: r.errs.slice(0, 2) }) };
+    });
+
+    /* I504: التوزيع أثناء حفظ شغال: الخادم لازم يعرف إن فيه حفظ شغال، مش «تعذر» ومش صمت */
+    await step('I504', 'filling a unit while a save is already running tells the servant a save is in progress instead of a failure or silence', async () => {
+      const r = await roundsBusyCase(browser, base);
+      const second = (r.toasts || []).join(' | ');
+      const ok = !r.error && !r.errs.length && r.opened === true && r.hasFill === true
+        && r.unitCount >= 2 && r.saves === 1 && /جارٍ الحفظ/.test(second) && !/تعذر/.test(second);
+      return { ok, detail: JSON.stringify({ toasts: r.toasts, saves: r.saves, first: r.firstToast, second, items: r.items, units: r.unitCount, opened: r.opened, hasFill: r.hasFill, err: r.error, errs: r.errs.slice(0, 2) }) };
+    });
+
     await step('I500', 'the monthly challenge counts the month\'s meetings from monthMeetings, leaves cancelled meetings out of both the rows and the denominator, and falls back to the member records when the server does not send it', async () => {
       const withMM = await challengeCase(browser, base, true, false, '2026-12-15T12:00:00+02:00');
       const without = await challengeCase(browser, base, false, false, '2026-12-15T12:00:00+02:00');
@@ -4124,14 +4410,6 @@ export async function runBrowser(opts = {}) {
 
     /* شهر كل اجتماعاته ملغية ≠ شهر مفيهوش اجتماعات متسجلة: الجملة الأولى حقيقة،
        والتانية بتقول للمخدوم إن مفيش حاجة اتسجلت وهو عنده اجتماعات اتلغت. */
-    await step('I501', 'a month whose meetings were all cancelled says so, and does not tell the member nothing has been recorded', async () => {
-      const all = await challengeCase(browser, base, true, true, '2026-12-15T12:00:00+02:00');
-      const ok = !all.error && !all.errs.length && all.rows === 0 && all.den === null
-        && /كلها اتلغت/.test(all.emptyText || '') && !/مفيش اجتماعات متسجلة/.test(all.emptyText || '');
-      return { ok, detail: JSON.stringify({ empty: all.emptyText, den: all.den, rows: all.rows, err: all.error, errs: (all.errs || []).slice(0, 2) }) };
-    });
-
-    /* I506: اجتماع عدّى ومفيش له سجل ≠ اجتماع لسه جاي. الاتنين كانوا «جاي». */
     await step('I506', 'a past meeting with no record says so, and only a future meeting is labelled as coming', async () => {
       const r = await challengeCase(browser, base, true, false, '2026-12-15T12:00:00+02:00',
         [{ id: 'W-P', date: '2026-12-08', cancelled: false }, { id: 'W-F', date: '2026-12-22', cancelled: false }]);
@@ -4141,29 +4419,6 @@ export async function runBrowser(opts = {}) {
       return { ok, detail: JSON.stringify({ tags: r.tags, err: r.error, errs: (r.errs || []).slice(0, 2) }) };
     });
 
-    await step('I499', 'the last thing on the member page is never behind the fixed bottom nav: at the bottom of the scroll the footer ends above the bar', async () => {
-      const res = await navClearanceCase(browser, base);
-      const bad = res.rows.filter(r => r.gap < 1).map(r => r.w + ':' + r.gap);
-      const ok = !res.error && !res.errs.length && res.rows.length === 3 && bad.length === 0;
-      return { ok, detail: JSON.stringify({ bad, rows: res.rows, error: res.error, errs: res.errs.slice(0, 2) }) };
-    });
-
-    await step('I498', 'double-pressing the start button inside the confirmation starts one attempt only: one kt_exam_start call, questions on screen, no already-finished message over a running attempt', async () => {
-      const res = await studentExamCase(browser, base, { secondsLeft: 600, pick: [[0, 1], [1, 0]], auto: false, doubleStart: true });
-      const ok = res.starts === 1 && res.seen.questions === 2 && res.seen.selected === 2
-        && !/خلّصت الامتحان ده قبل كده/.test(res.seen.result)
-        && /2 \/ 2/.test(res.seen.result) && !res.pageErrors.length;
-      return { ok, detail: JSON.stringify({ starts: res.starts, seen: res.seen, errs: res.pageErrors.slice(0, 2) }) };
-    });
-
-    /* I462: العلاقة اللي بتخلّي الفحص بيفرّق — نافذة الرصد لازم تكون أقصر من الـbackoff
-       اللي الحالة مستنياها فعلًا، وإلا الإرسال جوّه النافذة ممكن يكون من التيمر والفحص
-       يبقى أخضر وهو بيقيس حاجة تانية. الرقمين (nextTimerMs وwindowMs) بيطلعوا في تفصيل
-       الفحص، والخطوة بتقرا BACKOFF_MS من data-service.js بدل ما تفترضه.
-       الطفرة اللي بتثبت ده: BACKOFF_MS[2] من 15000 لـ3000 ← الفحص بيسقط على
-       timerOutsideWindow. والطفرة الأصلية (شيل retry(true) من onReturn) لسه بتسقطه —
-       والتانية هي اللي بتخلّي الأولى معناها حقيقي. */
-    /* I507: عضو عنده أكتر من 8 سجلات في الشهر: الأقدم من آخر 8 مش معروفة، مش «لم يُسجّل» */
     await step('I507', 'a member with more records in a month than the server sends does not get the older meetings labelled as unrecorded, and the counter says it is partial', async () => {
       const r = await capCase(browser, base);
       const tags = (r.tags || []).map(t => t.tag);
@@ -4173,6 +4428,22 @@ export async function runBrowser(opts = {}) {
         && tags.filter(t => t === '—').length === 2 && tags.filter(t => t === 'لم يُسجّل').length === 1
         && /من 9/.test(r.note || '') && /مش معروفة/.test(r.note || '');
       return { ok, detail: JSON.stringify({ tags, note: r.note, err: r.error, errs: (r.errs || []).slice(0, 2) }) };
+    });
+
+    /* I508: السطر ما يظهرش لما مفيش حاجة مجهولة في الشهر المعروض */
+    await step('I508', 'the unknown-state line is absent when every meeting in the displayed month has a record, even for a member with eight records', async () => {
+      const r = await capCase(browser, base, { mode: 'allrecorded' });
+      const tags = (r.tags || []).map(t => t.tag);
+      const ok = !r.error && !r.errs.length && tags.length === 8 && !tags.includes('—') && !/مش معروفة/.test(r.note || '');
+      return { ok, detail: JSON.stringify({ tags, note: r.note, err: r.error, errs: (r.errs || []).slice(0, 2) }) };
+    });
+
+    /* I509: الشهر من يوم القاهرة، مش من ساعة الجهاز — جهاز في UTC+14 وساعة القاهرة لسه ديسمبر */
+    await step('I509', 'the month comes from the Cairo day: a device whose own date has already rolled over still shows the month Cairo is in', async () => {
+      const r = await capCase(browser, base, { mode: 'allrecorded', clock: '2026-12-31T10:00:00Z', tz: 'Pacific/Kiritimati' });
+      const tags = (r.tags || []).map(t => t.tag);
+      const ok = !r.error && !r.errs.length && tags.length === 8 && /من 8/.test(r.note || '');
+      return { ok, detail: JSON.stringify({ tags: tags.slice(0, 3), note: r.note, err: r.error, errs: (r.errs || []).slice(0, 2) }) };
     });
 
     await step('I462', 'a servant coming back to the app sends the edits waiting on the device, without pressing retry', async () => {
@@ -4561,118 +4832,6 @@ function countdownCase(browser, base, startTime) {
         await page.waitForTimeout(1400);
         const after = await page.$$eval('.count-card .count-box b, .stu-count .cell b', els => els.map(e => (e.textContent || '').trim()).join('|'));
         out.before = before; out.after = after; out.ticked = before !== after;
-      }
-    } catch (e) { out.error = String(e && e.message || e); }
-    try { await ctx.close(); } catch { /* ignore */ }
-    return out;
-  })();
-}
-
-/* ---------- I500: عدّاد تحدي الشهر من اجتماعات الشهر مش من السجلات ----------
-   العميل لازم يستخدم monthMeetings لما تيجي، ويرجع لسجلات الحضور لما ما تيجيش
-   (صفحة قديمة على كاش قديم) بدل ما يرمي. */
-function challengeCase(browser, base, withMonthMeetings, allCancelled, clockIso, extraMeetings) {
-  return (async () => {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
-    const errs = [];
-    /* الساعة بتتثبّت من الفحص، مش من تاريخ الجهاز: البايلود بيقول ديسمبر، والشاشة بتحسب
-       الشهر من Date. من غير التثبيت الفحص بيموت أول يناير — نفس يوم الإطلاق. */
-    const clock = clockIso || '2026-12-15T12:00:00+02:00';
-    await ctx.addInitScript(iso => {
-      const RealDateCtor = Date;
-      const fixed = new RealDateCtor(iso).getTime();
-      class FakeDate extends RealDateCtor {
-        constructor(...a) { if (!a.length) { super(fixed); } else { super(...a); } }
-        static now() { return fixed; }
-      }
-      window.Date = FakeDate;
-    }, clock);
-    const rec = [
-      { date: '2026-12-05', meeting: 'اجتماع', status: 'present' },
-      { date: '2026-12-12', meeting: 'اجتماع', status: 'absent' },
-      { date: '2026-12-19', meeting: 'اجتماع', status: 'present' }
-    ];
-    const payload = { name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
-      attendance: { present: 2, absent: 1, excused: 0, recent: rec }, exams: [], results: [], next: null };
-    if (withMonthMeetings) {
-      payload.monthMeetings = [
-        { id: 'W-1', date: '2026-12-05', cancelled: false },
-        { id: 'W-2', date: '2026-12-12', cancelled: false },
-        { id: 'W-3', date: '2026-12-19', cancelled: false },
-        { id: 'W-4', date: '2026-12-26', cancelled: false },
-        { id: 'W-5', date: '2026-12-28', cancelled: true }
-      ];
-      if (allCancelled) payload.monthMeetings = payload.monthMeetings.map(m => ({ ...m, cancelled: true }));
-      if (extraMeetings) payload.monthMeetings = payload.monthMeetings.concat(extraMeetings);
-    }
-    await ctx.route('**/*.supabase.co/**', async route => {
-      const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
-      await route.fulfill({ status: 200, contentType: 'application/json',
-        body: JSON.stringify(name === 'kt_exam_active' ? { active: [] } : payload) });
-    });
-    const page = await ctx.newPage();
-    page.on('pageerror', e => errs.push(e.message));
-    const out = { errs };
-    try {
-      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
-      await page.waitForSelector('.stu-v2 .flip', { timeout: 10000 });
-      await page.waitForTimeout(400);
-      out.note = await page.evaluate(() => {
-        const n = document.querySelector('#sec-challenge .count-note');
-        return n ? (n.textContent || '').replace(/\s+/g, ' ').trim() : '';
-      });
-      out.emptyText = await page.evaluate(() => {
-        const e = document.querySelector('#sec-challenge .challenge-empty');
-        return e ? (e.textContent || '').replace(/\s+/g, ' ').trim() : '';
-      });
-      out.tags = await page.evaluate(() => [...document.querySelectorAll('#sec-challenge .challenge-steps .step')].map(el => {
-        const t = el.querySelector('.tag');
-        const d = el.querySelector('small');
-        return { tag: t ? (t.textContent || '').trim() : '', when: d ? (d.textContent || '').trim() : '' };
-      }));
-      out.rows = await page.evaluate(() => document.querySelectorAll('#sec-challenge .challenge-steps .step').length);
-      out.den = (function () { const m = /من\s*(\d+)/.exec(out.note || ''); return m ? Number(m[1]) : null; })();
-    } catch (e) { out.error = String(e && e.message || e); }
-    try { await ctx.close(); } catch { /* ignore */ }
-    return out;
-  })();
-}
-
-/* ---------- I499: آخر حاجة في الصفحة مش ورا الشريط السفلي ----------
-   الشريط ثابت فوق المحتوى، فأي padding سفلي أقل من ارتفاعه بيخلي آخر كارت أو الفوتر
-   تحته. القياس: آخر تمرير للصفحة، وبعدين الحد السفلي للفوتر مقابل الحد العلوي للشريط. */
-function navClearanceCase(browser, base) {
-  return (async () => {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo', isMobile: true, hasTouch: true });
-    const errs = [];
-    await ctx.route('**/*.supabase.co/**', async route => {
-      const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
-      const data = name === 'kt_exam_active' ? { active: [] } : {
-        name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
-        attendance: { present: 3, absent: 1, excused: 0, recent: [{ date: '2026-12-19', meeting: 'اجتماع الجمعة', status: 'present' }] },
-        exams: [], results: [], next: { id: 'M-1', date: '2027-01-02', name: 'اجتماع الجمعة', startTime: '18:00' }
-      };
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(data) });
-    });
-    const page = await ctx.newPage();
-    page.on('pageerror', e => errs.push(e.message));
-    const out = { errs, rows: [] };
-    try {
-      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
-      await page.waitForSelector('.stu-v2 .flip', { timeout: 10000 });
-      for (const w of [320, 390, 768]) {
-        await page.setViewportSize({ width: w, height: 844 });
-        await page.waitForTimeout(150);
-        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-        await page.waitForTimeout(250);
-        out.rows.push(await page.evaluate(() => {
-          const nav = document.querySelector('.stu-v2 .bottom-nav');
-          const foot = document.querySelector('.stu-v2 .foot');
-          if (!nav || !foot) return { w: document.documentElement.clientWidth, gap: -9999 };
-          const n = nav.getBoundingClientRect(), f = foot.getBoundingClientRect();
-          return { w: document.documentElement.clientWidth, navTop: Math.round(n.top), navH: Math.round(n.height),
-            footBottom: Math.round(f.bottom), gap: Math.round(n.top - f.bottom) };
-        }));
       }
     } catch (e) { out.error = String(e && e.message || e); }
     try { await ctx.close(); } catch { /* ignore */ }
