@@ -1,7 +1,7 @@
 {
-  "version": "v1-2.11.90-cloud",
+  "version": "v1-2.11.91-cloud",
   "files": {
-    "index.html": "4c2a227fcd153161b0757ebf42a998e41ff90d025f4c2150878a65b1a1ec8891",
+    "index.html": "7493f48306ff583e943ec1e7857b3929894eb0540d7eec7131695910b5096c77",
     "dialogs.js": "06ca373c7e5f345a604f5e9e18a52552ca07b44ce6fffe1cf8be4d4416213b0d",
     "supabase.min.js": "8c186ccd56334231c9132b3f299aff6d4cead2165ab5c0cfe81a812cff7a4ef4",
     "cloud-config.js": "9adb3b82003a441b10c1947621838291aaf5eeba987af6d07afcbc217bc2cb50",
@@ -17,11 +17,11 @@
     "birthday-service.js": "2a59f3e713797d43f0395d04d2af6253782386a0b1e14a7a450856419873d30e",
     "meeting-service.js": "55a44b9dd2a9932119eba7ddbb7a6aa71022371e33d9aa6763b1ed39726459fe",
     "manager-pin.js": "a607ee039d27ba786d0df55f911e3aeadf116700deaaef223f55d968a3575e57",
-    "backup-service.js": "c92d74622d988e9b40c5e5f51f316502e8efdebafe1d41dcabf908a9a4d76edb",
+    "backup-service.js": "605970d190ada76a2f51fd422bc2c942bb51f347d4df8c21a9c9051888f0d948",
     "contacts-ui.js": "6b2a3831e5c452cdc2427590bdfdf695f7ba52cc04f0f065aa6d04600122d666",
     "lazy.js": "75df934fafaa43235da74f3e2e9a0e21e9bcf1557a84b8ed0bb54e8c573db16e",
     "app.js": "e85209d546417c37f954da26e33b65a4f30fa973485b0754b73bafebfbddcb89",
-    "attendance.js": "9da768356326a410e6bc7b8dd1ab468947d82e04b30ce5f3aca5d33c41490ab4",
+    "attendance.js": "20bf16f251d49ea884f033734c235052828baf28b5933ef979dd9ad710b8b0d6",
     "settings-ui.js": "ae1d393f351b5ae7dd25da35da592dafeb4f5955e1c4d81c9c6dba08e2d3dbe4",
     "offline-ui.js": "c83d1b3738f8208e5bea586de5999f79f73d6a329fa7d77c3ea45a372d18bad2",
     "app-lock.js": "39a990dac26741e5983d041c648183d7908b9ff8cb1e39e3cf2ebaaf927558e3",
@@ -44,6 +44,6 @@
     "assets/logo-khedmet-thanawy.png": "b1ce4f179013a4dbb8bc8b9670c61f2b5f2d5af0d861efaccbc5d2ffd938f600",
     "assets/logo-khedmet-thanawy-sm.png": "b38c1d31a8169c5c890821247c3e43469a57ddb8e645fa19a45f8531843a34f3",
     "assets/icon-192.png": "aef027499a2e1a96d618e997a1a0b40be86eb4957c6ac7e19fe19434ac22ccbe",
-    "service-worker.js": "84cc9e05485efc3a897eba06fd3920d7ffd66b1b1f04c686146e57a53d61637e"
+    "service-worker.js": "9b26ed2aa8fd1ce9f1e7a3d1041029b3564658e357151327289614edcec28e66"
   }
 }

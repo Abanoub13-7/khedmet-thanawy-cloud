@@ -38,6 +38,10 @@
     if (attBusy) return; attBusy = true;
     try {
       const panel = $('attendancePanel'), sum = $('attSummary'); if (!panel || !sum) return;
+      /* خادم مش متوزّع: الشاشة كلها مخفية وملخصها مخفي، فما ينفعش نرسم دايرة «تم التسجيل»
+         0% من أرقام ملخص مش معروض. الحارس هنا مش في مسح بعد الرسم: المراقب بيعيد الرسم
+         بعد كل تغيير، فأي مسح بره بيرجع تاني. */
+      if (sum.hidden) { const b = $('attProg'); if (b) b.hidden = true; return; }
       const nums = [...sum.querySelectorAll('.att-stat strong')].map(x => parseInt(x.textContent, 10) || 0);
       if (nums.length === 5) {
         const [total, p, a, e, u] = nums, rec = p + a + e; let box = $('attProg');

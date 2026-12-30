@@ -4475,7 +4475,9 @@ export async function runBrowser(opts = {}) {
       if (![...sel.options].some(o => o.value === mid)) { window.KTAttendance.render(); sel = document.getElementById('meetingSelect'); }
       sel.value = mid;
       sel.dispatchEvent(new Event('change', { bubbles: true }));
-      await new Promise(r => setTimeout(r, 150));
+      /* 400ms: مراقب meetings-pro بيرسم دايرة «تم التسجيل» بعد الرسم، والفحص لازم
+         يستنى دورة المراقب دي وإلا بيقيس لحظة قبل ما العيب يظهر. */
+      await new Promise(r => setTimeout(r, 400));
       if (window.KTAttendance.currentMeetingId && window.KTAttendance.currentMeetingId() !== mid) {
         window.KTAttendance.setMeeting(mid);
         window.KTAttendance.render();
@@ -4495,6 +4497,8 @@ export async function runBrowser(opts = {}) {
         rows: document.querySelectorAll('#attendanceRoster [data-sid]').length,
         noteBeforeLock: !!(note && lock && (note.compareDocumentPosition(lock) & Node.DOCUMENT_POSITION_FOLLOWING)),
         qrVisible: vis(document.getElementById('qrScanBtn')),
+        dialVisible: vis(document.getElementById('attProg')),
+        dialText: (document.getElementById('attProg') || {}).innerText || '',
       };
     }, id);
 
@@ -4504,7 +4508,7 @@ export async function runBrowser(opts = {}) {
       const r = await unState(p, id);
       return {
         ok: r.noteVisible && /مش متوزّع/.test(r.noteText) && !r.summaryVisible && !r.searchVisible
-          && !r.toolbarVisible && !r.selectBarVisible && !r.saveVisible && !r.qrVisible
+          && !r.toolbarVisible && !r.selectBarVisible && !r.saveVisible && !r.qrVisible && !r.dialVisible
           && r.rows === 0 && r.noteBeforeLock,
         detail: JSON.stringify(r),
       };
