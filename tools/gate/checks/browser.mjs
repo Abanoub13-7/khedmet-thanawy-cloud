@@ -4148,8 +4148,12 @@ export async function runBrowser(opts = {}) {
       const navOk = res.rows.length > 0 && res.rows.every(r => r.w >= 900 ? r.navPos === 'sticky' : r.navPos === 'fixed');
       const bannerOk = wide.every(r => r.cardW <= 560);
       const rowsOk = wide.every(r => r.rowsFull);
-      return { ok: !res.error && !res.errs.length && overflow.length === 0 && cardOk && barsOk && navOk && bannerOk && rowsOk,
-        detail: JSON.stringify({ overflow, cardOk, barsOk, navOk, bannerOk, rowsOk, error: res.error, rows: res.rows }) };
+      /* GAP-01: كل صف بيوصل الحدين، وفوق 900 صف واحد على الأقل فيه كارتين. */
+      const spanOk = res.rows.length > 0 && res.rows.every(r => r.rowsSpan === true);
+      const twoUpOk = res.rows.filter(r => r.w >= 900).every(r => (r.rowGroups || []).some(g => g.n >= 2));
+      const openRows = res.rows.filter(r => r.rowsSpan !== true).map(r => r.w + ':' + JSON.stringify((r.rowGroups || []).filter(g => g.gapL > 1 || g.gapR > 1)));
+      return { ok: !res.error && !res.errs.length && overflow.length === 0 && cardOk && barsOk && navOk && bannerOk && rowsOk && spanOk && twoUpOk,
+        detail: JSON.stringify({ overflow, cardOk, barsOk, navOk, bannerOk, rowsOk, spanOk, twoUpOk, openRows, error: res.error, rows: res.rows.map(r => ({ w: r.w, rowGroups: r.rowGroups })) }) };
     });
   } finally {
     try { if (ctx) await ctx.close(); } catch { /* ignore */ }
@@ -4498,7 +4502,7 @@ function responsiveCase(browser, base) {
             navLeft: nav ? Math.round(nav.left) : -1, navRight: nav ? Math.round(nav.right) : -1,
             navPos: (function () { const e = document.querySelector('.stu-v2 .bottom-nav'); return e ? getComputedStyle(e).position : 'none'; })() ,
             inner: Math.round(document.querySelector('.stu-v2 .content').getBoundingClientRect().width - parseFloat(getComputedStyle(document.querySelector('.stu-v2 .content')).paddingLeft) - parseFloat(getComputedStyle(document.querySelector('.stu-v2 .content')).paddingRight)),
-            rowsFull: (function () {
+            ...(function () {
           const cont = document.querySelector('.stu-v2 .content');
           const ccs = getComputedStyle(cont), ccr = cont.getBoundingClientRect();
           const innerL = ccr.left + parseFloat(ccs.paddingLeft), innerR = ccr.right - parseFloat(ccs.paddingRight);
@@ -4513,8 +4517,22 @@ function responsiveCase(browser, base) {
             const a = rs[i], c = rs[k];
             if (a.left < c.right - 1 && c.left < a.right - 1 && a.top < c.bottom - 1 && c.top < a.bottom - 1) overlap = true;
           }
+          /* GAP-01: الصف مش بس «الكروت جوه الحدود ومش متقاطعة». الصف لازم يوصل
+             الحدين: اتحاد حدود الكروت في نفس الصف بيمسك innerL..innerR، وإلا يبقى
+             فيه كارت لوحده ونص الصف فاضي. وفوق 900 لازم صف واحد على الأقل فيه
+             كارتين، عشان الواسع ما يبقاش عمود واحد في نص أبيض. */
+          const groups = [];
+          for (const it of rs.slice().sort((a, b) => a.top - b.top)) {
+            const h = it.bottom - it.top;
+            const g = groups.find(x => Math.min(x.bottom, it.bottom) - Math.max(x.top, it.top) > 0.5 * Math.min(h, x.bottom - x.top));
+            if (g) { g.top = Math.min(g.top, it.top); g.bottom = Math.max(g.bottom, it.bottom); g.left = Math.min(g.left, it.left); g.right = Math.max(g.right, it.right); g.n++; }
+            else groups.push({ top: it.top, bottom: it.bottom, left: it.left, right: it.right, n: 1 });
+          }
+          const rowGroups = groups.map(g => ({ n: g.n, left: Math.round(g.left), right: Math.round(g.right),
+            gapL: Math.round(g.left - innerL), gapR: Math.round(innerR - g.right) }));
+          const rowsSpan = rowGroups.length > 0 && rowGroups.every(g => g.gapL <= 1 && g.gapR <= 1);
           const rowsFull = inside && !overlap;
-              return rowsFull;
+              return { rowsFull, rowGroups, rowsSpan };
             })() };
         }));
       }
