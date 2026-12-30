@@ -570,10 +570,20 @@
       /* «جاي» معناها الاجتماع لسه مجاش. اجتماع عدّى ومفيش له سجل حالة تانية خالص:
          محدش سجّل حضرته، مش إنه جاي. التاريخ من توقيت القاهرة، زي باقي الصفحة. */
       const todayIso = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      /* السيرفر بيبعت آخر 8 سجلات بس (limit 8 في kt__student_home_base). لو الشهر فيه
+         اجتماعات أقدم من أقدم سجل وصلنا، فإحنا مش عارفين حالتها: ما نقولش «لم يُسجّل»
+         على حاجة يمكن اتحضرت، وما نعدّهاش في العدّاد كأنها غياب. */
+      const oldestRec = rec.reduce((m, r) => (!m || (r.date || '') < m ? (r.date || '') : m), '');
+      const recCapped = rec.length >= 8;
+      const unknownBefore = recCapped ? oldestRec : '';
       const monthRecs = srcList.filter(m => (m.date || '').slice(0, 7) === ym)
-        .map(m => byDate[m.date] || { date: m.date, meeting: m.name || m.meeting || '', status: (m.date || '') < todayIso ? 'unrecorded' : 'upcoming' })
+        .map(m => byDate[m.date] || { date: m.date, meeting: m.name || m.meeting || '',
+          status: (unknownBefore && (m.date || '') < unknownBefore) ? 'unknown'
+            : ((m.date || '') < todayIso ? 'unrecorded' : 'upcoming') })
         .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
-      const total = monthRecs.length;
+      /* المقام بيتعدّ الاجتماعات اللي إحنا عارفين حالتها بس: اللي أقدم من آخر 8 سجلات
+         داخلة الصفوف بعلامة «—» ومش داخلة الحساب، وإلا النسبة تبقى أقل من الحقيقة. */
+      const total = monthRecs.filter(m => m.status !== 'unknown').length;
       const attended = monthRecs.filter(m => m.status === 'present').length;
       const stepsBox = q('.challenge-steps');
       const cb2 = q('#challengeBar');
@@ -592,10 +602,12 @@
           const d = dateAr(m.date), done = m.status === 'present';
           const lbl = (d.d || '') + ' ' + (d.mo || '');
           const st = done ? 'حضرت' : (m.status === 'absent' ? 'غبت' : (m.status === 'excused' ? 'مأذون' : (m.status === 'unrecorded' ? 'لم يُسجّل' : (m.status === 'upcoming' ? 'جاي' : '—'))));
+          /* 'unknown': أقدم من آخر 8 سجلات، فمش معروف — علامة شرطة مش حكم */
           return '<div class="step' + (done ? ' done' : '') + '"><span class="box">' + (done ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>' : '') + '</span><p>' + esc(m.meeting || 'اجتماع') + '<small>' + esc(lbl) + '</small></p><span class="tag' + (done ? '' : ' wait') + '">' + st + '</span></div>';
         }).join('');
         if (cb2) cb2.style.width = Math.round(attended / total * 100) + '%';
-        if (cn2) cn2.innerHTML = 'حضرت <b>' + attended + ' من ' + total + '</b> اجتماعات الشهر';
+        if (cn2) cn2.innerHTML = 'حضرت <b>' + attended + ' من ' + total + '</b> اجتماعات الشهر'
+          + (unknownBefore ? ' <small>(فيه اجتماعات أقدم من آخر 8 سجلات، حالتها مش معروفة)</small>' : '');
       }
     }
     /* التقويم */

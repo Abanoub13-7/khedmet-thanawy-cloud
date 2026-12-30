@@ -315,6 +315,49 @@ function studentExamCase(browser, base, o) {
 /* الجملة اللي التطبيق بيقولها لما الشبكة ميتة: أي خطأ تاني في السيناريوهات دي معناه عيب مش سيناريو */
 const NET_SAID = /مفيش اتصال بالسيرفر|مشكلة في الاتصال بالسيرفر|تعذر الاتصال/;
 
+
+/* ---------- I507: الشهر أطول من آخر 8 سجلات ----------
+   السيرفر بيبعت آخر 8 سجلات (limit 8)، والشاشة بتحسب الشهر من monthMeetings. عضو عنده
+   أكتر من 8 سجلات في شهر: الاجتماعات الأقدم مش معروفة الحالة، وما ينفعش تتقال «لم يُسجّل». */
+function capCase(browser, base) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const errs = [];
+    await ctx.addInitScript(() => {
+      const RealDateCtor = Date;
+      const fixed = new RealDateCtor('2026-12-30T12:00:00+02:00').getTime();
+      class FakeDate extends RealDateCtor { constructor(...a) { if (!a.length) { super(fixed); } else { super(...a); } } static now() { return fixed; } }
+      window.Date = FakeDate;
+    });
+    const dates = ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-12', '2026-12-13', '2026-12-14', '2026-12-19', '2026-12-26'];
+    const rec = dates.map((d, i) => ({ date: d, meeting: 'اجتماع', status: i % 3 === 0 ? 'absent' : 'present' }));
+    const payload = { name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
+      attendance: { present: 5, absent: 3, excused: 0, recent: rec }, exams: [], results: [], next: null,
+      monthMeetings: [{ id: 'W-0', date: '2026-12-01', cancelled: false }, { id: 'W-00', date: '2026-12-02', cancelled: false }]
+        .concat(dates.map((d, i) => ({ id: 'W-' + i, date: d, cancelled: false })))
+        .concat([{ id: 'W-9', date: '2026-12-28', cancelled: false }]) };
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(name === 'kt_exam_active' ? { active: [] } : payload) });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    const out = { errs };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('.stu-v2 .flip', { timeout: 10000 });
+      await page.waitForTimeout(500);
+      out.tags = await page.evaluate(() => [...document.querySelectorAll('#sec-challenge .challenge-steps .step')].map(el => {
+        const t = el.querySelector('.tag'); const d = el.querySelector('small');
+        return { tag: t ? (t.textContent || '').trim() : '', when: d ? (d.textContent || '').trim() : '' };
+      }));
+      out.note = await page.evaluate(() => { const n = document.querySelector('#sec-challenge .count-note'); return n ? (n.textContent || '').replace(/\s+/g, ' ').trim() : ''; });
+    } catch (e) { out.error = String((e && e.message) || e); }
+    try { await ctx.close(); } catch (_) { }
+    return out;
+  })();
+}
+
 /* ---------- I462: التطبيق رجع للمقدمة، والشغل اللي على الجهاز لازم يطلع ----------
    التطبيق في الخلفية بيضيّع حدث online، وتيمر إعادة المحاولة مش بيشتغل وهو متجمّد،
    فالشغل اللي اتسجل من غير نت بيفضل على الجهاز. الفحص بيعمل ده على صفحة حقيقية:
@@ -4120,6 +4163,18 @@ export async function runBrowser(opts = {}) {
        الطفرة اللي بتثبت ده: BACKOFF_MS[2] من 15000 لـ3000 ← الفحص بيسقط على
        timerOutsideWindow. والطفرة الأصلية (شيل retry(true) من onReturn) لسه بتسقطه —
        والتانية هي اللي بتخلّي الأولى معناها حقيقي. */
+    /* I507: عضو عنده أكتر من 8 سجلات في الشهر: الأقدم من آخر 8 مش معروفة، مش «لم يُسجّل» */
+    await step('I507', 'a member with more records in a month than the server sends does not get the older meetings labelled as unrecorded, and the counter says it is partial', async () => {
+      const r = await capCase(browser, base);
+      const tags = (r.tags || []).map(t => t.tag);
+      /* صفين أقدم من آخر 8 سجلات = «—»، وصف واحد عدّى ومفيش له سجل = «لم يُسجّل»،
+         والمقام 9 مش 11 لأن الاتنين المجهولين مش داخلين الحساب. */
+      const ok = !r.error && !r.errs.length && tags.length === 11
+        && tags.filter(t => t === '—').length === 2 && tags.filter(t => t === 'لم يُسجّل').length === 1
+        && /من 9/.test(r.note || '') && /مش معروفة/.test(r.note || '');
+      return { ok, detail: JSON.stringify({ tags, note: r.note, err: r.error, errs: (r.errs || []).slice(0, 2) }) };
+    });
+
     await step('I462', 'a servant coming back to the app sends the edits waiting on the device, without pressing retry', async () => {
       const res = await foregroundResyncCase(browser, base);
       const carried = res.return.sent.join(' ').indexOf('مينا بعد التعديل') >= 0;
