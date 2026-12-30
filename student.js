@@ -586,17 +586,9 @@
         const fri = new Date(y, mo, day).getDay() === 5 ? ' fri' : '';
         html += `<span class="cal-day${s ? ' ' + (s === 'next' ? 'next' : (STAT[s] || ['', 'warn'])[1]) : ''}${fri}${iso === todayIso ? ' today' : ''}">${day}</span>`;
       }
-      /* الاجتماع الجاي لو في الشهر اللي بعده بيظهر في أول خلاياه الدهبية بدل ما يختفي */
-      if (nx && nx.date && nx.date.slice(0, 7) !== todayIso.slice(0, 7)) {
-        const nd = new Date(nx.date + 'T00:00:00');
-        const used = first + dim;
-        const lead = (7 - (used % 7)) % 7;
-        for (let i = 0; i < lead; i++) html += '<span class="cal-day blank"></span>';
-        for (let day = 1; day <= nd.getDate(); day++) {
-          const iso = nd.getFullYear() + '-' + pad(nd.getMonth() + 1) + '-' + pad(day);
-          html += `<span class="cal-day other${iso === nx.date ? ' next' : ''}">${day}</span>`;
-        }
-      }
+      /* الشهر بيقف عند آخره: مفيش خلايا من الشهر اللي بعده جوه شبكة الشهر ده.
+         قبل كده كان الاجتماع الجاي (٢ يناير) بيتحط خلية دهبية تحت ٣١ ديسمبر، فكان
+         بيتقري كأنه ٢ ديسمبر. الاجتماع الجاي مكانه العدّاد والرحلة، مش شبكة شهر تاني. */
       grid.innerHTML = html;
       const h3 = q('#sec-calendar h3');
       if (h3) h3.innerHTML = h3.innerHTML.replace(/—[^<]*$/, '— ' + MONTHS[mo] + ' ' + y);
