@@ -182,6 +182,7 @@
 </header>
 
 <main class="content">
+<div class="col col-a">
 <section class="flip-wrap" id="sec-home" style="--d:.05s">
 <div class="flip-tilt" id="flipTilt">
 <div class="flip" id="flipCard" role="button" aria-label="بطاقة عضوية المخدوم — دوس لقلبها">
@@ -223,7 +224,6 @@
 </div>
 <div class="id-stats">
 <div class="id-stat"><b><span>75</span><span style="font-family:Arial,sans-serif;font-size:16px">%</span></b><span>نسبة الحضور</span></div>
-<div class="id-stat"><b>12</b><span>من 16 اجتماع</span></div>
 <div class="id-stat"><b>2</b><span>حضور ورا بعض</span></div>
 </div>
 </div>
@@ -239,7 +239,6 @@
 <div class="back-row"><span class="ri"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="m3 8 9 6 9-6"/></svg></span><small>الامتحان</small><b id="backExamState">امتحان الميلاد · شغال دلوقتي</b></div>
 </div>
 <div class="back-foot">
-<div class="fake-qr" aria-hidden="true"><i></i><i></i><i class="off"></i><i></i><i></i><i></i><i class="off"></i><i></i><i class="off"></i><i></i><i class="off"></i><i></i><i></i><i></i><i class="off"></i><i></i><i class="off"></i><i class="off"></i><i></i><i></i><i></i><i></i><i class="off"></i><i></i><i></i></div>
 <p><b>دي بطاقتك انت بس</b><br>متشاركش صفحتك أو الكارنيه بتاعك مع حد.</p>
 </div>
 </div>
@@ -292,6 +291,7 @@
 <button class="btn-gold" id="examBtn">افتح الامتحان</button>
 </section>
 
+</div><div class="col col-b">
 <section class="card" id="sec-badges">
 <h3><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="6"/><path d="m8.5 15-2 6 5.5-3 5.5 3-2-6"/></svg></span>إنجازاتك</h3>
 <div class="badges">
@@ -332,6 +332,7 @@
 <div class="grade-row"><div class="t"><b>امتحان الكنيسة</b><small>17 نوفمبر</small></div><span class="score">14 / 20</span></div>
 </section>
 
+</div>
 <div class="foot">
 <img src="assets/logo-khedmet-thanawy-sm.png" alt="">
 <b>خدمة ثانوي</b> · كنيسة الملكة والأنبا إبرام بالتحدي<br>
@@ -397,8 +398,8 @@
     /* الأرقام على وش الكارنيه */
     const stats = qa('.id-stat');
     if (stats[0]) { stats[0].querySelector('b').innerHTML = (pct == null ? '—' : pct) + '<span style="font-family:Arial,sans-serif;font-size:16px">%</span>'; }
-    if (stats[1]) { stats[1].querySelector('b').textContent = present; stats[1].querySelector('span').textContent = 'من ' + tot + ' اجتماع'; }
-    if (stats[2]) { stats[2].querySelector('b').textContent = streak; }
+    /* الرقم الوسط («12 من 16») اتشال بقرار المالك: النسبة هي المكان الوحيد اللي بتقول الحضور */
+    if (stats[1]) { stats[1].querySelector('b').textContent = streak; }
     /* شارة الامتحان */
     const pill = q('#cardExamPill'); const pillT = q('#cardExamPillText');
     if (pillT) pillT.textContent = stLbl[0];
@@ -506,14 +507,17 @@
       ex.setAttribute('data-state', st.k);
       /* الظرف يفضل مقفول بختمه لحد ما المخدوم يدوس «افتح الامتحان» بنفسه:
          دي فكرة التصميم المعتمد وخطوة الحماية من البدء بضغطة غلط. */
-      set('#examBadgeText', stLbl[0]);
-      const badge = q('#examBadge'); if (badge) badge.className = 'live-badge ' + stLbl[1];
+      /* في حالة «مفيش امتحان» الشريحة بتتشال: العنوان لوحده بيقولها، وجملة واحدة معناها جملة واحدة */
+      const badge = q('#examBadge');
+      if (st.k === 'none') { if (badge) badge.remove(); }
+      else { set('#examBadgeText', stLbl[0]); if (badge) badge.className = 'live-badge ' + stLbl[1]; }
       const title = (st.k === 'open' && open[0]) ? open[0].title : (run ? run.title : (st.k === 'soon' && upcoming[0] ? (upcoming[0].title || 'امتحان') : ''));
-      set('#examName', title || 'مفيش امتحان متاح دلوقتي');
+      set('#examName', title || 'مفيش امتحان دلوقتي');
       const line = q('#examStatusLine');
       const timer = q('#examTimer');
       if (st.k === 'none') {
-        if (line) line.textContent = 'مفيش امتحان متاح دلوقتي — هنعرفك هنا أول ما ينزل امتحان جديد';
+        /* حالة «مفيش امتحان» جملة واحدة بس: العنوان نفسه بيقولها، فمفيش سطر تاني ولا شرائح */
+        if (line) line.remove();
         if (timer) timer.remove();
       } else if (st.k === 'running' || st.k === 'closing') {
         if (line) line.innerHTML = (st.k === 'closing' ? 'خد بالك، فاضل على قفل الامتحان ' : 'الامتحان مفتوح، وفاضل على قفله ') + '<b id="examTimer">' + clockTxt(st.left) + '</b>';
@@ -522,7 +526,8 @@
         if (timer) timer.remove();
       }
       const meta = q('.exam-meta');
-      if (meta) {
+      if (meta && st.k === 'none') { meta.remove(); }
+      else if (meta) {
         const exx = (st.k === 'open' && open[0]) ? open[0] : null;
         meta.innerHTML = (exx && exx.count ? `<span>${esc(exx.count)} سؤال</span>` : '') + (exx && exx.durationMin ? `<span>${esc(exx.durationMin)} دقيقة</span>` : '') + '<span>ركّز وابدأ على مهلك</span>';
       }
@@ -546,26 +551,70 @@
     badges.forEach((b, i) => { if (bData[i]) { b.className = 'badge ' + bData[i].cls; const bb = b.querySelector('b'); const ss = b.querySelector('small'); if (bb) bb.textContent = bData[i].t; if (ss) ss.textContent = bData[i].s; } });
     const mile = q('.milestone');
     if (mile) mile.innerHTML = goal ? `هدفك الجاي: <b>${goal.need}</b> اجتماع كمان وتوصل <b>${goal.target}%</b>` : 'أول اجتماع مسجّل يبدأ منه الحساب';
-    /* التحدي */
-    const steps = qa('.challenge-steps .step');
-    const examDone = !open.length && !run && results.length > 0;
-    const sData = [
-      { done: streak >= 2, t: 'سلسلة حضور اجتماعين', s: streak >= 2 ? 'خلصتها — برافو يا ' + fn : 'حاضر في اجتماعين ورا بعض' },
-      { done: examDone, t: open.length ? (open[0].title || 'امتحان') : 'سلّمت امتحان', s: examDone ? 'خلصته — راجع إجاباتك' : (open.length ? 'مفتوح دلوقتي، ادخل جرّب' : 'أول امتحان يفتح، ادخل جرّب') },
-      { done: false, t: 'حضور اجتماع الجمعة', s: nxWhen || 'مفيش اجتماع جاي مسجّل' }
-    ];
-    steps.forEach((el, i) => {
-      const s = sData[i]; if (!s) return;
-      el.className = 'step' + (s.done ? ' done' : '');
-      const p = el.querySelector('p'); if (p) p.innerHTML = esc(s.t) + '<small>' + esc(s.s) + '</small>';
-      const box = el.querySelector('.box');
-      if (box) box.innerHTML = s.done ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>' : '';
-      const tag = el.querySelector('.tag'); if (tag) { tag.textContent = s.done ? 'تم' : 'لسه'; tag.className = 'tag' + (s.done ? '' : ' wait'); }
-    });
-    const doneN = sData.filter(x => x.done).length;
-    const cb = q('#challengeBar'); if (cb) cb.style.width = Math.round(doneN / 3 * 100) + '%';
-    const cn = q('#sec-challenge .count-note');
-    if (cn) cn.innerHTML = `خلصت <b>${doneN} خطوة من 3</b>` + (doneN < 3 ? ` — فاضل ${3 - doneN} وتكمل تحدي الأسبوع` : ' — كمّلت التحدي كله');
+    /* تحدي الشهر: الهدف هو عدد اجتماعات الشهر اللي في البيانات، مش رقم مكتوب.
+       الصفوف هي اجتماعات الشهر نفسها بتاريخها وحضورها، والعدّاد من الحضور الحقيقي. */
+    const chSec = q('#sec-challenge');
+    if (chSec) {
+      /* الشهر من يوم القاهرة، زي باقي الصفحة — مش من ساعة الجهاز: تليفون في منطقة تانية
+         بيفتح يناير والسيرفر لسه في ديسمبر (أو العكس) عند نص الليل. */
+      const todayIsoCairo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+      const ym = todayIsoCairo.slice(0, 7);
+      /* المصدر: HOME.monthMeetings لو السيرفر بيرجّعه (اجتماعات الشهر الحقيقية)،
+         وإلا سجلات الحضور بتاعت المخدوم — وساعتها الرقم ده سجلات مش اجتماعات. */
+      /* الاجتماع الملغي مش اجتماع يقدر المخدوم يحضره: يطلع من الصفوف ومن المقام،
+         وإلا الشريط عمره ما يوصل 100%. */
+      const srcList = (HOME && Array.isArray(HOME.monthMeetings)) ? HOME.monthMeetings.filter(m => !m.cancelled) : rec;
+      /* شهر فيه اجتماعات بس كلها اتلغت ≠ شهر مفيهوش اجتماعات متسجلة أصلًا. */
+      const cancelledMonth = (HOME && Array.isArray(HOME.monthMeetings))
+        ? HOME.monthMeetings.filter(m => m.cancelled && (m.date || '').slice(0, 7) === ym).length : 0;
+      const byDate = {};
+      rec.forEach(m => { if (m.date) byDate[m.date] = m; });
+      /* «جاي» معناها الاجتماع لسه مجاش. اجتماع عدّى ومفيش له سجل حالة تانية خالص:
+         محدش سجّل حضرته، مش إنه جاي. التاريخ من توقيت القاهرة، زي باقي الصفحة. */
+      const todayIso = todayIsoCairo;
+      /* السيرفر بيبعت آخر 8 سجلات بس (limit 8 في kt__student_home_base). لو الشهر فيه
+         اجتماعات أقدم من أقدم سجل وصلنا، فإحنا مش عارفين حالتها: ما نقولش «لم يُسجّل»
+         على حاجة يمكن اتحضرت، وما نعدّهاش في العدّاد كأنها غياب. */
+      const oldestRec = rec.reduce((m, r) => (!m || (r.date || '') < m ? (r.date || '') : m), '');
+      const recCapped = rec.length >= 8;
+      const unknownBefore = recCapped ? oldestRec : '';
+      const monthRecs = srcList.filter(m => (m.date || '').slice(0, 7) === ym)
+        .map(m => byDate[m.date] || { date: m.date, meeting: m.name || m.meeting || '',
+          status: (unknownBefore && (m.date || '') < unknownBefore) ? 'unknown'
+            : ((m.date || '') < todayIso ? 'unrecorded' : 'upcoming') })
+        .sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+      /* المقام بيتعدّ الاجتماعات اللي إحنا عارفين حالتها بس: اللي أقدم من آخر 8 سجلات
+         داخلة الصفوف بعلامة «—» ومش داخلة الحساب، وإلا النسبة تبقى أقل من الحقيقة. */
+      const total = monthRecs.filter(m => m.status !== 'unknown').length;
+      const attended = monthRecs.filter(m => m.status === 'present').length;
+      const stepsBox = q('.challenge-steps');
+      const cb2 = q('#challengeBar');
+      const cn2 = q('#sec-challenge .count-note');
+      const chH = q('#sec-challenge h3');
+      if (chH) chH.innerHTML = chH.innerHTML.replace(/تحدي الأسبوع ده/, 'تحدي الشهر');
+      if (total === 0) {
+        /* حالتين مختلفتين، جملتين مختلفتين: «مفيش حاجة اتسجلت» غلط لما الاجتماعات موجودة وملغية. */
+        if (stepsBox) stepsBox.innerHTML = cancelledMonth > 0
+          ? '<p class="challenge-empty">اجتماعات الشهر ده كلها اتلغت</p>'
+          : '<p class="challenge-empty">مفيش اجتماعات متسجلة الشهر ده لسه</p>';
+        if (cb2) cb2.style.width = '0%';
+        if (cn2) cn2.remove();
+      } else {
+        if (stepsBox) stepsBox.innerHTML = monthRecs.map(m => {
+          const d = dateAr(m.date), done = m.status === 'present';
+          const lbl = (d.d || '') + ' ' + (d.mo || '');
+          const st = done ? 'حضرت' : (m.status === 'absent' ? 'غبت' : (m.status === 'excused' ? 'مأذون' : (m.status === 'unrecorded' ? 'لم يُسجّل' : (m.status === 'upcoming' ? 'جاي' : '—'))));
+          /* 'unknown': أقدم من آخر 8 سجلات، فمش معروف — علامة شرطة مش حكم */
+          return '<div class="step' + (done ? ' done' : '') + '"><span class="box">' + (done ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>' : '') + '</span><p>' + esc(m.meeting || 'اجتماع') + '<small>' + esc(lbl) + '</small></p><span class="tag' + (done ? '' : ' wait') + '">' + st + '</span></div>';
+        }).join('');
+        if (cb2) cb2.style.width = Math.round(attended / total * 100) + '%';
+        /* السطر ده بيظهر لما الشهر المعروض نفسه فيه صف مجهول — مش لمجرد إن العضو عنده 8 سجلات،
+           وإلا يبقى أثاث دايم على الكارت وهو بيشرح حاجة مش موجودة. */
+        const hasUnknown = monthRecs.some(m => m.status === 'unknown');
+        if (cn2) cn2.innerHTML = 'حضرت <b>' + attended + ' من ' + total + '</b> اجتماعات الشهر'
+          + (hasUnknown ? ' <small>(فيه اجتماعات أقدم من آخر 8 سجلات، حالتها مش معروفة)</small>' : '');
+      }
+    }
     /* التقويم */
     const grid = q('#calGrid');
     if (grid) {
@@ -586,17 +635,9 @@
         const fri = new Date(y, mo, day).getDay() === 5 ? ' fri' : '';
         html += `<span class="cal-day${s ? ' ' + (s === 'next' ? 'next' : (STAT[s] || ['', 'warn'])[1]) : ''}${fri}${iso === todayIso ? ' today' : ''}">${day}</span>`;
       }
-      /* الاجتماع الجاي لو في الشهر اللي بعده بيظهر في أول خلاياه الدهبية بدل ما يختفي */
-      if (nx && nx.date && nx.date.slice(0, 7) !== todayIso.slice(0, 7)) {
-        const nd = new Date(nx.date + 'T00:00:00');
-        const used = first + dim;
-        const lead = (7 - (used % 7)) % 7;
-        for (let i = 0; i < lead; i++) html += '<span class="cal-day blank"></span>';
-        for (let day = 1; day <= nd.getDate(); day++) {
-          const iso = nd.getFullYear() + '-' + pad(nd.getMonth() + 1) + '-' + pad(day);
-          html += `<span class="cal-day other${iso === nx.date ? ' next' : ''}">${day}</span>`;
-        }
-      }
+      /* الشهر بيقف عند آخره: مفيش خلايا من الشهر اللي بعده جوه شبكة الشهر ده.
+         قبل كده كان الاجتماع الجاي (٢ يناير) بيتحط خلية دهبية تحت ٣١ ديسمبر، فكان
+         بيتقري كأنه ٢ ديسمبر. الاجتماع الجاي مكانه العدّاد والرحلة، مش شبكة شهر تاني. */
       grid.innerHTML = html;
       const h3 = q('#sec-calendar h3');
       if (h3) h3.innerHTML = h3.innerHTML.replace(/—[^<]*$/, '— ' + MONTHS[mo] + ' ' + y);
@@ -670,7 +711,13 @@
         c.className = 'stu-confirm';
         c.innerHTML = '<p>الامتحان هيبدأ وقته من دلوقتي. متأكد؟</p><button type="button" class="stu-btn gold" data-go="1">ابدأ الامتحان دلوقتي</button><button type="button" class="stu-btn ghost" data-back="1">رجوع</button>';
         rb.parentNode.appendChild(c);
-        c.querySelector('[data-go]').addEventListener('click', () => startExam(rb.getAttribute('data-exam')));
+        c.querySelector('[data-go]').addEventListener('click', () => {
+          /* التأكيد بيطلع من المسار بأول دوسة: الزرين يتعطلوا والتأكيد يتشال قبل
+             أي نداء، فدوسة تانية في نفس اللحظة ما تلاقيش زر شغال (FIX-067) */
+          c.querySelectorAll('button').forEach(b => { b.disabled = true; });
+          c.remove();
+          startExam(rb.getAttribute('data-exam'));
+        });
         c.querySelector('[data-back]').addEventListener('click', () => c.remove());
       } else if (ACTIVE && act) startExam(act.examId, rb);
       else resumeExam(run);
@@ -694,7 +741,7 @@
   }
 
   /* ---------- الامتحان ---------- */
-  const EX = { exam: null, answers: {}, timer: 0, endsAt: 0, submitting: false, order: [], optOrder: {}, leaves: [], ep: null, hiddenAt: 0, busy: false, examId: '' };
+  const EX = { exam: null, answers: {}, timer: 0, endsAt: 0, submitting: false, starting: false, order: [], optOrder: {}, leaves: [], ep: null, hiddenAt: 0, busy: false, examId: '' };
   /* ---- حماية الامتحان (بتقلّل الغش، مش حماية مضمونة): منع النسخ، إخفاء الأسئلة عند الخروج، تسجيل الخروج، وخلط الترتيب بعد الرجوع ----
      الإجابات متخزنة دايمًا بترتيب السؤال/الاختيار الأصلي، فالتصحيح على السيرفر مش بيتأثر بالخلط. */
   const SHUFFLE_AT_START = false, GRACE_MS = 90000, RUNK = 'kt_exam_run_';
@@ -767,11 +814,18 @@
 
   const numAns = a => { const o = {}; if (a && typeof a === 'object') Object.keys(a).forEach(k => { if (/^\d{1,3}$/.test(k) && typeof a[k] === 'number') o[k] = a[k]; }); return o; };
   async function startExam(examId, btn0) {
+    /* حارس البدء (FIX-067): دوسة تانية قبل ما الرد يرجع ما تبعتش kt_exam_start
+       تاني — النداءين كانوا بيتسابقوا على الـinsert والخاسر بياخد attempt_used
+       فتترسم «خلّصت الامتحان ده قبل كده» فوق محاولة شغالة. بيتصفّر عند الفشل بس؛
+       بعد بدء ناجح الامتحان شغال ومفيش بدء تاني من نفس الصفحة. */
+    if (EX.starting) return;
+    EX.starting = true;
     const btn = btn0 || rootEl.querySelector(`[data-exam="${CSS.escape(examId)}"]`);
     if (btn) { btn.disabled = true; btn.textContent = 'جارٍ التجهيز…'; }
     let data;
     try { data = await call('kt_exam_start', { p_token: token, p_exam_id: examId }); }
     catch (e) {
+      EX.starting = false;
       const msgs = { exam_closed: 'الامتحان ده مش متاح دلوقتي.', attempt_used: 'انت خلّصت الامتحان ده قبل كده. تقدر تشوف درجتك في نتايجك.', not_found: 'الامتحان ده مش موجود.', server: 'حصلت مشكلة. جرب تاني.' };
       fail('مش متاح', msgs[e.message] || msgs.server); return;
     }

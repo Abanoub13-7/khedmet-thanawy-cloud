@@ -500,6 +500,118 @@ function roundsBusyCase(browser, base) {
   })();
 }
 
+function challengeCase(browser, base, withMonthMeetings, allCancelled, clockIso, extraMeetings) {
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: 'Africa/Cairo' });
+    const errs = [];
+    /* الساعة بتتثبّت من الفحص، مش من تاريخ الجهاز: البايلود بيقول ديسمبر، والشاشة بتحسب
+       الشهر من Date. من غير التثبيت الفحص بيموت أول يناير — نفس يوم الإطلاق. */
+    const clock = clockIso || '2026-12-15T12:00:00+02:00';
+    await ctx.addInitScript(iso => {
+      const RealDateCtor = Date;
+      const fixed = new RealDateCtor(iso).getTime();
+      class FakeDate extends RealDateCtor {
+        constructor(...a) { if (!a.length) { super(fixed); } else { super(...a); } }
+        static now() { return fixed; }
+      }
+      window.Date = FakeDate;
+    }, clock);
+    const rec = [
+      { date: '2026-12-05', meeting: 'اجتماع', status: 'present' },
+      { date: '2026-12-12', meeting: 'اجتماع', status: 'absent' },
+      { date: '2026-12-19', meeting: 'اجتماع', status: 'present' }
+    ];
+    const payload = { name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
+      attendance: { present: 2, absent: 1, excused: 0, recent: rec }, exams: [], results: [], next: null };
+    if (withMonthMeetings) {
+      payload.monthMeetings = [
+        { id: 'W-1', date: '2026-12-05', cancelled: false },
+        { id: 'W-2', date: '2026-12-12', cancelled: false },
+        { id: 'W-3', date: '2026-12-19', cancelled: false },
+        { id: 'W-4', date: '2026-12-26', cancelled: false },
+        { id: 'W-5', date: '2026-12-28', cancelled: true }
+      ];
+      if (allCancelled) payload.monthMeetings = payload.monthMeetings.map(m => ({ ...m, cancelled: true }));
+      if (extraMeetings) payload.monthMeetings = payload.monthMeetings.concat(extraMeetings);
+    }
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
+      await route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify(name === 'kt_exam_active' ? { active: [] } : payload) });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    const out = { errs };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('.stu-v2 .flip', { timeout: 10000 });
+      await page.waitForTimeout(400);
+      out.note = await page.evaluate(() => {
+        const n = document.querySelector('#sec-challenge .count-note');
+        return n ? (n.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      });
+      out.emptyText = await page.evaluate(() => {
+        const e = document.querySelector('#sec-challenge .challenge-empty');
+        return e ? (e.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      });
+      out.tags = await page.evaluate(() => [...document.querySelectorAll('#sec-challenge .challenge-steps .step')].map(el => {
+        const t = el.querySelector('.tag');
+        const d = el.querySelector('small');
+        return { tag: t ? (t.textContent || '').trim() : '', when: d ? (d.textContent || '').trim() : '' };
+      }));
+      out.rows = await page.evaluate(() => document.querySelectorAll('#sec-challenge .challenge-steps .step').length);
+      out.den = (function () { const m = /من\s*(\d+)/.exec(out.note || ''); return m ? Number(m[1]) : null; })();
+    } catch (e) { out.error = String(e && e.message || e); }
+    try { await ctx.close(); } catch { /* ignore */ }
+    return out;
+  })();
+}
+
+function capCase(browser, base, opts) {
+  const o = opts || {};
+  return (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'ar-EG', timezoneId: o.tz || 'Africa/Cairo' });
+    const errs = [];
+    const clockIso = o.clock || '2026-12-30T12:00:00+02:00';
+    await ctx.addInitScript(iso => {
+      const RealDateCtor = Date;
+      const fixed = new RealDateCtor(iso).getTime();
+      class FakeDate extends RealDateCtor { constructor(...a) { if (!a.length) { super(fixed); } else { super(...a); } } static now() { return fixed; } }
+      window.Date = FakeDate;
+    }, clockIso);
+    const dates = ['2026-12-05', '2026-12-06', '2026-12-07', '2026-12-12', '2026-12-13', '2026-12-14', '2026-12-19', '2026-12-26'];
+    const rec = dates.map((d, i) => ({ date: d, meeting: 'اجتماع', status: i % 3 === 0 ? 'absent' : 'present' }));
+    const payload = { name: 'أحمد مينا', gender: 'ولد', grade: 'أولى ثانوي', education: 'لغات', photo: null,
+      attendance: { present: 5, absent: 3, excused: 0, recent: rec }, exams: [], results: [], next: null,
+      /* 'allrecorded': كل اجتماعات الشهر لها سجل — الحالة اللي السطر ما ينفعش يظهر فيها.
+         'unknown': اجتماعين أقدم من آخر 8 سجلات — الحالة اللي السطر بيظهر فيها. */
+      monthMeetings: (o.mode === 'allrecorded'
+        ? dates.map((d, i) => ({ id: 'W-' + i, date: d, cancelled: false }))
+        : [{ id: 'W-0', date: '2026-12-01', cancelled: false }, { id: 'W-00', date: '2026-12-02', cancelled: false }]
+          .concat(dates.map((d, i) => ({ id: 'W-' + i, date: d, cancelled: false })))
+          .concat([{ id: 'W-9', date: '2026-12-28', cancelled: false }])) };
+    await ctx.route('**/*.supabase.co/**', async route => {
+      const name = (new URL(route.request().url()).pathname.split('/rpc/')[1] || '').trim();
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(name === 'kt_exam_active' ? { active: [] } : payload) });
+    });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push(e.message));
+    const out = { errs };
+    try {
+      await page.goto(base + '/student.html#t=AbCdEfGhIjKlMnOpQrStUvWx', { waitUntil: 'domcontentloaded', timeout: 20000 });
+      await page.waitForSelector('.stu-v2 .flip', { timeout: 10000 });
+      await page.waitForTimeout(500);
+      out.tags = await page.evaluate(() => [...document.querySelectorAll('#sec-challenge .challenge-steps .step')].map(el => {
+        const t = el.querySelector('.tag'); const d = el.querySelector('small');
+        return { tag: t ? (t.textContent || '').trim() : '', when: d ? (d.textContent || '').trim() : '' };
+      }));
+      out.note = await page.evaluate(() => { const n = document.querySelector('#sec-challenge .count-note'); return n ? (n.textContent || '').replace(/\s+/g, ' ').trim() : ''; });
+    } catch (e) { out.error = String((e && e.message) || e); }
+    try { await ctx.close(); } catch (_) { }
+    return out;
+  })();
+}
+
 /* ---------- I462: التطبيق رجع للمقدمة، والشغل اللي على الجهاز لازم يطلع ----------
    التطبيق في الخلفية بيضيّع حدث online، وتيمر إعادة المحاولة مش بيشتغل وهو متجمّد،
    فالشغل اللي اتسجل من غير نت بيفضل على الجهاز. الفحص بيعمل ده على صفحة حقيقية:
@@ -4285,6 +4397,61 @@ export async function runBrowser(opts = {}) {
       const ok = !r.error && !r.errs.length && r.opened === true && r.hasFill === true
         && r.unitCount >= 2 && r.saves === 1 && /جارٍ الحفظ/.test(second) && !/تعذر/.test(second);
       return { ok, detail: JSON.stringify({ toasts: r.toasts, saves: r.saves, first: r.firstToast, second, items: r.items, units: r.unitCount, opened: r.opened, hasFill: r.hasFill, err: r.error, errs: r.errs.slice(0, 2) }) };
+    });
+
+    await step('I500', 'the monthly challenge counts the month\'s meetings from monthMeetings, leaves cancelled meetings out of both the rows and the denominator, and falls back to the member records when the server does not send it', async () => {
+      const withMM = await challengeCase(browser, base, true, false, '2026-12-15T12:00:00+02:00');
+      const without = await challengeCase(browser, base, false, false, '2026-12-15T12:00:00+02:00');
+      const ok = !withMM.error && !withMM.errs.length && withMM.den === 4 && withMM.rows === 4
+        && !without.error && !without.errs.length && without.den === 3 && without.rows === 3;
+      return { ok, detail: JSON.stringify({ withMonthMeetings: { den: withMM.den, rows: withMM.rows, note: withMM.note, err: withMM.error },
+        fallback: { den: without.den, rows: without.rows, note: without.note, err: without.error } }) };
+    });
+
+    /* شهر كل اجتماعاته ملغية ≠ شهر مفيهوش اجتماعات متسجلة: الجملة الأولى حقيقة،
+       والتانية بتقول للمخدوم إن مفيش حاجة اتسجلت وهو عنده اجتماعات اتلغت. */
+    await step('I501', 'a month whose meetings were all cancelled says so, and does not tell the member nothing has been recorded', async () => {
+      const all = await challengeCase(browser, base, true, true, '2026-12-15T12:00:00+02:00');
+      const ok = !all.error && !all.errs.length && all.rows === 0 && all.den === null
+        && /كلها اتلغت/.test(all.emptyText || '') && !/مفيش اجتماعات متسجلة/.test(all.emptyText || '');
+      return { ok, detail: JSON.stringify({ empty: all.emptyText, den: all.den, rows: all.rows, err: all.error, errs: (all.errs || []).slice(0, 2) }) };
+    });
+
+    /* I506: اجتماع عدّى ومفيش له سجل ≠ اجتماع لسه جاي. الاتنين كانوا «جاي». */
+    await step('I506', 'a past meeting with no record says so, and only a future meeting is labelled as coming', async () => {
+      const r = await challengeCase(browser, base, true, false, '2026-12-15T12:00:00+02:00',
+        [{ id: 'W-P', date: '2026-12-08', cancelled: false }, { id: 'W-F', date: '2026-12-22', cancelled: false }]);
+      const tags = (r.tags || []).map(t => t.tag);
+      const ok = !r.error && !r.errs.length && tags.includes('لم يُسجّل') && tags.includes('جاي')
+        && tags.filter(t => t === 'لم يُسجّل').length === 1 && tags.filter(t => t === 'جاي').length >= 2;
+      return { ok, detail: JSON.stringify({ tags: r.tags, err: r.error, errs: (r.errs || []).slice(0, 2) }) };
+    });
+
+    await step('I507', 'a member with more records in a month than the server sends does not get the older meetings labelled as unrecorded, and the counter says it is partial', async () => {
+      const r = await capCase(browser, base);
+      const tags = (r.tags || []).map(t => t.tag);
+      /* صفين أقدم من آخر 8 سجلات = «—»، وصف واحد عدّى ومفيش له سجل = «لم يُسجّل»،
+         والمقام 9 مش 11 لأن الاتنين المجهولين مش داخلين الحساب. */
+      const ok = !r.error && !r.errs.length && tags.length === 11
+        && tags.filter(t => t === '—').length === 2 && tags.filter(t => t === 'لم يُسجّل').length === 1
+        && /من 9/.test(r.note || '') && /مش معروفة/.test(r.note || '');
+      return { ok, detail: JSON.stringify({ tags, note: r.note, err: r.error, errs: (r.errs || []).slice(0, 2) }) };
+    });
+
+    /* I508: السطر ما يظهرش لما مفيش حاجة مجهولة في الشهر المعروض */
+    await step('I508', 'the unknown-state line is absent when every meeting in the displayed month has a record, even for a member with eight records', async () => {
+      const r = await capCase(browser, base, { mode: 'allrecorded' });
+      const tags = (r.tags || []).map(t => t.tag);
+      const ok = !r.error && !r.errs.length && tags.length === 8 && !tags.includes('—') && !/مش معروفة/.test(r.note || '');
+      return { ok, detail: JSON.stringify({ tags, note: r.note, err: r.error, errs: (r.errs || []).slice(0, 2) }) };
+    });
+
+    /* I509: الشهر من يوم القاهرة، مش من ساعة الجهاز — جهاز في UTC+14 وساعة القاهرة لسه ديسمبر */
+    await step('I509', 'the month comes from the Cairo day: a device whose own date has already rolled over still shows the month Cairo is in', async () => {
+      const r = await capCase(browser, base, { mode: 'allrecorded', clock: '2026-12-31T10:00:00Z', tz: 'Pacific/Kiritimati' });
+      const tags = (r.tags || []).map(t => t.tag);
+      const ok = !r.error && !r.errs.length && tags.length === 8 && /من 8/.test(r.note || '');
+      return { ok, detail: JSON.stringify({ tags: tags.slice(0, 3), note: r.note, err: r.error, errs: (r.errs || []).slice(0, 2) }) };
     });
 
     await step('I462', 'a servant coming back to the app sends the edits waiting on the device, without pressing retry', async () => {
