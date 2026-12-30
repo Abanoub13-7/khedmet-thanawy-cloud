@@ -830,9 +830,15 @@
          فبيرجّعها استئناف، فبنسأل مرة واحدة قبل ما نقول «خلّصت»: الرسالة دي مكانها
          المحاولة المتسلّمة بس، مش محاولة شغالة. */
       if (e && e.message === 'attempt_used') {
-        await new Promise(r => setTimeout(r, 400));
-        try { data = await call('kt_exam_start', { p_token: token, p_exam_id: examId }); }
-        catch (e2) { e = e2; }
+        /* الفاصل ثابت 400ms كان تخمين على سرعة الشبكة، وعلى نت الموبايل البطيء الصف
+           ممكن يتكتب بعدها. بنسأل بفواصل بتكبر، وبحد أقصى أربع محاولات (~3.25s)، وبعدها
+           بنسلّم: محاولة متسلّمة فعلًا ما ينفعش تفضل بتلف. */
+        const gaps = [250, 500, 1000, 1500];
+        for (let i = 0; i < gaps.length; i++) {
+          await new Promise(r => setTimeout(r, gaps[i]));
+          try { data = await call('kt_exam_start', { p_token: token, p_exam_id: examId }); e = null; break; }
+          catch (e2) { e = e2; if (!e2 || e2.message !== 'attempt_used') break; }
+        }
       }
       if (!data) {
         EX.starting = false;
