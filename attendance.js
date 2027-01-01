@@ -333,6 +333,13 @@
     if (saving) { toast('جارٍ الحفظ — استنى ثانية، الحفظ اللي شغال هيكمّل'); return; }
     const m = meetingById(meetingId);
     if (!m) { toast('اختر اجتماعًا أولًا'); return; }
+    /* الاجتماع المقفول على السيرفر (منتهي/معتمد أو ملغي) بيرفض أي كتابة حضور —
+       وبنقولها هنا بنفس لفظ السيرفر، بدل ما نقول «تم الحفظ» والرفض ييجي بعد دقايق
+       في إشعار تاني. المقفول عند السيرفر = lifecycle completed/legacy_approved أو status cancelled
+       (kt__locked)، والقفل المحلي في meeting-service ما بيعرفش «ملغي» — فالفحص هنا بالكامل. */
+    if (m.status === 'cancelled' || m.lifecycle === 'completed' || m.lifecycle === 'legacy_approved') {
+      toast('الاجتماع مُنهى أو ملغي ولا يقبل تعديل الحضور'); return;
+    }
     if (!guard()) return;
     if (!pending.size) { toast('لا توجد تغييرات للحفظ'); return; }
     if (draftBase && draftBase !== draftHash(savedMap())) {
@@ -358,7 +365,13 @@
         root.KTMeeting.recordAttendance(db(), { id: uid('A'), meetingId: m.id, studentId: sid, status: st, at: markedAt });
         up++;
       });
-      if (toRemove.size) db().attendance = db().attendance.filter(a => !toRemove.has(a));
+      if (toRemove.size) {
+        /* مسح العلامة = حذف الصف على السيرفر. الصف اللي بيتشال من الذاكرة من غير «نية حذف»
+           الفرق مش بيشوفه، فمفيش del بيتحط في الطابور، والعلامة بترجع بعد الريفريش. */
+        const goneIds = [...toRemove].map(a => a.id).filter(x => x != null);
+        if (goneIds.length && root.KTData && root.KTData.markDelete) root.KTData.markDelete('attendance', goneIds);
+        db().attendance = db().attendance.filter(a => !toRemove.has(a));
+      }
       root.KTMeeting.syncLifecycle(m, db());                         /* جارٍ تسجيل الحضور + اكتمال الحضور */
       root.KTMeeting.logAttendanceChange(m, db(), changeList.filter(c => c.from !== c.to));
       const ok = await trySave();
@@ -489,7 +502,9 @@
     clearDraftFor,
     currentMeetingId: () => meetingId,
     isEditable: () => curGate().editable,
-    wire
+    wire,
+    /* مقبض للفحص فقط: الفحص لازم يمشي على نفس مسار الحفظ الحقيقي (save)، مش على نسخة منه */
+    __setStatus: setStatus, __save: save, __savedMap: savedMap
   };
 })(window);
 

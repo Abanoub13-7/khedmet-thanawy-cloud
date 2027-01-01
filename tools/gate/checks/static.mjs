@@ -1485,6 +1485,18 @@ export function runStatic({ updateManifest = false } = {}) {
       return { ok: early.length === 0, detail: JSON.stringify({ early: [...new Set(early)].slice(0, 10), functions: defined.size }) };
     });
 
+    /* I520: العميل بينطق جملة السيرفر نفسها لما اجتماع يبقى مقفول. لو السيرفر اتغيّر لفظه،
+       الفحص بيسقط — بدل ما العميل يفضل يقول جملة السيرفر ما بقاش بيقولها. */
+    r.check('I520', 'the client quotes the server lock sentence verbatim from a raise exception in the mirror', () => {
+      const sql = read('supabase/schema.sql');
+      const client = read('attendance.js');
+      const m = /toast\('(الاجتماع [^']*)'\)/.exec(client);
+      const sentence = m ? m[1] : '';
+      const esc = sentence.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const inServer = !!sentence && new RegExp("raise\\s+exception\\s+'" + esc + "'").test(sql);
+      return { ok: !!sentence && inServer, detail: JSON.stringify({ sentence, inServer }) };
+    });
+
     r.check('I487', "the next-meeting query skips old-record lifecycles and a today meeting whose time has passed, in the migration and the mirror alike", () => {
       const mig = read('supabase/migrations/0036_student_next_meeting.sql');
       const sql = read('supabase/schema.sql');

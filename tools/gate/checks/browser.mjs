@@ -4622,6 +4622,79 @@ export async function runBrowser(opts = {}) {
       return { ok: !sv.shown && adm.shown && back, detail: JSON.stringify({ sv, adm }) };
     });
 
+    /* I519: اجتماع ملغي (أو منتهي) السيرفر بيرفض أي تعديل حضور عليه. الشاشة كانت بتقول
+       «تم الحفظ» والرفض ييجي بعدين كإشعار منفصل. دلوقتي بتقول لفظ السيرفر نفسه قبل أي كتابة. */
+    await step('I519', 'a cancelled or finished meeting refuses the mark at save time, with the server wording, and queues nothing', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      const r = await p.evaluate(async () => {
+        const toasts = [];
+        const realToast = window.toast;
+        window.toast = function (t) { toasts.push(String(t)); return realToast.apply(this, arguments); };
+        window.KTData.state.meetings.find(m => m.id === 'M-T1').status = 'cancelled';
+        window.go('attendance'); window.KTAttendance.setMeeting('M-T1'); window.KTAttendance.render();
+        await new Promise(r2 => setTimeout(r2, 300));
+        const A = window.KTAttendance;
+        const rowsBefore = (window.KTData.state.attendance || []).filter(a => a.meetingId === 'M-T1' && a.studentId === 'S1').length;
+        A.__setStatus('S1', 'present', A.__savedMap());
+        await A.__save();
+        await new Promise(r2 => setTimeout(r2, 300));
+        const ops = window.KTData.__pendingOps().filter(o => o.s === 'attendance' && String(o.id) !== 'A1' && o.rec && o.rec.studentId === 'S1');
+        const rows = (window.KTData.state.attendance || []).filter(a => a.meetingId === 'M-T1' && a.studentId === 'S1').length;
+        window.toast = realToast;
+        return { toasts, ops: ops.length, rowsBefore, rows, pending: A.pendingCount() };
+      });
+      const said = (r.toasts || []).some(t => t.indexOf('الاجتماع مُنهى أو ملغي ولا يقبل تعديل الحضور') >= 0);
+      const ok = said && r.ops === 0 && r.rows === r.rowsBefore;
+      return { ok, detail: JSON.stringify(r) };
+    });
+
+    /* I518: مسح العلامة = حذف صف على السيرفر. الصف اللي بيتشال من الذاكرة بلا «نية حذف»
+       الفرق مش بيشوفه، فمفيش عملية del بتتبعت، والعلامة بترجع بعد الريفريش. */
+    await step('I518', 'clearing a mark sends a delete for the attendance row, so the member is clear on the server and not only on screen', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      const sent = [];
+      /* السياق بيلغي كل نداءات supabase (الفحص بيشتغل من غير نت). عشان نقيس الحفظة اللي
+         بتروح للسيرفر فعلًا، بنفك الإلغاء وبنرد على kt_apply بس. */
+      try { await p.context().unroute('**/*.supabase.co/**'); } catch (_) { }
+      try { await p.context().unroute('**/supabase.co/**'); } catch (_) { }
+      await p.context().route('**/*.supabase.co/**', r => r.abort());
+      await p.route('**/rest/v1/rpc/kt_apply', async route => {
+        let ops = [];
+        try { const j = JSON.parse(route.request().postData() || '{}'); ops = Array.isArray(j.ops) ? j.ops : []; } catch (_) { }
+        /* جسم العملية بيحمل الصف في d، والطابور المحلي بيحمله في rec — بنوحّد الاتنين
+           عشان الفحص يقرا نفس الشكل من المسارين. */
+        ops.forEach(o => sent.push({ s: o.s, o: o.o || 'put', id: o.id, rec: o.d || o.rec || null }));
+        const revs = ops.map(o => ({ store: o.s, id: o.id, rev: 1 }));
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, applied: ops.length, revs, conflicts: [], ignored: [], unknownBase: [] }) });
+      });
+      const seq = await p.evaluate(async () => {
+        window.go('attendance'); window.KTAttendance.setMeeting('M-T1'); window.KTAttendance.render();
+        await new Promise(r => setTimeout(r, 400));
+        const A = window.KTAttendance;
+        A.__setStatus('S1', 'present', A.__savedMap());
+        await A.__save();
+        await new Promise(r => setTimeout(r, 400));
+        const afterMark = (window.KTData.state.attendance || []).filter(a => a.meetingId === 'M-T1' && a.studentId === 'S1').map(a => ({ id: a.id, status: a.status }));
+        A.__setStatus('S1', '', A.__savedMap());
+        await A.__save();
+        await new Promise(r => setTimeout(r, 400));
+        const afterClear = (window.KTData.state.attendance || []).filter(a => a.meetingId === 'M-T1' && a.studentId === 'S1').length;
+        const pending = A.pendingCount();
+        const ops = window.KTData.__pendingOps().filter(o => o.s === 'attendance');
+        return { afterMark, afterClear, pending, ops };
+      });
+      /* الدليل مقبول من الطابور أو من النداء المسجّل: على جهاز من غير جلسة الحفظة بتفضل في
+         الطابور، وعلى جهاز بيبعت فعلًا العملية بتظهر في الجسم. المهم واحد: العملية موجودة. */
+      const all = [...(seq.ops || []), ...sent];
+      const put = all.find(o => o && o.s === 'attendance' && String(o.o || 'put') === 'put' && o.rec && o.rec.studentId === 'S1');
+      const del = all.find(o => o && o.s === 'attendance' && o.o === 'del' && put && String(o.id) === String(put.id));
+      const ok = !!put && !!del && seq.afterMark.length === 1 && seq.afterMark[0].status === 'present'
+        && seq.afterClear === 0 && seq.pending === 0;
+      return { ok, detail: JSON.stringify({ put: put && { id: put.id, st: put.rec && put.rec.status }, del: del && del.id, queued: (seq.ops || []).length, sent: sent.length }) };
+    });
+
     await step('I461', 'when the exam time runs out the page submits by itself, with no confirmation and the answers it already has', async () => {
       const res = await studentExamCase(browser, base, { secondsLeft: 2, pick: [[0, 1]], auto: true });
       const a = res.submitAnswers || {};

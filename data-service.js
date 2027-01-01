@@ -161,6 +161,18 @@
         dels.push(id);
         try { (diff.delRows[n] = diff.delRows[n] || {})[id] = JSON.parse(snap[n].get(id)); } catch (_) { }
       });
+      /* نيّة حذف لصف لسه ما وصلش اللقطة (حفظته لسه في الطابور): لازم تتحوّل لعملية حذف
+         برضه. من غيرها الرفع القديم بيفضل في الطابور والسيرفر بيرجّع العلامة اللي المستخدم
+         مسحها — نفس العطل، بس على جهاز مقطوع. */
+      if (delIntents.size) {
+        delIntents.forEach(k => {
+          const bar = k.indexOf('|');
+          if (bar < 0 || k.slice(0, bar) !== n) return;
+          const id = k.slice(bar + 1);
+          if (cur.has(id) || snap[n].has(id) || dels.indexOf(id) >= 0) return;
+          dels.push(id);
+        });
+      }
       diff.puts[n] = puts; diff.dels[n] = dels; diff.count += puts.length + dels.length;
     });
     const curS = diff.next.settings; const sPuts = []; const sDels = [];
@@ -1557,6 +1569,8 @@
 
   /* مقبض للفحص فقط: يتأكد إن القفل ما بيعيدش تنفيذ عملية رمت */
   const __withQueueLock = fn => withQueueLock(fn);
+  /* مقبض للفحص فقط: الطابور نفسه — الفحص بيسأل «إيه اللي هيتسجل على السيرفر» مش «إيه اللي ظاهر» */
+  const __pendingOps = () => ((readPending() || { ops: [] }).ops || []).map(o => ({ s: o.n, o: o.k || 'put', id: o.id, rec: o.rec || null }));
   /* يحفظ، ولو فشل بيحفظ الشغل في الطابور بدل ما يرميه. ما بيرميش خطأً على فشل الشبكة. */
   /* عملية مسحة جاهزة (كارنيه قديم مش معروف على الجهاز): بتتحط في الطابور وبعدين بنمر على نفس
      مسار الإرسال، فالرفض والتصنيف والطابور كله بيمشي من مكان واحد. */
@@ -2220,7 +2234,7 @@
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
     lastSaveAt: () => lastSaveAt,
-    markDelete, writeFull,
+    markDelete, writeFull, __pendingOps,
     saveState: () => { const pi = pendingInfo(); return { confirmed: !!lastSaveAt, at: lastSaveAt, pending: pi.count, notStored: pi.notStored, backend: pi.backend }; }
   };
 })(typeof window !== 'undefined' ? window : globalThis);
