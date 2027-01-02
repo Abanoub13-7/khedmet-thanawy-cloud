@@ -384,7 +384,8 @@ function offlineBusyCase(browser, base, o) {
         const b = document.getElementById('offlineBadge');
         const t = b && b.querySelector('span');
         return { hidden: !!(b && b.hidden), text: t ? (t.textContent || '').replace(/\s+/g, ' ').trim() : '',
-          queued: (window.KTData && window.KTData.pendingInfo) ? (window.KTData.pendingInfo().count || 0) : -1 };
+          /* الشارة بتعدّ الحاجات (records) مش العمليات: نفس الرقم اللي بيتقال للخادم */
+          queued: (window.KTData && window.KTData.pendingInfo) ? ((window.KTData.pendingInfo().records != null ? window.KTData.pendingInfo().records : window.KTData.pendingInfo().count) || 0) : -1 };
       });
       out.before = await badge();
       out.steps = [];
@@ -4093,7 +4094,7 @@ export async function runBrowser(opts = {}) {
           if (!window.__ktOrigPending) window.__ktOrigPending = D.pendingInfo;
           const base = window.__ktOrigPending;
           window.__ktBasePending = base;
-          D.pendingInfo = () => Object.assign({}, base(), { count: 3, snapshot: { at: new Date().toISOString() } });
+          D.pendingInfo = () => Object.assign({}, base(), { count: 3, records: 3, snapshot: { at: new Date().toISOString() } });
         });
         await c.setOffline(true);
         await p.evaluate(() => { try { window.dispatchEvent(new Event('offline')); } catch (_) { } });
@@ -4114,7 +4115,7 @@ export async function runBrowser(opts = {}) {
           const D = window.KTData;
           if (!D || typeof D.pendingInfo !== 'function' || !window.__ktBasePending) return '';
           const base = window.__ktBasePending;
-          D.pendingInfo = () => Object.assign({}, base(), { count: 7, snapshot: { at: new Date().toISOString() } });
+          D.pendingInfo = () => Object.assign({}, base(), { count: 7, records: 7, snapshot: { at: new Date().toISOString() } });
           return '7';
         });
         /* الشريط sticky وممكن يكون بره نافذة العرض، فبنجيبه للنص الأول. لو الضغطة الحقيقية
@@ -4622,6 +4623,66 @@ export async function runBrowser(opts = {}) {
       return { ok: !sv.shown && adm.shown && back, detail: JSON.stringify({ sv, adm }) };
     });
 
+    /* I522: الاستثناء المشتق في الاتجاهين — تعديل الاجتماع اللي مصدره lifecycle أو
+       attendanceCompletedAt مش شغل المستخدم (ما بيكبّرش «n معلّق»)، وتعديل زي الاسم شغل
+       المستخدم (بيكبّره). الفحص بيقيس الفرق من بره، من pendingInfo. */
+    await step('I522', 'the derived-operation predicate answers both ways: a meeting change that is only lifecycle or attendanceCompletedAt is derived, a name change is not', async p => {
+      await linkPage(p);
+      const r = await p.evaluate(() => {
+        const f = window.KTData.__onlyLifecycleChanged;
+        if (typeof f !== 'function') return { missing: true };
+        const base = { id: 'M-X', name: 'اجتماع', lifecycle: 'in_progress', attendanceCompletedAt: null, grade: 'أولى ثانوي' };
+        const j = o => JSON.stringify(o);
+        const cases = {
+          lifecycleOnly: f(j(base), j(Object.assign({}, base, { lifecycle: 'completed' }))),
+          completedAtOnly: f(j(base), j(Object.assign({}, base, { attendanceCompletedAt: '2027-01-02T10:00:00Z' }))),
+          nameChanged: f(j(base), j(Object.assign({}, base, { name: 'اسم تاني' }))),
+          both: f(j(base), j(Object.assign({}, base, { lifecycle: 'completed', name: 'اسم تاني' }))),
+          identical: f(j(base), j(base)),
+        };
+        return cases;
+      });
+      const ok = !r.missing && r.lifecycleOnly === true && r.completedAtOnly === true
+        && r.nameChanged === false && r.both === false && r.identical === true;
+      return { ok, detail: JSON.stringify(r) };
+    });
+
+await step('I521', 'three marks read as three pending things, not four operations, and the badge says the same number', async p => {
+      await linkPage(p);
+      await seedLinks(p, 'admin');
+      const r = await p.evaluate(async () => {
+        const st = window.KTData.state;
+        st.attendance = [];
+        const m = st.meetings.find(x => x.id === 'M-T1');
+        m.lifecycle = 'preparing'; delete m.attendanceCompletedAt;
+        try { window.markAllDirty(); } catch (_) { }
+        await window.KTData.commitQueued();
+        window.go('attendance'); window.KTAttendance.setMeeting('M-T1'); window.KTAttendance.render();
+        await new Promise(r2 => setTimeout(r2, 300));
+        const A = window.KTAttendance;
+        const infoBefore = window.KTData.pendingInfo();
+        const baseKeys = new Set(window.KTData.__pendingOps().map(o => o.s + '|' + String(o.id) + '|' + String(o.o)));
+        const saved = A.__savedMap();
+        A.__setStatus('S1', 'present', saved);
+        A.__setStatus('S2', 'absent', saved);
+        A.__setStatus('S3', 'excused', saved);
+        await A.__save();
+        await new Promise(r2 => setTimeout(r2, 500));
+        const info = window.KTData.pendingInfo();
+        /* الطابور مشترك بين الفحوص (IndexedDB واحدة): اللي بيتقاس هو اللي الفحص ده عمله */
+        const fresh = window.KTData.__pendingOps().filter(o => !baseKeys.has(o.s + '|' + String(o.id) + '|' + String(o.o)));
+        const freshMarks = new Set(fresh.filter(o => o.s === 'attendance').map(o => String(o.id))).size;
+        const badge = document.getElementById('offlineBadge');
+        const text = badge ? (badge.textContent || '') : '';
+        return { countBefore: infoBefore.count, recordsBefore: infoBefore.records, count: info.count, records: info.records, marks: info.marks, freshMarks, text };
+      });
+      const dCount = r.count - r.countBefore;
+      const dRecords = r.records - r.recordsBefore;
+      const said = new RegExp(String(r.records) + '\\s*معلّق').test(r.text || '');
+      const ok = r.freshMarks === 3 && dRecords === 3 && dCount === 4 && said;
+      return { ok, detail: JSON.stringify(r) };
+    });
+
     /* I519: اجتماع ملغي (أو منتهي) السيرفر بيرفض أي تعديل حضور عليه. الشاشة كانت بتقول
        «تم الحفظ» والرفض ييجي بعدين كإشعار منفصل. دلوقتي بتقول لفظ السيرفر نفسه قبل أي كتابة. */
     await step('I519', 'a cancelled or finished meeting refuses the mark at save time, with the server wording, and queues nothing', async p => {
@@ -4635,11 +4696,12 @@ export async function runBrowser(opts = {}) {
         window.go('attendance'); window.KTAttendance.setMeeting('M-T1'); window.KTAttendance.render();
         await new Promise(r2 => setTimeout(r2, 300));
         const A = window.KTAttendance;
+        const baseline = new Set(window.KTData.__pendingOps().map(o => o.s + '|' + String(o.id) + '|' + String(o.o)));
         const rowsBefore = (window.KTData.state.attendance || []).filter(a => a.meetingId === 'M-T1' && a.studentId === 'S1').length;
         A.__setStatus('S1', 'present', A.__savedMap());
         await A.__save();
         await new Promise(r2 => setTimeout(r2, 300));
-        const ops = window.KTData.__pendingOps().filter(o => o.s === 'attendance' && String(o.id) !== 'A1' && o.rec && o.rec.studentId === 'S1');
+        const ops = window.KTData.__pendingOps().filter(o => !baseline.has(o.s + '|' + String(o.id) + '|' + String(o.o)) && o.s === 'attendance' && o.rec && o.rec.studentId === 'S1');
         const rows = (window.KTData.state.attendance || []).filter(a => a.meetingId === 'M-T1' && a.studentId === 'S1').length;
         window.toast = realToast;
         return { toasts, ops: ops.length, rowsBefore, rows, pending: A.pendingCount() };
@@ -4673,6 +4735,7 @@ export async function runBrowser(opts = {}) {
         window.go('attendance'); window.KTAttendance.setMeeting('M-T1'); window.KTAttendance.render();
         await new Promise(r => setTimeout(r, 400));
         const A = window.KTAttendance;
+        const baseline = window.KTData.__pendingOps();
         A.__setStatus('S1', 'present', A.__savedMap());
         await A.__save();
         await new Promise(r => setTimeout(r, 400));
@@ -4683,11 +4746,14 @@ export async function runBrowser(opts = {}) {
         const afterClear = (window.KTData.state.attendance || []).filter(a => a.meetingId === 'M-T1' && a.studentId === 'S1').length;
         const pending = A.pendingCount();
         const ops = window.KTData.__pendingOps().filter(o => o.s === 'attendance');
-        return { afterMark, afterClear, pending, ops };
+        return { afterMark, afterClear, pending, ops, baseline };
       });
       /* الدليل مقبول من الطابور أو من النداء المسجّل: على جهاز من غير جلسة الحفظة بتفضل في
          الطابور، وعلى جهاز بيبعت فعلًا العملية بتظهر في الجسم. المهم واحد: العملية موجودة. */
-      const all = [...(seq.ops || []), ...sent];
+      /* الطابور مشترك بين الفحوص، فالدليل لازم يكون من عمليات الفحص ده: بنستثني الأساس */
+      const k2 = o => o.s + '|' + String(o.id) + '|' + String(o.o || 'put');
+      const base = new Set((seq.baseline || []).map(k2));
+      const all = [...(seq.ops || []), ...sent].filter(o => o && !base.has(k2(o)));
       const put = all.find(o => o && o.s === 'attendance' && String(o.o || 'put') === 'put' && o.rec && o.rec.studentId === 'S1');
       const del = all.find(o => o && o.s === 'attendance' && o.o === 'del' && put && String(o.id) === String(put.id));
       const ok = !!put && !!del && seq.afterMark.length === 1 && seq.afterMark[0].status === 'present'
