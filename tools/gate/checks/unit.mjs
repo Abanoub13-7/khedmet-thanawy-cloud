@@ -170,6 +170,52 @@ export async function runUnit() {
     r.check('I353', 'one operation the server refuses with 42P10 is isolated and the rest of the batch still lands, instead of the whole queue parking', () => i353);
   }
 
+  /* ============================== العملية المشتقة: مين بيحسبها (I523)
+     الفحص اللي في المتصفح بيقيس الدالة اللي بتقرر (onlyLifecycleChanged)، لكن الخطوة اللي
+     بتحط العلامة على العملية نفسها (computeDiff بتحط المعرّف في diff.derived) مكانت
+     متغطّاة: شيل السطر ده وكل حاجة تفضل خضرا. الوحدة هي المكان الوحيد اللي يقدر يزرع
+     اللقطة اللي computeDiff بيقارن بيها، لأن اللقطة بتتقدم بحفظة ناجحة للسيرفر بس. */
+  {
+    const i523 = await (async () => {
+      const f = makeFakeDB({});
+      const sb = makeSandbox({ KTDB: f.DB });
+      load(sb, 'data-service.js');
+      await sb.KTData.init({ normalize: d => d, afterLoad: null, dataVersion: 7 });
+      const D = sb.KTData;
+      D.state.meetings.push({ id: 'M-U1', name: 'اجتماع', date: past, status: 'held', lifecycle: 'preparing', grade: '' });
+      const seed = await D.commitQueued();
+      /* (١) تعديل lifecycle بس: العملية لازم تتحمل derived، والعداد ما يعدّهاش */
+      f.state.failWrites = true;
+      const m1 = D.state.meetings.find(x => x.id === 'M-U1');
+      m1.lifecycle = 'in_progress';
+      m1.attendanceCompletedAt = '2027-01-02T10:00:00Z';
+      await D.commitQueued();
+      const q1 = D.__pendingOps().filter(o => o.s === 'meetings' && String(o.id) === 'M-U1');
+      const i1 = D.pendingInfo();
+      /* (٢) تفريغ الطابور، وبعدين تعديل الاسم: مش derived، والعداد بيعدّه */
+      f.state.failWrites = false;
+      await D.flushPending();
+      f.state.failWrites = true;
+      const m2 = D.state.meetings.find(x => x.id === 'M-U1');
+      m2.name = 'اجتماع الخميس';
+      await D.commitQueued();
+      const q2 = D.__pendingOps().filter(o => o.s === 'meetings' && String(o.id) === 'M-U1');
+      const i2 = D.pendingInfo();
+      f.state.failWrites = false;
+      return {
+        seedOk: !!(seed && seed.ok !== false),
+        lifecycle: { ops: q1.length, derived: q1.filter(o => o.derived).length, count: i1.count, records: i1.records },
+        name: { ops: q2.length, derived: q2.filter(o => o.derived).length, count: i2.count, records: i2.records },
+      };
+    })();
+    r.check('I523', 'the diff marks a lifecycle-only meeting change as derived, so it is not counted as pending work, and a name change is not marked', () =>
+      ({
+        ok: i523.seedOk && i523.lifecycle.derived === 1 && i523.lifecycle.records === 0 && i523.lifecycle.count === 1
+          && i523.name.derived === 0 && i523.name.records === 1 && i523.name.count === 1,
+        detail: JSON.stringify(i523),
+      }));
+  }
+
   /* ==================== فتح التطبيق ما يعيدش كتابة المخدومين (I358–I359)
      Postgres بيرجّع مفاتيح jsonb بترتيبه هو (بالطول ثم أبجديًا)، وnormAdditional بيبني
      العنصر بترتيب ثابت تاني. المقارنة بالنص كانت بتحسب إعادة الترتيب تغييرًا، فكل فتح

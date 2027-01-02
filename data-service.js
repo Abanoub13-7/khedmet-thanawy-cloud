@@ -135,6 +135,15 @@
     });
     return map;
   }
+  /* تعديل الاجتماع اللي مصدره تسجيل الحضور نفسه (lifecycle وattendanceCompletedAt) مش شغل
+     المستخدم، فما بيتحسبش في «n معلّق»: الخادم بيكتبه مع الحضور. */
+  function onlyLifecycleChanged(prevJ, nextJ) {
+    try {
+      const strip = t => { const c = Object.assign({}, JSON.parse(t)); delete c.lifecycle; delete c.attendanceCompletedAt; return c; };
+      return ser(strip(prevJ)) === ser(strip(nextJ));
+    } catch (_) { return false; }
+  }
+
   function computeDiff() {
     const diff = { puts: {}, dels: {}, count: 0, next: freshSnap(), skipped: 0, replaced: [], delRows: {} };
     const cards = cardsByKey();
@@ -151,6 +160,7 @@
         if (snap[n].get(r.id) !== j) {
           const card = cards.get(n + '|' + String(r.id));
           if (card) diff.replaced.push(card);
+          if (n === 'meetings' && onlyLifecycleChanged(snap[n].get(r.id), j)) (diff.derived = diff.derived || new Set()).add(String(r.id));
           puts.push(structuredClone(r));
         }
       });
@@ -745,7 +755,12 @@
       /* الحذف بياخد نسخة الصف معاه: بعد doCommit اللقطة ما بقتش شايلاه، والكارت محتاج نسخة
          المستخدم عشان يعرضها وقاعدة الإثبات ما ترفضوش. */
       (diff.dels[n] || []).forEach(id => ops.push({ n, k: 'del', id, rec: (diff.delRows && diff.delRows[n] && diff.delRows[n][id]) || null }));
-      (diff.puts[n] || []).forEach(r => ops.push({ n, k: 'put', rec: r, id: r.id != null ? r.id : r.key }));
+      (diff.puts[n] || []).forEach(r => {
+        const op = { n, k: 'put', rec: r, id: r.id != null ? r.id : r.key };
+        /* مش شغل المستخدم: بيتكتب على السيرفر، بس ما بيكبّرش عدد اللي مستني */
+        if (n === 'meetings' && diff.derived && diff.derived.has(String(r.id))) op.derived = true;
+        ops.push(op);
+      });
     });
     return ops;
   }
@@ -903,7 +918,12 @@
     const rj = readRejected();
     const last = rj.length ? rj[rj.length - 1] : null;
     return {
-      count: p ? p.ops.length : 0, at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, reason: lastFailKind, notStored: pendingStoreFailed,
+      count: p ? p.ops.length : 0,
+      /* «n معلّق» بيعدّ الحاجات اللي المستخدم عملها، مش العمليات: ثلاث علامات = ٣ مش ٧.
+         عملية واحدة لكل صف (نفس الصف اتعدل مرتين = صف واحد)، والعمليات المشتقة مش محسوبة. */
+      records: (() => { const set = new Set(); ((p && p.ops) || []).forEach(o => { if (o && !o.derived) set.add(String(o.n) + '|' + String(o.id)); }); return set.size; })(),
+      marks: (() => { const set = new Set(); ((p && p.ops) || []).forEach(o => { if (o && !o.derived && o.n === 'attendance') set.add(String(o.id)); }); return set.size; })(),
+      at: p ? p.at : null, error: p ? p.error : null, lastError: lastSaveError, reason: lastFailKind, notStored: pendingStoreFailed,
       lastErrorStatus: (() => { const c = lastSaveError && lastSaveError.cause; return Number((c && (c.status || c.code)) || 0) || 0; })(),
       lastErrorText: String(((lastSaveError && lastSaveError.cause && lastSaveError.cause.message) || (lastSaveError && lastSaveError.message) || '')).slice(0, 120),
       rejected: rj.length, rejectedDropped: readDropped(),
@@ -1570,7 +1590,7 @@
   /* مقبض للفحص فقط: يتأكد إن القفل ما بيعيدش تنفيذ عملية رمت */
   const __withQueueLock = fn => withQueueLock(fn);
   /* مقبض للفحص فقط: الطابور نفسه — الفحص بيسأل «إيه اللي هيتسجل على السيرفر» مش «إيه اللي ظاهر» */
-  const __pendingOps = () => ((readPending() || { ops: [] }).ops || []).map(o => ({ s: o.n, o: o.k || 'put', id: o.id, rec: o.rec || null }));
+  const __pendingOps = () => ((readPending() || { ops: [] }).ops || []).map(o => ({ s: o.n, o: o.k || 'put', id: o.id, rec: o.rec || null, derived: !!o.derived }));
   /* يحفظ، ولو فشل بيحفظ الشغل في الطابور بدل ما يرميه. ما بيرميش خطأً على فشل الشبكة. */
   /* عملية مسحة جاهزة (كارنيه قديم مش معروف على الجهاز): بتتحط في الطابور وبعدين بنمر على نفس
      مسار الإرسال، فالرفض والتصنيف والطابور كله بيمشي من مكان واحد. */
@@ -2234,7 +2254,7 @@
     onExternalChange: fn => { externalHandler = fn; },
     getInitInfo: () => lastInit,
     lastSaveAt: () => lastSaveAt,
-    markDelete, writeFull, __pendingOps,
+    markDelete, writeFull, __pendingOps, __onlyLifecycleChanged: onlyLifecycleChanged,
     saveState: () => { const pi = pendingInfo(); return { confirmed: !!lastSaveAt, at: lastSaveAt, pending: pi.count, notStored: pi.notStored, backend: pi.backend }; }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

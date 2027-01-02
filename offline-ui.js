@@ -11,11 +11,15 @@
 
   /* الشارة مش زينة: بتقول تاريخ آخر مزامنة وعدد اللي مستني، عشان اللي شغال يشوفهم وهو شغال */
   function pendingCount() {
-    try { const info = root.KTData && root.KTData.pendingInfo ? root.KTData.pendingInfo() : null; return (info && info.count) || 0; } catch (_) { return 0; }
+    try {
+      const info = root.KTData && root.KTData.pendingInfo ? root.KTData.pendingInfo() : null;
+      /* العدد اللي بيتقال للخادم عدد الحاجات، مش العمليات: «٣ معلّق» بعد ثلاث علامات. */
+      return (info && (info.records != null ? info.records : info.count)) || 0;
+    } catch (_) { return 0; }
   }
   function badgeText() {
     let at = '', n = 0;
-    try { const info = root.KTData && root.KTData.pendingInfo ? root.KTData.pendingInfo() : null; n = (info && info.count) || 0; at = (info && info.snapshot && info.snapshot.at) || ''; } catch (_) { }
+    try { const info = root.KTData && root.KTData.pendingInfo ? root.KTData.pendingInfo() : null; n = (info && (info.records != null ? info.records : info.count)) || 0; at = (info && info.snapshot && info.snapshot.at) || ''; } catch (_) { }
     let when = '';
     if (at) { try { when = new Date(at).toLocaleString('ar-EG', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch (_) { when = String(at).slice(0, 16); } }
     /* العدد قبل الوقت: في RTL القصّ بياكل الآخر، والعدد هو اللي بيهم اللي بيسجّل —
